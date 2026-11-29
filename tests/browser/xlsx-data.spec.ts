@@ -198,7 +198,7 @@ test('German XLSX import recovers from invalid and empty selections and leaves t
   await expect(dialog.getByRole('alert')).toHaveText(
     messages['data.error.xlsx'],
   );
-  await expect(confirm).toBeDisabled();
+  await expect(confirm).toHaveCount(0);
 
   await file.setInputFiles(fixture);
   const worksheet = dialog.getByRole('combobox', {
