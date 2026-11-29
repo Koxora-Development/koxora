@@ -42,6 +42,7 @@ interface Entry {
 export async function readZip(
   bytes: Uint8Array,
   budget: ResourceLimits,
+  options?: { allowOpcPaths?: boolean },
 ): Promise<Record<string, Uint8Array>> {
   check(
     bytes.length <= budget.archiveBytes,
@@ -152,7 +153,11 @@ export async function readZip(
       throw new ProjectError('invalid', '$zip', 'utf8');
     }
     const directory = path.endsWith('/');
-    safePath(directory ? path.slice(0, -1) : path);
+    const filePath = directory ? path.slice(0, -1) : path;
+    if (options?.allowOpcPaths && /^_rels(?:\/|$)/i.test(filePath))
+      safePath('opc/' + filePath);
+    else if (!(options?.allowOpcPaths && path === '[Content_Types].xml'))
+      safePath(filePath);
     check(!names.has(path.toLowerCase()), path, 'duplicateEntry');
     names.add(path.toLowerCase());
     check(!directory || size === 0, path, 'directoryContent');
