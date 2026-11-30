@@ -7,16 +7,62 @@ import {
 } from '@koxora/project';
 import {
   createDelimitedDataset,
+  createTabularDataset,
   DelimitedDataError,
   describeDelimited,
+  describeTabular,
   MAX_DELIMITED_BYTES,
   parseDatasetCellInput,
   parseDelimited,
 } from './delimited-data';
+import type { XlsxSheet } from './xlsx-data';
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const fallbackName = (index: number) => `Column ${index + 1}`;
 const makeId = () => crypto.randomUUID();
+
+it('keeps workbook cell types, literal text and empty values through dataset conversion', () => {
+  const sheet: XlsxSheet = {
+    format: 'xlsx',
+    worksheet: 'Sales',
+    rows: [
+      ['ID', 'Revenue', 'Mixed', 'Status'],
+      ['120', '0.30000000000000004', '2024-02-29', ''],
+      ['121', '', 'Pending', ''],
+    ],
+    types: [
+      ['string', 'string', 'string', 'string'],
+      ['string', 'number', 'date', 'string'],
+      ['string', null, 'string', null],
+    ],
+  };
+  expect(
+    describeTabular(sheet, true, fallbackName).fields.map(
+      (field) => field.type,
+    ),
+  ).toEqual(['string', 'number', 'string', 'string']);
+  const dataset = createTabularDataset(sheet, {
+    title: 'Sales report',
+    header: true,
+    fallbackName,
+    makeId,
+  });
+  expect(dataset.source).toEqual({
+    format: 'xlsx',
+    worksheet: 'Sales',
+    header: true,
+  });
+  expect(dataset.fields.map((field) => field.nullable)).toEqual([
+    false,
+    true,
+    false,
+    true,
+  ]);
+  expect(dataset.rows.map((row) => Object.values(row))).toEqual([
+    ['120', 0.30000000000000004, '2024-02-29', ''],
+    ['121', null, 'Pending', null],
+  ]);
+});
 
 describe('explicit typed cell edits', () => {
   it('recognizes alternative decimal separators with the same safe number rules', () => {

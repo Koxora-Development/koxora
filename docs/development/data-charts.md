@@ -1,6 +1,6 @@
 # Charts from project data
 
-The Product Owner accepted the first column and line chart workflows in [PR #69](https://github.com/Koxora-Development/koxora/pull/69), merged on 2026-11-27 (`adb3689`). The active follow-up adds area and pie charts and updates from edited dataset cells. It addresses DIAG-017 and the initial local DATA-006 and DATA-009 workflows. Product Owner acceptance of the follow-up is pending. [Feature catalog](../product/feature-catalog.md)
+The first column and line charts merged in [PR #69](https://github.com/Koxora-Development/koxora/pull/69) on 2026-11-27 (`adb3689`). [PR #70](https://github.com/Koxora-Development/koxora/pull/70) added area and pie charts and live updates from edited dataset cells and merged on 2026-11-29 (`b762179`). These changes cover DIAG-017 and advance the local DATA-006 and DATA-009 workflows. [Feature catalog](../product/feature-catalog.md)
 
 ## Create and edit a chart
 

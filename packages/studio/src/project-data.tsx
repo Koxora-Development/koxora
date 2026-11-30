@@ -9,15 +9,20 @@ import {
   type RefObject,
 } from 'react';
 import {
-  createDelimitedDataset,
+  createTabularDataset,
   DelimitedDataError,
-  describeDelimited,
+  describeTabular,
   MAX_DELIMITED_BYTES,
+  MAX_XLSX_BYTES,
+  openXlsx,
   parseDelimited,
+  XlsxDataError,
   type DatasetCellEdit,
   type DelimitedSheet,
   type Delimiter,
   type EditableType,
+  type XlsxSheet,
+  type XlsxWorkbook,
 } from '@koxora/editor-core';
 import { translate, type MessageKey } from '@koxora/i18n';
 import type { Dataset, Field, Json } from '@koxora/project';
@@ -42,11 +47,23 @@ type Issue = {
 };
 
 type CellPosition = { row: number; column: number };
+type ImportSource = { generation: number; name: string } & (
+  | { kind: 'delimited'; bytes: Uint8Array }
+  | { kind: 'xlsx'; workbook: XlsxWorkbook; worksheetId: string }
+);
 
-function importIssue(error: unknown): Issue {
-  return error instanceof DelimitedDataError
-    ? { key: `data.error.${error.code}`, row: error.row, column: error.column }
-    : { key: 'data.error.project' };
+function importIssue(error: unknown, worksheet = false): Issue {
+  if (error instanceof DelimitedDataError || error instanceof XlsxDataError) {
+    return {
+      key:
+        worksheet && error.code === 'empty'
+          ? 'data.error.emptyWorksheet'
+          : `data.error.${error.code}`,
+      row: error.row,
+      column: error.column,
+    };
+  }
+  return { key: 'data.error.project' };
 }
 
 function displayCell(value: Json | undefined): string {
@@ -373,11 +390,7 @@ export function ProjectData({
   );
   const [selectedId, setSelectedId] = useState(datasets[0]?.id ?? '');
   const [removeId, setRemoveId] = useState<string | null>(null);
-  const [source, setSource] = useState<{
-    generation: number;
-    name: string;
-    bytes: Uint8Array;
-  } | null>(null);
+  const [source, setSource] = useState<ImportSource | null>(null);
   const [delimiter, setDelimiter] = useState<Delimiter | 'auto'>('auto');
   const [header, setHeader] = useState(true);
   const [title, setTitle] = useState('');
@@ -412,35 +425,41 @@ export function ProjectData({
   const selected =
     datasets.find((dataset) => dataset.id === selectedId) ?? datasets[0];
   const parsed = useMemo<{
-    sheet: DelimitedSheet | null;
+    sheet: DelimitedSheet | XlsxSheet | null;
     issue: Issue | null;
   }>(() => {
     if (!source) return { sheet: null, issue: null };
     try {
       return {
-        sheet: parseDelimited(
-          source.bytes,
-          delimiter === 'auto' ? undefined : delimiter,
-        ),
+        sheet:
+          source.kind === 'xlsx'
+            ? source.workbook.readWorksheet(source.worksheetId)
+            : parseDelimited(
+                source.bytes,
+                delimiter === 'auto' ? undefined : delimiter,
+              ),
         issue: null,
       };
     } catch (error) {
-      return { sheet: null, issue: importIssue(error) };
+      return { sheet: null, issue: importIssue(error, source.kind === 'xlsx') };
     }
   }, [source, delimiter]);
+  const parsedDelimited =
+    parsed.sheet && 'delimiter' in parsed.sheet ? parsed.sheet : null;
+  const isWorksheet = source?.kind === 'xlsx';
   const { preview, previewIssue } = useMemo(() => {
     if (!parsed.sheet) return { preview: null, previewIssue: null };
     try {
       return {
-        preview: describeDelimited(parsed.sheet, header, (index) =>
+        preview: describeTabular(parsed.sheet, header, (index) =>
           translate(locale, 'data.columnName', { index: index + 1 }),
         ),
         previewIssue: null,
       };
     } catch (error) {
-      return { preview: null, previewIssue: importIssue(error) };
+      return { preview: null, previewIssue: importIssue(error, isWorksheet) };
     }
-  }, [parsed.sheet, header, locale]);
+  }, [parsed.sheet, header, locale, isWorksheet]);
   const displayedIssue =
     mode === 'import' ? (issue ?? parsed.issue ?? previewIssue) : issue;
 
@@ -457,23 +476,44 @@ export function ProjectData({
 
   async function readFile(file: File) {
     const generation = ++request.current;
+    const isXlsx = /\.xlsx$/i.test(file.name);
     setSource(null);
     setLoading(false);
     setDelimiter('auto');
     setHeader(true);
     resetMapping();
-    setTitle(file.name.replace(/\.(csv|tsv|tab)$/i, '').trim());
-    if (file.size > MAX_DELIMITED_BYTES) {
+    setTitle(file.name.replace(/\.(csv|tsv|tab|xlsx)$/i, '').trim());
+    if (file.size > (isXlsx ? MAX_XLSX_BYTES : MAX_DELIMITED_BYTES)) {
       setIssue({ key: 'data.error.limit' });
       return;
     }
     setLoading(true);
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (generation === request.current)
-        setSource({ generation, name: file.name, bytes });
-    } catch {
-      if (generation === request.current) setIssue({ key: 'data.error.read' });
+      if (generation !== request.current) return;
+      const details = { generation, name: file.name };
+      if (isXlsx) {
+        const workbook = await openXlsx(bytes);
+        if (generation === request.current)
+          setSource({
+            ...details,
+            kind: 'xlsx',
+            workbook,
+            worksheetId: workbook.worksheets[0].id,
+          });
+      } else {
+        setSource({ ...details, kind: 'delimited', bytes });
+      }
+    } catch (error) {
+      if (generation === request.current) {
+        setIssue(
+          error instanceof XlsxDataError
+            ? error.code === 'empty'
+              ? { key: 'data.error.noWorksheets' }
+              : importIssue(error)
+            : { key: 'data.error.read' },
+        );
+      }
     } finally {
       if (generation === request.current) setLoading(false);
     }
@@ -492,7 +532,7 @@ export function ProjectData({
       if (failure && showIssue) setIssue({ key: failure });
       return failure;
     } catch (error) {
-      const failure = importIssue(error);
+      const failure = importIssue(error, isWorksheet);
       if (showIssue) setIssue(failure);
       return failure.key;
     } finally {
@@ -505,7 +545,7 @@ export function ProjectData({
     const { sheet } = parsed;
     if (!sheet || !preview?.rows.length) return;
     void changeDataset(async () => {
-      const dataset = createDelimitedDataset(sheet, {
+      const dataset = createTabularDataset(sheet, {
         title: title.trim(),
         header,
         types: preview.fields.map(
@@ -583,7 +623,7 @@ export function ProjectData({
                 ref={filePicker}
                 hidden
                 aria-label={t('data.file')}
-                accept=".csv,.tsv,.tab,text/csv,text/tab-separated-values"
+                accept=".csv,.tsv,.tab,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 disabled={saving}
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
@@ -600,10 +640,10 @@ export function ProjectData({
             {source && (
               <>
                 <p className="project-data-meta">
-                  {parsed.sheet
+                  {parsedDelimited
                     ? t('data.source', {
                         name: source.name,
-                        encoding: parsed.sheet.encoding.toUpperCase(),
+                        encoding: parsedDelimited.encoding.toUpperCase(),
                       })
                     : source.name}
                 </p>
@@ -621,31 +661,46 @@ export function ProjectData({
                     />
                   </label>
                   <label className="project-data-field">
-                    {t('data.delimiter')}
+                    {t(
+                      source.kind === 'xlsx'
+                        ? 'data.worksheet'
+                        : 'data.delimiter',
+                    )}
                     <select
-                      value={delimiter}
+                      value={
+                        source.kind === 'xlsx' ? source.worksheetId : delimiter
+                      }
                       disabled={saving}
                       onChange={(event) => {
-                        setDelimiter(
-                          event.currentTarget.value as Delimiter | 'auto',
-                        );
+                        const value = event.currentTarget.value;
+                        if (source.kind === 'xlsx')
+                          setSource({ ...source, worksheetId: value });
+                        else setDelimiter(value as Delimiter | 'auto');
                         resetMapping();
                       }}
                     >
-                      {delimiterOptions.map(([id, label]) => (
-                        <option key={id} value={id}>
-                          {id === 'auto' && parsed.sheet && delimiter === 'auto'
-                            ? t('data.delimiter.detected', {
-                                delimiter: t(
-                                  delimiterOptions.find(
-                                    ([value]) =>
-                                      value === parsed.sheet?.delimiter,
-                                  )![1],
-                                ),
-                              })
-                            : t(label)}
-                        </option>
-                      ))}
+                      {source.kind === 'xlsx'
+                        ? source.workbook.worksheets.map(({ id, name }) => (
+                            <option key={id} value={id}>
+                              {name}
+                            </option>
+                          ))
+                        : delimiterOptions.map(([id, label]) => (
+                            <option key={id} value={id}>
+                              {id === 'auto' &&
+                              parsedDelimited &&
+                              delimiter === 'auto'
+                                ? t('data.delimiter.detected', {
+                                    delimiter: t(
+                                      delimiterOptions.find(
+                                        ([value]) =>
+                                          value === parsedDelimited.delimiter,
+                                      )![1],
+                                    ),
+                                  })
+                                : t(label)}
+                            </option>
+                          ))}
                     </select>
                   </label>
                 </div>
@@ -661,11 +716,14 @@ export function ProjectData({
                   />
                   {t('data.header')}
                 </label>
+                {source.kind === 'xlsx' && (
+                  <p className="project-data-meta">{t('data.xlsxValues')}</p>
+                )}
               </>
             )}
-            {preview && (
+            {source && preview && (
               <DatasetTable
-                key={`${source?.generation}:${delimiter}:${header}`}
+                key={`${source.generation}:${source.kind === 'xlsx' ? source.worksheetId : delimiter}:${header}`}
                 locale={locale}
                 columns={preview.fields.map((field, index) => ({
                   ...field,

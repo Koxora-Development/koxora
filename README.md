@@ -72,4 +72,6 @@ The remaining editor project/element navigation from Issue #24 was accepted and 
 
 [PR #69](https://github.com/Koxora-Development/koxora/pull/69) was accepted and merged on 2026-11-27 (`adb3689`). Choose **Insert → Chart…** to insert a suggested column or line chart from a saved dataset. See [charts from project data](docs/development/data-charts.md).
 
-The active Phase 3 package adds area and pie charts and [typed cell editing for saved datasets](docs/development/delimited-data-import.md#edit-a-saved-value). Bound charts update when a saved value changes.
+[PR #70](https://github.com/Koxora-Development/koxora/pull/70) merged on 2026-11-29 (`b762179`). It adds area and pie charts and [typed cell editing for saved datasets](docs/development/delimited-data-import.md#edit-a-saved-value). Bound charts update when a saved value changes.
+
+[Local XLSX worksheet import](docs/development/xlsx-import.md) lets you choose a sheet, review its column types and save its values as a project dataset.

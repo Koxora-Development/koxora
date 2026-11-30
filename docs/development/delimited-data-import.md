@@ -4,7 +4,7 @@ The Product Owner accepted this Phase 3 package, and it was merged in [PR #67](h
 
 ## Import and inspect data
 
-1. Open a project and choose **File → Project data…**. In **Import CSV or TSV…**, choose a local file to open the import preview.
+1. Open a project and choose **File → Project data…**. In **Import data…**, choose a local CSV or TSV file to open the import preview.
 2. Review the delimiter, header and suggested column types. Adjust the settings and inspect the preview before choosing **Import dataset**.
 3. Open **Saved datasets**, select the imported dataset and page through its rows. Use **Undo** or **Redo** to reverse or restore an import or confirmed removal in one step.
 
@@ -26,7 +26,7 @@ Column suggestions recognize strict decimal numbers, `true` and `false`, and dat
 
 Stored rows and column definitions use the existing `.koxora` dataset schema. Source metadata records the format, encoding, delimiter and header choice. Save and reopen or export and import the project to inspect the same data independently of its source file. Removal checks for declared references across documents and templates, including bindings, filter actions and domain model references. [Project format](../architecture/project-format.md)
 
-To visualize a saved dataset, use the [chart workflow](data-charts.md). Spreadsheet formats and diagram exports are tracked in the [roadmap](../roadmap.md).
+To visualize a saved dataset, use the [chart workflow](data-charts.md). For Excel workbooks, see [local XLSX import](xlsx-import.md). Further spreadsheet formats and diagram exports are tracked in the [roadmap](../roadmap.md).
 
 ## Acceptance scenarios
 

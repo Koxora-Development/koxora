@@ -4,6 +4,7 @@ import {
   type Dataset,
   type Field,
 } from '@koxora/project';
+import type { XlsxSheet } from './xlsx-data';
 
 export const MAX_DELIMITED_BYTES = 2 * 1024 * 1024;
 const maxRows = 5_000;
@@ -22,6 +23,7 @@ export interface DelimitedSheet {
   encoding: DelimitedEncoding;
   rows: string[][];
 }
+type TabularSheet = DelimitedSheet | XlsxSheet;
 
 export class DelimitedDataError extends Error {
   constructor(
@@ -278,8 +280,23 @@ function inferType(
   return inferred ?? 'string';
 }
 
-export function describeDelimited(
-  sheet: DelimitedSheet,
+function inferXlsxType(
+  sheet: XlsxSheet,
+  firstRow: number,
+  column: number,
+): EditableType {
+  let inferred: EditableType | undefined;
+  for (let row = firstRow; row < sheet.rows.length; row++) {
+    const type = sheet.types[row][column];
+    if (type === null) continue;
+    if (inferred && inferred !== type) return 'string';
+    inferred = type;
+  }
+  return inferred ?? 'string';
+}
+
+export function describeTabular(
+  sheet: TabularSheet,
   header: boolean,
   fallbackName: (index: number) => string,
 ): { fields: { name: string; type: EditableType }[]; rows: string[][] } {
@@ -288,13 +305,17 @@ export function describeDelimited(
     const name = (header && label.trim()) || fallbackName(column).trim();
     if (!name || name.length > maxNameLength)
       throw new DelimitedDataError('limit', header ? 1 : undefined, column + 1);
-    return { name, type: inferType(rows, column, sheet.delimiter) };
+    const type =
+      'worksheet' in sheet
+        ? inferXlsxType(sheet, header ? 1 : 0, column)
+        : inferType(rows, column, sheet.delimiter);
+    return { name, type };
   });
   return { fields, rows };
 }
 
-export function createDelimitedDataset(
-  sheet: DelimitedSheet,
+export function createTabularDataset(
+  sheet: TabularSheet,
   options: {
     title: string;
     header: boolean;
@@ -312,27 +333,39 @@ export function createDelimitedDataset(
     )
   )
     throw new DelimitedDataError('title');
-  const description = describeDelimited(
+  const description = describeTabular(
     sheet,
     options.header,
     options.fallbackName,
   );
-  if (!description.rows.length) throw new DelimitedDataError('empty');
+  const { rows: sourceRows } = description;
+  if (!sourceRows.length) throw new DelimitedDataError('empty');
   if (options.types && options.types.length !== description.fields.length)
     throw new DelimitedDataError('value');
+  const delimiter = 'worksheet' in sheet ? ',' : sheet.delimiter;
+  const firstRow = options.header ? 1 : 0;
+  const xlsxTypes = 'worksheet' in sheet ? sheet.types.slice(firstRow) : null;
   const id = options.makeId();
   const fields = description.fields.map(({ name, type }, column) => ({
     id: options.makeId(),
     name,
     type: options.types?.[column] ?? type,
-    nullable: description.rows.some((row) => row[column] === ''),
+    nullable: sourceRows.some((row, index) =>
+      xlsxTypes ? xlsxTypes[index][column] === null : row[column] === '',
+    ),
     extensions: {},
   }));
-  const rows = description.rows.map((row, index) =>
+  const rows = sourceRows.map((row, index) =>
     Object.fromEntries(
       fields.map((field, column) => {
-        const value = typedValue(row[column], field.type, sheet.delimiter);
-        if (value === undefined)
+        const sourceType = xlsxTypes?.[index][column];
+        const raw = row[column];
+        let value: string | number | boolean | null | undefined;
+        if (sourceType && field.type === 'string') value = raw;
+        else if (sourceType === 'number' && field.type === 'number')
+          value = Number(raw);
+        else value = typedValue(raw, field.type, delimiter);
+        if (value === undefined || (sourceType && value === null))
           throw new DelimitedDataError(
             'value',
             index + (options.header ? 2 : 1),
@@ -348,12 +381,15 @@ export function createDelimitedDataset(
     title,
     fields,
     rows,
-    source: {
-      format: sheet.delimiter === '\t' ? 'tsv' : 'csv',
-      encoding: sheet.encoding,
-      delimiter: sheet.delimiter,
-      header: options.header,
-    },
+    source:
+      'worksheet' in sheet
+        ? { format: 'xlsx', worksheet: sheet.worksheet, header: options.header }
+        : {
+            format: delimiter === '\t' ? 'tsv' : 'csv',
+            encoding: sheet.encoding,
+            delimiter,
+            header: options.header,
+          },
     extensions: {},
   };
   if (
@@ -363,3 +399,8 @@ export function createDelimitedDataset(
     throw new DelimitedDataError('limit');
   return dataset;
 }
+
+export {
+  createTabularDataset as createDelimitedDataset,
+  describeTabular as describeDelimited,
+};
