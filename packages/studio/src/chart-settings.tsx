@@ -11,46 +11,177 @@ import { translate, type MessageKey } from '@koxora/i18n';
 import {
   chartPalettes,
   chartTypes,
+  type ChartType,
   type Dataset,
-  type Field,
 } from '@koxora/project';
 import { Dialog } from '@koxora/ui';
 import './project-data.css';
 
 function eligibleDatasets(datasets: readonly Dataset[]) {
   return datasets.flatMap((dataset) => {
-    const { categories, values } = chartFields(dataset);
-    return categories.length && values.length
-      ? [{ dataset, categories, values }]
-      : [];
+    const { values } = chartFields(dataset, 'histogram');
+    if (!values.length) return [];
+    const { category } = chartColumns(dataset, 'column');
+    const types = chartTypes.filter((type) => {
+      if (type === 'histogram') return true;
+      if (type === 'scatter') return values.length >= 2;
+      return !!category;
+    });
+    return [
+      {
+        dataset,
+        types,
+        suggestedType: category ? suggestChartType(category) : 'histogram',
+      },
+    ];
   });
 }
 
 function chartColumns(
-  selected: ReturnType<typeof eligibleDatasets>[number] | undefined,
+  dataset: Dataset,
+  type: ChartType,
   categoryFieldId?: string,
   valueFieldId?: string,
 ) {
+  const { categories, values } = chartFields(dataset, type);
+  const availableCategories = categories.filter(
+    (field) => field.id !== valueFieldId,
+  );
   const category =
-    selected?.categories.find((field) => field.id === categoryFieldId) ??
-    selected?.categories.find((field) => field.type === 'date') ??
-    selected?.categories.find((field) => field.type === 'string') ??
-    selected?.categories[0];
-  const valueOptions =
-    selected?.values.filter((field) => field.id !== category?.id) ?? [];
+    categories.find((field) => field.id === categoryFieldId) ??
+    availableCategories.find((field) => field.type === 'date') ??
+    availableCategories.find((field) => field.type === 'string') ??
+    availableCategories[0] ??
+    categories[0];
+  const valueOptions = values.filter((field) => field.id !== category?.id);
   const value =
     valueOptions.find((field) => field.id === valueFieldId) ?? valueOptions[0];
-  return { category, value, valueOptions };
+  return { category, categories, value, valueOptions };
 }
 
-function chartTitle(locale: string, category: Field, value: Field) {
-  return translate(locale, 'chart.suggestedTitle', {
-    category: category.name,
-    value: value.name,
-  })
+function resolvedChart(
+  locale: string,
+  selected: ReturnType<typeof eligibleDatasets>[number] | undefined,
+  selection: Partial<ChartSettings>,
+) {
+  if (!selected) return null;
+  const type =
+    selection.type && selected.types.includes(selection.type)
+      ? selection.type
+      : selected.suggestedType;
+  const columns = chartColumns(
+    selected.dataset,
+    type,
+    selection.categoryFieldId,
+    selection.valueFieldId,
+  );
+  const { category, value } = columns;
+  if (!value || (!category && type !== 'histogram')) return null;
+  const suggestion = (
+    category
+      ? translate(locale, 'chart.suggestedTitle', {
+          category: category.name,
+          value: value.name,
+        })
+      : translate(locale, 'chart.histogramTitle', { value: value.name })
+  )
     .replace(/[\p{Cc}\s]+/gu, ' ')
     .trim()
     .slice(0, MAX_TEXT);
+  const settings: ChartSettings = {
+    datasetId: selected.dataset.id,
+    ...(category ? { categoryFieldId: category.id } : {}),
+    valueFieldId: value.id,
+    type,
+    palette: selection.palette ?? 'studio',
+    title: selection.title?.trim() || suggestion,
+  };
+  return { settings, columns, suggestion };
+}
+
+function ChartColumnInputs({
+  locale,
+  settings,
+  columns,
+  onSelectCategory,
+  onSelectValue,
+}: {
+  locale: string;
+  settings: ChartSettings;
+  columns: ReturnType<typeof chartColumns>;
+  onSelectCategory: (fieldId: string) => void;
+  onSelectValue: (fieldId: string) => void;
+}) {
+  const { type } = settings;
+  const t = (key: MessageKey) => translate(locale, key);
+  const valueInput = (
+    <label className="project-data-field">
+      {t(
+        type === 'histogram'
+          ? 'chart.sample'
+          : type === 'scatter'
+            ? 'chart.y'
+            : 'chart.value',
+      )}
+      <select
+        value={settings.valueFieldId}
+        onChange={(event) => onSelectValue(event.currentTarget.value)}
+      >
+        {columns.valueOptions.map((field) => (
+          <option key={field.id} value={field.id}>
+            {field.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  if (type === 'histogram') return valueInput;
+  return (
+    <div className="project-data-fields">
+      <label className="project-data-field">
+        {t(type === 'scatter' ? 'chart.x' : 'chart.category')}
+        <select
+          value={settings.categoryFieldId}
+          onChange={(event) => onSelectCategory(event.currentTarget.value)}
+        >
+          {columns.categories.map((field) => (
+            <option key={field.id} value={field.id}>
+              {field.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {valueInput}
+    </div>
+  );
+}
+
+function ChartTypeInput({
+  locale,
+  type,
+  options,
+  onChange,
+}: {
+  locale: string;
+  type: ChartType;
+  options: readonly ChartType[];
+  onChange: (type: ChartType) => void;
+}) {
+  return (
+    <label className="project-data-field">
+      {translate(locale, 'chart.type')}
+      <select
+        value={type}
+        onChange={(event) => onChange(event.currentTarget.value as ChartType)}
+      >
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {translate(locale, `chart.type.${option}`)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 export function ChartInsertDialog({
@@ -67,23 +198,18 @@ export function ChartInsertDialog({
   onOpenProjectData: () => void;
 }) {
   const t = (key: MessageKey) => translate(locale, key);
-  const [datasetId, setDatasetId] = useState('');
+  const [selection, setSelection] = useState<Partial<ChartSettings>>({});
   const [failed, setFailed] = useState(false);
   const eligible = useMemo(() => eligibleDatasets(datasets), [datasets]);
   const selected =
-    eligible.find(({ dataset }) => dataset.id === datasetId) ?? eligible[0];
-  const { category, value } = chartColumns(selected);
-  const settings: ChartSettings | null =
-    selected && category && value
-      ? {
-          datasetId: selected.dataset.id,
-          categoryFieldId: category.id,
-          valueFieldId: value.id,
-          type: suggestChartType(category),
-          palette: 'studio',
-          title: chartTitle(locale, category, value),
-        }
-      : null;
+    eligible.find(({ dataset }) => dataset.id === selection.datasetId) ??
+    eligible[0];
+  const chart = resolvedChart(locale, selected, selection);
+
+  function change(patch: Partial<ChartSettings>) {
+    setSelection((current) => ({ ...current, ...patch }));
+    setFailed(false);
+  }
 
   return (
     <Dialog
@@ -95,21 +221,31 @@ export function ChartInsertDialog({
         className="chart-settings-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!settings) return;
-          if (onConfirm(settings)) onClose();
+          if (!chart) return;
+          if (onConfirm(chart.settings)) onClose();
           else setFailed(true);
         }}
       >
         <div className="project-data-body">
-          {settings ? (
+          {chart && selected ? (
             <>
               <label className="project-data-field">
                 {t('data.selected')}
                 <select
-                  value={settings.datasetId}
+                  value={chart.settings.datasetId}
                   onChange={(event) => {
-                    setDatasetId(event.currentTarget.value);
-                    setFailed(false);
+                    const datasetId = event.currentTarget.value;
+                    const next = eligible.find(
+                      ({ dataset }) => dataset.id === datasetId,
+                    );
+                    change({
+                      datasetId,
+                      type: next?.types.includes('scatter')
+                        ? selection.type
+                        : undefined,
+                      categoryFieldId: undefined,
+                      valueFieldId: undefined,
+                    });
                   }}
                 >
                   {eligible.map(({ dataset }) => (
@@ -119,10 +255,34 @@ export function ChartInsertDialog({
                   ))}
                 </select>
               </label>
+              {selected.types.includes('scatter') && (
+                <>
+                  <ChartTypeInput
+                    locale={locale}
+                    type={chart.settings.type}
+                    options={selected.types}
+                    onChange={(type) =>
+                      change({ ...chart.settings, type, title: undefined })
+                    }
+                  />
+                  {(chart.settings.type === 'scatter' ||
+                    chart.settings.type === 'histogram') && (
+                    <ChartColumnInputs
+                      locale={locale}
+                      settings={chart.settings}
+                      columns={chart.columns}
+                      onSelectCategory={(categoryFieldId) =>
+                        change({ categoryFieldId })
+                      }
+                      onSelectValue={(valueFieldId) => change({ valueFieldId })}
+                    />
+                  )}
+                </>
+              )}
               <p className="project-data-meta">
                 {translate(locale, 'chart.insertSuggestion', {
-                  title: settings.title,
-                  type: t(`chart.type.${settings.type}`),
+                  title: chart.settings.title,
+                  type: t(`chart.type.${chart.settings.type}`),
                 })}
               </p>
             </>
@@ -139,7 +299,7 @@ export function ChartInsertDialog({
           <button type="button" className="button" onClick={onClose}>
             {t('project.cancel')}
           </button>
-          {settings ? (
+          {chart ? (
             <button type="submit" className="button primary">
               {t('chart.insertConfirm')}
             </button>
@@ -179,17 +339,20 @@ export function ChartSettingsDialog({
   const selected =
     eligible.find(({ dataset }) => dataset.id === selection.datasetId) ??
     eligible[0];
-  const { category, value, valueOptions } = chartColumns(
-    selected,
-    selection.categoryFieldId,
-    selection.valueFieldId,
-  );
-  const suggestedTitle =
-    category && value ? chartTitle(locale, category, value) : '';
+  const chart = resolvedChart(locale, selected, selection);
 
   function change(patch: Partial<typeof selection>) {
     setSelection((current) => ({ ...current, ...patch }));
     setFailed(false);
+  }
+
+  function changeBinding(patch: Partial<ChartSettings>) {
+    if (!chart) return;
+    change({
+      ...chart.settings,
+      title: selection.title,
+      ...patch,
+    });
   }
 
   const form = (
@@ -197,32 +360,22 @@ export function ChartSettingsDialog({
       className="chart-settings-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!selected || !category || !value) return;
-        if (
-          onConfirm({
-            datasetId: selected.dataset.id,
-            categoryFieldId: category.id,
-            valueFieldId: value.id,
-            type: selection.type,
-            palette: selection.palette,
-            title: selection.title.trim() || suggestedTitle,
-          })
-        )
-          onClose();
+        if (!chart) return;
+        if (onConfirm(chart.settings)) onClose();
         else setFailed(true);
       }}
     >
       <div className="project-data-body">
-        {selected && category && value ? (
+        {selected && chart ? (
           <>
             <label className="project-data-field">
               {t('data.selected')}
               <select
                 value={selected.dataset.id}
                 onChange={(event) =>
-                  change({
+                  changeBinding({
                     datasetId: event.currentTarget.value,
-                    categoryFieldId: '',
+                    categoryFieldId: undefined,
                     valueFieldId: '',
                   })
                 }
@@ -234,56 +387,22 @@ export function ChartSettingsDialog({
                 ))}
               </select>
             </label>
+            <ChartColumnInputs
+              locale={locale}
+              settings={chart.settings}
+              columns={chart.columns}
+              onSelectCategory={(categoryFieldId) =>
+                changeBinding({ categoryFieldId })
+              }
+              onSelectValue={(valueFieldId) => changeBinding({ valueFieldId })}
+            />
             <div className="project-data-fields">
-              <label className="project-data-field">
-                {t('chart.category')}
-                <select
-                  value={category.id}
-                  onChange={(event) =>
-                    change({ categoryFieldId: event.currentTarget.value })
-                  }
-                >
-                  {selected.categories.map((field) => (
-                    <option key={field.id} value={field.id}>
-                      {field.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="project-data-field">
-                {t('chart.value')}
-                <select
-                  value={value.id}
-                  onChange={(event) =>
-                    change({ valueFieldId: event.currentTarget.value })
-                  }
-                >
-                  {valueOptions.map((field) => (
-                    <option key={field.id} value={field.id}>
-                      {field.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="project-data-fields">
-              <label className="project-data-field">
-                {t('chart.type')}
-                <select
-                  value={selection.type}
-                  onChange={(event) =>
-                    change({
-                      type: event.currentTarget.value as ChartSettings['type'],
-                    })
-                  }
-                >
-                  {chartTypes.map((option) => (
-                    <option key={option} value={option}>
-                      {t(`chart.type.${option}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <ChartTypeInput
+                locale={locale}
+                type={chart.settings.type}
+                options={selected.types}
+                onChange={(type) => changeBinding({ type })}
+              />
               <label className="project-data-field">
                 {t('chart.palette')}
                 <select
@@ -313,7 +432,7 @@ export function ChartSettingsDialog({
               <input
                 type="text"
                 value={selection.title}
-                placeholder={suggestedTitle}
+                placeholder={chart.suggestion}
                 maxLength={MAX_TEXT}
                 onChange={(event) =>
                   change({ title: event.currentTarget.value })
@@ -342,11 +461,7 @@ export function ChartSettingsDialog({
         <button type="button" className="button" onClick={onClose}>
           {t('project.cancel')}
         </button>
-        <button
-          type="submit"
-          className="button primary"
-          disabled={!selected || !category || !value}
-        >
+        <button type="submit" className="button primary" disabled={!chart}>
           {t('chart.apply')}
         </button>
       </div>

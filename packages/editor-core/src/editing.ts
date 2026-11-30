@@ -36,6 +36,7 @@ import {
   chartTypes,
   chartPalettes,
   chartProfileVersion,
+  isChartCategoryField,
   readChartConfig,
   withDataChartFeature,
   type Project,
@@ -619,6 +620,18 @@ export function applyEdit(
       command.settings;
     if (!chartTypes.includes(type) || !chartPalettes.includes(palette))
       throw new EditError('invalid');
+    const fields = project.datasets.find(({ id }) => id === datasetId)?.fields;
+    const value = fields?.find(({ id }) => id === valueFieldId);
+    const category = fields?.find(({ id }) => id === categoryFieldId);
+    if (
+      value?.type !== 'number' ||
+      (type === 'histogram'
+        ? categoryFieldId !== undefined
+        : !category ||
+          category.id === value.id ||
+          !isChartCategoryField(category, type))
+    )
+      throw new EditError('invalid');
     text(title);
     let chart: Node;
     if (command.type === 'insertChart') {
@@ -660,8 +673,8 @@ export function applyEdit(
       ...chart,
       content: { ...chart.content, text: title },
       dataBindings: [
-        { datasetId, fieldId: categoryFieldId },
-        { datasetId, fieldId: valueFieldId },
+        ...(category ? [{ datasetId, fieldId: category.id }] : []),
+        { datasetId, fieldId: value.id },
       ],
       extensions: {
         ...chart.extensions,

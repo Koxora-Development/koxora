@@ -68,6 +68,158 @@ describe('native data chart SVG', () => {
     ).toHaveLength(3);
   });
 
+  it('spreads scatter points by numeric distances and labels their original rows', () => {
+    const { description, content } = chartSvg([], {
+      type: 'scatter',
+      categoryLabel: 'Hours',
+      valueLabel: 'Revenue',
+      rowCount: 145,
+      scatter: [
+        { x: -2, y: -5, rowIndex: 0 },
+        { x: 2, y: 10, rowIndex: 3 },
+        { x: 14, y: 2, rowIndex: 6 },
+      ],
+    });
+    const marks = content.filter(
+      ({ attrs }) => 'data-chart-scatter-point' in attrs,
+    );
+    expect(marks.map(({ attrs }) => attrs['data-chart-scatter-point'])).toEqual(
+      [0, 3, 6],
+    );
+    const [first, second, third] = marks.map(({ attrs }) => Number(attrs.cx));
+    expect(third - second).toBeCloseTo(3 * (second - first));
+    expect(Number(marks[0].attrs.cy)).toBeGreaterThan(
+      Number(marks[2].attrs.cy),
+    );
+    expect(Number(marks[2].attrs.cy)).toBeGreaterThan(
+      Number(marks[1].attrs.cy),
+    );
+    expect(marks[0].children[0].textContent).toBe('Hours -2 · Revenue -5');
+    expect(description.textContent).toContain('Plotted pairs 3');
+    expect(description.textContent).toContain('Showing 100 of 145 rows');
+    expect(content.every(({ attrs }) => !('data-chart-line' in attrs))).toBe(
+      true,
+    );
+  });
+
+  it('draws adjacent histogram intervals proportionally and localizes integer frequency', () => {
+    const { description, content } = chartSvg(
+      [],
+      {
+        type: 'histogram',
+        categoryLabel: 'Menge',
+        valueLabel: '',
+        histogram: [
+          { lower: -12, upper: -8, count: 1 },
+          { lower: -8, upper: 0, count: 3 },
+          { lower: 0, upper: 4, count: 0 },
+        ],
+      },
+      'de',
+    );
+    const bins = content.filter(
+      ({ attrs }) => 'data-chart-histogram-bin' in attrs,
+    );
+    expect(bins.map(({ attrs }) => attrs['data-chart-count'])).toEqual([
+      1, 3, 0,
+    ]);
+    expect(Number(bins[1].attrs.x)).toBeCloseTo(
+      Number(bins[0].attrs.x) + Number(bins[0].attrs.width),
+    );
+    expect(Number(bins[2].attrs.x)).toBeCloseTo(
+      Number(bins[1].attrs.x) + Number(bins[1].attrs.width),
+    );
+    expect(Number(bins[1].attrs.width)).toBeCloseTo(
+      2 * Number(bins[0].attrs.width),
+    );
+    expect(Number(bins[1].attrs.height)).toBeCloseTo(
+      3 * Number(bins[0].attrs.height),
+    );
+    expect(bins[2].attrs.height).toBe(0);
+    expect(bins[0].children[0].textContent).toBe('[-12; -8) · Anzahl 1');
+    expect(bins[2].children[0].textContent).toBe('[0; 4] · Anzahl 0');
+    expect(
+      content.find(({ attrs }) => attrs['data-chart-axis'] === 'value')
+        ?.textContent,
+    ).toBe('Anzahl');
+    expect(
+      content
+        .filter(({ attrs }) => 'data-chart-tick' in attrs)
+        .map(({ textContent }) => textContent),
+    ).toEqual(['0', '1', '2', '3']);
+    expect(description.textContent).toContain('Gezählte Werte 4');
+  });
+
+  it('keeps constant, close, and extreme numeric axes finite', () => {
+    const { content: scatter } = chartSvg([], {
+      type: 'scatter',
+      scatter: [
+        { x: Number.MAX_SAFE_INTEGER - 1, y: -Number.MAX_VALUE, rowIndex: 0 },
+        { x: Number.MAX_SAFE_INTEGER, y: Number.MAX_VALUE, rowIndex: 1 },
+      ],
+    });
+    const marks = scatter.filter(
+      ({ attrs }) => 'data-chart-scatter-point' in attrs,
+    );
+    expect(Number(marks[0].attrs.cx)).toBeLessThan(Number(marks[1].attrs.cx));
+    expect(Number(marks[0].attrs.cy)).toBeGreaterThan(
+      Number(marks[1].attrs.cy),
+    );
+    const { content: histogram } = chartSvg([], {
+      type: 'histogram',
+      valueLabel: '',
+      histogram: [
+        { lower: -Number.MIN_VALUE, upper: -Number.MIN_VALUE, count: 4 },
+      ],
+    });
+    const bin = histogram.find(
+      ({ attrs }) => 'data-chart-histogram-bin' in attrs,
+    )!;
+    expect(Number(bin.attrs.width)).toBeGreaterThan(0);
+    expect(Number(bin.attrs.height)).toBeGreaterThan(0);
+    for (const { attrs } of [...scatter, ...histogram])
+      for (const value of Object.values(attrs))
+        if (typeof value === 'number')
+          expect(Number.isFinite(value)).toBe(true);
+  });
+
+  it('localizes an empty scatter and fits numeric labels on narrow plots', () => {
+    const { content, description } = chartSvg(
+      [],
+      { type: 'scatter', scatter: [] },
+      'de',
+    );
+    expect(description.textContent).toContain('Keine vollständigen X/Y-Paare');
+    expect(content.some(({ attrs }) => 'data-chart-no-values' in attrs)).toBe(
+      true,
+    );
+    expect(
+      content.some(({ attrs }) => 'data-chart-scatter-point' in attrs),
+    ).toBe(false);
+    const narrow = chartSvg(
+      [],
+      {
+        type: 'scatter',
+        scatter: [
+          { x: -Number.MAX_VALUE, y: 5, rowIndex: 0 },
+          { x: Number.MAX_VALUE, y: 5, rowIndex: 7 },
+        ],
+      },
+      'en',
+      { width: 155, height: 125 },
+    );
+    const ticks = narrow.content.filter(
+      ({ attrs }) => 'data-chart-x-tick' in attrs,
+    );
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(new Set(ticks.map(({ textContent }) => textContent)).size).toBe(
+      ticks.length,
+    );
+    expect(
+      ticks.every(({ attrs }) => Number(attrs.x) >= 0 && Number(attrs.x) < 155),
+    ).toBe(true);
+  });
+
   it('closes each signed area run against the same baseline', () => {
     const { content } = chartSvg([4, -2, null, -3, -1], { type: 'area' });
     const area = content.find(({ attrs }) => 'data-chart-area' in attrs)!;

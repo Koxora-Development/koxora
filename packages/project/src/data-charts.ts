@@ -4,8 +4,16 @@ export const DATA_CHART_KIND = 'data-chart';
 export const DATA_CHART_KEY = 'org.koxora.chart';
 export const DATA_CHART_FEATURE = 'data-charts-v1';
 export const DATA_CHART_TYPES_FEATURE = 'data-chart-types-v2';
+export const DATA_CHART_NUMERIC_FEATURE = 'data-chart-types-v3';
 
-export const chartTypes = ['column', 'line', 'area', 'pie'] as const;
+export const chartTypes = [
+  'column',
+  'line',
+  'area',
+  'pie',
+  'scatter',
+  'histogram',
+] as const;
 export const chartPalettes = ['studio', 'ocean', 'warm'] as const;
 export type ChartType = (typeof chartTypes)[number];
 export type ChartPalette = (typeof chartPalettes)[number];
@@ -14,11 +22,12 @@ export interface ChartConfig {
   palette: ChartPalette;
 }
 
-export function isChartCategoryField(field: Field): boolean {
-  return field.type !== 'json';
+export function isChartCategoryField(field: Field, type?: ChartType): boolean {
+  return type === 'scatter' ? field.type === 'number' : field.type !== 'json';
 }
 
-export function chartProfileVersion(type: ChartType): 1 | 2 {
+export function chartProfileVersion(type: ChartType): 1 | 2 | 3 {
+  if (type === 'scatter' || type === 'histogram') return 3;
   return type === 'area' || type === 'pie' ? 2 : 1;
 }
 
@@ -43,6 +52,15 @@ export function hasExpandedChartProfile(node: Node): boolean {
   );
 }
 
+/** Only explicit v3 scatter and histogram profiles claim numeric chart semantics. */
+export function hasNumericChartProfile(node: Node): boolean {
+  const profile = chartProfile(node);
+  return (
+    profile?.version === 3 &&
+    (profile.type === 'scatter' || profile.type === 'histogram')
+  );
+}
+
 export function readChartConfig(node: Node): ChartConfig | null {
   const profile = chartProfile(node);
   if (!profile) return null;
@@ -53,8 +71,18 @@ export function readChartConfig(node: Node): ChartConfig | null {
     : null;
 }
 
-export function readChartBindings(node: Node) {
+export function readChartBindings(node: Node): {
+  datasetId: string;
+  valueFieldId: string;
+  categoryFieldId?: string;
+} | null {
   const [category, value] = node.dataBindings;
+  const profile = chartProfile(node);
+  if (profile?.version === 3 && profile.type === 'histogram') {
+    return node.dataBindings.length === 1
+      ? { datasetId: category.datasetId, valueFieldId: category.fieldId }
+      : null;
+  }
   if (
     node.dataBindings.length !== 2 ||
     category.datasetId !== value.datasetId ||
@@ -82,16 +110,19 @@ function hasDataChart(
 
 export function withDataChartFeature(project: Project): Project {
   const { manifest } = project;
-  const hasBase = manifest.requiredFeatures.includes(DATA_CHART_FEATURE);
-  const hasTypes = manifest.requiredFeatures.includes(DATA_CHART_TYPES_FEATURE);
-  if (hasBase && hasTypes) return project;
-
-  const needsTypes =
-    !hasTypes && hasDataChart(project, hasExpandedChartProfile);
   const requiredFeatures = [...manifest.requiredFeatures];
-  if (!hasBase && (needsTypes || hasDataChart(project)))
+  if (!requiredFeatures.includes(DATA_CHART_FEATURE) && hasDataChart(project))
     requiredFeatures.push(DATA_CHART_FEATURE);
-  if (needsTypes) requiredFeatures.push(DATA_CHART_TYPES_FEATURE);
+  if (
+    !requiredFeatures.includes(DATA_CHART_TYPES_FEATURE) &&
+    hasDataChart(project, hasExpandedChartProfile)
+  )
+    requiredFeatures.push(DATA_CHART_TYPES_FEATURE);
+  if (
+    !requiredFeatures.includes(DATA_CHART_NUMERIC_FEATURE) &&
+    hasDataChart(project, hasNumericChartProfile)
+  )
+    requiredFeatures.push(DATA_CHART_NUMERIC_FEATURE);
   if (requiredFeatures.length === manifest.requiredFeatures.length)
     return project;
   return {

@@ -76,4 +76,6 @@ The remaining editor project/element navigation from Issue #24 was accepted and 
 
 [Local XLSX worksheet import](docs/development/xlsx-import.md) lets you choose a sheet, review its column types and save its values as a project dataset.
 
-[ODS import and dataset refresh](docs/development/ods-and-dataset-refresh.md) add LibreOffice worksheets and let you replace rows in a saved dataset from a compatible local file while keeping its chart bindings.
+[PR #72](https://github.com/Koxora-Development/koxora/pull/72) merged on 2026-11-30 (`1e41d5d`). [ODS import and dataset refresh](docs/development/ods-and-dataset-refresh.md) add LibreOffice worksheets and let you replace rows in a saved dataset from a compatible local file while keeping its chart bindings.
+
+[Scatter plots and histograms](docs/development/data-charts.md#scatter-plots-and-histograms) compare two numeric columns or count values from one. Both update from their saved dataset.

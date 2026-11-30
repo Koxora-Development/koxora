@@ -1,4 +1,8 @@
-import { CHART_PALETTES, FONT_FAMILIES } from '@koxora/editor-core';
+import {
+  CHART_PALETTES,
+  FONT_FAMILIES,
+  MAX_CHART_ROWS,
+} from '@koxora/editor-core';
 import type { Appearance, Bounds, DataChart } from '@koxora/editor-core';
 import { translate } from '@koxora/i18n';
 
@@ -27,11 +31,7 @@ function chartScale(points: DataChart['points']) {
     : 1;
   const min = minimum / unit;
   const max = maximum / unit;
-  const rough = (max - min) / 4;
-  const decimal = 10 ** Math.floor(Math.log10(rough));
-  const step =
-    ([1, 2, 2.5, 5].find((factor) => factor * decimal >= rough) ?? 10) *
-    decimal;
+  const step = niceStep((max - min) / 4);
   const first = Math.floor(min / step);
   const last = Math.ceil(max / step);
   const limit = Number.MAX_VALUE / unit;
@@ -53,6 +53,8 @@ const formatters = new Map<
   {
     axis: Intl.NumberFormat;
     scientific: Intl.NumberFormat;
+    exactAxis: Intl.NumberFormat;
+    exactScientific: Intl.NumberFormat;
     count: Intl.NumberFormat;
     percent: Intl.NumberFormat;
   }
@@ -65,6 +67,11 @@ function numberFormatters(locale: string) {
     scientific: new Intl.NumberFormat(locale, {
       notation: 'scientific',
       maximumSignificantDigits: 4,
+    }),
+    exactAxis: new Intl.NumberFormat(locale, { maximumSignificantDigits: 17 }),
+    exactScientific: new Intl.NumberFormat(locale, {
+      notation: 'scientific',
+      maximumSignificantDigits: 17,
     }),
     count: new Intl.NumberFormat(locale),
     percent: new Intl.NumberFormat(locale, {
@@ -85,6 +92,283 @@ function fittedLabel(label: string, width: number, size: number) {
         .slice(0, limit - 1)
         .join('')
         .trimEnd()}…`;
+}
+
+function axisNumber(
+  format: ReturnType<typeof numberFormatters>,
+  value: number,
+  exact = false,
+) {
+  const magnitude = Math.abs(value);
+  const scientific = magnitude >= 1e7 || (magnitude > 0 && magnitude < 1e-4);
+  if (exact)
+    return (scientific ? format.exactScientific : format.exactAxis).format(
+      value,
+    );
+  return (scientific ? format.scientific : format.axis).format(value);
+}
+
+function niceStep(rough: number) {
+  const unit = 10 ** Math.floor(Math.log10(rough));
+  return ([1, 2, 2.5, 5].find((factor) => factor * unit >= rough) ?? 10) * unit;
+}
+
+function numericScale(minimum: number, maximum: number, inset = 0) {
+  if (minimum === maximum) return { ticks: [minimum], ratio: () => 0.5 };
+  // Subtract directly to retain small differences between large same-sign values.
+  // Halve both ends only if the full span overflows.
+  const normalizer = Number.isFinite(maximum - minimum) ? 1 : 2;
+  const low = minimum / normalizer;
+  const span = maximum / normalizer - low;
+  const step = niceStep((span / 4) * normalizer);
+  const first = Math.ceil(minimum / step);
+  const last = Math.floor(maximum / step);
+  const ticks =
+    Number.isSafeInteger(first) &&
+    Number.isSafeInteger(last) &&
+    last > first &&
+    last - first <= 5
+      ? Array.from({ length: last - first + 1 }, (_, index) =>
+          Math.max(minimum, Math.min(maximum, (first + index) * step)),
+        )
+      : [minimum, minimum / 2 + maximum / 2, maximum];
+  return {
+    ticks: [...new Set(ticks)],
+    ratio: (value: number) =>
+      inset + ((value / normalizer - low) / span) * (1 - 2 * inset),
+  };
+}
+
+function frequencyScale(maximum: number) {
+  const step = Math.max(1, Math.ceil(niceStep(maximum / 4)));
+  const high = Math.ceil(maximum / step) * step;
+  return {
+    ticks: Array.from({ length: high / step + 1 }, (_, index) => index * step),
+    ratio: (value: number) => value / high,
+  };
+}
+
+function numericTickLabels(
+  ticks: number[],
+  format: ReturnType<typeof numberFormatters>,
+) {
+  const labels = ticks.map((value) => axisNumber(format, value));
+  return new Set(labels).size === ticks.length
+    ? labels
+    : ticks.map((value) => axisNumber(format, value, true));
+}
+
+function appendNumericChart(
+  content: SVGElement,
+  chart: DataChart,
+  box: Bounds,
+  labelSize: number,
+  valueLabel: string,
+  noValues: string,
+  appearance: Appearance,
+  locale: string,
+  text: ChartText,
+  svg: SvgFactory,
+) {
+  const scatter = chart.type === 'scatter' ? (chart.scatter ?? []) : [];
+  const histogram = chart.type === 'histogram' ? (chart.histogram ?? []) : [];
+  const xValues = [
+    ...scatter.map(({ x }) => x),
+    ...histogram.flatMap(({ lower, upper }) => [lower, upper]),
+  ];
+  const xScale = numericScale(
+    xValues.length ? Math.min(...xValues) : 0,
+    xValues.length ? Math.max(...xValues) : 1,
+    chart.type === 'scatter' ? 0.06 : 0,
+  );
+  const yValues = scatter.map(({ y }) => y);
+  const yScale =
+    chart.type === 'histogram'
+      ? frequencyScale(Math.max(1, ...histogram.map(({ count }) => count)))
+      : numericScale(
+          yValues.length ? Math.min(...yValues) : 0,
+          yValues.length ? Math.max(...yValues) : 1,
+          0.06,
+        );
+  const number = numberFormatters(locale);
+  const yLabels =
+    chart.type === 'histogram'
+      ? yScale.ticks.map((value) => number.count.format(value))
+      : numericTickLabels(yScale.ticks, number);
+  const tickWidth = Math.min(
+    box.width * 0.37,
+    Math.max(...yLabels.map((label) => label.length)) * labelSize * 0.65,
+  );
+  const left = box.x + labelSize * 1.8 + tickWidth;
+  const right = box.x + box.width;
+  const top = box.y;
+  const bottom = box.y + box.height;
+  const plotWidth = right - left;
+  const plotHeight = bottom - top;
+  if (plotWidth < 12 || plotHeight < 12) return;
+
+  const x = (value: number) => left + xScale.ratio(value) * plotWidth;
+  const y = (value: number) => bottom - yScale.ratio(value) * plotHeight;
+  const axisLine = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    opacity: number,
+  ) =>
+    content.append(
+      svg('line', {
+        x1,
+        y1,
+        x2,
+        y2,
+        stroke: appearance.textColor,
+        'stroke-opacity': opacity,
+      }),
+    );
+  let previousY = Infinity;
+  for (const [index, value] of yScale.ticks.entries()) {
+    const position = y(value);
+    axisLine(left, position, right, position, value === 0 ? 0.5 : 0.17);
+    if (previousY - position < labelSize * 1.3) continue;
+    const label = yLabels[index];
+    text(
+      label.length * labelSize * 0.65 <= tickWidth
+        ? label
+        : fittedLabel(label, tickWidth, labelSize),
+      {
+        x: left - labelSize * 0.5,
+        y: position,
+        'text-anchor': 'end',
+        'font-size': labelSize,
+        'data-chart-tick': '',
+      },
+    );
+    previousY = position;
+  }
+  const xLabels = numericTickLabels(xScale.ticks, number);
+  let previousRight = -Infinity;
+  for (const [index, value] of xScale.ticks.entries()) {
+    const position = x(value);
+    if (chart.type === 'scatter')
+      axisLine(position, top, position, bottom, value === 0 ? 0.5 : 0.17);
+    axisLine(position, bottom, position, bottom + labelSize * 0.28, 0.5);
+    const label = fittedLabel(xLabels[index], plotWidth, labelSize);
+    const labelWidth = Math.min(plotWidth, label.length * labelSize * 0.65);
+    const start = Math.min(
+      right - labelWidth,
+      Math.max(left, position - labelWidth / 2),
+    );
+    if (start < previousRight + labelSize * 0.5) continue;
+    text(label, {
+      x: start,
+      y: bottom + labelSize * 0.9,
+      'text-anchor': 'start',
+      'font-size': labelSize,
+      'data-chart-x-tick': '',
+    });
+    previousRight = start + labelWidth;
+  }
+  axisLine(left, top, left, bottom, 0.5);
+  axisLine(left, bottom, right, bottom, 0.5);
+  const middleY = (top + bottom) / 2;
+  const axisX = box.x + labelSize / 2;
+  text(fittedLabel(valueLabel, plotHeight, labelSize), {
+    x: axisX,
+    y: middleY,
+    transform: `rotate(-90 ${axisX} ${middleY})`,
+    'font-size': labelSize,
+    'font-weight': 600,
+    'data-chart-axis': 'value',
+  });
+  text(fittedLabel(chart.categoryLabel, plotWidth, labelSize), {
+    x: (left + right) / 2,
+    y: bottom + labelSize * 2.5,
+    'font-size': labelSize,
+    'font-weight': 600,
+    'data-chart-axis': 'category',
+  });
+  if (noValues) {
+    text(fittedLabel(noValues, plotWidth, labelSize), {
+      x: (left + right) / 2,
+      y: middleY,
+      'font-size': labelSize,
+      'data-chart-no-values': '',
+    });
+    return;
+  }
+  const color = CHART_PALETTES[chart.palette][0];
+  const markTitle = (mark: SVGElement, label: string) => {
+    mark.setAttribute('pointer-events', 'visiblePainted');
+    const title = svg('title');
+    title.textContent = label;
+    mark.append(title);
+    content.append(mark);
+  };
+  const xLabel = fittedLabel(chart.categoryLabel, 640, 12);
+  const yLabel = fittedLabel(valueLabel, 640, 12);
+  for (const point of scatter)
+    markTitle(
+      svg('circle', {
+        cx: x(point.x),
+        cy: y(point.y),
+        r: Math.max(
+          1.6,
+          Math.min(labelSize * 0.32, plotWidth * 0.025, plotHeight * 0.035),
+        ),
+        fill: color,
+        'fill-opacity': 0.85,
+        'data-chart-scatter-point': point.rowIndex,
+      }),
+      translate(locale, 'data.chartScatterPoint', {
+        xLabel,
+        x: axisNumber(number, point.x, true),
+        yLabel,
+        y: axisNumber(number, point.y, true),
+      }),
+    );
+  for (const [index, { lower, upper, count }] of histogram.entries()) {
+    const single = lower === upper;
+    const start = single ? left + plotWidth * 0.2 : x(lower);
+    const end = single ? right - plotWidth * 0.2 : x(upper);
+    const peak = y(count);
+    const lowerLabel = axisNumber(number, lower, true);
+    const upperLabel = axisNumber(number, upper, true);
+    const range = single
+      ? lowerLabel
+      : `[${lowerLabel}; ${upperLabel}${index === histogram.length - 1 ? ']' : ')'}`;
+    markTitle(
+      svg('rect', {
+        x: start,
+        y: peak,
+        width: Math.max(0, end - start),
+        height: Math.max(0, bottom - peak),
+        fill: color,
+        'fill-opacity': 0.82,
+        stroke: appearance.textColor,
+        'stroke-opacity': 0.5,
+        'stroke-width': 0.75,
+        'data-chart-histogram-bin': index,
+        'data-chart-count': count,
+      }),
+      translate(locale, 'data.chartHistogramBin', {
+        range,
+        count: number.count.format(count),
+      }),
+    );
+    const label = number.count.format(count);
+    if (
+      count > 0 &&
+      peak - top > labelSize &&
+      end - start > label.length * labelSize * 0.85
+    )
+      text(label, {
+        x: (start + end) / 2,
+        y: peak - labelSize * 0.65,
+        'font-size': labelSize,
+        'data-chart-bin-count': index,
+      });
+  }
 }
 
 function appendPieChart(
@@ -225,24 +509,54 @@ export function appendDataChart(
   const { type, palette, title, categoryLabel, valueLabel, points, rowCount } =
     chart;
   const number = numberFormatters(locale);
+  const numeric = type === 'scatter' || type === 'histogram';
+  const axisValueLabel =
+    type === 'histogram' ? translate(locale, 'chart.frequency') : valueLabel;
+  const pairs = chart.scatter?.length ?? 0;
+  const counted =
+    chart.histogram?.reduce((total, bin) => total + bin.count, 0) ?? 0;
   const pieStatus = type === 'pie' ? (chart.pie?.status ?? 'empty') : null;
-  const noValues =
-    pieStatus === 'negative'
-      ? translate(locale, 'data.chartPieNegative')
-      : pieStatus === 'empty'
-        ? translate(locale, 'data.chartPieEmpty')
-        : pieStatus === 'ready' || points.some(({ value }) => value !== null)
-          ? ''
-          : translate(locale, 'data.chartNoValues');
+  let noValues = '';
+  if (type === 'scatter') {
+    if (!pairs) noValues = translate(locale, 'data.chartScatterEmpty');
+  } else if (pieStatus === 'negative') {
+    noValues = translate(locale, 'data.chartPieNegative');
+  } else if (pieStatus === 'empty') {
+    noValues = translate(locale, 'data.chartPieEmpty');
+  } else if (
+    !pieStatus &&
+    (type === 'histogram'
+      ? !counted
+      : !points.some(({ value }) => value !== null))
+  ) {
+    noValues = translate(locale, 'data.chartNoValues');
+  }
+  const shown = numeric ? Math.min(rowCount, MAX_CHART_ROWS) : points.length;
   const preview =
-    rowCount > points.length
+    rowCount > shown
       ? translate(locale, 'data.chartPreviewRows', {
-          shown: number.count.format(points.length),
+          shown: number.count.format(shown),
           total: number.count.format(rowCount),
         })
       : '';
+  const summary =
+    type === 'scatter' && pairs
+      ? translate(locale, 'data.chartScatterSummary', {
+          count: number.count.format(pairs),
+        })
+      : type === 'histogram' && counted
+        ? translate(locale, 'data.chartHistogramSummary', {
+            count: number.count.format(counted),
+          })
+        : '';
   const description = svg('desc');
-  description.textContent = [categoryLabel, valueLabel, noValues, preview]
+  description.textContent = [
+    categoryLabel,
+    axisValueLabel,
+    summary,
+    noValues,
+    preview,
+  ]
     .filter(Boolean)
     .join('. ');
   const content = svg('svg', {
@@ -254,6 +568,9 @@ export function appendDataChart(
     'data-chart-palette': palette,
     'pointer-events': 'none',
     'font-family': FONT_FAMILIES[appearance.fontFamily],
+    ...(numeric
+      ? { role: 'img', 'aria-label': `${title}. ${description.textContent}` }
+      : {}),
   });
   group.append(description, content);
   if (width <= 0 || height <= 0) return;
@@ -342,17 +659,30 @@ export function appendDataChart(
     return;
   }
 
+  const bottom = height - padding - labelSize * (preview ? 4.8 : 3.4);
+  if (numeric) {
+    if (labelSize < 5 || bottom - top < 12) return;
+    appendNumericChart(
+      content,
+      chart,
+      { x: padding, y: top, width: right - padding, height: bottom - top },
+      labelSize,
+      axisValueLabel,
+      noValues,
+      appearance,
+      locale,
+      text,
+      svg,
+    );
+    previewText(padding);
+    return;
+  }
+
   const scale = chartScale(points);
-  const tickLabels = scale.ticks.map((value) => {
-    const abs = Math.abs(value);
-    return (
-      abs >= 1e7 || (abs !== 0 && abs < 1e-4) ? number.scientific : number.axis
-    ).format(value);
-  });
+  const tickLabels = scale.ticks.map((value) => axisNumber(number, value));
   const tickWidth =
     Math.max(...tickLabels.map((label) => label.length)) * labelSize * 0.64;
   const left = padding + labelSize * 1.8 + tickWidth;
-  const bottom = height - padding - labelSize * (preview ? 4.8 : 3.4);
   if (labelSize < 5 || right - left < 12 || bottom - top < 12) return;
 
   const y = (value: number) => bottom - scale.ratio(value) * (bottom - top);
