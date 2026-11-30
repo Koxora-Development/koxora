@@ -4,6 +4,7 @@ import {
   type Dataset,
   type Field,
 } from '@koxora/project';
+import type { OdsSheet } from './ods-data';
 import type { XlsxSheet } from './xlsx-data';
 
 export const MAX_DELIMITED_BYTES = 2 * 1024 * 1024;
@@ -23,7 +24,8 @@ export interface DelimitedSheet {
   encoding: DelimitedEncoding;
   rows: string[][];
 }
-type TabularSheet = DelimitedSheet | XlsxSheet;
+type SpreadsheetSheet = XlsxSheet | OdsSheet;
+export type TabularSheet = DelimitedSheet | SpreadsheetSheet;
 
 export class DelimitedDataError extends Error {
   constructor(
@@ -280,8 +282,8 @@ function inferType(
   return inferred ?? 'string';
 }
 
-function inferXlsxType(
-  sheet: XlsxSheet,
+function inferSpreadsheetType(
+  sheet: SpreadsheetSheet,
   firstRow: number,
   column: number,
 ): EditableType {
@@ -307,7 +309,7 @@ export function describeTabular(
       throw new DelimitedDataError('limit', header ? 1 : undefined, column + 1);
     const type =
       'worksheet' in sheet
-        ? inferXlsxType(sheet, header ? 1 : 0, column)
+        ? inferSpreadsheetType(sheet, header ? 1 : 0, column)
         : inferType(rows, column, sheet.delimiter);
     return { name, type };
   });
@@ -344,21 +346,21 @@ export function createTabularDataset(
     throw new DelimitedDataError('value');
   const delimiter = 'worksheet' in sheet ? ',' : sheet.delimiter;
   const firstRow = options.header ? 1 : 0;
-  const xlsxTypes = 'worksheet' in sheet ? sheet.types.slice(firstRow) : null;
+  const sheetTypes = 'worksheet' in sheet ? sheet.types.slice(firstRow) : null;
   const id = options.makeId();
   const fields = description.fields.map(({ name, type }, column) => ({
     id: options.makeId(),
     name,
     type: options.types?.[column] ?? type,
     nullable: sourceRows.some((row, index) =>
-      xlsxTypes ? xlsxTypes[index][column] === null : row[column] === '',
+      sheetTypes ? sheetTypes[index][column] === null : row[column] === '',
     ),
     extensions: {},
   }));
   const rows = sourceRows.map((row, index) =>
     Object.fromEntries(
       fields.map((field, column) => {
-        const sourceType = xlsxTypes?.[index][column];
+        const sourceType = sheetTypes?.[index][column];
         const raw = row[column];
         let value: string | number | boolean | null | undefined;
         if (sourceType && field.type === 'string') value = raw;
@@ -383,7 +385,11 @@ export function createTabularDataset(
     rows,
     source:
       'worksheet' in sheet
-        ? { format: 'xlsx', worksheet: sheet.worksheet, header: options.header }
+        ? {
+            format: sheet.format,
+            worksheet: sheet.worksheet,
+            header: options.header,
+          }
         : {
             format: delimiter === '\t' ? 'tsv' : 'csv',
             encoding: sheet.encoding,

@@ -79,7 +79,7 @@ test('imports typed XLSX values from a selected worksheet and retains chart bind
   ).toBeVisible();
   await worksheet.selectOption({ label: 'Sales East' });
   await expect(
-    dialog.getByText(messages['data.xlsxValues'], { exact: true }),
+    dialog.getByText(messages['data.spreadsheetValues'], { exact: true }),
   ).toBeVisible();
   for (const [name, type] of [
     ['Region', 'string'],

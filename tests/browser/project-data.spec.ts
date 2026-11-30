@@ -235,3 +235,209 @@ test('German TSV import rejects malformed data and closing a corrected preview l
   await expect(dialog).toHaveCount(0);
   expect((await exportArchive(page, messages)).project.datasets).toEqual([]);
 });
+
+test('imports a LibreOffice worksheet and refreshes its bound chart from CSV in one history step', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto('/');
+  await page
+    .locator('.start-actions')
+    .getByRole('button', { name: messages['start.blank'], exact: true })
+    .click();
+  await saved(page, messages);
+
+  const dialog = await openData(page, messages);
+  const file = dialog.getByLabel(messages['data.file'], { exact: true });
+  const worksheet = dialog.getByRole('combobox', {
+    name: messages['data.worksheet'],
+    exact: true,
+  });
+  const close = dialog.getByRole('button', {
+    name: messages['office.close'],
+    exact: true,
+  });
+  await file.setInputFiles('tests/assets/sales-worksheets.ods');
+  await expect(worksheet.locator('option:checked')).toHaveText('Cover');
+  await worksheet.selectOption({ label: 'Sales East' });
+  await expect(
+    dialog.getByRole('cell', { name: '0012', exact: true }),
+  ).toBeVisible();
+  await dialog
+    .getByRole('button', { name: messages['data.import'], exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('combobox', {
+      name: messages['data.selected'],
+      exact: true,
+    }),
+  ).toBeVisible();
+  await close.click();
+
+  const menu = messages['office.menu.insert'];
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: menu, exact: true })
+    .press('Enter');
+  await page
+    .getByRole('menu', { name: menu, exact: true })
+    .getByRole('menuitem', { name: messages['chart.insert'], exact: true })
+    .press('Enter');
+  await page
+    .getByRole('dialog', { name: messages['chart.insertTitle'], exact: true })
+    .getByRole('button', { name: messages['chart.insertConfirm'], exact: true })
+    .press('Enter');
+  const chart = page.locator('svg[data-chart]');
+  await expect(chart).toBeVisible();
+  const categories = chart.locator('[data-chart-category]');
+  await expect(categories).toHaveText([
+    '2026-11-24',
+    '2026-11-25',
+    '2026-11-26',
+  ]);
+  const { project: before } = await exportArchive(page, messages);
+  const [original] = before.datasets;
+  expect(original.source).toMatchObject({
+    format: 'ods',
+    worksheet: 'Sales East',
+  });
+  expect(original.fields.map(({ type }) => type)).toEqual([
+    'string',
+    'number',
+    'boolean',
+    'date',
+    'string',
+  ]);
+  expect(
+    original.rows.map((row) => original.fields.map(({ id }) => row[id])),
+  ).toEqual([
+    ['München', 12.5, true, '2026-11-24', '0012'],
+    ['Berlin', 9, false, '2026-11-25', '0023'],
+    ['Bremen', -3, true, '2026-11-26', '0034'],
+  ]);
+
+  await openData(page, messages);
+  const refresh = dialog.getByRole('button', {
+    name: messages['data.refresh'],
+    exact: true,
+  });
+  const apply = dialog.getByRole('button', {
+    name: messages['data.refreshApply'],
+    exact: true,
+  });
+  await refresh.click();
+  await file.setInputFiles({
+    name: 'new-sales.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'Region,Amount,Active,Day,Code\nDresden,21,false,2026-11-27,0045\nKiel,17,true,2026-11-28,0056',
+    ),
+  });
+  await expect(
+    dialog.getByRole('cell', { name: 'Dresden', exact: true }),
+  ).toBeVisible();
+  await apply.click();
+  await close.click();
+  await expect(categories).toHaveText(['2026-11-27', '2026-11-28']);
+
+  const { project: after } = await exportArchive(page, messages);
+  const [updated] = after.datasets;
+  expect(after.datasets).toHaveLength(1);
+  expect(updated.id).toBe(original.id);
+  expect(updated.title).toBe(original.title);
+  expect(updated.fields).toEqual(original.fields);
+  expect(updated.source).toMatchObject({ format: 'csv', header: true });
+  expect(
+    updated.rows.map((row) => updated.fields.map(({ id }) => row[id])),
+  ).toEqual([
+    ['Dresden', 21, false, '2026-11-27', '0045'],
+    ['Kiel', 17, true, '2026-11-28', '0056'],
+  ]);
+  expect(after.documents[0].pages[0].nodes[0].dataBindings).toEqual(
+    before.documents[0].pages[0].nodes[0].dataBindings,
+  );
+  await page
+    .getByRole('button', { name: messages['editing.undo'], exact: true })
+    .press('Enter');
+  await expect(categories).toHaveText([
+    '2026-11-24',
+    '2026-11-25',
+    '2026-11-26',
+  ]);
+  expect((await exportArchive(page, messages)).project.datasets).toEqual([
+    original,
+  ]);
+  await page
+    .getByRole('button', { name: messages['editing.redo'], exact: true })
+    .press('Enter');
+  await expect(categories).toHaveText(['2026-11-27', '2026-11-28']);
+  expect((await exportArchive(page, messages)).project.datasets).toEqual([
+    updated,
+  ]);
+});
+
+test('German refresh rejects an incompatible header and preserves the saved rows after cancellation', async ({
+  page,
+}) => {
+  const messages = messagesFor('de');
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'de', guiScale: 200 }),
+    ),
+  );
+  await page.setViewportSize({ width: 390, height: 650 });
+  await page.goto('/');
+  await page
+    .locator('.start-actions')
+    .getByRole('button', { name: messages['start.blank'], exact: true })
+    .click();
+  await saved(page, messages);
+  const dialog = await openData(page, messages);
+  const file = dialog.getByLabel(messages['data.file'], { exact: true });
+  await file.setInputFiles({
+    name: 'bestellungen.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Region,Menge\nNord,1'),
+  });
+  await dialog
+    .getByRole('button', { name: messages['data.import'], exact: true })
+    .click();
+  await dialog
+    .getByRole('button', { name: messages['data.refresh'], exact: true })
+    .click();
+  const apply = dialog.getByRole('button', {
+    name: messages['data.refreshApply'],
+    exact: true,
+  });
+  await file.setInputFiles({
+    name: 'neue-bestellungen.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Menge,Region\n2,Süd'),
+  });
+  await expect(dialog.getByRole('alert')).toHaveText(
+    messages['data.error.refreshSchema'],
+  );
+  await expect(apply).toBeDisabled();
+  await file.setInputFiles({
+    name: 'neue-bestellungen.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Region,Menge\nSüd,2'),
+  });
+  await expect(apply).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(
+    dialog.getByRole('cell', { name: 'Nord', exact: true }),
+  ).toBeVisible();
+  await dialog
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const { project } = await exportArchive(page, messages);
+  expect(
+    project.datasets.map(({ fields, rows }) =>
+      rows.map((row) => fields.map(({ id }) => row[id])),
+    ),
+  ).toEqual([[['Nord', 1]]]);
+});

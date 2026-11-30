@@ -9,6 +9,7 @@ import {
   type Dataset,
 } from '@koxora/project';
 import { buildDataChart } from './data-charts';
+import { canRefreshDataset, DatasetRefreshError } from './dataset-refresh';
 import { applyEdit } from './editing';
 import { activePageId, selectPage, writeCanvas } from './project-view';
 import { StudioHistory } from './studio-history';
@@ -37,6 +38,18 @@ function dataset(title: string): Dataset {
     source: { type: 'csv' },
     extensions: {},
   };
+}
+
+function localDataset(title: string, value = 12): Dataset {
+  const input = dataset(title);
+  input.rows[0][input.fields[0].id] = value;
+  input.source = {
+    format: 'csv',
+    encoding: 'utf-8',
+    delimiter: ',',
+    header: true,
+  };
+  return input;
 }
 
 describe('studio dataset history', () => {
@@ -388,5 +401,279 @@ describe('studio dataset history', () => {
     await expect(pending).rejects.toMatchObject({ code: 'conflict' });
     expect(history.status()).toEqual({ undo: 0, redo: 0 });
     expect(imported.datasets[0].rows[0][edit.fieldId]).toBe(12);
+  });
+
+  it('refreshes bound rows in place and restores provenance and values through history and export', async () => {
+    const data = localDataset('Orders');
+    const count = data.fields[0].id;
+    const label = makeId();
+    data.fields.push({
+      id: label,
+      name: 'Month',
+      type: 'string',
+      nullable: true,
+      extensions: { 'org.example.field': { preserved: true } },
+    });
+    data.rows[0][label] = 'January';
+    data.extensions = { 'org.example.dataset': { preserved: true } };
+    data.source.description = 'Existing snapshot metadata';
+    const history = new StudioHistory();
+    const imported = await history.addDataset(
+      createProject('Workbook', makeId, now),
+      data,
+      now,
+    );
+    const doc = imported.documents[0];
+    const page = doc.pages[0];
+    const charted = applyEdit(
+      imported,
+      doc.id,
+      page.id,
+      {
+        type: 'insertChart',
+        id: makeId(),
+        layerId: page.layers[0].id,
+        position: { x: 0, y: 0 },
+        settings: {
+          type: 'line',
+          palette: 'ocean',
+          title: 'Orders',
+          datasetId: data.id,
+          categoryFieldId: label,
+          valueFieldId: count,
+        },
+      },
+      now,
+    );
+    const reopened = await importProject(await exportProject(charted));
+    const path = `datasets/${data.id}.json`;
+    reopened.indexes.datasets.items[0].extensions['org.example.index'] = {
+      preserved: true,
+    };
+    reopened.manifest.resources[path].extensions['org.example.resource'] = {
+      preserved: true,
+    };
+    const expected = reopened.datasets[0];
+    const incoming = localDataset('Workbook upload', 24);
+    const newLabel = makeId();
+    incoming.fields.push({
+      ...expected.fields[1],
+      id: newLabel,
+      extensions: {},
+    });
+    incoming.rows[0][newLabel] = 'February';
+    incoming.rows.push({ [incoming.fields[0].id]: 31, [newLabel]: null });
+    incoming.source = {
+      format: 'ods',
+      worksheet: 'New counts',
+      header: true,
+      path: 'source-workbook.ods',
+    };
+
+    const refresh = new StudioHistory();
+    const next = await refresh.refreshDataset(
+      reopened,
+      expected,
+      incoming,
+      true,
+      now,
+    );
+    expect(next.datasets[0]).toEqual({
+      ...expected,
+      rows: [
+        { [count]: 24, [label]: 'February' },
+        { [count]: 31, [label]: null },
+      ],
+      source: {
+        format: 'ods',
+        header: true,
+        worksheet: 'New counts',
+        description: 'Existing snapshot metadata',
+      },
+    });
+    expect(next.datasets[0].fields).toBe(expected.fields);
+    expect(next.documents).toBe(reopened.documents);
+    expect(next.indexes).toBe(reopened.indexes);
+    expect(next.manifest.resources).toBe(reopened.manifest.resources);
+    expect(refresh.status()).toEqual({ undo: 1, redo: 0 });
+
+    const chart = reopened.documents[0].pages[0].nodes[0];
+    expect(buildDataChart(chart, next.datasets)?.points[0]).toEqual({
+      label: 'February',
+      value: 24,
+    });
+    const edited = await refresh.editDatasetCell(
+      next,
+      { datasetId: data.id, rowIndex: 0, fieldId: count, value: 27 },
+      now,
+    );
+    const undoEdit = refresh.travel(edited, doc.id, page.id, 'undo', now);
+    const undone = refresh.travel(undoEdit, doc.id, page.id, 'undo', now);
+    expect(undone.datasets[0]).toEqual(expected);
+    expect(buildDataChart(chart, undone.datasets)?.points[0].value).toBe(12);
+    const redone = refresh.travel(undone, doc.id, page.id, 'redo', now);
+    const archived = await importProject(await exportProject(redone));
+    expect(archived.datasets).toEqual(next.datasets);
+    expect(archived.indexes.datasets).toEqual(reopened.indexes.datasets);
+    expect(archived.manifest.resources[path].extensions).toEqual(
+      reopened.manifest.resources[path].extensions,
+    );
+    expect(buildDataChart(chart, archived.datasets)?.points[0].value).toBe(24);
+  });
+
+  it('requires a matching set of unique ordered headers or an explicit positional mapping', async () => {
+    const history = new StudioHistory();
+    const original = localDataset('Current');
+    const amount = original.fields[0].id;
+    const total = makeId();
+    original.fields.push({ ...original.fields[0], id: total, name: 'Total' });
+    original.rows[0][total] = 42;
+    const base = await history.addDataset(
+      createProject('Workbook', makeId, now),
+      original,
+      now,
+    );
+    const expected = base.datasets[0];
+    const incoming = localDataset('Replacement', 55);
+    const second = makeId();
+    incoming.fields[0].name = 'Total';
+    incoming.fields.push({ ...incoming.fields[0], id: second, name: 'Count' });
+    incoming.rows[0][second] = 9;
+
+    await expect(
+      history.refreshDataset(base, expected, incoming, true, now),
+    ).rejects.toBeInstanceOf(DatasetRefreshError);
+    const position = await history.refreshDataset(
+      base,
+      expected,
+      incoming,
+      false,
+      now,
+    );
+    expect(position.datasets[0].fields.map(({ name }) => name)).toEqual([
+      'Count',
+      'Total',
+    ]);
+    expect(position.datasets[0].rows).toEqual([{ [amount]: 55, [total]: 9 }]);
+    expect(position.datasets[0].source.header).toBe(false);
+
+    const duplicate = localDataset('Duplicate');
+    const duplicateId = makeId();
+    duplicate.fields.push({ ...duplicate.fields[0], id: duplicateId });
+    duplicate.rows[0][duplicateId] = 7;
+    const repeated = await history.addDataset(base, duplicate, now);
+    await expect(
+      history.refreshDataset(
+        repeated,
+        repeated.datasets[1],
+        duplicate,
+        true,
+        now,
+      ),
+    ).rejects.toMatchObject({ code: 'schema' });
+  });
+
+  it('can undo and redo an import followed by a refresh from another format', async () => {
+    const history = new StudioHistory();
+    const base = createProject('Workbook', makeId, now);
+    const [document] = base.documents;
+    const [page] = document.pages;
+    const added = await history.addDataset(base, localDataset('Orders'), now);
+    const incoming = localDataset('Replacement', 24);
+    incoming.source = { format: 'ods', worksheet: 'Orders', header: true };
+    const refreshed = await history.refreshDataset(
+      added,
+      added.datasets[0],
+      incoming,
+      true,
+      now,
+    );
+    const original = history.travel(
+      refreshed,
+      document.id,
+      page.id,
+      'undo',
+      now,
+    );
+    expect(original.datasets).toEqual(added.datasets);
+    const removed = history.travel(original, document.id, page.id, 'undo', now);
+    expect(removed.datasets).toEqual(base.datasets);
+    const restored = history.travel(removed, document.id, page.id, 'redo', now);
+    expect(restored.datasets).toEqual(added.datasets);
+    expect(
+      history.travel(restored, document.id, page.id, 'redo', now).datasets,
+    ).toEqual(refreshed.datasets);
+  });
+
+  it('rejects incompatible source formats, field types, nulls, and stale refresh requests without history changes', async () => {
+    const original = localDataset('Current');
+    const base = await new StudioHistory().addDataset(
+      createProject('Workbook', makeId, now),
+      original,
+      now,
+    );
+    const expected = base.datasets[0];
+    const history = new StudioHistory();
+    const incoming = localDataset('Replacement', 33);
+    const inputField = incoming.fields[0].id;
+    expect(canRefreshDataset(expected)).toBe(true);
+    expect(canRefreshDataset(dataset('Unknown source'))).toBe(false);
+    const unsupported = { ...incoming, source: { format: 'rest' } };
+    const wrongType: Dataset = {
+      ...incoming,
+      fields: [{ ...incoming.fields[0], type: 'string' }],
+      rows: [{ [inputField]: '33' }],
+    };
+    const missing = {
+      ...incoming,
+      fields: [{ ...incoming.fields[0], nullable: true }],
+      rows: [{ [inputField]: null }],
+    };
+    const noColumns = { ...incoming, fields: [] };
+    for (const incompatible of [unsupported, wrongType, missing, noColumns]) {
+      await expect(
+        history.refreshDataset(base, expected, incompatible, true, now),
+      ).rejects.toMatchObject({ code: 'schema' });
+    }
+    await expect(
+      history.refreshDataset(
+        base,
+        structuredClone(expected),
+        incoming,
+        true,
+        now,
+      ),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      history.refreshDataset(
+        base,
+        expected,
+        localDataset('Same values'),
+        true,
+        now,
+      ),
+    ).resolves.toBe(base);
+    let canCommit = true;
+    const pending = history.refreshDataset(
+      base,
+      expected,
+      incoming,
+      true,
+      now,
+      () => canCommit,
+    );
+    canCommit = false;
+    await expect(pending).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      new StudioHistory(100, 100).refreshDataset(
+        base,
+        expected,
+        incoming,
+        true,
+        now,
+      ),
+    ).rejects.toThrow('historyLimit');
+    expect(history.status()).toEqual({ undo: 0, redo: 0 });
+    expect(expected.rows[0][expected.fields[0].id]).toBe(12);
   });
 });

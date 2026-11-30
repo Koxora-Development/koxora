@@ -27,4 +27,6 @@ export * from './table-operations';
 export * from './table-formulas';
 export * from './delimited-data';
 export * from './xlsx-data';
+export * from './ods-data';
+export * from './dataset-refresh';
 export * from './data-charts';

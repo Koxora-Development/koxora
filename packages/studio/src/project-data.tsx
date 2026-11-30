@@ -9,20 +9,22 @@ import {
   type RefObject,
 } from 'react';
 import {
+  canRefreshDataset,
   createTabularDataset,
   DelimitedDataError,
   describeTabular,
   MAX_DELIMITED_BYTES,
+  MAX_ODS_BYTES,
   MAX_XLSX_BYTES,
+  OdsDataError,
+  openOds,
   openXlsx,
   parseDelimited,
   XlsxDataError,
   type DatasetCellEdit,
-  type DelimitedSheet,
   type Delimiter,
   type EditableType,
-  type XlsxSheet,
-  type XlsxWorkbook,
+  type TabularSheet,
 } from '@koxora/editor-core';
 import { translate, type MessageKey } from '@koxora/i18n';
 import type { Dataset, Field, Json } from '@koxora/project';
@@ -47,18 +49,33 @@ type Issue = {
 };
 
 type CellPosition = { row: number; column: number };
+type Workbook = Awaited<
+  ReturnType<typeof openOds> | ReturnType<typeof openXlsx>
+>;
 type ImportSource = { generation: number; name: string } & (
   | { kind: 'delimited'; bytes: Uint8Array }
-  | { kind: 'xlsx'; workbook: XlsxWorkbook; worksheetId: string }
+  | { kind: 'spreadsheet'; workbook: Workbook; worksheetId: string }
 );
+type DataMode =
+  { kind: 'saved' | 'import' } | { kind: 'refresh'; target: Dataset };
 
-function importIssue(error: unknown, worksheet = false): Issue {
-  if (error instanceof DelimitedDataError || error instanceof XlsxDataError) {
+function importIssue(
+  error: unknown,
+  worksheet = false,
+  refreshing = false,
+): Issue {
+  if (
+    error instanceof DelimitedDataError ||
+    error instanceof XlsxDataError ||
+    error instanceof OdsDataError
+  ) {
     return {
       key:
         worksheet && error.code === 'empty'
           ? 'data.error.emptyWorksheet'
-          : `data.error.${error.code}`,
+          : refreshing && error.code === 'value'
+            ? 'data.error.refreshValue'
+            : `data.error.${error.code}`,
       row: error.row,
       column: error.column,
     };
@@ -90,6 +107,7 @@ function DatasetTable({
   editing?: {
     fields: readonly Field[];
     cancelButton: RefObject<HTMLButtonElement | null>;
+    onEditingChange: (editing: boolean) => void;
     onSave: (
       row: number,
       fieldId: string,
@@ -145,12 +163,14 @@ function DatasetTable({
   function finishEditing() {
     restoreFocus.current = editingCell;
     setEditingCell(null);
+    editing?.onEditingChange(false);
   }
 
   function startEditing(position: CellPosition) {
     if (navigationDisabled) return;
     setCursor(position);
     setEditingCell(position);
+    editing?.onEditingChange(true);
   }
 
   function onCellKeyDown(
@@ -372,6 +392,7 @@ export function ProjectData({
   locale,
   datasets,
   onAdd,
+  onRefresh,
   onRemove,
   onEditCell,
   onClose,
@@ -379,15 +400,22 @@ export function ProjectData({
   locale: string;
   datasets: readonly Dataset[];
   onAdd: (dataset: Dataset) => Promise<MessageKey | null>;
+  onRefresh: (
+    target: Dataset,
+    incoming: Dataset,
+    header: boolean,
+  ) => Promise<MessageKey | null>;
   onRemove: (id: string) => Promise<MessageKey | null>;
   onEditCell: (change: DatasetCellEdit) => Promise<MessageKey | null>;
   onClose: () => void;
 }) {
   const t = (key: MessageKey, values?: Record<string, string | number>) =>
     translate(locale, key, values);
-  const [mode, setMode] = useState<'saved' | 'import'>(
-    datasets.length ? 'saved' : 'import',
-  );
+  const [mode, setMode] = useState<DataMode>({
+    kind: datasets.length ? 'saved' : 'import',
+  });
+  const refreshTarget = mode.kind === 'refresh' ? mode.target : null;
+  const refreshing = refreshTarget !== null;
   const [selectedId, setSelectedId] = useState(datasets[0]?.id ?? '');
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [source, setSource] = useState<ImportSource | null>(null);
@@ -399,14 +427,19 @@ export function ProjectData({
   >({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [cellEditing, setCellEditing] = useState(false);
   const [issue, setIssue] = useState<Issue | null>(null);
   const request = useRef(0);
   const filePicker = useRef<HTMLInputElement>(null);
+  const chooseFileButton = useRef<HTMLButtonElement>(null);
   const transaction = useRef(false);
   const cancelCellEdit = useRef<HTMLButtonElement>(null);
-  const nextFocus = useRef<'saved' | 'remove' | null>(null);
+  const nextFocus = useRef<'saved' | 'remove' | 'refresh' | 'file' | null>(
+    null,
+  );
   const savedTab = useRef<HTMLButtonElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
   const cancelRemove = useRef<HTMLButtonElement>(null);
   useEffect(
     () => () => {
@@ -418,21 +451,24 @@ export function ProjectData({
     if (saving) return;
     if (nextFocus.current === 'saved') savedTab.current?.focus();
     else if (nextFocus.current === 'remove') removeButton.current?.focus();
+    else if (nextFocus.current === 'refresh') refreshButton.current?.focus();
+    else if (nextFocus.current === 'file') chooseFileButton.current?.focus();
     else if (removeId) cancelRemove.current?.focus();
     nextFocus.current = null;
-  }, [removeId, saving]);
+  }, [mode.kind, removeId, saving]);
 
   const selected =
     datasets.find((dataset) => dataset.id === selectedId) ?? datasets[0];
+  const savedActionsDisabled = saving || cellEditing;
   const parsed = useMemo<{
-    sheet: DelimitedSheet | XlsxSheet | null;
+    sheet: TabularSheet | null;
     issue: Issue | null;
   }>(() => {
     if (!source) return { sheet: null, issue: null };
     try {
       return {
         sheet:
-          source.kind === 'xlsx'
+          source.kind === 'spreadsheet'
             ? source.workbook.readWorksheet(source.worksheetId)
             : parseDelimited(
                 source.bytes,
@@ -441,29 +477,59 @@ export function ProjectData({
         issue: null,
       };
     } catch (error) {
-      return { sheet: null, issue: importIssue(error, source.kind === 'xlsx') };
+      return {
+        sheet: null,
+        issue: importIssue(error, source.kind === 'spreadsheet'),
+      };
     }
   }, [source, delimiter]);
   const parsedDelimited =
     parsed.sheet && 'delimiter' in parsed.sheet ? parsed.sheet : null;
-  const isWorksheet = source?.kind === 'xlsx';
+  const isWorksheet = source?.kind === 'spreadsheet';
   const { preview, previewIssue } = useMemo(() => {
     if (!parsed.sheet) return { preview: null, previewIssue: null };
     try {
       return {
-        preview: describeTabular(parsed.sheet, header, (index) =>
-          translate(locale, 'data.columnName', { index: index + 1 }),
+        preview: describeTabular(
+          parsed.sheet,
+          header,
+          (index) =>
+            (!header && refreshTarget?.fields[index]?.name) ||
+            translate(locale, 'data.columnName', { index: index + 1 }),
         ),
         previewIssue: null,
       };
     } catch (error) {
       return { preview: null, previewIssue: importIssue(error, isWorksheet) };
     }
-  }, [parsed.sheet, header, locale, isWorksheet]);
+  }, [parsed.sheet, header, locale, isWorksheet, refreshTarget]);
+  const refreshIssue: Issue | null = refreshTarget
+    ? !datasets.includes(refreshTarget)
+      ? { key: 'data.error.refreshStale' }
+      : preview &&
+          (preview.fields.length !== refreshTarget.fields.length ||
+            (header &&
+              preview.fields.some(
+                (field, index) =>
+                  field.name !== refreshTarget.fields[index]?.name,
+              )))
+        ? { key: 'data.error.refreshSchema' }
+        : null
+    : null;
   const displayedIssue =
-    mode === 'import' ? (issue ?? parsed.issue ?? previewIssue) : issue;
+    mode.kind !== 'saved'
+      ? (issue ?? parsed.issue ?? previewIssue ?? refreshIssue)
+      : issue;
 
   function switchMode(next: typeof mode) {
+    if (savedActionsDisabled) return;
+    if (mode.kind === 'refresh' || next.kind === 'refresh') {
+      request.current++;
+      setSource(null);
+      setLoading(false);
+      setDelimiter('auto');
+      resetMapping();
+    }
     setMode(next);
     setIssue(null);
     setRemoveId(null);
@@ -476,14 +542,21 @@ export function ProjectData({
 
   async function readFile(file: File) {
     const generation = ++request.current;
-    const isXlsx = /\.xlsx$/i.test(file.name);
+    const format = /\.(xlsx|ods)$/i.exec(file.name)?.[1].toLowerCase();
+    const spreadsheet =
+      format === 'xlsx'
+        ? { open: openXlsx, bytes: MAX_XLSX_BYTES }
+        : format === 'ods'
+          ? { open: openOds, bytes: MAX_ODS_BYTES }
+          : null;
     setSource(null);
     setLoading(false);
     setDelimiter('auto');
-    setHeader(true);
+    setHeader(refreshTarget?.source.header !== false);
     resetMapping();
-    setTitle(file.name.replace(/\.(csv|tsv|tab|xlsx)$/i, '').trim());
-    if (file.size > (isXlsx ? MAX_XLSX_BYTES : MAX_DELIMITED_BYTES)) {
+    if (!refreshing)
+      setTitle(file.name.replace(/\.(csv|tsv|tab|xlsx|ods)$/i, '').trim());
+    if (file.size > (spreadsheet?.bytes ?? MAX_DELIMITED_BYTES)) {
       setIssue({ key: 'data.error.limit' });
       return;
     }
@@ -492,14 +565,21 @@ export function ProjectData({
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (generation !== request.current) return;
       const details = { generation, name: file.name };
-      if (isXlsx) {
-        const workbook = await openXlsx(bytes);
+      if (spreadsheet) {
+        const workbook = await spreadsheet.open(bytes);
+        const priorWorksheet =
+          format === refreshTarget?.source.format
+            ? workbook.worksheets.find(
+                (worksheet) =>
+                  worksheet.name === refreshTarget?.source.worksheet,
+              )
+            : undefined;
         if (generation === request.current)
           setSource({
             ...details,
-            kind: 'xlsx',
+            kind: 'spreadsheet',
             workbook,
-            worksheetId: workbook.worksheets[0].id,
+            worksheetId: (priorWorksheet ?? workbook.worksheets[0]).id,
           });
       } else {
         setSource({ ...details, kind: 'delimited', bytes });
@@ -507,7 +587,7 @@ export function ProjectData({
     } catch (error) {
       if (generation === request.current) {
         setIssue(
-          error instanceof XlsxDataError
+          error instanceof XlsxDataError || error instanceof OdsDataError
             ? error.code === 'empty'
               ? { key: 'data.error.noWorksheets' }
               : importIssue(error)
@@ -532,7 +612,7 @@ export function ProjectData({
       if (failure && showIssue) setIssue({ key: failure });
       return failure;
     } catch (error) {
-      const failure = importIssue(error, isWorksheet);
+      const failure = importIssue(error, isWorksheet, refreshing);
       if (showIssue) setIssue(failure);
       return failure.key;
     } finally {
@@ -541,31 +621,41 @@ export function ProjectData({
     }
   }
 
-  function addDataset() {
+  function commitImport() {
     const { sheet } = parsed;
-    if (!sheet || !preview?.rows.length) return;
+    if (!sheet || !preview?.rows.length || refreshIssue) return;
+    const types = refreshTarget
+      ? refreshTarget.fields.map((field) => field.type)
+      : preview.fields.map((field, index) => overrides[index] ?? field.type);
+    if (!types.every((type) => type !== 'json')) return;
     void changeDataset(async () => {
       const dataset = createTabularDataset(sheet, {
-        title: title.trim(),
+        title: refreshTarget ? 'Dataset' : title.trim(),
         header,
-        types: preview.fields.map(
-          (column, index) => overrides[index] ?? column.type,
-        ),
-        fallbackName: (index) => t('data.columnName', { index: index + 1 }),
+        types,
+        fallbackName: (index) =>
+          (!header && refreshTarget?.fields[index]?.name) ||
+          t('data.columnName', { index: index + 1 }),
         makeId: () => crypto.randomUUID(),
       });
-      const failure = await onAdd(dataset);
+      const failure = refreshTarget
+        ? await onRefresh(refreshTarget, dataset, header)
+        : await onAdd(dataset);
       if (failure) return failure;
       nextFocus.current = 'saved';
-      setSelectedId(dataset.id);
+      setSelectedId(refreshTarget?.id ?? dataset.id);
       setSource(null);
-      switchMode('saved');
+      setMode({ kind: 'saved' });
       return null;
     });
   }
 
   function close() {
-    if (!transaction.current) onClose();
+    if (transaction.current || cellEditing) return;
+    if (refreshing) {
+      nextFocus.current = 'refresh';
+      switchMode({ kind: 'saved' });
+    } else onClose();
   }
 
   function cancelDialog() {
@@ -589,30 +679,37 @@ export function ProjectData({
           type="button"
           ref={savedTab}
           className="button"
-          aria-pressed={mode === 'saved'}
-          disabled={saving}
-          onClick={() => switchMode('saved')}
+          aria-pressed={mode.kind === 'saved'}
+          disabled={savedActionsDisabled}
+          onClick={() => switchMode({ kind: 'saved' })}
         >
           {t('data.saved')}
         </button>
         <button
           type="button"
           className="button"
-          aria-pressed={mode === 'import'}
-          disabled={saving}
-          onClick={() => switchMode('import')}
+          aria-pressed={mode.kind === 'import'}
+          disabled={savedActionsDisabled}
+          onClick={() => switchMode({ kind: 'import' })}
         >
           {t('data.newImport')}
         </button>
       </div>
       <div className="project-data-body" aria-busy={saving}>
-        {mode === 'import' ? (
+        {mode.kind !== 'saved' ? (
           <>
+            {refreshTarget && (
+              <p className="project-data-meta">
+                {t('data.refreshTarget', { name: refreshTarget.title })}{' '}
+                {t('data.refreshReplace')}
+              </p>
+            )}
             <div className="project-data-field project-data-file">
               <span>{t('data.file')}</span>
               <button
                 type="button"
                 className="button"
+                ref={chooseFileButton}
                 disabled={saving}
                 onClick={() => filePicker.current?.click()}
               >
@@ -623,7 +720,7 @@ export function ProjectData({
                 ref={filePicker}
                 hidden
                 aria-label={t('data.file')}
-                accept=".csv,.tsv,.tab,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                accept=".csv,.tsv,.tab,.xlsx,.ods,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.oasis.opendocument.spreadsheet"
                 disabled={saving}
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
@@ -648,38 +745,42 @@ export function ProjectData({
                     : source.name}
                 </p>
                 <div className="project-data-fields">
-                  <label className="project-data-field">
-                    {t('data.name')}
-                    <input
-                      type="text"
-                      value={title}
-                      disabled={saving}
-                      onChange={(event) => {
-                        setTitle(event.currentTarget.value);
-                        setIssue(null);
-                      }}
-                    />
-                  </label>
+                  {!refreshing && (
+                    <label className="project-data-field">
+                      {t('data.name')}
+                      <input
+                        type="text"
+                        value={title}
+                        disabled={saving}
+                        onChange={(event) => {
+                          setTitle(event.currentTarget.value);
+                          setIssue(null);
+                        }}
+                      />
+                    </label>
+                  )}
                   <label className="project-data-field">
                     {t(
-                      source.kind === 'xlsx'
+                      source.kind === 'spreadsheet'
                         ? 'data.worksheet'
                         : 'data.delimiter',
                     )}
                     <select
                       value={
-                        source.kind === 'xlsx' ? source.worksheetId : delimiter
+                        source.kind === 'spreadsheet'
+                          ? source.worksheetId
+                          : delimiter
                       }
                       disabled={saving}
                       onChange={(event) => {
                         const value = event.currentTarget.value;
-                        if (source.kind === 'xlsx')
+                        if (source.kind === 'spreadsheet')
                           setSource({ ...source, worksheetId: value });
                         else setDelimiter(value as Delimiter | 'auto');
                         resetMapping();
                       }}
                     >
-                      {source.kind === 'xlsx'
+                      {source.kind === 'spreadsheet'
                         ? source.workbook.worksheets.map(({ id, name }) => (
                             <option key={id} value={id}>
                               {name}
@@ -716,26 +817,43 @@ export function ProjectData({
                   />
                   {t('data.header')}
                 </label>
-                {source.kind === 'xlsx' && (
-                  <p className="project-data-meta">{t('data.xlsxValues')}</p>
+                {source.kind === 'spreadsheet' && (
+                  <p className="project-data-meta">
+                    {t('data.spreadsheetValues')}
+                  </p>
+                )}
+                {refreshing && !header && (
+                  <p className="project-data-meta">
+                    {t('data.refreshPosition')}
+                  </p>
                 )}
               </>
             )}
             {source && preview && (
               <DatasetTable
-                key={`${source.generation}:${source.kind === 'xlsx' ? source.worksheetId : delimiter}:${header}`}
+                key={`${source.generation}:${source.kind === 'spreadsheet' ? source.worksheetId : delimiter}:${header}`}
                 locale={locale}
                 columns={preview.fields.map((field, index) => ({
                   ...field,
-                  type: overrides[index] ?? field.type,
+                  type:
+                    refreshTarget?.fields[index]?.type ??
+                    overrides[index] ??
+                    field.type,
                 }))}
                 rowCount={preview.rows.length}
                 cell={(row, column) => preview.rows[row]?.[column]}
                 busy={saving}
-                onTypeChange={(index, type) => {
-                  setOverrides((current) => ({ ...current, [index]: type }));
-                  setIssue(null);
-                }}
+                onTypeChange={
+                  refreshing
+                    ? undefined
+                    : (index, type) => {
+                        setOverrides((current) => ({
+                          ...current,
+                          [index]: type,
+                        }));
+                        setIssue(null);
+                      }
+                }
               />
             )}
           </>
@@ -745,7 +863,7 @@ export function ProjectData({
               {t('data.selected')}
               <select
                 value={selected.id}
-                disabled={saving}
+                disabled={savedActionsDisabled}
                 onChange={(event) => {
                   setSelectedId(event.currentTarget.value);
                   setRemoveId(null);
@@ -771,6 +889,7 @@ export function ProjectData({
               editing={{
                 fields: selected.fields,
                 cancelButton: cancelCellEdit,
+                onEditingChange: setCellEditing,
                 onSave: (rowIndex, fieldId, value) =>
                   changeDataset(
                     () =>
@@ -792,7 +911,7 @@ export function ProjectData({
                     type="button"
                     className="button"
                     ref={cancelRemove}
-                    disabled={saving}
+                    disabled={savedActionsDisabled}
                     onClick={() => {
                       nextFocus.current = 'remove';
                       setRemoveId(null);
@@ -804,7 +923,7 @@ export function ProjectData({
                   <button
                     type="button"
                     className="button"
-                    disabled={saving}
+                    disabled={savedActionsDisabled}
                     onClick={() =>
                       void changeDataset(async () => {
                         const failure = await onRemove(selected.id);
@@ -820,18 +939,34 @@ export function ProjectData({
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  className="button"
-                  ref={removeButton}
-                  disabled={saving}
-                  onClick={() => {
-                    setRemoveId(selected.id);
-                    setIssue(null);
-                  }}
-                >
-                  {t('data.remove')}
-                </button>
+                <>
+                  {canRefreshDataset(selected) && (
+                    <button
+                      type="button"
+                      className="button"
+                      ref={refreshButton}
+                      disabled={savedActionsDisabled}
+                      onClick={() => {
+                        nextFocus.current = 'file';
+                        switchMode({ kind: 'refresh', target: selected });
+                      }}
+                    >
+                      {t('data.refresh')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="button"
+                    ref={removeButton}
+                    disabled={savedActionsDisabled}
+                    onClick={() => {
+                      setRemoveId(selected.id);
+                      setIssue(null);
+                    }}
+                  >
+                    {t('data.remove')}
+                  </button>
+                </>
               )}
             </div>
           </>
@@ -862,19 +997,24 @@ export function ProjectData({
         <button
           type="button"
           className="button"
-          disabled={saving}
+          disabled={savedActionsDisabled}
           onClick={close}
         >
-          {t('office.close')}
+          {t(refreshing ? 'project.cancel' : 'office.close')}
         </button>
-        {mode === 'import' && source && (
+        {mode.kind !== 'saved' && source && (
           <button
             type="button"
             className="button primary"
-            disabled={saving || !preview?.rows.length || !title.trim()}
-            onClick={addDataset}
+            disabled={
+              saving ||
+              !preview?.rows.length ||
+              (!refreshing && !title.trim()) ||
+              !!refreshIssue
+            }
+            onClick={commitImport}
           >
-            {t('data.import')}
+            {t(refreshing ? 'data.refreshApply' : 'data.import')}
           </button>
         )}
       </div>
