@@ -75,3 +75,5 @@ The remaining editor project/element navigation from Issue #24 was accepted and 
 [PR #70](https://github.com/Koxora-Development/koxora/pull/70) merged on 2026-11-29 (`b762179`). It adds area and pie charts and [typed cell editing for saved datasets](docs/development/delimited-data-import.md#edit-a-saved-value). Bound charts update when a saved value changes.
 
 [Local XLSX worksheet import](docs/development/xlsx-import.md) lets you choose a sheet, review its column types and save its values as a project dataset.
+
+[ODS import and dataset refresh](docs/development/ods-and-dataset-refresh.md) add LibreOffice worksheets and let you replace rows in a saved dataset from a compatible local file while keeping its chart bindings.

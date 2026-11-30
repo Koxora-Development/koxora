@@ -4,6 +4,13 @@ import {
   type DocumentDelta,
 } from './document-delta';
 import {
+  datasetProvenance,
+  prepareDatasetRefresh,
+  sameDatasetRows,
+  sameDatasetValues,
+  withDatasetProvenance,
+} from './dataset-refresh';
+import {
   exportProject,
   ProjectError,
   synchronizeIndexes,
@@ -40,7 +47,14 @@ interface DatasetCellDelta extends Omit<DatasetCellEdit, 'value'> {
   before: DatasetCellEdit['value'];
   after: DatasetCellEdit['value'];
 }
-type DatasetDelta = DatasetMembershipDelta | DatasetCellDelta;
+interface DatasetRefreshDelta {
+  operation: 'refresh';
+  datasetId: string;
+  before: { rows: Dataset['rows']; provenance: Dataset['source'] };
+  after: { rows: Dataset['rows']; provenance: Dataset['source'] };
+}
+type DatasetDelta =
+  DatasetMembershipDelta | DatasetCellDelta | DatasetRefreshDelta;
 type Entry = DocumentEntry | { dataset: DatasetDelta; bytes: number };
 interface EditGroup {
   id: string;
@@ -54,6 +68,23 @@ function updatedAt(project: Project, now: string) {
   return new Date(
     Math.max(Date.parse(now), Date.parse(project.manifest.updatedAt)),
   ).toISOString();
+}
+
+function replaceDataset(
+  project: Project,
+  index: number,
+  dataset: Dataset,
+  now: string,
+): Project {
+  const datasets = [...project.datasets];
+  datasets[index] = dataset;
+  const next = {
+    ...project,
+    datasets,
+    manifest: { ...project.manifest, updatedAt: updatedAt(project, now) },
+  };
+  validateProject(next);
+  return next;
 }
 
 function applyDatasetCellDelta(
@@ -70,15 +101,43 @@ function applyDatasetCellDelta(
     throw new ProjectError('conflict');
   const rows = [...dataset.rows];
   rows[rowIndex] = { ...row, [fieldId]: undo ? change.before : change.after };
-  const datasets = [...project.datasets];
-  datasets[index] = { ...dataset, rows };
-  const next = {
-    ...project,
-    datasets,
-    manifest: { ...project.manifest, updatedAt: updatedAt(project, now) },
-  };
-  validateProject(next);
-  return next;
+  return replaceDataset(project, index, { ...dataset, rows }, now);
+}
+
+function applyDatasetRefreshDelta(
+  project: Project,
+  change: DatasetRefreshDelta,
+  undo: boolean,
+  now: string,
+): Project {
+  const index = project.datasets.findIndex(
+    (item) => item.id === change.datasetId,
+  );
+  const dataset = project.datasets[index];
+  const previous = undo ? change.after : change.before;
+  const next = undo ? change.before : change.after;
+  if (
+    !dataset ||
+    !sameDatasetRows(dataset.rows, previous.rows) ||
+    !sameDatasetValues(datasetProvenance(dataset.source), previous.provenance)
+  )
+    throw new ProjectError('conflict');
+  const source = sameDatasetValues(previous.provenance, next.provenance)
+    ? dataset.source
+    : withDatasetProvenance(dataset.source, next.provenance);
+  return replaceDataset(
+    project,
+    index,
+    { ...dataset, rows: next.rows, source },
+    now,
+  );
+}
+
+function datasetMembershipValue(dataset: Dataset): string {
+  const source = Object.keys(dataset.source)
+    .sort()
+    .map((key) => [key, dataset.source[key]]);
+  return JSON.stringify({ ...dataset, source });
 }
 
 function applyDatasetDelta(
@@ -89,6 +148,8 @@ function applyDatasetDelta(
 ): Project {
   if (change.operation === 'cell')
     return applyDatasetCellDelta(project, change, undo, now);
+  if (change.operation === 'refresh')
+    return applyDatasetRefreshDelta(project, change, undo, now);
   const { dataset, index, indexItem, resource } = change;
   const path = `datasets/${dataset.id}.json`;
   const add = (change.operation === 'add') !== undo;
@@ -116,7 +177,13 @@ function applyDatasetDelta(
       };
     }
   } else {
-    if (JSON.stringify(datasets[index]) !== JSON.stringify(dataset))
+    const current = datasets[index];
+    // Refresh history can reconstruct equivalent provenance in a different key order.
+    if (
+      !current ||
+      (current !== dataset &&
+        datasetMembershipValue(current) !== datasetMembershipValue(dataset))
+    )
       throw new WorkbookError('invalid');
     datasets.splice(index, 1);
     delete resources[path];
@@ -314,6 +381,37 @@ export class StudioHistory {
         index: project.datasets.length,
         dataset: structuredClone(dataset),
       },
+      now,
+      canCommit,
+    );
+  }
+  async refreshDataset(
+    project: Project,
+    expected: Dataset,
+    incoming: Dataset,
+    header: boolean,
+    now: string,
+    canCommit?: () => boolean,
+  ): Promise<Project> {
+    if (
+      project.datasets.find((dataset) => dataset.id === expected.id) !==
+        expected ||
+      (canCommit && !canCommit())
+    )
+      throw new ProjectError('conflict');
+    const before = {
+      rows: expected.rows,
+      provenance: datasetProvenance(expected.source),
+    };
+    const after = prepareDatasetRefresh(expected, incoming, header);
+    if (
+      sameDatasetRows(before.rows, after.rows) &&
+      sameDatasetValues(before.provenance, after.provenance)
+    )
+      return project;
+    return this.preflightDatasetChange(
+      project,
+      { operation: 'refresh', datasetId: expected.id, before, after },
       now,
       canCommit,
     );

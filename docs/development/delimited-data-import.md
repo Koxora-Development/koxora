@@ -26,7 +26,7 @@ Column suggestions recognize strict decimal numbers, `true` and `false`, and dat
 
 Stored rows and column definitions use the existing `.koxora` dataset schema. Source metadata records the format, encoding, delimiter and header choice. Save and reopen or export and import the project to inspect the same data independently of its source file. Removal checks for declared references across documents and templates, including bindings, filter actions and domain model references. [Project format](../architecture/project-format.md)
 
-To visualize a saved dataset, use the [chart workflow](data-charts.md). For Excel workbooks, see [local XLSX import](xlsx-import.md). Further spreadsheet formats and diagram exports are tracked in the [roadmap](../roadmap.md).
+To visualize a saved dataset, use the [chart workflow](data-charts.md). For workbooks and updating existing datasets, see [local XLSX import](xlsx-import.md) and [ODS import and dataset refresh](ods-and-dataset-refresh.md). Further spreadsheet formats and diagram exports are tracked in the [roadmap](../roadmap.md).
 
 ## Acceptance scenarios
 

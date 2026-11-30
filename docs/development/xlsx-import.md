@@ -1,6 +1,6 @@
 # Local XLSX worksheet import
 
-This Phase 3 slice implements the XLSX portion of DATA-002 and extends DATA-007 and DATA-016. It supports the spreadsheet-to-visualization journey in the [PRD](../product/prd.md#5-user-journeys). XLS and ODS are separate items in the [roadmap](../roadmap.md).
+This Phase 3 slice implements the XLSX portion of DATA-002 and extends DATA-007 and DATA-016. It supports the spreadsheet-to-visualization journey in the [PRD](../product/prd.md#5-user-journeys). See [ODS import and dataset refresh](ods-and-dataset-refresh.md) for the other workbook format and local updates. Legacy XLS remains in the [roadmap](../roadmap.md).
 
 ## Import a worksheet
 

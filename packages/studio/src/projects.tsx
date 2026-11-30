@@ -34,6 +34,7 @@ import {
   activePageId,
   copyTemplateProject,
   createFromTemplate,
+  DatasetRefreshError,
   layerStates,
   buildScene,
   readChartSettings,
@@ -138,7 +139,10 @@ export function Projects({
   const [dropCopy, setDropCopy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsBusy, setSettingsBusy] = useState(false);
-  const [dataProjectId, setDataProjectId] = useState<string | null>(null);
+  const [dataTarget, setDataTarget] = useState<{
+    projectId: string;
+    loadVersion: number;
+  } | null>(null);
   const [navigatorVisible, setNavigatorVisible] = useState(
     () => window.innerWidth >= 1000,
   );
@@ -232,6 +236,10 @@ export function Projects({
   const activePage =
     activeDocument?.pages.find((page) => page.id === pageId) ??
     activeDocument?.pages[0];
+  const dataOpen =
+    view === 'workspace' &&
+    dataTarget?.loadVersion === loadVersion &&
+    dataTarget.projectId === project?.manifest.projectId;
   const insertingChart =
     view === 'workspace' &&
     chartInsertTarget?.loadVersion === loadVersion &&
@@ -326,7 +334,7 @@ export function Projects({
   function openProjectData() {
     if (!project || !canvasRef.current?.prepare()) return;
     setChartInsertTarget(null);
-    setDataProjectId(project.manifest.projectId);
+    setDataTarget({ projectId: project.manifest.projectId, loadVersion });
   }
   function createChart(settings: ChartSettings): boolean {
     const canvas = canvasRef.current;
@@ -352,11 +360,11 @@ export function Projects({
       now: string,
       canCommit: () => boolean,
     ) => Project | Promise<Project>,
+    conflictIssue: MessageKey = 'data.error.project',
   ): Promise<MessageKey | null> {
     if (
-      !dataProjectId ||
-      projectRef.current?.manifest.projectId !== dataProjectId ||
-      view !== 'workspace' ||
+      !dataOpen ||
+      projectRef.current?.manifest.projectId !== dataTarget?.projectId ||
       navigationLock.current ||
       session.current !== loadVersion ||
       (canvasRef.current && !canvasRef.current.prepare())
@@ -370,7 +378,7 @@ export function Projects({
         !navigationLock.current &&
         session.current === loadVersion;
       const next = await update(current, new Date().toISOString(), canCommit);
-      if (!canCommit()) return 'data.error.project';
+      if (!canCommit()) return conflictIssue;
       if (next !== current) {
         setProject(next);
         setError(null);
@@ -379,6 +387,8 @@ export function Projects({
       }
       return null;
     } catch (error) {
+      if (error instanceof DatasetRefreshError)
+        return 'data.error.refreshSchema';
       if (error instanceof WorkbookError) {
         if (error.code === 'historyLimit') return 'data.error.historyLimit';
         if (error.code === 'references') return 'data.error.inUse';
@@ -387,6 +397,8 @@ export function Projects({
         return 'data.error.inUse';
       if (error instanceof ProjectError && error.code === 'tooLarge')
         return 'data.error.limit';
+      if (error instanceof ProjectError && error.code === 'conflict')
+        return conflictIssue;
       return 'data.error.project';
     }
   }
@@ -1588,12 +1600,7 @@ export function Projects({
       onDrop={(event) => {
         if (native || !event.dataTransfer.files.length) return;
         event.preventDefault();
-        if (
-          view === 'workspace' &&
-          project &&
-          dataProjectId === project.manifest.projectId
-        )
-          return;
+        if (dataOpen) return;
         const files = Array.from(event.dataTransfer.files);
         if (dropped.length + files.length > 32) {
           setError('opening.tooMany');
@@ -2205,30 +2212,42 @@ export function Projects({
           </>
         )}
       </main>
-      {project &&
-        view === 'workspace' &&
-        dataProjectId === project.manifest.projectId && (
-          <ProjectData
-            locale={locale}
-            datasets={project.datasets}
-            onAdd={(dataset) =>
-              updateProjectData((current, now, canCommit) =>
-                history.addDataset(current, dataset, now, canCommit),
-              )
-            }
-            onRemove={(id) =>
-              updateProjectData((current, now) =>
-                history.removeDataset(current, id, now),
-              )
-            }
-            onEditCell={(change) =>
-              updateProjectData((current, now, canCommit) =>
-                history.editDatasetCell(current, change, now, canCommit),
-              )
-            }
-            onClose={() => setDataProjectId(null)}
-          />
-        )}
+      {project && dataOpen && (
+        <ProjectData
+          locale={locale}
+          datasets={project.datasets}
+          onAdd={(dataset) =>
+            updateProjectData((current, now, canCommit) =>
+              history.addDataset(current, dataset, now, canCommit),
+            )
+          }
+          onRefresh={(target, incoming, header) =>
+            updateProjectData(
+              (current, now, canCommit) =>
+                history.refreshDataset(
+                  current,
+                  target,
+                  incoming,
+                  header,
+                  now,
+                  canCommit,
+                ),
+              'data.error.refreshStale',
+            )
+          }
+          onRemove={(id) =>
+            updateProjectData((current, now) =>
+              history.removeDataset(current, id, now),
+            )
+          }
+          onEditCell={(change) =>
+            updateProjectData((current, now, canCommit) =>
+              history.editDatasetCell(current, change, now, canCommit),
+            )
+          }
+          onClose={() => setDataTarget(null)}
+        />
+      )}
       {project && insertingChart && (
         <ChartInsertDialog
           locale={locale}

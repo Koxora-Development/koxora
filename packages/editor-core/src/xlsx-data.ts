@@ -1,22 +1,19 @@
-import { DEFAULT_LIMITS, ProjectError } from '@koxora/project';
+import { ProjectError } from '@koxora/project';
 import { readZip } from '@koxora/project/zip';
 import type { EditableType } from './delimited-data';
 
-export const MAX_XLSX_BYTES = 2 * 1024 * 1024;
+import {
+  MAX_SPREADSHEET_BYTES,
+  parseSpreadsheetXml,
+  spreadsheetArchiveLimits,
+  spreadsheetCellLimits,
+  spreadsheetDecimal,
+  spreadsheetNumber,
+} from './spreadsheet-archive';
 
-const archiveLimits = {
-  ...DEFAULT_LIMITS,
-  archiveBytes: MAX_XLSX_BYTES,
-  expandedBytes: 16 * 1024 * 1024,
-  entryBytes: 8 * 1024 * 1024,
-  entries: 256,
-  compressionRatio: 400,
-};
-const maxRows = 5_000;
-const maxColumns = 128;
-const maxCells = 100_000;
-const maxCellLength = 16_384;
-const maxTextLength = 4 * 1024 * 1024;
+export const MAX_XLSX_BYTES = MAX_SPREADSHEET_BYTES;
+const { maxRows, maxColumns, maxCells, maxCellLength, maxTextLength } =
+  spreadsheetCellLimits;
 
 const packageNamespace =
   'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -60,33 +57,8 @@ function xml(
   name: string,
   namespaces: readonly string[],
 ): Element {
-  if (!bytes?.length) invalid();
-  let text: string;
-  try {
-    const encoding =
-      bytes[0] === 0xff && bytes[1] === 0xfe
-        ? 'utf-16le'
-        : bytes[0] === 0xfe && bytes[1] === 0xff
-          ? 'utf-16be'
-          : 'utf-8';
-    text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
-  } catch {
-    invalid();
-  }
-  if (/<!DOCTYPE/i.test(text)) invalid();
-  const document = new DOMParser().parseFromString(text, 'application/xml');
-  const root = document.documentElement;
-  if (
-    !root?.namespaceURI ||
-    document.doctype ||
-    document.getElementsByTagNameNS(
-      'http://www.mozilla.org/newlayout/xml/parsererror.xml',
-      'parsererror',
-    ).length ||
-    root.localName !== name ||
-    !namespaces.includes(root.namespaceURI)
-  )
-    invalid();
+  const root = parseSpreadsheetXml(bytes, name, namespaces);
+  if (!root) invalid();
   return root;
 }
 
@@ -231,7 +203,6 @@ function serialDate(serial: number, date1904: boolean): string | undefined {
 
 type CellValue = { value: string; type: EditableType };
 type SharedString = (index: number) => string | undefined;
-const numericValue = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
 function integer(value: string | null): number | undefined {
   if (!value || !/^\d+$/.test(value)) return undefined;
@@ -284,13 +255,9 @@ function cellValue(
         return { value, type: 'string' };
     }
   }
-  if (type === 'n' && numericValue.test(value)) {
-    const number = Number(value);
-    if (
-      Number.isFinite(number) &&
-      (!Number.isInteger(number) || Number.isSafeInteger(number)) &&
-      (number !== 0 || !/[1-9]/.test(value.split(/e/i, 1)[0]))
-    ) {
+  if (type === 'n' && spreadsheetDecimal.test(value)) {
+    const number = spreadsheetNumber(value);
+    if (number !== undefined) {
       const style = integer(cell.getAttribute('s') ?? '0');
       if (style !== undefined && formattedAsDate[style]) {
         const date = serialDate(number, date1904);
@@ -395,7 +362,9 @@ function readRows(
 export async function openXlsx(bytes: Uint8Array): Promise<XlsxWorkbook> {
   let files: Record<string, Uint8Array>;
   try {
-    files = await readZip(bytes, archiveLimits, { allowOpcPaths: true });
+    files = await readZip(bytes, spreadsheetArchiveLimits, {
+      allowOpcPaths: true,
+    });
   } catch (error) {
     throw new XlsxDataError(
       error instanceof ProjectError && error.code === 'tooLarge'

@@ -11,9 +11,9 @@ export function crc32(bytes: Uint8Array): number {
     value = crcTable[(value ^ byte) & 255] ^ (value >>> 8);
   return (value ^ 0xffffffff) >>> 0;
 }
-export function safePath(path: string) {
+function checkPath(path: string, permitted: RegExp) {
   check(
-    /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,239}$/.test(path) &&
+    permitted.test(path) &&
       !path
         .split('/')
         .some(
@@ -27,6 +27,10 @@ export function safePath(path: string) {
     path,
     'archivePath',
   );
+}
+
+export function safePath(path: string) {
+  checkPath(path, /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,239}$/);
 }
 interface Entry {
   path: string;
@@ -42,7 +46,7 @@ interface Entry {
 export async function readZip(
   bytes: Uint8Array,
   budget: ResourceLimits,
-  options?: { allowOpcPaths?: boolean },
+  options?: { allowOpcPaths?: boolean; allowOdfPaths?: boolean },
 ): Promise<Record<string, Uint8Array>> {
   check(
     bytes.length <= budget.archiveBytes,
@@ -154,7 +158,9 @@ export async function readZip(
     }
     const directory = path.endsWith('/');
     const filePath = directory ? path.slice(0, -1) : path;
-    if (options?.allowOpcPaths && /^_rels(?:\/|$)/i.test(filePath))
+    if (options?.allowOdfPaths)
+      checkPath(filePath, /^[\p{L}\p{N}_][\p{L}\p{N}\p{M} ._()/+-]{0,239}$/u);
+    else if (options?.allowOpcPaths && /^_rels(?:\/|$)/i.test(filePath))
       safePath('opc/' + filePath);
     else if (!(options?.allowOpcPaths && path === '[Content_Types].xml'))
       safePath(filePath);
