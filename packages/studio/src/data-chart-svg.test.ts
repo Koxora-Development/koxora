@@ -95,6 +95,7 @@ describe('native data chart SVG', () => {
       Number(marks[1].attrs.cy),
     );
     expect(marks[0].children[0].textContent).toBe('Hours -2 · Revenue -5');
+    expect(marks[0].attrs['pointer-events']).toBe('visiblePainted');
     expect(description.textContent).toContain('Plotted pairs 3');
     expect(description.textContent).toContain('Showing 100 of 145 rows');
     expect(content.every(({ attrs }) => !('data-chart-line' in attrs))).toBe(

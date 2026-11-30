@@ -299,7 +299,6 @@ function appendNumericChart(
   }
   const color = CHART_PALETTES[chart.palette][0];
   const markTitle = (mark: SVGElement, label: string) => {
-    mark.setAttribute('pointer-events', 'visiblePainted');
     const title = svg('title');
     title.textContent = label;
     mark.append(title);
@@ -318,6 +317,7 @@ function appendNumericChart(
         ),
         fill: color,
         'fill-opacity': 0.85,
+        'pointer-events': 'visiblePainted',
         'data-chart-scatter-point': point.rowIndex,
       }),
       translate(locale, 'data.chartScatterPoint', {
@@ -348,6 +348,7 @@ function appendNumericChart(
         stroke: appearance.textColor,
         'stroke-opacity': 0.5,
         'stroke-width': 0.75,
+        'pointer-events': 'visiblePainted',
         'data-chart-histogram-bin': index,
         'data-chart-count': count,
       }),
