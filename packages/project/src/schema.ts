@@ -50,8 +50,10 @@ import {
   DATA_CHART_FEATURE,
   DATA_CHART_KEY,
   DATA_CHART_KIND,
+  DATA_CHART_NUMERIC_FEATURE,
   DATA_CHART_TYPES_FEATURE,
   hasExpandedChartProfile,
+  hasNumericChartProfile,
   isChartCategoryField,
   readChartBindings,
   readChartConfig,
@@ -68,6 +70,7 @@ import {
 export const FEATURES = [
   DATA_CHART_FEATURE,
   DATA_CHART_TYPES_FEATURE,
+  DATA_CHART_NUMERIC_FEATURE,
   SWIMLANES_FEATURE,
   CONNECTION_PORTS_FEATURE,
   CONNECTION_DECORATIONS_FEATURE,
@@ -365,29 +368,40 @@ export function validateProject(
     );
     if (profile.version !== 1) {
       // Preserve unrecognized profiles even in projects with expanded charts.
-      if (!hasExpandedChartProfile(node)) return;
+      const required = hasExpandedChartProfile(node)
+        ? DATA_CHART_TYPES_FEATURE
+        : hasNumericChartProfile(node)
+          ? DATA_CHART_NUMERIC_FEATURE
+          : null;
+      if (!required) return;
       check(
-        manifest.requiredFeatures.includes(DATA_CHART_TYPES_FEATURE),
+        manifest.requiredFeatures.includes(required),
         profilePath,
         'feature',
       );
     }
-    check(readChartConfig(node), profilePath, 'chartConfig');
+    const configuration = readChartConfig(node);
+    check(configuration, profilePath, 'chartConfig');
     text(node.content.text, `${path}.content.text`);
     const bindingsPath = `${path}.dataBindings`;
     const bindings = readChartBindings(node);
     check(bindings, bindingsPath, 'chartBindings');
     pending.push(() => {
       const fields = datasets.get(bindings.datasetId);
-      const categoryField = fields?.get(bindings.categoryFieldId);
-      check(
-        categoryField && isChartCategoryField(categoryField),
-        `${bindingsPath}[0].fieldId`,
-        'chartCategoryField',
-      );
+      if (configuration.type !== 'histogram') {
+        const categoryField = bindings.categoryFieldId
+          ? fields?.get(bindings.categoryFieldId)
+          : undefined;
+        check(
+          categoryField &&
+            isChartCategoryField(categoryField, configuration.type),
+          `${bindingsPath}[0].fieldId`,
+          'chartCategoryField',
+        );
+      }
       check(
         fields?.get(bindings.valueFieldId)?.type === 'number',
-        `${bindingsPath}[1].fieldId`,
+        `${bindingsPath}[${configuration.type === 'histogram' ? 0 : 1}].fieldId`,
         'chartValueField',
       );
     });

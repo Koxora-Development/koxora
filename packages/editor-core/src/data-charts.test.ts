@@ -57,10 +57,9 @@ function fixture(
     content: { text: 'Orders by month' },
     metadata: {},
     assetIds: [],
-    dataBindings: [category, value].map(({ id }) => ({
-      datasetId: dataset.id,
-      fieldId: id,
-    })),
+    dataBindings: (type === 'histogram' ? [value] : [category, value]).map(
+      ({ id }) => ({ datasetId: dataset.id, fieldId: id }),
+    ),
     extensions: {
       [DATA_CHART_KEY]: {
         version: chartProfileVersion(type),
@@ -109,6 +108,28 @@ describe('chart field suggestions', () => {
     ['date', 'line'],
   ] as const)('suggests %s categories use %s charts', (type, expected) => {
     expect(suggestChartType(field('Category', type))).toBe(expected);
+  });
+
+  it('offers numeric X/Y for scatter and a single numeric column for a histogram', () => {
+    const { dataset, value } = fixture();
+    expect(chartFields(dataset, 'scatter')).toEqual({
+      categories: [],
+      values: [],
+    });
+    expect(chartFields(dataset, 'histogram')).toEqual({
+      categories: [],
+      values: [value],
+    });
+    const second = field('Returns', 'number');
+    dataset.fields.push(second, field('Dates', 'date'));
+    expect(chartFields(dataset, 'scatter')).toEqual({
+      categories: [value, second],
+      values: [value, second],
+    });
+    expect(chartFields({ ...dataset, fields: [value] }, 'histogram')).toEqual({
+      categories: [],
+      values: [value],
+    });
   });
 });
 
@@ -367,6 +388,103 @@ describe('additional chart data projection', () => {
   });
 });
 
+describe('numeric chart data projection', () => {
+  function histogram(samples: Json[]) {
+    const { dataset, node, value } = fixture('string', 'histogram');
+    dataset.fields = [value];
+    dataset.rows = samples.map((sample) => ({ [value.id]: sample }));
+    return buildDataChart(node, [dataset]);
+  }
+
+  it('projects finite X/Y pairs in source order and retains their row positions', () => {
+    const { dataset, node, category, value } = fixture('number', 'scatter');
+    dataset.rows = [
+      { [category.id]: 30.5, [value.id]: -2 },
+      { [category.id]: null, [value.id]: 7 },
+      { [category.id]: -Number.MAX_VALUE, [value.id]: Number.MAX_VALUE },
+      { [category.id]: 8, [value.id]: Infinity },
+      { [category.id]: 0, [value.id]: Number.MIN_VALUE },
+      ...Array.from({ length: MAX_CHART_ROWS - 5 }, () => ({
+        [category.id]: null,
+        [value.id]: null,
+      })),
+      { [category.id]: 9, [value.id]: 11 },
+    ];
+    expect(buildDataChart(node, [dataset])).toEqual({
+      type: 'scatter',
+      palette: 'ocean',
+      title: 'Orders by month',
+      categoryLabel: 'Month',
+      valueLabel: 'Orders',
+      rowCount: MAX_CHART_ROWS + 1,
+      points: [],
+      scatter: [
+        { x: 30.5, y: -2, rowIndex: 0 },
+        { x: -Number.MAX_VALUE, y: Number.MAX_VALUE, rowIndex: 2 },
+        { x: 0, y: Number.MIN_VALUE, rowIndex: 4 },
+      ],
+    });
+    expect(
+      buildDataChart(node, [
+        { ...dataset, fields: [{ ...category, type: 'string' }, value] },
+      ]),
+    ).toBeNull();
+  });
+
+  it('uses one numeric field and bins finite samples with an inclusive final bound', () => {
+    const result = histogram([0, 2, null, 2, 4, '2', Infinity]);
+    expect(result).toEqual({
+      type: 'histogram',
+      palette: 'ocean',
+      title: 'Orders by month',
+      categoryLabel: 'Orders',
+      valueLabel: '',
+      rowCount: 7,
+      points: [],
+      histogram: [
+        { lower: 0, upper: 2, count: 1 },
+        { lower: 2, upper: 4, count: 3 },
+      ],
+    });
+    expect(histogram([0, 2, 4, 5, 6])?.histogram).toEqual([
+      { lower: 0, upper: 2, count: 1 },
+      { lower: 2, upper: 4, count: 1 },
+      { lower: 4, upper: 6, count: 3 },
+    ]);
+    expect(histogram([null, Infinity])?.histogram).toEqual([]);
+    expect(histogram([4, 4, 4, 4])?.histogram).toEqual([
+      { lower: 4, upper: 4, count: 4 },
+    ]);
+  });
+
+  it('caps the sample window and keeps the bins finite across numeric extremes', () => {
+    const samples = Array.from({ length: MAX_CHART_ROWS }, (_, index) => index);
+    const result = histogram([...samples, -100, 1000]);
+    expect(result?.rowCount).toBe(MAX_CHART_ROWS + 2);
+    expect(result?.histogram).toHaveLength(10);
+    expect(result?.histogram?.[0].lower).toBe(0);
+    expect(result?.histogram?.at(-1)?.upper).toBe(99);
+    expect(result?.histogram?.reduce((sum, bin) => sum + bin.count, 0)).toBe(
+      MAX_CHART_ROWS,
+    );
+
+    const max = Number.MAX_VALUE;
+    expect(histogram([-max, -max / 2, 0, max])?.histogram).toEqual([
+      { lower: -max, upper: 0, count: 2 },
+      { lower: 0, upper: max, count: 2 },
+    ]);
+    const smallest = Number.MIN_VALUE;
+    expect(histogram([-smallest, 0, smallest])?.histogram).toEqual([
+      { lower: -smallest, upper: 0, count: 1 },
+      { lower: 0, upper: smallest, count: 2 },
+    ]);
+    const next = 1 + Number.EPSILON;
+    expect(histogram([1, next, next])?.histogram).toEqual([
+      { lower: 1, upper: next, count: 3 },
+    ]);
+  });
+});
+
 describe('chart editor commands', () => {
   const now = '2026-11-26T12:00:00.000Z';
 
@@ -519,5 +637,66 @@ describe('chart editor commands', () => {
     const [original, copy] = next.documents[0].pages[0].nodes;
     expect(readChartSettings(copy)).toEqual(readChartSettings(original));
     expect(copy.geometry.x).toBe(original.geometry.x + 480);
+  });
+
+  it('switches an existing scatter plot to a one-field histogram and restores both through history', async () => {
+    const history = new StudioHistory();
+    const workbook = createProject('Workbook', () => crypto.randomUUID(), now);
+    const document = workbook.documents[0];
+    const page = document.pages[0];
+    const { dataset, node, category, value } = fixture('number', 'scatter');
+    dataset.rows = [
+      { [category.id]: 2, [value.id]: 5 },
+      { [category.id]: 9, [value.id]: 12 },
+    ];
+    const project = synchronizeIndexes({ ...workbook, datasets: [dataset] });
+    const scatterSettings = readChartSettings(node)!;
+    const scattered = history.execute(
+      project,
+      document.id,
+      page.id,
+      {
+        type: 'insertChart',
+        id: node.id,
+        layerId: page.layers[0].id,
+        position: { x: 240, y: 160 },
+        settings: scatterSettings,
+      },
+      now,
+    );
+    const histogramSettings = {
+      type: 'histogram' as const,
+      palette: 'ocean' as const,
+      datasetId: dataset.id,
+      valueFieldId: value.id,
+      title: 'Order distribution',
+    };
+    const histogram = history.execute(
+      scattered,
+      document.id,
+      page.id,
+      { type: 'updateChart', id: node.id, settings: histogramSettings },
+      now,
+    );
+    const chart = histogram.documents[0].pages[0].nodes[0];
+    expect(chart.dataBindings).toEqual([
+      { datasetId: dataset.id, fieldId: value.id },
+    ]);
+    expect(buildDataChart(chart, histogram.datasets)?.histogram).toEqual([
+      { lower: 5, upper: 8.5, count: 1 },
+      { lower: 8.5, upper: 12, count: 1 },
+    ]);
+    const undone = history.travel(histogram, document.id, page.id, 'undo', now);
+    const prior = undone.documents[0].pages[0].nodes[0];
+    expect(readChartSettings(prior)).toEqual(scatterSettings);
+    expect(buildDataChart(prior, undone.datasets)?.scatter).toEqual([
+      { x: 2, y: 5, rowIndex: 0 },
+      { x: 9, y: 12, rowIndex: 1 },
+    ]);
+    const redone = history.travel(undone, document.id, page.id, 'redo', now);
+    const reopened = await importProject(await exportProject(redone));
+    expect(readChartSettings(reopened.documents[0].pages[0].nodes[0])).toEqual(
+      histogramSettings,
+    );
   });
 });

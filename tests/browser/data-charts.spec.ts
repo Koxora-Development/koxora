@@ -426,3 +426,179 @@ test('German chart insertion opens import when empty and uses the chosen dataset
     .replace('{total}', '101');
   await expect(chart.locator('[data-chart-preview]')).toHaveText(preview);
 });
+
+test('scatter uses numeric spacing and follows a file refresh without changing its bindings', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await startProject(page, messages);
+  const data = await openData(page, messages);
+  await importData(
+    data,
+    messages,
+    'observations.csv',
+    'Distance,Cost\n0,2\n1,4\n5,\n10,8',
+  );
+  const close = data.getByRole('button', {
+    name: messages['office.close'],
+    exact: true,
+  });
+  await close.click();
+
+  const chooser = await openChartChooser(page, messages);
+  await chooser
+    .getByRole('combobox', { name: messages['chart.type'], exact: true })
+    .selectOption('scatter');
+  await chooser
+    .getByRole('combobox', { name: messages['chart.x'], exact: true })
+    .selectOption({ label: 'Distance' });
+  await chooser
+    .getByRole('combobox', { name: messages['chart.y'], exact: true })
+    .selectOption({ label: 'Cost' });
+  await chooser
+    .getByRole('button', { name: messages['chart.insertConfirm'], exact: true })
+    .press('Enter');
+  const chart = page.locator('svg[data-chart="scatter"]');
+  const points = chart.locator('[data-chart-scatter-point]');
+  await expect(points).toHaveCount(3);
+  await expect(chart.locator('[data-chart-scatter-point="2"]')).toHaveCount(0);
+
+  async function middlePosition() {
+    const [first, middle, last] = await points.evaluateAll((elements) =>
+      elements.map((element) => Number(element.getAttribute('cx'))),
+    );
+    return (middle - first) / (last - first);
+  }
+
+  expect(await middlePosition()).toBeCloseTo(0.1);
+  const before = await archive(page, messages);
+  const [dataset] = before.datasets;
+  const [node] = before.documents[0].pages[0].nodes;
+  expect(before.manifest.requiredFeatures).toContain('data-chart-types-v3');
+  expect(node.extensions['org.koxora.chart']).toMatchObject({
+    version: 3,
+    type: 'scatter',
+  });
+  expect(node.dataBindings).toEqual(
+    dataset.fields.map(({ id: fieldId }) => ({
+      datasetId: dataset.id,
+      fieldId,
+    })),
+  );
+
+  await openData(page, messages);
+  await data
+    .getByRole('button', { name: messages['data.refresh'], exact: true })
+    .click();
+  await data.getByLabel(messages['data.file'], { exact: true }).setInputFiles({
+    name: 'updated.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Distance,Cost\n0,7\n4,4\n10,12'),
+  });
+  await data
+    .getByRole('button', { name: messages['data.refreshApply'], exact: true })
+    .click();
+  await close.click();
+  await expect(chart.locator('[data-chart-scatter-point="2"]')).toHaveCount(1);
+  expect(await middlePosition()).toBeCloseTo(0.4);
+  const after = await archive(page, messages);
+  expect(after.documents[0].pages[0].nodes[0].dataBindings).toEqual(
+    node.dataBindings,
+  );
+  expect(after.datasets[0].fields).toEqual(dataset.fields);
+
+  await page
+    .getByRole('button', { name: messages['editing.undo'], exact: true })
+    .press('Enter');
+  await expect(chart.locator('[data-chart-scatter-point="3"]')).toHaveCount(1);
+  expect(await middlePosition()).toBeCloseTo(0.1);
+  await page
+    .getByRole('button', { name: messages['editing.redo'], exact: true })
+    .press('Enter');
+  await expect(chart.locator('[data-chart-scatter-point="2"]')).toHaveCount(1);
+  expect(await middlePosition()).toBeCloseTo(0.4);
+
+  const middle = points.nth(1);
+  await expect(middle.locator('title')).toHaveText('Distance 4 · Cost 4');
+  await middle.dblclick();
+  await expect(
+    page.getByRole('dialog', { name: messages['chart.edit'], exact: true }),
+  ).toBeVisible();
+});
+
+test('German histogram accepts one numeric column and reopens offline with its bin counts', async ({
+  page,
+  context,
+}) => {
+  const messages = messagesFor('de');
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'de', guiScale: 200 }),
+    ),
+  );
+  await page.setViewportSize({ width: 390, height: 650 });
+  await startProject(page, messages);
+  const data = await openData(page, messages);
+  await importData(data, messages, 'messwerte.csv', 'Dauer\n1\n1\n2\n3\n5\n5');
+  await data
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+  const chooser = await openChartChooser(page, messages);
+  await expect(
+    chooser.getByText(new RegExp(`^${messages['chart.type.histogram']} ·`)),
+  ).toBeVisible();
+  await expect(
+    chooser.getByRole('option', {
+      name: messages['chart.type.scatter'],
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  await chooser
+    .getByRole('button', { name: messages['chart.insertConfirm'], exact: true })
+    .press('Enter');
+  const chart = page.locator('svg[data-chart="histogram"]');
+  const bins = chart.locator('[data-chart-histogram-bin]');
+  await expect(bins).toHaveCount(3);
+  await expect(chart.locator('[data-chart-axis="value"]')).toHaveText(
+    messages['chart.frequency'],
+  );
+  async function counts() {
+    return bins.evaluateAll((bars) =>
+      bars.map((bar) => Number(bar.getAttribute('data-chart-count'))),
+    );
+  }
+  expect(await counts()).toEqual([3, 1, 2]);
+  const saved = await archive(page, messages);
+  const [dataset] = saved.datasets;
+  const [node] = saved.documents[0].pages[0].nodes;
+  expect(node.extensions['org.koxora.chart']).toMatchObject({
+    version: 3,
+    type: 'histogram',
+  });
+  expect(node.dataBindings).toEqual([
+    { datasetId: dataset.id, fieldId: dataset.fields[0].id },
+  ]);
+
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller)
+      await new Promise<void>((resolve) =>
+        navigator.serviceWorker.addEventListener(
+          'controllerchange',
+          () => resolve(),
+          {
+            once: true,
+          },
+        ),
+      );
+  });
+  await context.setOffline(true);
+  await page.reload();
+  await page
+    .getByRole('button', { name: messages['project.open'], exact: true })
+    .click();
+  await expect(bins).toHaveCount(3);
+  expect(await counts()).toEqual([3, 1, 2]);
+});

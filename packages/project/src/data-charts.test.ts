@@ -4,6 +4,7 @@ import {
   createProject,
   DATA_CHART_FEATURE,
   DATA_CHART_KEY,
+  DATA_CHART_NUMERIC_FEATURE,
   DATA_CHART_TYPES_FEATURE,
   exportProject,
   importProject,
@@ -70,6 +71,33 @@ function chartFixture() {
   page.nodes.push(chart);
   project.datasets.push(dataset);
   return { project, chart, datasetId, categoryFieldId, valueFieldId, id, now };
+}
+
+function numericChartFixture(type: 'scatter' | 'histogram') {
+  const fixture = chartFixture();
+  const { project, chart, datasetId, valueFieldId, id } = fixture;
+  const valueBinding = { datasetId, fieldId: valueFieldId };
+  const numericCategoryFieldId = id();
+  const dataset = project.datasets[0];
+  dataset.fields.push({
+    id: numericCategoryFieldId,
+    name: 'Sample',
+    type: 'number',
+    nullable: false,
+    extensions: {},
+  });
+  dataset.rows[0][numericCategoryFieldId] = 4.2;
+  chart.dataBindings =
+    type === 'scatter'
+      ? [{ datasetId, fieldId: numericCategoryFieldId }, valueBinding]
+      : [valueBinding];
+  chart.extensions[DATA_CHART_KEY] = {
+    version: 3,
+    type,
+    palette: 'studio',
+    extra: { keep: true },
+  };
+  return { ...fixture, numericCategoryFieldId };
 }
 
 it.each(['column', 'line'] as const)(
@@ -172,6 +200,8 @@ it.each<[string, Json]>([
   ['v2 line', { version: 2, type: 'line', palette: 'warm' }],
   ['unrecognized v2', { version: 2, type: 'future', palette: 'warm' }],
   ['v3 area', { version: 3, type: 'area', palette: 'warm', axes: ['future'] }],
+  ['opaque v3', { version: 3, type: 'future', config: { display: true } }],
+  ['v4 histogram', { version: 4, type: 'histogram', palette: 'warm' }],
 ])('keeps template-only %s chart profiles opaque', async (_name, profile) => {
   const fixture = chartFixture();
   const { project, chart } = fixture;
@@ -184,12 +214,132 @@ it.each<[string, Json]>([
   expect(marked.manifest.requiredFeatures).not.toContain(
     DATA_CHART_TYPES_FEATURE,
   );
+  expect(marked.manifest.requiredFeatures).not.toContain(
+    DATA_CHART_NUMERIC_FEATURE,
+  );
   const archive = await exportProject(synchronizeIndexes(marked));
   const reopened = await importProject(archive);
   const reopenedChart = reopened.templates[0].document.pages[0].nodes[0];
   expect(readChartConfig(reopenedChart)).toBeNull();
   expect(reopenedChart).toEqual(chart);
   expect(await exportProject(reopened)).toEqual(archive);
+});
+
+it.each([
+  ['scatter', 'document'],
+  ['histogram', 'template'],
+] as const)(
+  'round-trips v3 %s in a %s with its own required feature',
+  async (type, location) => {
+    const fixture = numericChartFixture(type);
+    const { project, chart, datasetId, numericCategoryFieldId, valueFieldId } =
+      fixture;
+    if (location === 'template') moveChartToTemplate(fixture);
+    expect(chartProfileVersion(type)).toBe(3);
+
+    const marked = withDataChartFeature(project);
+    expect(marked.manifest.requiredFeatures).toEqual(
+      expect.arrayContaining([DATA_CHART_FEATURE, DATA_CHART_NUMERIC_FEATURE]),
+    );
+    expect(marked.manifest.requiredFeatures).not.toContain(
+      DATA_CHART_TYPES_FEATURE,
+    );
+    expect(withDataChartFeature(marked)).toBe(marked);
+    const indexed = synchronizeIndexes(marked);
+    for (const missing of [DATA_CHART_FEATURE, DATA_CHART_NUMERIC_FEATURE]) {
+      await expect(
+        exportProject({
+          ...indexed,
+          manifest: {
+            ...indexed.manifest,
+            requiredFeatures: indexed.manifest.requiredFeatures.filter(
+              (feature) => feature !== missing,
+            ),
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'invalid', reason: 'feature' });
+    }
+
+    const archive = await exportProject(indexed);
+    const reopened = await importProject(archive);
+    const document =
+      location === 'template'
+        ? reopened.templates[0].document
+        : reopened.documents[0];
+    const reopenedChart = document.pages[0].nodes[0];
+    expect(reopenedChart).toEqual(chart);
+    expect(readChartConfig(reopenedChart)).toEqual({ type, palette: 'studio' });
+    expect(readChartBindings(reopenedChart)).toEqual({
+      datasetId,
+      valueFieldId,
+      ...(type === 'scatter'
+        ? { categoryFieldId: numericCategoryFieldId }
+        : {}),
+    });
+    expect(await exportProject(reopened)).toEqual(archive);
+  },
+);
+
+it.each<
+  [
+    'scatter' | 'histogram',
+    string,
+    (fixture: ReturnType<typeof numericChartFixture>) => void,
+  ]
+>([
+  ['scatter', 'chartBindings', ({ chart }) => chart.dataBindings.pop()],
+  [
+    'scatter',
+    'chartBindings',
+    ({ chart }) => (chart.dataBindings[0] = { ...chart.dataBindings[1] }),
+  ],
+  [
+    'scatter',
+    'chartBindings',
+    ({ chart, id, project }) => {
+      const dataset = structuredClone(project.datasets[0]);
+      dataset.id = id();
+      dataset.fields = dataset.fields.map((field) => ({ ...field, id: id() }));
+      dataset.rows = [];
+      project.datasets.push(dataset);
+      chart.dataBindings[1] = {
+        datasetId: dataset.id,
+        fieldId: dataset.fields[1].id,
+      };
+    },
+  ],
+  [
+    'scatter',
+    'chartCategoryField',
+    ({ chart, categoryFieldId }) =>
+      (chart.dataBindings[0].fieldId = categoryFieldId),
+  ],
+  [
+    'scatter',
+    'chartValueField',
+    ({ chart, categoryFieldId }) =>
+      (chart.dataBindings[1].fieldId = categoryFieldId),
+  ],
+  ['histogram', 'chartBindings', ({ chart }) => chart.dataBindings.pop()],
+  [
+    'histogram',
+    'chartBindings',
+    ({ chart, datasetId, numericCategoryFieldId }) => {
+      chart.dataBindings.push({ datasetId, fieldId: numericCategoryFieldId });
+    },
+  ],
+  [
+    'histogram',
+    'chartValueField',
+    ({ chart, categoryFieldId }) =>
+      (chart.dataBindings[0].fieldId = categoryFieldId),
+  ],
+])('rejects malformed v3 %s charts with %s', (type, reason, change) => {
+  const fixture = numericChartFixture(type);
+  change(fixture);
+  expect(() =>
+    validateProject(synchronizeIndexes(withDataChartFeature(fixture.project))),
+  ).toThrow(expect.objectContaining({ code: 'invalid', reason }));
 });
 
 it('preserves an opaque v2 chart beside a supported v2 chart', async () => {

@@ -14,6 +14,7 @@ import {
 export const MAX_CHART_ROWS = 100;
 const MAX_CATEGORY_LABEL_LENGTH = 256;
 const MAX_PIE_SLICES = 6;
+const MAX_HISTOGRAM_BINS = 10;
 
 export const CHART_PALETTES: Readonly<Record<ChartPalette, readonly string[]>> =
   {
@@ -24,7 +25,7 @@ export const CHART_PALETTES: Readonly<Record<ChartPalette, readonly string[]>> =
 
 export interface ChartSettings extends ChartConfig {
   datasetId: string;
-  categoryFieldId: string;
+  categoryFieldId?: string;
   valueFieldId: string;
   title: string;
 }
@@ -33,6 +34,18 @@ interface PieSlice {
   label: string;
   share: number;
   grouped?: true;
+}
+
+interface ScatterPoint {
+  x: number;
+  y: number;
+  rowIndex: number;
+}
+
+interface HistogramBin {
+  lower: number;
+  upper: number;
+  count: number;
 }
 
 export type PieChartData =
@@ -45,6 +58,8 @@ export interface DataChart extends ChartConfig {
   points: { label: string; value: number | null }[];
   rowCount: number;
   pie?: PieChartData;
+  scatter?: ScatterPoint[];
+  histogram?: HistogramBin[];
 }
 
 export function readChartSettings(node: Node): ChartSettings | null {
@@ -56,12 +71,22 @@ export function readChartSettings(node: Node): ChartSettings | null {
     : null;
 }
 
-export function chartFields(dataset: Dataset): {
+export function chartFields(
+  dataset: Dataset,
+  type?: ChartType,
+): {
   categories: Field[];
   values: Field[];
 } {
-  const categories = dataset.fields.filter(isChartCategoryField);
+  const categories = dataset.fields.filter((field) =>
+    isChartCategoryField(field),
+  );
   const values = categories.filter((field) => field.type === 'number');
+  if (type === 'histogram') return { categories: [], values };
+  if (type === 'scatter')
+    return values.length >= 2
+      ? { categories: values, values }
+      : { categories: [], values: [] };
   if (categories.length < 2 || values.length === 0)
     return { categories: [], values: [] };
   return {
@@ -96,6 +121,41 @@ function categoryLabel(value: Json): string {
 interface ChartRow {
   category: Json;
   value: number | null;
+}
+
+function numericValue(value: Json | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function binSamples(samples: number[]): HistogramBin[] {
+  if (samples.length === 0) return [];
+  const minimum = Math.min(...samples);
+  const maximum = Math.max(...samples);
+  const range = maximum - minimum;
+  const binCount = Math.min(
+    MAX_HISTOGRAM_BINS,
+    Math.ceil(Math.sqrt(samples.length)),
+  );
+  const bins: HistogramBin[] = [];
+  let lower = minimum;
+  for (let index = 1; index < binCount; index++) {
+    const fraction = index / binCount;
+    const upper = Number.isFinite(range)
+      ? minimum + range * fraction
+      : minimum * (1 - fraction) + maximum * fraction;
+    // Near adjacent representable values, intermediate bounds can round to an endpoint.
+    if (upper > lower && upper < maximum) {
+      bins.push({ lower, upper, count: 0 });
+      lower = upper;
+    }
+  }
+  bins.push({ lower, upper: maximum, count: 0 });
+  for (const sample of samples) {
+    const index = bins.findIndex(({ upper }) => sample < upper);
+    // Intervals are half-open, apart from the last interval's inclusive maximum.
+    bins[index === -1 ? bins.length - 1 : index].count++;
+  }
+  return bins;
 }
 
 function buildPieChart(rows: ChartRow[]): PieChartData {
@@ -146,31 +206,57 @@ export function buildDataChart(
     ({ id }) => id === settings.categoryFieldId,
   );
   const value = dataset?.fields.find(({ id }) => id === settings.valueFieldId);
-  if (
-    !dataset ||
-    !category ||
-    !isChartCategoryField(category) ||
-    value?.type !== 'number'
-  )
-    return null;
-  const rows: ChartRow[] = dataset.rows.slice(0, MAX_CHART_ROWS).map((row) => {
-    const entry = row[value.id];
-    return {
-      category: row[category.id] ?? null,
-      value: typeof entry === 'number' && Number.isFinite(entry) ? entry : null,
-    };
-  });
-  return {
+  if (!dataset || value?.type !== 'number') return null;
+  const sourceRows = dataset.rows.slice(0, MAX_CHART_ROWS);
+  const base = {
     type: settings.type,
     palette: settings.palette,
     title: settings.title,
+    rowCount: dataset.rows.length,
+  };
+
+  if (settings.type === 'histogram') {
+    const samples = sourceRows
+      .map((row) => numericValue(row[value.id]))
+      .filter((sample) => sample !== null);
+    return {
+      ...base,
+      categoryLabel: value.name,
+      valueLabel: '',
+      points: [],
+      histogram: binSamples(samples),
+    };
+  }
+
+  if (!category || !isChartCategoryField(category, settings.type)) return null;
+  if (settings.type === 'scatter') {
+    const scatter: ScatterPoint[] = [];
+    for (const [rowIndex, row] of sourceRows.entries()) {
+      const x = numericValue(row[category.id]);
+      const y = numericValue(row[value.id]);
+      if (x !== null && y !== null) scatter.push({ x, y, rowIndex });
+    }
+    return {
+      ...base,
+      categoryLabel: category.name,
+      valueLabel: value.name,
+      points: [],
+      scatter,
+    };
+  }
+
+  const rows: ChartRow[] = sourceRows.map((row) => ({
+    category: row[category.id] ?? null,
+    value: numericValue(row[value.id]),
+  }));
+  return {
+    ...base,
     categoryLabel: category.name,
     valueLabel: value.name,
     points: rows.map(({ category, value }) => ({
       label: categoryLabel(category),
       value,
     })),
-    rowCount: dataset.rows.length,
     ...(settings.type === 'pie' ? { pie: buildPieChart(rows) } : {}),
   };
 }
