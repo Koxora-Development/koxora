@@ -320,6 +320,23 @@ export class SvgRenderer {
   }
 }
 
+/** Paints the complete scene into a detached group for page export. */
+export function renderStaticScene(scene: Scene, locale: string): SVGGElement {
+  const group = document.createElementNS(NS, 'g');
+  const entries = [
+    ...scene.connections.map((edge) => ({
+      order: edge.paintOrder,
+      element: renderEdge(edge),
+    })),
+    ...scene.nodes.map((node) => ({
+      order: node.paintOrder,
+      element: renderNode(node, locale),
+    })),
+  ].sort((a, b) => a.order - b.order);
+  for (const { element } of entries) group.append(element);
+  return group;
+}
+
 function svg(
   tag: string,
   attributes: Record<string, string | number> = {},

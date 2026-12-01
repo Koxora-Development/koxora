@@ -14,9 +14,20 @@ import { ProjectTree, type ProjectAction } from './project-tree';
 import { ProjectData } from './project-data';
 import { ChartInsertDialog, ChartSettingsDialog } from './chart-settings';
 import {
+  DiagramExportDialog,
+  type DiagramExportSelection,
+} from './diagram-export-dialog';
+import {
+  createDiagramExport,
+  DiagramExportError,
+  planDiagramExport,
+  type DiagramExportPlan,
+} from './diagram-export';
+import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -143,6 +154,13 @@ export function Projects({
     projectId: string;
     loadVersion: number;
   } | null>(null);
+  const [pageImageTarget, setPageImageTarget] = useState<{
+    projectId: string;
+    pageId: string;
+    loadVersion: number;
+    plan: DiagramExportPlan | null;
+    planError: MessageKey | null;
+  } | null>(null);
   const [navigatorVisible, setNavigatorVisible] = useState(
     () => window.innerWidth >= 1000,
   );
@@ -236,6 +254,15 @@ export function Projects({
   const activePage =
     activeDocument?.pages.find((page) => page.id === pageId) ??
     activeDocument?.pages[0];
+  const workspacePageId = view === 'workspace' ? activePage?.id : undefined;
+  const workspacePageRef = useRef(workspacePageId);
+  useLayoutEffect(() => {
+    workspacePageRef.current = workspacePageId;
+  }, [workspacePageId]);
+  const pageImageOpen =
+    pageImageTarget?.pageId === workspacePageId &&
+    pageImageTarget?.loadVersion === loadVersion &&
+    pageImageTarget.projectId === project?.manifest.projectId;
   const dataOpen =
     view === 'workspace' &&
     dataTarget?.loadVersion === loadVersion &&
@@ -631,6 +658,7 @@ export function Projects({
   function enter(next: Project) {
     setFocusTarget(null);
     setChartInsertTarget(null);
+    setPageImageTarget(null);
     history.clear();
     session.current += 1;
     setLoadVersion(session.current);
@@ -1119,6 +1147,100 @@ export function Projects({
       setOperation(null);
     }
   }
+  function beginPageImageExport() {
+    if (
+      !activePage ||
+      !activeDocument ||
+      view !== 'workspace' ||
+      (busy && operation !== 'saving') ||
+      navigationLock.current ||
+      session.current !== loadVersion ||
+      (canvasRef.current && !canvasRef.current.prepare())
+    )
+      return;
+    const current = snapshot();
+    const active = current?.documents.find(
+      (document) => document.id === activeDocument.id,
+    );
+    const page = active?.pages.find((page) => page.id === activePage.id);
+    if (!current || !active || !page) return;
+
+    let plan: DiagramExportPlan | null = null;
+    let planError: MessageKey | null = null;
+    try {
+      plan = planDiagramExport(page, renderStyles, current.datasets, active);
+    } catch (error) {
+      planError =
+        error instanceof DiagramExportError
+          ? `diagramExport.error.${error.code}`
+          : 'diagramExport.error.encoding';
+    }
+    setPageImageTarget({
+      projectId: current.manifest.projectId,
+      pageId: page.id,
+      loadVersion,
+      plan,
+      planError,
+    });
+  }
+  async function exportPageImage(selection: DiagramExportSelection) {
+    const target = pageImageTarget;
+    if (!target?.plan || !pageImageOpen)
+      throw new DiagramExportError('encoding');
+    const currentPage = () =>
+      !navigationLock.current &&
+      session.current === target.loadVersion &&
+      workspacePageRef.current === target.pageId &&
+      projectRef.current?.manifest.projectId === target.projectId;
+    if (!currentPage()) throw new DiagramExportError('encoding');
+
+    setNotice(null);
+    const style = getComputedStyle(document.documentElement);
+    const file = await createDiagramExport(target.plan, {
+      ...selection,
+      locale,
+      palette: {
+        ink: style.getPropertyValue('--ink').trim(),
+        surface: style.getPropertyValue('--surface').trim(),
+        muted: style.getPropertyValue('--surface-muted').trim(),
+        canvas: style.getPropertyValue('--canvas').trim(),
+      },
+    });
+    if (!currentPage()) throw new DiagramExportError('encoding');
+    if (native) {
+      const path = await native.invoke<string | null>('diagram_export', {
+        format: selection.format,
+        bytes: Array.from(file.bytes),
+        suggestedName: target.plan.title,
+        labels: {
+          title: t('diagramExport.saveAs'),
+          filter: t(`diagramExport.format.${selection.format}`),
+          overwriteTitle: t('export.overwriteTitle'),
+          overwriteMessage: t('diagramExport.overwrite'),
+          overwrite: t('export.replace'),
+          cancel: t('project.cancel'),
+        },
+      });
+      if (!path) return false;
+      if (currentPage()) setNotice(t('project.exported', { path }));
+    } else {
+      const url = URL.createObjectURL(
+        new Blob([file.bytes], { type: file.mimeType }),
+      );
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.filename;
+      document.body.append(link);
+      try {
+        link.click();
+      } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }
+      setNotice(t('diagramExport.downloaded'));
+    }
+    return true;
+  }
   const resumeExport = useEffectEvent(() => {
     if (
       !queuedExport ||
@@ -1319,6 +1441,11 @@ export function Projects({
           action: () => void exportFile(),
           disabled: unavailable || propertyDraft,
           shortcut: 'Ctrl+Shift+S',
+        },
+        {
+          label: t('diagramExport.menu'),
+          action: beginPageImageExport,
+          disabled: unavailable || propertyDraft || !workspacePageId,
         },
         { label: '', separator: true },
         { label: t('office.settings'), action: () => setSettingsOpen(true) },
@@ -1600,7 +1727,7 @@ export function Projects({
       onDrop={(event) => {
         if (native || !event.dataTransfer.files.length) return;
         event.preventDefault();
-        if (dataOpen) return;
+        if (dataOpen || pageImageOpen) return;
         const files = Array.from(event.dataTransfer.files);
         if (dropped.length + files.length > 32) {
           setError('opening.tooMany');
@@ -2212,6 +2339,15 @@ export function Projects({
           </>
         )}
       </main>
+      {pageImageTarget && pageImageOpen && (
+        <DiagramExportDialog
+          locale={locale}
+          plan={pageImageTarget.plan}
+          planError={pageImageTarget.planError}
+          onExport={exportPageImage}
+          onClose={() => setPageImageTarget(null)}
+        />
+      )}
       {project && dataOpen && (
         <ProjectData
           locale={locale}
