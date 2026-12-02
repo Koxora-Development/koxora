@@ -17,9 +17,9 @@
 # missing, because the last stage runs `nginx -t` itself.
 
 # Pinned to the repository's own toolchain, so the image and continuous
-# integration build with the same versions. pnpm comes from the
-# `packageManager` field through corepack and needs no version here.
-ARG NODE_VERSION=22.22.0
+# integration build with the same versions. Install pnpm from the exact
+# packageManager pin because Node.js 26 no longer bundles Corepack.
+ARG NODE_VERSION=26.14.0
 # The NGINX version of the running deployment. Override it to match, and read
 # `deploy/website/README.md` before changing it: a major version is a tested,
 # separate decision.
@@ -31,9 +31,10 @@ ENV CI=true
 # The build renders HTML. It never needs a browser, and downloading one would
 # make the image build depend on a second download host.
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-RUN corepack enable
 # The manifests first, so a content change does not reinstall dependencies.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc .node-version ./
+RUN npm install --global --no-audit --no-fund --ignore-scripts \
+    "$(node -p 'require("./package.json").packageManager')"
 COPY apps/website/package.json apps/website/
 COPY apps/studio-web/package.json apps/studio-web/
 COPY apps/studio-desktop/package.json apps/studio-desktop/

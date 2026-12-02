@@ -19,6 +19,7 @@ export default defineConfig({
       'pnpm --filter @koxora/studio-web build && pnpm --filter @koxora/studio-web preview',
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: true,
+    gracefulShutdown: { signal: 'SIGINT', timeout: 5000 },
     timeout: 180000,
   },
 });

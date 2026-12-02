@@ -8,6 +8,10 @@ updates:
     directory: /apps/studio-desktop/src-tauri
     schedule:
       interval: weekly
+  - package-ecosystem: composer
+    directory: /apps/contact-php
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:
