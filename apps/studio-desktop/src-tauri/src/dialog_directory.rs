@@ -177,17 +177,27 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn preserves_non_unicode_paths_and_excludes_aliases_of_the_appimage_mount() {
+    fn preserves_non_unicode_preference_paths() {
         use std::os::unix::ffi::OsStringExt;
+
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp
+            .path()
+            .join(OsString::from_vec(b"folder-\xff".to_vec()));
+        write(temp.path(), &directory).unwrap();
+        assert_eq!(read(temp.path()), Some(directory));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn excludes_aliases_of_the_appimage_mount() {
         use std::os::unix::fs::symlink;
 
         let temp = tempfile::tempdir().unwrap();
         let config = temp.path().join("config");
         let mount = temp.path().join("appimage");
         let alias = temp.path().join("alias");
-        let valid = temp
-            .path()
-            .join(OsString::from_vec(b"folder-\xff".to_vec()));
+        let valid = temp.path().join("Ordner 世界");
         fs::create_dir(&mount).unwrap();
         fs::create_dir(&valid).unwrap();
         symlink(&mount, &alias).unwrap();
