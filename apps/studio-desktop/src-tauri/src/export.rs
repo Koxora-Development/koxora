@@ -5,11 +5,69 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 const MAX_EXPORT: usize = 64 * 1024 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiagramFormat {
+    Svg,
+    Png,
+}
+
+#[derive(Clone, Copy)]
+pub enum Format {
+    Project,
+    Diagram(DiagramFormat),
+}
+
+impl Format {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Project => "koxora",
+            Self::Diagram(DiagramFormat::Svg) => "svg",
+            Self::Diagram(DiagramFormat::Png) => "png",
+        }
+    }
+
+    fn accepts(self, bytes: &[u8]) -> bool {
+        bytes.len() <= MAX_EXPORT
+            && match self {
+                Self::Project => true,
+                Self::Diagram(DiagramFormat::Svg) => has_svg_root(bytes),
+                Self::Diagram(DiagramFormat::Png) => {
+                    bytes.len() >= 45
+                        && bytes.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+                        && bytes.ends_with(b"\x00\x00\x00\x00IEND\xae\x42\x60\x82")
+                }
+            }
+    }
+}
+
+fn has_svg_root(bytes: &[u8]) -> bool {
+    // The browser exporter creates SVG elements itself. This checks the wire
+    // format before the native dialog, and does not reinterpret its markup.
+    let Some(root) = std::str::from_utf8(bytes)
+        .ok()
+        .and_then(|xml| xml.strip_prefix("<svg"))
+    else {
+        return false;
+    };
+    if !root
+        .as_bytes()
+        .first()
+        .is_some_and(|&byte| byte.is_ascii_whitespace() || matches!(byte, b'>' | b'/'))
+    {
+        return false;
+    }
+    root.ends_with("</svg>")
+        || root
+            .strip_suffix("/>")
+            .is_some_and(|start| !start.contains('<'))
+}
+
 fn storage<T>(result: std::io::Result<T>) -> Result<T, String> {
     result.map_err(|_| "storage".to_owned())
 }
 
-pub fn suggested_filename(title: &str) -> String {
+pub fn suggested_filename(format: Format, title: &str) -> String {
     let name: String = title
         .chars()
         .take(100)
@@ -23,18 +81,23 @@ pub fn suggested_filename(title: &str) -> String {
         .collect();
     let name = name.trim().trim_matches('.');
     // A prefix also avoids Windows device names such as CON and NUL.
-    format!(
-        "koxora-{}.koxora",
-        if name.is_empty() { "project" } else { name }
-    )
+    let name = if name.is_empty() {
+        match format {
+            Format::Project => "project",
+            Format::Diagram(_) => "diagram",
+        }
+    } else {
+        name
+    };
+    format!("koxora-{name}.{}", format.extension())
 }
 
-fn destination(mut path: PathBuf) -> Result<PathBuf, String> {
+fn destination(format: Format, mut path: PathBuf) -> Result<PathBuf, String> {
     if !path.is_absolute() || path.file_name().is_none() {
         return Err("storage".into());
     }
     // Check the normalized destination, not the dialog's pre-normalized name.
-    path.set_extension("koxora");
+    path.set_extension(format.extension());
     Ok(path)
 }
 
@@ -68,17 +131,18 @@ fn snapshot(path: &Path) -> Result<Option<Existing>, String> {
 }
 
 pub fn save_as(
+    format: Format,
     bytes: &[u8],
     choose: impl FnOnce() -> Result<Option<PathBuf>, String>,
     confirm: impl FnOnce(&Path) -> bool,
 ) -> Result<Option<PathBuf>, String> {
-    if bytes.len() > MAX_EXPORT {
+    if !format.accepts(bytes) {
         return Err("invalid".into());
     }
     let Some(chosen) = choose()? else {
         return Ok(None);
     };
-    let path = destination(chosen)?;
+    let path = destination(format, chosen)?;
     let original = snapshot(&path)?;
     if original.is_some() && !confirm(&path) {
         return Ok(None);
@@ -117,14 +181,23 @@ fn publish(path: &Path, bytes: &[u8], original: Option<Existing>) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Format::Project;
+
+    const SVG: &[u8] =
+        br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>"#;
+    const PNG: &[u8] = include_bytes!("../icons/icon.png");
+
     #[test]
     fn cancel_and_declined_overwrite_write_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(save_as(b"data", || Ok(None), |_| panic!()), Ok(None));
+        assert_eq!(
+            save_as(Project, b"data", || Ok(None), |_| panic!()),
+            Ok(None)
+        );
         let path = dir.path().join("existing.koxora");
         fs::write(&path, b"original").unwrap();
         assert_eq!(
-            save_as(b"new", || Ok(Some(path.clone())), |_| false),
+            save_as(Project, b"new", || Ok(Some(path.clone())), |_| false),
             Ok(None)
         );
         assert_eq!(fs::read(&path).unwrap(), b"original");
@@ -135,7 +208,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bytes = include_bytes!("../../../../packages/project/fixtures/complete-v1.koxora");
         let chosen = dir.path().join("My project.other");
-        let path = save_as(bytes, || Ok(Some(chosen)), |_| panic!())
+        let path = save_as(Project, bytes, || Ok(Some(chosen)), |_| panic!())
             .unwrap()
             .unwrap();
         assert_eq!(path, dir.path().join("My project.koxora"));
@@ -148,6 +221,7 @@ mod tests {
         let path = dir.path().join("project.koxora");
         fs::write(&path, b"original").unwrap();
         save_as(
+            Project,
             b"replacement",
             || Ok(Some(path.with_extension("txt"))),
             |actual| {
@@ -166,6 +240,7 @@ mod tests {
         let path = dir.path().join("project.koxora");
         fs::write(&path, b"original").unwrap();
         let result = save_as(
+            Project,
             b"replacement",
             || Ok(Some(path.clone())),
             |actual| {
@@ -191,20 +266,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("missing/project.koxora");
         assert_eq!(
-            save_as(b"data", || Ok(Some(missing.clone())), |_| true),
+            save_as(Project, b"data", || Ok(Some(missing.clone())), |_| true),
             Err("storage".into())
         );
         assert!(!missing.exists());
         let directory = dir.path().join("directory.koxora");
         fs::create_dir(&directory).unwrap();
         assert_eq!(
-            save_as(b"data", || Ok(Some(directory.clone())), |_| true),
+            save_as(Project, b"data", || Ok(Some(directory.clone())), |_| true),
             Err("storage".into())
         );
         assert!(directory.is_dir());
-        assert!(destination(PathBuf::from("relative.koxora")).is_err());
+        assert!(destination(Project, PathBuf::from("relative.koxora")).is_err());
         assert_eq!(
-            save_as(b"data", || Err("storage".into()), |_| true),
+            save_as(Project, b"data", || Err("storage".into()), |_| true),
             Err("storage".into())
         );
     }
@@ -217,15 +292,101 @@ mod tests {
         fs::write(&target, b"untouched").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert_eq!(
-            save_as(b"data", || Ok(Some(link)), |_| panic!()),
+            save_as(Project, b"data", || Ok(Some(link)), |_| panic!()),
             Err("storage".into())
         );
         assert_eq!(fs::read(target).unwrap(), b"untouched");
     }
     #[test]
     fn title_is_only_a_safe_suggested_name() {
-        assert_eq!(suggested_filename("Roadmap"), "koxora-Roadmap.koxora");
-        assert_eq!(suggested_filename("../CON:\n"), "koxora-_CON__.koxora");
-        assert_eq!(suggested_filename("..."), "koxora-project.koxora");
+        assert_eq!(
+            suggested_filename(Project, "Roadmap"),
+            "koxora-Roadmap.koxora"
+        );
+        assert_eq!(
+            suggested_filename(Project, "../CON:\n"),
+            "koxora-_CON__.koxora"
+        );
+        assert_eq!(suggested_filename(Project, "..."), "koxora-project.koxora");
+    }
+    #[test]
+    fn only_svg_and_png_are_available_at_the_diagram_command_boundary() {
+        assert_eq!(
+            serde_json::from_str::<DiagramFormat>(r#""svg""#).unwrap(),
+            DiagramFormat::Svg
+        );
+        assert_eq!(
+            serde_json::from_str::<DiagramFormat>(r#""png""#).unwrap(),
+            DiagramFormat::Png
+        );
+        for format in [r#""gif""#, r#""koxora""#, r#""/tmp/sample.svg""#] {
+            assert!(serde_json::from_str::<DiagramFormat>(format).is_err());
+        }
+        let svg = Format::Diagram(DiagramFormat::Svg);
+        let png = Format::Diagram(DiagramFormat::Png);
+        assert!(svg.accepts(br#"<svg xmlns="http://www.w3.org/2000/svg"/>"#));
+        for (format, bytes) in [
+            (svg, &b""[..]),
+            (svg, PNG),
+            (svg, &b"<svg-prefix/>"[..]),
+            (png, SVG),
+            (png, &PNG[..8]),
+        ] {
+            assert_eq!(
+                save_as(format, bytes, || panic!(), |_| panic!()),
+                Err("invalid".into())
+            );
+        }
+    }
+    #[test]
+    fn diagram_formats_use_their_own_suggested_and_normalized_names() {
+        let dir = tempfile::tempdir().unwrap();
+        for (kind, extension, bytes) in [
+            (DiagramFormat::Svg, "svg", SVG),
+            (DiagramFormat::Png, "png", PNG),
+        ] {
+            let format = Format::Diagram(kind);
+            assert_eq!(
+                suggested_filename(format, "Roadmap"),
+                format!("koxora-Roadmap.{extension}")
+            );
+            assert_eq!(
+                suggested_filename(format, "..."),
+                format!("koxora-diagram.{extension}")
+            );
+            let destination = dir.path().join(format!("Roadmap.{extension}"));
+            let chosen = dir.path().join("Roadmap.other");
+            assert_eq!(save_as(format, bytes, || Ok(None), |_| panic!()), Ok(None));
+            assert!(!destination.exists());
+            assert_eq!(
+                save_as(format, bytes, || Ok(Some(chosen)), |_| panic!()).unwrap(),
+                Some(destination.clone())
+            );
+            assert_eq!(fs::read(destination).unwrap(), bytes);
+        }
+    }
+    #[test]
+    fn diagram_overwrite_is_confirmed_at_the_normalized_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Roadmap.svg");
+        fs::write(&path, b"original").unwrap();
+        let format = Format::Diagram(DiagramFormat::Svg);
+        let result = save_as(
+            format,
+            SVG,
+            || Ok(Some(path.with_extension("png"))),
+            |actual| {
+                assert_eq!(actual, path);
+                false
+            },
+        );
+        assert_eq!(result, Ok(None));
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(
+            save_as(format, SVG, || Ok(Some(path.clone())), |_| true).unwrap(),
+            Some(path.clone())
+        );
+        assert_eq!(fs::read(&path).unwrap(), SVG);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

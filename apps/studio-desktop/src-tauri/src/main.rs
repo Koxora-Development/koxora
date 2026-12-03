@@ -118,17 +118,55 @@ async fn project_export(
     bytes: Vec<u8>,
     labels: ExportLabels,
 ) -> Result<Option<String>, String> {
+    export_file(
+        app,
+        window,
+        export::Format::Project,
+        suggested_name,
+        bytes,
+        labels,
+    )
+    .await
+}
+#[tauri::command]
+async fn diagram_export(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    format: export::DiagramFormat,
+    suggested_name: String,
+    bytes: Vec<u8>,
+    labels: ExportLabels,
+) -> Result<Option<String>, String> {
+    export_file(
+        app,
+        window,
+        export::Format::Diagram(format),
+        suggested_name,
+        bytes,
+        labels,
+    )
+    .await
+}
+async fn export_file(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    format: export::Format,
+    suggested_name: String,
+    bytes: Vec<u8>,
+    labels: ExportLabels,
+) -> Result<Option<String>, String> {
     // Blocking dialog APIs run on a worker; the main event loop stays responsive.
     tauri::async_runtime::spawn_blocking(move || {
         export::save_as(
+            format,
             &bytes,
             || {
                 app.dialog()
                     .file()
                     .set_parent(&window)
                     .set_title(&labels.title)
-                    .add_filter(&labels.filter, &["koxora"])
-                    .set_file_name(export::suggested_filename(&suggested_name))
+                    .add_filter(&labels.filter, &[format.extension()])
+                    .set_file_name(export::suggested_filename(format, &suggested_name))
                     .blocking_save_file()
                     .map(|file| file.into_path().map_err(|_| "storage".to_owned()))
                     .transpose()
@@ -243,6 +281,7 @@ fn main() {
             project_write,
             project_remove,
             project_export,
+            diagram_export,
             open_external_url
         ])
         .build(tauri::generate_context!())
