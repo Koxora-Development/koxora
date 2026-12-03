@@ -139,16 +139,7 @@ async function exported(p: Page) {
   const download = p.waitForEvent('download');
   await button(p, 'Export .koxora').click();
   const path = (await (await download).path())!;
-  // Wait for the async export notification before the next geometry gesture.
-  await expect(
-    p
-      .locator('.notification.success')
-      .getByText(
-        'Project download started. Your local project remains saved separately.',
-        { exact: true },
-      ),
-  ).toBeVisible();
-  await button(p, 'Dismiss notification').click();
+  await expect(button(p, 'Export .koxora')).toBeEnabled();
   return {
     path,
     project: await importProject(new Uint8Array(readFileSync(path))),

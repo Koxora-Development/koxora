@@ -1123,9 +1123,7 @@ export function Projects({
             cancel: t('project.cancel'),
           },
         });
-        setNotice(
-          path ? t('project.exported', { path }) : t('export.cancelled'),
-        );
+        if (!path) setNotice(t('export.cancelled'));
       } else {
         const url = URL.createObjectURL(
           new Blob([new Uint8Array(bytes)], { type: 'application/zip' }),
@@ -1135,7 +1133,6 @@ export function Projects({
         link.download = `koxora-${project.manifest.projectId}.koxora`;
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-        setNotice(t('export.downloaded'));
       }
     } catch (error) {
       report(
@@ -1221,23 +1218,20 @@ export function Projects({
           cancel: t('project.cancel'),
         },
       });
-      if (!path) return false;
-      if (currentPage()) setNotice(t('project.exported', { path }));
-    } else {
-      const url = URL.createObjectURL(
-        new Blob([file.bytes], { type: file.mimeType }),
-      );
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = file.filename;
-      document.body.append(link);
-      try {
-        link.click();
-      } finally {
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-      }
-      setNotice(t('diagramExport.downloaded'));
+      return Boolean(path);
+    }
+    const url = URL.createObjectURL(
+      new Blob([file.bytes], { type: file.mimeType }),
+    );
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.filename;
+    document.body.append(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
     return true;
   }

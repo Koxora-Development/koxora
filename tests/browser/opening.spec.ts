@@ -17,6 +17,7 @@ async function bytes(title: string) {
 async function harness(page: Page, initial: number[] | null) {
   await page.addInitScript((initial) => {
     const records = new Map<string, string>();
+    const acknowledgments: { id: number; opened: unknown }[] = [];
     let sequence = 0;
     const queue: {
       id: number;
@@ -38,6 +39,7 @@ async function harness(page: Page, initial: number[] | null) {
       openingTest: {
         enqueue,
         records,
+        acknowledgments,
         queue,
         picker: initial,
         ackFailures: 0,
@@ -97,7 +99,9 @@ async function harness(page: Page, initial: number[] | null) {
                 test.ackFailures--;
                 throw 'storage';
               }
-              if (queue[0]?.id !== args.id) throw 'conflict';
+              const request = queue[0];
+              if (!request || request.id !== args.id) throw 'conflict';
+              acknowledgments.push({ id: request.id, opened: args.opened });
               queue.shift();
               return;
             }
@@ -255,6 +259,17 @@ test('invalid requests pause queue, cancellation continues, picker import-as-cop
           .openingTest.records.size,
     ),
   ).toBe(2);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { openingTest: { acknowledgments: unknown[] } })
+          .openingTest.acknowledgments,
+    ),
+  ).toEqual([
+    { id: 1, opened: false },
+    { id: 2, opened: true },
+    { id: 3, opened: true },
+  ]);
 });
 test('browser drop validates files, retains work and offers explicit conflict recovery', async ({
   page,

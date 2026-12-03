@@ -220,6 +220,7 @@ async function exportImage(
       .click(),
   ]);
   await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.notification[role="status"]')).toHaveCount(0);
   expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${format}$`));
   return readFileSync((await download.path())!);
 }

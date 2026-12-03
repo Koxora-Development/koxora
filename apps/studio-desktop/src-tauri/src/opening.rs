@@ -12,8 +12,19 @@ pub struct Requests(Mutex<Queue>);
 #[derive(Default)]
 struct Queue {
     next_id: u64,
-    paths: VecDeque<(u64, PathBuf, bool)>,
+    files: VecDeque<QueuedFile>,
     overflow: bool,
+}
+#[derive(Clone)]
+struct QueuedFile {
+    id: u64,
+    path: PathBuf,
+    source: Source,
+}
+#[derive(Clone, Copy)]
+enum Source {
+    External,
+    Picker { copy: bool },
 }
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,20 +37,23 @@ pub struct Request {
 }
 impl Requests {
     pub fn enqueue(&self, paths: impl IntoIterator<Item = PathBuf>) {
-        self.enqueue_copy(paths, false);
+        self.enqueue_files(paths, Source::External);
     }
-    pub fn enqueue_copy(&self, paths: impl IntoIterator<Item = PathBuf>, copy: bool) {
+    pub fn enqueue_picked(&self, paths: impl IntoIterator<Item = PathBuf>, copy: bool) {
+        self.enqueue_files(paths, Source::Picker { copy });
+    }
+    fn enqueue_files(&self, paths: impl IntoIterator<Item = PathBuf>, source: Source) {
         let Ok(mut queue) = self.0.lock() else {
             return;
         };
         for path in paths {
-            if queue.paths.len() >= MAX_QUEUE {
+            if queue.files.len() >= MAX_QUEUE {
                 queue.overflow = true;
                 break;
             }
             queue.next_id += 1;
             let id = queue.next_id;
-            queue.paths.push_back((id, path, copy));
+            queue.files.push_back(QueuedFile { id, path, source });
         }
     }
     pub fn arguments(&self, args: impl IntoIterator<Item = OsString>, cwd: &Path) {
@@ -60,15 +74,19 @@ impl Requests {
     }
     pub fn next(&self) -> Result<Option<Request>, String> {
         let mut queue = self.0.lock().map_err(|_| "storage")?;
-        if queue.paths.is_empty() && queue.overflow {
+        if queue.files.is_empty() && queue.overflow {
             queue.next_id += 1;
             let id = queue.next_id;
-            queue.paths.push_back((id, PathBuf::new(), false));
+            queue.files.push_back(QueuedFile {
+                id,
+                path: PathBuf::new(),
+                source: Source::External,
+            });
             queue.overflow = false;
         }
-        let request = queue.paths.front().cloned();
+        let request = queue.files.front().cloned();
         drop(queue);
-        let Some((id, path, copy)) = request else {
+        let Some(QueuedFile { id, path, source }) = request else {
             return Ok(None);
         };
         let result = read_file(&path);
@@ -84,17 +102,17 @@ impl Requests {
                 .unwrap_or_default(),
             bytes,
             error,
-            copy,
+            copy: matches!(source, Source::Picker { copy: true }),
         }))
     }
-    pub fn ack(&self, id: u64) -> Result<(), String> {
+    pub fn ack(&self, id: u64, opened: bool) -> Result<Option<PathBuf>, String> {
         let mut queue = self.0.lock().map_err(|_| "storage")?;
-        if queue.paths.front().is_some_and(|(head, _, _)| *head == id) {
-            queue.paths.pop_front();
-            Ok(())
-        } else {
-            Err("conflict".into())
+        if queue.files.front().is_none_or(|file| file.id != id) {
+            return Err("conflict".into());
         }
+        Ok(queue.files.pop_front().and_then(|file| {
+            (opened && matches!(file.source, Source::Picker { .. })).then_some(file.path)
+        }))
     }
 }
 fn read_file(path: &Path) -> Result<Vec<u8>, String> {
@@ -145,8 +163,26 @@ mod tests {
         assert!(first.error.is_none());
         assert!(!first.copy);
         assert_eq!(requests.next().unwrap().unwrap().id, first.id);
-        assert!(requests.ack(first.id + 1).is_err());
-        requests.ack(first.id).unwrap();
+        assert!(requests.ack(first.id + 1, true).is_err());
+        assert_eq!(requests.ack(first.id, true), Ok(None));
+        assert!(requests.next().unwrap().is_none());
+    }
+    #[test]
+    fn only_a_successfully_opened_picker_request_returns_a_file_to_remember() {
+        let temp = tempfile::tempdir().unwrap();
+        let picked = temp.path().join("project.koxora");
+        fs::write(&picked, b"archive").unwrap();
+        let requests = Requests::default();
+        requests.enqueue_picked([temp.path().join("missing.koxora"), picked.clone()], true);
+
+        let missing = requests.next().unwrap().unwrap();
+        assert_eq!(missing.error.as_deref(), Some("storage"));
+        assert_eq!(requests.ack(missing.id, false), Ok(None));
+
+        let opened = requests.next().unwrap().unwrap();
+        assert!(opened.copy);
+        assert!(opened.error.is_none());
+        assert_eq!(requests.ack(opened.id, true), Ok(Some(picked)));
         assert!(requests.next().unwrap().is_none());
     }
     #[test]
@@ -157,11 +193,11 @@ mod tests {
         for _ in 0..MAX_QUEUE {
             let next = requests.next().unwrap().unwrap();
             assert_eq!(next.error.as_deref(), Some("storage"));
-            requests.ack(next.id).unwrap();
+            requests.ack(next.id, false).unwrap();
         }
         let overflow = requests.next().unwrap().unwrap();
         assert_eq!(overflow.error.as_deref(), Some("tooMany"));
-        requests.ack(overflow.id).unwrap();
+        requests.ack(overflow.id, false).unwrap();
         assert!(requests.next().unwrap().is_none());
         let huge = temp.path().join("huge.koxora");
         File::create(&huge).unwrap().set_len(MAX_FILE + 1).unwrap();

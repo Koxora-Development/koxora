@@ -6,6 +6,7 @@ type NativeTest = {
     suggestedName: string;
     bytes: number[];
     labels: Record<string, string>;
+    format?: 'svg' | 'png';
   }[];
   finish: (value: string | null, failure?: boolean) => void;
 };
@@ -40,7 +41,7 @@ test.beforeEach(async ({ page }) => {
               records.set(args.id as string, args.value as string);
               return;
             }
-            if (command === 'project_export') {
+            if (command === 'project_export' || command === 'diagram_export') {
               window.nativeTest.calls.push(args as NativeTest['calls'][number]);
               return new Promise((resolve, reject) => {
                 window.nativeTest.finish = (value, failure) =>
@@ -88,7 +89,7 @@ test('Save As awaits the native choice, cancellation is explicit and the project
   ).toBeEnabled();
 });
 
-test('Save As carries complete project bytes and localized labels and reports the selected path', async ({
+test('Save As carries complete project bytes and localized labels without a success banner', async ({
   page,
 }) => {
   await page
@@ -121,12 +122,84 @@ test('Save As carries complete project bytes and localized labels and reports th
     'Roadmap 世界',
   );
   await page.evaluate(() => window.nativeTest.finish('/chosen/Roadmap.koxora'));
-  await expect(page.locator('.notification[role="status"]')).toContainText(
-    '/chosen/Roadmap.koxora',
+  await expect(page.locator('.save-status')).toHaveText(
+    'Auf diesem Gerät gespeichert',
   );
+  await expect(page.locator('.notification[role="status"]')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Projektname' })).toHaveValue(
     'Roadmap 世界',
   );
+});
+
+test('native page exports close quietly after saving and keep cancellation and errors visible', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  await page.locator('.interactive-canvas').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
+    1,
+  );
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+
+  const openDialog = async () => {
+    await page
+      .getByRole('menubar')
+      .getByRole('menuitem', { name: 'File', exact: true })
+      .press('Enter');
+    await page
+      .getByRole('menu', { name: 'File', exact: true })
+      .getByRole('menuitem', { name: 'Export page image…', exact: true })
+      .press('Enter');
+  };
+  const dialog = page.getByRole('dialog', { name: 'Export page image' });
+  const exportImage = dialog.getByRole('button', {
+    name: 'Export image',
+    exact: true,
+  });
+  let calls = 0;
+  const startExport = async () => {
+    await exportImage.click();
+    calls += 1;
+    await expect
+      .poll(() => page.evaluate(() => window.nativeTest.calls.length))
+      .toBe(calls);
+  };
+
+  await openDialog();
+  await startExport();
+  await page.evaluate(() => window.nativeTest.finish(null));
+  await expect(dialog.getByRole('status')).toHaveText(
+    'Export cancelled. No file was written.',
+  );
+
+  await startExport();
+  await page.evaluate(() => window.nativeTest.finish('storage', true));
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'The image could not be saved. Try again or choose a different location.',
+  );
+
+  for (const format of ['svg', 'png'] as const) {
+    if (format === 'png') await openDialog();
+    await dialog
+      .getByRole('combobox', { name: 'File format' })
+      .selectOption(format);
+    await startExport();
+    const call = await page.evaluate(() => window.nativeTest.calls.at(-1)!);
+    expect(call.format).toBe(format);
+    expect(call.bytes.length).toBeGreaterThan(0);
+    expect(call.labels.overwrite).toBe('Replace file');
+    await page.evaluate(
+      (format) => window.nativeTest.finish(`/chosen/Page.${format}`),
+      format,
+    );
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.save-status')).toHaveText(
+      'Saved on this device',
+    );
+    await expect(page.locator('.notification[role="status"]')).toHaveCount(0);
+  }
 });
 
 test('native export failures remain visible and retry preserves the active project', async ({

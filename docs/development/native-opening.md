@@ -12,6 +12,14 @@ Before an OS/drop request switches projects, current changes and canvas state ar
 
 Browser/PWA supports visible `.koxora` drop instructions, validation and sequential local opening with pause/retry/copy/cancel after failures. The browser picker remains available. Browser OS association is not promised. EN/DE messages, deliberate confirmation/copy choices and ordinary keyboard-accessible dialogs apply to both paths. Everything works offline after installation/provisioning.
 
+## Desktop file dialog folders
+
+Desktop Studio shares one last-used folder between the native Open picker, Save As for `.koxora` copies, and SVG and PNG export. Studio remembers a folder after a successful import from the picker or after writing an export. Opening through the OS or dropping a file leaves the preference alone. Canceling, skipping a failed import, declining an overwrite, or failing to write also leaves it alone.
+
+The preference lives in the per-user app configuration, independent of the project archive and storage location. After restart Studio checks whether the remembered folder is still available. It otherwise tries the platform's Documents directory, then the home directory. Linux AppImage mount paths are excluded from dialog defaults.
+
+For packaged acceptance on Linux AppImage, Windows and macOS, save a `.koxora` copy in folder A and verify that the SVG and PNG dialogs start there. Export to folder B, restart Studio, and confirm that Open and Save As start in B. Open a valid project with the picker from another folder and confirm the next export starts there. Repeat with canceled dialogs, a declined overwrite, a failed write and a skipped invalid project, then check that the prior folder is still selected. Use a fresh profile and a profile with a deleted remembered folder to verify the fallback. On AppImage, check that the fallback opens in a user folder.
+
 ## Platform registration and uninstall
 
 Tauri's `fileAssociations` declares `application/x-koxora`, `.koxora` and macOS exported UTType `app.koxora.project` conforming to `public.zip-archive`, with Editor role and Alternate rank. macOS Finder cold/warm file-open events are consumed. Windows NSIS registers only the owned ProgID/Open With entry through the reviewed installer macro override below; default-app selection remains an OS/user decision. Verify installer, updater and uninstall behavior on real Windows; no signing/notarization or public release is claimed.

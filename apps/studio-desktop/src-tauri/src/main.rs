@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod dialog_directory;
 mod export;
 mod integration;
 mod links;
@@ -6,7 +7,7 @@ mod location;
 mod opening;
 mod storage;
 use tauri::Manager;
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, MessageDialogButtons, MessageDialogKind};
 #[tauri::command]
 async fn appimage_integration(action: integration::Action) -> Result<integration::Status, String> {
     tauri::async_runtime::spawn_blocking(move || integration::run(action))
@@ -21,6 +22,25 @@ fn location(app: &tauri::AppHandle) -> Result<location::Location, String> {
             .map_err(|_| "storage")?
             .join("projects-v1"),
     )
+}
+fn dialog_preference(app: &tauri::AppHandle) -> dialog_directory::Preference {
+    #[cfg(target_os = "linux")]
+    let appimage_dir = std::env::var_os("APPDIR").map(Into::into);
+    #[cfg(not(target_os = "linux"))]
+    let appimage_dir = None;
+    dialog_directory::Preference::new(app.path().app_config_dir().ok(), appimage_dir)
+}
+fn project_file_dialog(
+    app: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+    preference: &dialog_directory::Preference,
+) -> FileDialogBuilder<tauri::Wry> {
+    let dialog = app.dialog().file().set_parent(window);
+    let paths = app.path();
+    match preference.initial_dir(paths.document_dir().ok(), paths.home_dir().ok()) {
+        Some(directory) => dialog.set_directory(directory),
+        None => dialog,
+    }
 }
 #[tauri::command]
 fn storage_status(app: tauri::AppHandle) -> Result<location::Status, String> {
@@ -157,13 +177,12 @@ async fn export_file(
 ) -> Result<Option<String>, String> {
     // Blocking dialog APIs run on a worker; the main event loop stays responsive.
     tauri::async_runtime::spawn_blocking(move || {
-        export::save_as(
+        let preference = dialog_preference(&app);
+        let result = export::save_as(
             format,
             &bytes,
             || {
-                app.dialog()
-                    .file()
-                    .set_parent(&window)
+                project_file_dialog(&app, &window, &preference)
                     .set_title(&labels.title)
                     .add_filter(&labels.filter, &[format.extension()])
                     .set_file_name(export::suggested_filename(format, &suggested_name))
@@ -187,8 +206,11 @@ async fn export_file(
                     ))
                     .blocking_show()
             },
-        )
-        .map(|path| path.map(|path| path.to_string_lossy().into_owned()))
+        )?;
+        if let Some(path) = &result {
+            preference.remember_file(path);
+        }
+        Ok(result.map(|path| path.to_string_lossy().into_owned()))
     })
     .await
     .map_err(|_| "storage".to_owned())?
@@ -206,8 +228,15 @@ async fn project_open_next(app: tauri::AppHandle) -> Result<Option<opening::Requ
         .map_err(|_| "storage".to_owned())?
 }
 #[tauri::command]
-fn project_open_ack(requests: tauri::State<opening::Requests>, id: u64) -> Result<(), String> {
-    requests.ack(id)
+async fn project_open_ack(app: tauri::AppHandle, id: u64, opened: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(path) = app.state::<opening::Requests>().ack(id, opened)? {
+            dialog_preference(&app).remember_file(&path);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| "storage".to_owned())?
 }
 #[tauri::command]
 async fn project_open_choose(
@@ -218,10 +247,8 @@ async fn project_open_choose(
     as_copy: bool,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if let Some(files) = app
-            .dialog()
-            .file()
-            .set_parent(&window)
+        let preference = dialog_preference(&app);
+        if let Some(files) = project_file_dialog(&app, &window, &preference)
             .set_title(title)
             .add_filter(filter, &["koxora"])
             .blocking_pick_files()
@@ -231,7 +258,7 @@ async fn project_open_choose(
                 .map(|file| file.into_path().map_err(|_| "storage".to_owned()))
                 .collect::<Result<Vec<_>, _>>()?;
             app.state::<opening::Requests>()
-                .enqueue_copy(paths, as_copy);
+                .enqueue_picked(paths, as_copy);
         }
         Ok(())
     })
