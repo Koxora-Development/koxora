@@ -275,9 +275,9 @@ test('SVG exports the full active page with styled text and keeps the native pro
         weight: element.getAttribute('font-weight'),
         style: element.getAttribute('font-style'),
       })),
-      connectorSteps: [...root.querySelectorAll('tspan[dy]')].map((element) =>
-        Number(element.getAttribute('dy')),
-      ),
+      connectorLines: [
+        ...root.querySelectorAll('text[paint-order="stroke"]'),
+      ].map((element) => Number(element.getAttribute('y'))),
       localClips: [...root.querySelectorAll('[clip-path]')].every((element) => {
         const clip = /^url\(#(.+)\)$/.exec(
           element.getAttribute('clip-path') ?? '',
@@ -322,8 +322,8 @@ test('SVG exports the full active page with styled text and keeps the native pro
       expect.objectContaining({ value: '<plan> & Café 🚀', style: 'italic' }),
     ]),
   );
-  expect(svg.connectorSteps[0]).toBe(0);
-  expect(svg.connectorSteps[1]).toBeGreaterThan(0);
+  expect(svg.connectorLines).toHaveLength(2);
+  expect(svg.connectorLines[1]).toBeGreaterThan(svg.connectorLines[0]);
 
   const [archive] = await Promise.all([
     page.waitForEvent('download'),
@@ -349,6 +349,67 @@ test('SVG exports the full active page with styled text and keeps the native pro
   expect(
     readRichText(savedPage.nodes.find((node) => node.id === fixture.richId)!),
   ).toBeDefined();
+});
+
+test('tree mind map SVG defines clips and positions plain labels independently', async ({
+  page,
+}) => {
+  const messages = messagesFor('de');
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'de' }),
+    ),
+  );
+  await page.goto('/');
+  await page
+    .locator('.start-actions')
+    .getByRole('button', { name: messages['templates.heading'], exact: true })
+    .click();
+  await page
+    .locator('.template-card')
+    .filter({
+      has: page.getByRole('heading', {
+        name: messages['templates.mindmap-tree.title'],
+        exact: true,
+      }),
+    })
+    .getByRole('button', { name: messages['templates.use'], exact: true })
+    .click();
+  await expect(page.locator('.save-status')).toHaveText(
+    messages['project.saved'],
+  );
+
+  const dialog = await openImageDialog(page, messages);
+  const source = (await exportImage(page, dialog, messages, 'svg')).toString(
+    'utf8',
+  );
+  const exported = await page.evaluate((source) => {
+    const root = new DOMParser().parseFromString(
+      source,
+      'image/svg+xml',
+    ).documentElement;
+    const definitions = root.querySelector(':scope > defs');
+    const clips = [...root.querySelectorAll('clipPath')];
+    return {
+      clipCount: clips.length,
+      clipsInDefs: clips.every((clip) => clip.parentElement === definitions),
+      lines: [...root.querySelectorAll('text')].map((line) => ({
+        value: line.textContent,
+        x: line.getAttribute('x'),
+        y: Number(line.getAttribute('y')),
+      })),
+    };
+  }, source);
+  expect(exported.clipCount).toBe(10);
+  expect(exported.clipsInDefs).toBe(true);
+  expect(exported.lines).toHaveLength(11);
+  const [first, second] = exported.lines.filter(({ value }) =>
+    ['Personen und', 'Rollen'].includes(value ?? ''),
+  );
+  expect(first).toMatchObject({ value: 'Personen und', x: '95' });
+  expect(second).toMatchObject({ value: 'Rollen', x: '95' });
+  expect(second.y - first.y).toBe(20);
 });
 
 async function samplePng(page: Page, bytes: Buffer) {

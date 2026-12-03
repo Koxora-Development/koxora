@@ -23,6 +23,61 @@ function svg(
   return element;
 }
 
+/** Use standalone text lines for readers that ignore tspan positions. */
+export function positionExportText(root: SVGSVGElement): void {
+  const document = root.ownerDocument;
+  const context = document.createElement('canvas').getContext('2d');
+  const baselineOffsets = new Map<string, number>();
+  for (const label of root.querySelectorAll('text')) {
+    const spans = label.querySelectorAll(':scope > tspan');
+    if (!spans.length) continue;
+
+    const group = svg(document, 'g', {});
+    const lineStyle = label.cloneNode(false) as SVGTextElement;
+    for (const name of ['clip-path', 'opacity']) {
+      const value = label.getAttribute(name);
+      if (value !== null) group.setAttribute(name, value);
+      lineStyle.removeAttribute(name);
+    }
+    let y = Number(label.getAttribute('y'));
+    for (const span of spans) {
+      y = Number(span.getAttribute('y') ?? y) + Number(span.getAttribute('dy'));
+      const line = lineStyle.cloneNode(false) as SVGTextElement;
+      const x = span.getAttribute('x');
+      if (x !== null) line.setAttribute('x', x);
+      const offset =
+        span.getAttribute('dominant-baseline') === 'central'
+          ? centralBaselineOffset(label, context, baselineOffsets)
+          : 0;
+      line.setAttribute('y', String(y + offset));
+      line.textContent = span.textContent;
+      group.append(line);
+    }
+    label.replaceWith(group);
+  }
+}
+
+function centralBaselineOffset(
+  label: SVGTextElement,
+  context: CanvasRenderingContext2D | null,
+  offsets: Map<string, number>,
+): number {
+  const size = Number(label.getAttribute('font-size'));
+  const font = `${label.getAttribute('font-style')} ${label.getAttribute('font-weight')} ${size}px ${label.getAttribute('font-family')}`;
+  const cached = offsets.get(font);
+  if (cached !== undefined) return cached;
+  let offset = size * 0.35;
+  if (context) {
+    context.font = font;
+    const { fontBoundingBoxAscent, fontBoundingBoxDescent } =
+      context.measureText('Mg');
+    const measured = (fontBoundingBoxAscent - fontBoundingBoxDescent) / 2;
+    if (Number.isFinite(measured)) offset = measured;
+  }
+  offsets.set(font, offset);
+  return offset;
+}
+
 function htmlChild(element: Element, tag: string): element is HTMLElement {
   return element.namespaceURI === HTML && element.localName === tag;
 }

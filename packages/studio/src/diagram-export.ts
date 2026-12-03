@@ -11,6 +11,7 @@ import type { Dataset, Document, Page, Style } from '@koxora/project';
 import {
   convertExportRichText,
   DiagramExportTextLimit,
+  positionExportText,
 } from './diagram-export-text';
 import { renderStaticScene } from './svg-renderer';
 
@@ -344,6 +345,16 @@ function svgDocument(plan: DiagramExportPlan, options: DiagramExportOptions) {
   }
   root.append(renderStaticScene(plan.scene, options.locale));
   convertExportRichText(root);
+  if (options.format === 'svg') {
+    positionExportText(root);
+    const clips = root.querySelectorAll('clipPath');
+    if (clips.length) {
+      // Some image readers paint clipping geometry outside a defs element.
+      const definitions = document.createElementNS(svgNamespace, 'defs');
+      definitions.append(...clips);
+      root.insertBefore(definitions, title.nextSibling);
+    }
+  }
   portableSvg(root, options.palette);
   const bytes = new TextEncoder().encode(
     new XMLSerializer().serializeToString(root),
