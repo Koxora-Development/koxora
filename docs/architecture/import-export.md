@@ -34,6 +34,8 @@ Suggest suitable diagrams after import while allowing manual selection and field
 
 Support batch export, web/print/presentation profiles, local execution, and embedded assets. Each exporter reports `supported`, `partiallySupported`, or `unsupported` capabilities before output. Secure SVG/HTML, URLs, and active content. Standalone HTML must actually work offline. Raster exports must not imply editable structural reimport.
 
+The [page image export](../development/page-image-export.md) implements local single-page SVG and PNG. It uses the visible scene and the shared SVG renderer, adapts rich text to SVG text, and reports fidelity and size limits in the export dialog.
+
 ## Tests
 
 Golden files, native round trips, migrations, large tables, encoding/Unicode/RTL, malformed inputs, ZIP bombs, formula-containing spreadsheets, malicious SVG/XML, HTML CSP, and exported offline interactions. Preserve the distinction between required long-term formats and experimentally supported conversions.

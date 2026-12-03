@@ -198,7 +198,11 @@
   margin-block: calc(6px * var(--ui-scale, 1));
 }
 
-:is(.studio-dialog.project-data-dialog, .chart-settings-form)
+:is(
+    .studio-dialog.project-data-dialog,
+    .chart-settings-form,
+    .diagram-export-form
+  )
   > .dialog-actions {
   position: static;
   flex: none;
@@ -208,14 +212,28 @@
   border-top: 1px solid var(--line);
 }
 
-.studio-dialog.chart-settings-dialog[open] {
+.studio-dialog:is(.chart-settings-dialog, .diagram-export-dialog)[open] {
   width: min(calc(550px * var(--ui-scale, 1)), calc(100vw - 24px));
 }
 
-.chart-settings-form {
+:is(.chart-settings-form, .diagram-export-form) {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+.diagram-export-dialog .diagram-export-page {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.diagram-export-warnings {
+  display: grid;
+  gap: calc(4px * var(--ui-scale, 1));
+  margin: 0;
+  padding-inline-start: calc(20px * var(--ui-scale, 1));
+  color: var(--muted);
+  list-style: disc;
 }
 
 .chart-palette-preview {
