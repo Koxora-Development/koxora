@@ -35,6 +35,8 @@ Phase 2.1 separately authorizes the shared project model, validation and migrati
 
 ## Verification and handover
 
+For dependency changes, follow the [dependency maintenance policy](docs/development/dependencies.md#version-selection-and-dependabot). Review upstream support and verify updates on current main.
+
 Run relevant existing checks and report real results. Run `pnpm check`, `pnpm build`, browser smoke tests, and native checks where prerequisites exist; see the development guide. Keep actual local results distinct from configured remote CI. Later stories must address appropriate unit/integration/E2E, offline, localization, migration, security, accessibility, and dependency-license checks. Do not claim unrun tests passed.
 
 Arrange independent review by another agent or reviewer; do not claim it happened without access to the diff and evidence. Present changes, verification, limitations, and decisions in plain English. Human Product Owner approval remains required before merge. A documentation merge does not authorize Phase 1.

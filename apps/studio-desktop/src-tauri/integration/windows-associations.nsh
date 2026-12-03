@@ -1,4 +1,4 @@
-; Override the Tauri 2.12.3 macros included before installerHooks.
+; Override the Tauri association macros included before installerHooks.
 ; Register Open With support without changing extension defaults or UserChoice.
 !include LogicLib.nsh
 !macroundef APP_ASSOCIATE

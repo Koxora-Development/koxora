@@ -6,6 +6,18 @@ The project license is still undecided (O-001). Workspace packages are private a
 
 Use `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high`, and `pnpm check:licenses`. The latter inventories installed JavaScript dependencies including development tools and installed optional packages, fails on unknown/unreviewed license identifiers, and writes `node_modules/.cache/koxora/dependency-licenses.json`. Each native runner checks its installed dependency set. A Linux report is not an inventory of uninstalled macOS/Windows optional binaries. The permissive allowlist includes MIT, MIT-0, Apache-2.0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, CC0-1.0, BlueOak-1.0.0, Python-2.0 and explicitly reviewed dual-license expressions.
 
+## Version selection and Dependabot
+
+Use the newest upstream LTS line that supports the project and its target platforms. Pin its current stable release in the repository and keep build, CI and container versions aligned. For tools without an LTS program, use a maintained stable release that passes the relevant checks. Prioritize security fixes and give migrations across major versions their own review and validation.
+
+Node.js 26 is the default from the [upstream release schedule](https://nodejs.org/en/about/previous-releases). Keep `.node-version` and the website builder pin in sync. The supported Node.js 22 and 24 lines remain available to contributors. Node.js type declarations follow the oldest supported major. Use APIs available throughout the engine ranges in `package.json`. The website builder installs the exact pnpm version from `packageManager`.
+
+Dependabot checks npm, Cargo, Composer and GitHub Actions weekly. Compare each proposal with current `main`, the upstream release and support policy, the advisory status and the lockfile. Rebuild stale updates on the current baseline before approval. Review coupled packages together when they share a runtime or build contract, such as the desktop Tauri crates and CLI. Keep security and license checks enabled when evaluating upgrades. Preserve the existing approval requirement before merge.
+
+The workspace sets patched minimums for the existing transitive ranges of cross-spawn 7, Terser 5 and the Rollup Terser plugin's serialize-javascript 7 dependency. Reassess these overrides when updating their parent packages. [Cross-spawn advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) · [Terser advisory](https://github.com/advisories/GHSA-6jpm-p5cq-9q44) · [serialize-javascript advisory](https://github.com/advisories/GHSA-m5mm-p8h7-m29v)
+
+Workbox 7.4.1 brings `glob` 11 and `minimatch` 10 into the build graph. The three remaining moderate advisories have fixes in newer major versions outside the current dependency ranges. Recheck this chain when updating Workbox or the Vite PWA plugin. [glob advisory](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) · [minimatch advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249) · [minimatch advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4)
+
 ## Specific reviewed exceptions
 
 - `lightningcss` and its platform binaries use MPL-2.0. These are CSS build tooling supplied through Tailwind/Vite, not JavaScript application runtime libraries. MPL is file-level copyleft: preserve notices and make modifications to covered files available when distributing them. No covered upstream source is modified here. A package-specific exception avoids admitting unrelated MPL dependencies silently.
@@ -17,7 +29,7 @@ Use `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high`, and `pnpm
 
 The contact endpoint is PHP under the host's existing PHP-FPM ([ADR 0019](../adr/0019-contact-delivery.md)), so its dependencies are resolved by Composer and are recorded in `apps/contact-php/composer.lock`. They face the same licence policy as the JavaScript ones: `pnpm check:licenses` now reads that lock file as well, and a package with a licence outside the allowlist, or with none declared, fails the check exactly as a JavaScript package would. All 41 entries, runtime and development, are MIT.
 
-`symfony/mailer` **7.4.19** delivers over SMTP. It was chosen over hand-written SMTP because the credential travels on that connection, and STARTTLS, authentication and dot-stuffing are details worth not re-implementing.
+`symfony/mailer` follows the [Symfony 7.4 LTS series](https://symfony.com/releases/7.4). The contact endpoint pins the published Mailer component patch in its Composer manifest. SMTP delivery uses the library's STARTTLS, authentication and message handling.
 
 **Symfony Mailer rather than PHPMailer.** PHPMailer is the obvious first candidate — one package, no dependencies of its own — but it is distributed under LGPL-2.1-only, and this project's allowlist is permissive licences only. Admitting it would mean admitting a copyleft licence to the whole repository's dependency policy for one SMTP client. Symfony Mailer is MIT, as is every one of the fourteen packages it brings, so it costs a larger tree and no change of policy. The check that decides this was verified by adding a fictional LGPL-2.1 package to the lock file and confirming the licence check refuses it.
 
@@ -41,7 +53,7 @@ The exact `Apache-2.0 WITH LLVM-exception` expression is allowed only for `targe
 
 The current locked Tauri 2.12.4 Linux GTK stack reaches `proc-macro-error 1.0.4` through `glib-macros`/`gtk3-macros`. RustSec RUSTSEC-2024-0370 is an informational **unmaintained** advisory, with no patched version. It reports no runtime vulnerability, but build-time code executes in the build environment and still has maintenance/supply-chain risk. `deny.toml` records one exact advisory-ID exception with rationale; unmaintained checks and all vulnerability checks remain enabled for other findings. Independent review verified this classification and the dependency trace. Reassess this exception on GTK/Tauri updates and before public distribution; do not describe the native graph as free of advisories. The passing gate is explicitly **with one documented maintenance advisory exception**.
 
-GitHub Actions use immutable commit references with version comments. Dependabot proposes npm, Cargo, and Actions updates weekly. Only necessary package install scripts are enabled. No npm audit fix, signature bypass, arbitrary checksum change, or unattended dependency update is part of setup.
+GitHub Actions use immutable commit references with version comments. Only necessary package install scripts are enabled. Dependency updates go through review with the audit, license and source checks in place.
 
 Before public desktop distribution, gather licenses/notices for every target artifact, complete the product-license decision, and configure signing/notarization under a separate release assignment.
 

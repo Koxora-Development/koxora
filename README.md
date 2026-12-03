@@ -4,10 +4,10 @@ A local-first visualization studio. The shared browser/desktop shell supports En
 
 ## Quick start
 
-Use Node.js 22.22.0 (see `.node-version`) and pnpm 10.32.1 (see `packageManager`). Node 24 is also supported. Python 3.9+ runs the documentation validator.
+Use Node.js 26.14.0 LTS (see `.node-version`) and pnpm 10.34.9 (see `packageManager`). The supported Node.js 22 and 24 LTS lines also satisfy the engine range. Python 3.9+ runs the documentation validator.
 
 ```sh
-npm install --global pnpm@10.32.1
+npm install --global pnpm@10.34.9
 pnpm install --frozen-lockfile
 pnpm dev
 ```
