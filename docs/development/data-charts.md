@@ -23,9 +23,18 @@ Each chart refers to its dataset fields by ID. Confirmed changes to saved datase
 - Choose **Scatter plot** to compare distinct numeric X and Y columns. Each full pair from the first 100 source rows adds one point with numeric spacing on both axes. Rows missing a value in either column are omitted. A chart with no complete pairs displays a message.
 - Choose **Histogram** to count values from one numeric column. Studio uses the first 100 source rows and omits missing samples. It chooses up to ten equally spaced bins based on the sample count and numeric range, using one bin if all values are equal. A value on an internal boundary counts in the higher bin. The final bin includes the maximum.
 
-When a dataset has two or more numeric columns, **Insert → Chart…** offers a choice of chart type and lets you pick numeric columns for the scatter plot or histogram. To change an existing chart or create a histogram from a dataset with categories and one numeric column, open **Edit chart…**. Cell edits and [file refreshes](ods-and-dataset-refresh.md#replace-rows-in-a-saved-dataset) update the chart while keeping its bindings. Scatter plots and histograms advance DIAG-018. Bubble and radar charts remain in the [roadmap](../roadmap.md).
+When a dataset has two or more numeric columns, **Insert → Chart…** offers a choice of chart type and lets you pick numeric columns for the scatter plot or histogram. To change an existing chart or create a histogram from a dataset with categories and one numeric column, open **Edit chart…**. Cell edits and [file refreshes](ods-and-dataset-refresh.md#replace-rows-in-a-saved-dataset) update the chart while keeping its bindings.
 
 Hover a point to see its X and Y values, or a histogram bar to see its interval and count.
+
+## Bubble and radar charts
+
+Both types are available in **Insert → Chart…** and **Edit chart…** for datasets with at least three numeric columns. Together with scatter plots and histograms they cover DIAG-018.
+
+- **Bubble chart** binds three distinct numeric columns to X, Y and size. Circle area represents size relative to the largest displayed bubble. Studio draws larger bubbles first and omits rows that have missing values or a size at or below zero. Each bubble identifies its source row and values.
+- **Radar chart** uses three to six distinct numeric columns as spokes, in the order selected in the dialog. Use metrics measured in comparable units. Each complete row produces one profile with its source row number, on a shared scale from zero to the largest displayed value. When all displayed values are zero, the scale runs from zero to one and the values stay at the center. Studio draws up to six complete profiles in source order. A missing or negative value excludes the row.
+
+Both projections read the first 100 source rows. The chart reports omitted rows or a shortened preview as appropriate. The saved field IDs and axis order survive dataset edits, a compatible file refresh, Undo/Redo and the native project round trip. Page image export includes the visible chart geometry and labels. [Chart project format](../architecture/project-format.md#dataset-charts) · [Page image export](page-image-export.md)
 
 ## Acceptance scenarios
 
@@ -35,5 +44,7 @@ Hover a point to see its X and Y values, or a histogram bar to see its interval 
 - Edit a saved numeric cell and confirm that its bound chart updates. Check the matching value and chart after Undo and Redo.
 - Create a scatter plot with uneven X values and a missing Y value. Check numeric spacing and omitted pairs. Refresh from a compatible file and check that Undo and Redo restore the earlier and later positions without rebinding fields.
 - Create a histogram from one numeric column. Check the bin counts and maximum value, and try a constant-valued series. Reopen the native project offline and inspect the histogram.
+- Create a bubble chart with sizes 1 and 4 and confirm that the second circle has twice the radius. Check feedback for rows with missing values and sizes at or below zero. Change the size field and edit a bound value, then check Undo and Redo.
+- Create a radar chart with three fields. Change the axis order, add and remove an axis, and compare at least two profiles. Try a dataset with missing, negative and zero values and more than six complete rows. Check the preview, reopen the saved project and export the page as SVG.
 - Move and resize a chart, change its configuration and check Undo and Redo. Reopen the exported `.koxora` project offline and verify its chart and data. Try removing the bound dataset and check that Studio protects the reference.
 - Repeat creation and configuration with the keyboard in English and German.

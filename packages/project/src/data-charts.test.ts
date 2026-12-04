@@ -4,8 +4,11 @@ import {
   createProject,
   DATA_CHART_FEATURE,
   DATA_CHART_KEY,
+  DATA_CHART_MULTIVARIATE_FEATURE,
   DATA_CHART_NUMERIC_FEATURE,
   DATA_CHART_TYPES_FEATURE,
+  MAX_RADAR_AXES,
+  MIN_RADAR_AXES,
   exportProject,
   importProject,
   readChartBindings,
@@ -13,6 +16,7 @@ import {
   synchronizeIndexes,
   validateProject,
   withDataChartFeature,
+  writeChartBindings,
   type Json,
   type Node,
 } from './index';
@@ -98,6 +102,39 @@ function numericChartFixture(type: 'scatter' | 'histogram') {
     extra: { keep: true },
   };
   return { ...fixture, numericCategoryFieldId };
+}
+
+function multivariateChartFixture(type: 'bubble' | 'radar') {
+  const fixture = chartFixture();
+  const { project, chart, datasetId, valueFieldId, id } = fixture;
+  const dataset = project.datasets[0];
+  const numericFieldIds = [valueFieldId];
+  for (let index = 1; index <= MAX_RADAR_AXES; index++) {
+    const fieldId = id();
+    numericFieldIds.push(fieldId);
+    dataset.fields.push({
+      id: fieldId,
+      name: `Metric ${index}`,
+      type: 'number',
+      nullable: false,
+      extensions: {},
+    });
+    dataset.rows[0][fieldId] = index;
+  }
+  const orderedFieldIds = numericFieldIds
+    .slice(0, type === 'bubble' ? 3 : MAX_RADAR_AXES)
+    .reverse();
+  chart.dataBindings = orderedFieldIds.map((fieldId) => ({
+    datasetId,
+    fieldId,
+  }));
+  chart.extensions[DATA_CHART_KEY] = {
+    version: 4,
+    type,
+    palette: 'warm',
+    extra: { note: 'preserve' },
+  };
+  return { ...fixture, numericFieldIds, orderedFieldIds };
 }
 
 it.each(['column', 'line'] as const)(
@@ -202,6 +239,7 @@ it.each<[string, Json]>([
   ['v3 area', { version: 3, type: 'area', palette: 'warm', axes: ['future'] }],
   ['opaque v3', { version: 3, type: 'future', config: { display: true } }],
   ['v4 histogram', { version: 4, type: 'histogram', palette: 'warm' }],
+  ['future bubble', { version: 5, type: 'bubble', palette: 'warm' }],
 ])('keeps template-only %s chart profiles opaque', async (_name, profile) => {
   const fixture = chartFixture();
   const { project, chart } = fixture;
@@ -216,6 +254,9 @@ it.each<[string, Json]>([
   );
   expect(marked.manifest.requiredFeatures).not.toContain(
     DATA_CHART_NUMERIC_FEATURE,
+  );
+  expect(marked.manifest.requiredFeatures).not.toContain(
+    DATA_CHART_MULTIVARIATE_FEATURE,
   );
   const archive = await exportProject(synchronizeIndexes(marked));
   const reopened = await importProject(archive);
@@ -336,6 +377,149 @@ it.each<
   ],
 ])('rejects malformed v3 %s charts with %s', (type, reason, change) => {
   const fixture = numericChartFixture(type);
+  change(fixture);
+  expect(() =>
+    validateProject(synchronizeIndexes(withDataChartFeature(fixture.project))),
+  ).toThrow(expect.objectContaining({ code: 'invalid', reason }));
+});
+
+it.each([
+  ['bubble', 'document'],
+  ['radar', 'template'],
+] as const)(
+  'round-trips v4 %s in a %s with its own required feature',
+  async (type, location) => {
+    const fixture = multivariateChartFixture(type);
+    const { project, chart, datasetId, orderedFieldIds, id } = fixture;
+    const document = project.documents[0];
+    const opaque: Node = {
+      ...chart,
+      id: id(),
+      content: { title: { text: 'Future' } },
+      dataBindings: [],
+      extensions: { [DATA_CHART_KEY]: { version: 4, type: 'future' } },
+    };
+    document.pages[0].nodes.push(opaque);
+    if (location === 'template') moveChartToTemplate(fixture);
+    expect(chartProfileVersion(type)).toBe(4);
+
+    const marked = withDataChartFeature(project);
+    expect(marked.manifest.requiredFeatures).toEqual([
+      ...project.manifest.requiredFeatures,
+      DATA_CHART_FEATURE,
+      DATA_CHART_MULTIVARIATE_FEATURE,
+    ]);
+    expect(withDataChartFeature(marked)).toBe(marked);
+    const indexed = synchronizeIndexes(marked);
+    for (const missing of [
+      DATA_CHART_FEATURE,
+      DATA_CHART_MULTIVARIATE_FEATURE,
+    ]) {
+      await expect(
+        exportProject({
+          ...indexed,
+          manifest: {
+            ...indexed.manifest,
+            requiredFeatures: indexed.manifest.requiredFeatures.filter(
+              (feature) => feature !== missing,
+            ),
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'invalid', reason: 'feature' });
+    }
+
+    const archive = await exportProject(indexed);
+    const reopened = await importProject(archive);
+    const reopenedDocument =
+      location === 'template'
+        ? reopened.templates[0].document
+        : reopened.documents[0];
+    const [reopenedChart, reopenedOpaque] = reopenedDocument.pages[0].nodes;
+    expect(reopenedChart).toEqual(chart);
+    expect(reopenedOpaque).toEqual(opaque);
+    expect(readChartConfig(reopenedOpaque)).toBeNull();
+    expect(readChartConfig(reopenedChart)).toEqual({ type, palette: 'warm' });
+    const [categoryFieldId, valueFieldId, sizeFieldId] = orderedFieldIds;
+    const settings =
+      type === 'bubble'
+        ? { datasetId, categoryFieldId, valueFieldId, sizeFieldId }
+        : { datasetId, radarFieldIds: orderedFieldIds };
+    expect(readChartBindings(reopenedChart)).toEqual(settings);
+    expect(writeChartBindings(type, settings)).toEqual(
+      reopenedChart.dataBindings,
+    );
+    expect(reopened.datasets).toEqual(project.datasets);
+    expect(await exportProject(reopened)).toEqual(archive);
+  },
+);
+
+it.each<
+  [
+    'bubble' | 'radar',
+    string,
+    (fixture: ReturnType<typeof multivariateChartFixture>) => void,
+  ]
+>([
+  ['bubble', 'chartBindings', ({ chart }) => chart.dataBindings.pop()],
+  [
+    'bubble',
+    'chartBindings',
+    ({ chart }) => (chart.dataBindings[2] = { ...chart.dataBindings[0] }),
+  ],
+  [
+    'bubble',
+    'chartBindings',
+    ({ chart, id, project }) => {
+      const dataset = structuredClone(project.datasets[0]);
+      dataset.id = id();
+      dataset.fields = dataset.fields.map((field) => ({ ...field, id: id() }));
+      dataset.rows = [];
+      project.datasets.push(dataset);
+      chart.dataBindings[2] = {
+        datasetId: dataset.id,
+        fieldId: dataset.fields[1].id,
+      };
+    },
+  ],
+  [
+    'bubble',
+    'chartCategoryField',
+    ({ chart, categoryFieldId }) =>
+      (chart.dataBindings[0].fieldId = categoryFieldId),
+  ],
+  [
+    'bubble',
+    'chartSizeField',
+    ({ chart, categoryFieldId }) =>
+      (chart.dataBindings[2].fieldId = categoryFieldId),
+  ],
+  [
+    'radar',
+    'chartBindings',
+    ({ chart }) => chart.dataBindings.splice(MIN_RADAR_AXES - 1),
+  ],
+  [
+    'radar',
+    'chartBindings',
+    ({ chart, datasetId, numericFieldIds }) =>
+      chart.dataBindings.push({
+        datasetId,
+        fieldId: numericFieldIds[MAX_RADAR_AXES],
+      }),
+  ],
+  [
+    'radar',
+    'chartBindings',
+    ({ chart }) => (chart.dataBindings[1] = { ...chart.dataBindings[0] }),
+  ],
+  [
+    'radar',
+    'chartRadarField',
+    ({ chart, categoryFieldId }) =>
+      (chart.dataBindings[3].fieldId = categoryFieldId),
+  ],
+])('rejects malformed v4 %s charts with %s', (type, reason, change) => {
+  const fixture = multivariateChartFixture(type);
   change(fixture);
   expect(() =>
     validateProject(synchronizeIndexes(withDataChartFeature(fixture.project))),

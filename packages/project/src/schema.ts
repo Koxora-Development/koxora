@@ -50,11 +50,11 @@ import {
   DATA_CHART_FEATURE,
   DATA_CHART_KEY,
   DATA_CHART_KIND,
+  DATA_CHART_MULTIVARIATE_FEATURE,
   DATA_CHART_NUMERIC_FEATURE,
   DATA_CHART_TYPES_FEATURE,
-  hasExpandedChartProfile,
-  hasNumericChartProfile,
-  isChartCategoryField,
+  chartFieldError,
+  chartProfileFeature,
   readChartBindings,
   readChartConfig,
 } from './data-charts';
@@ -71,6 +71,7 @@ export const FEATURES = [
   DATA_CHART_FEATURE,
   DATA_CHART_TYPES_FEATURE,
   DATA_CHART_NUMERIC_FEATURE,
+  DATA_CHART_MULTIVARIATE_FEATURE,
   SWIMLANES_FEATURE,
   CONNECTION_PORTS_FEATURE,
   CONNECTION_DECORATIONS_FEATURE,
@@ -368,11 +369,7 @@ export function validateProject(
     );
     if (profile.version !== 1) {
       // Preserve unrecognized profiles even in projects with expanded charts.
-      const required = hasExpandedChartProfile(node)
-        ? DATA_CHART_TYPES_FEATURE
-        : hasNumericChartProfile(node)
-          ? DATA_CHART_NUMERIC_FEATURE
-          : null;
+      const required = chartProfileFeature(node);
       if (!required) return;
       check(
         manifest.requiredFeatures.includes(required),
@@ -388,22 +385,16 @@ export function validateProject(
     check(bindings, bindingsPath, 'chartBindings');
     pending.push(() => {
       const fields = datasets.get(bindings.datasetId);
-      if (configuration.type !== 'histogram') {
-        const categoryField = bindings.categoryFieldId
-          ? fields?.get(bindings.categoryFieldId)
-          : undefined;
-        check(
-          categoryField &&
-            isChartCategoryField(categoryField, configuration.type),
-          `${bindingsPath}[0].fieldId`,
-          'chartCategoryField',
-        );
-      }
-      check(
-        fields?.get(bindings.valueFieldId)?.type === 'number',
-        `${bindingsPath}[${configuration.type === 'histogram' ? 0 : 1}].fieldId`,
-        'chartValueField',
+      const invalid = chartFieldError(
+        configuration.type,
+        node.dataBindings.map(({ fieldId }) => fields?.get(fieldId)),
       );
+      if (invalid)
+        check(
+          false,
+          `${bindingsPath}[${invalid.index}].fieldId`,
+          invalid.reason,
+        );
     });
   }
   function document(doc: Document, path: string) {

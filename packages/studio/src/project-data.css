@@ -247,6 +247,31 @@
   border-radius: calc(2px * var(--ui-scale, 1));
 }
 
+.chart-radar-axes {
+  display: grid;
+  gap: calc(8px * var(--ui-scale, 1));
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.chart-radar-axes > legend {
+  margin-block-end: calc(4px * var(--ui-scale, 1));
+  padding: 0;
+}
+
+.chart-radar-axes > .button {
+  justify-self: start;
+}
+
+.chart-radar-axis {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: calc(4px * var(--ui-scale, 1));
+}
+
 .project-data-dialog .button {
   max-width: 100%;
   white-space: normal;

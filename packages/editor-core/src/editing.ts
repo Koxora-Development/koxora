@@ -35,10 +35,11 @@ import {
   DATA_CHART_KEY,
   chartTypes,
   chartPalettes,
+  chartFieldError,
   chartProfileVersion,
-  isChartCategoryField,
   readChartConfig,
   withDataChartFeature,
+  writeChartBindings,
   type Project,
   type Node,
   type Connection,
@@ -616,20 +617,19 @@ export function applyEdit(
     nodes = nodes.map(update);
     connections = connections.map(update);
   } else if (command.type === 'insertChart' || command.type === 'updateChart') {
-    const { datasetId, categoryFieldId, valueFieldId, title, type, palette } =
-      command.settings;
+    const { datasetId, title, type, palette } = command.settings;
     if (!chartTypes.includes(type) || !chartPalettes.includes(palette))
       throw new EditError('invalid');
     const fields = project.datasets.find(({ id }) => id === datasetId)?.fields;
-    const value = fields?.find(({ id }) => id === valueFieldId);
-    const category = fields?.find(({ id }) => id === categoryFieldId);
+    const dataBindings = writeChartBindings(type, command.settings);
     if (
-      value?.type !== 'number' ||
-      (type === 'histogram'
-        ? categoryFieldId !== undefined
-        : !category ||
-          category.id === value.id ||
-          !isChartCategoryField(category, type))
+      !dataBindings ||
+      chartFieldError(
+        type,
+        dataBindings.map(({ fieldId }) =>
+          fields?.find(({ id }) => id === fieldId),
+        ),
+      )
     )
       throw new EditError('invalid');
     text(title);
@@ -672,10 +672,7 @@ export function applyEdit(
     const updated: Node = {
       ...chart,
       content: { ...chart.content, text: title },
-      dataBindings: [
-        ...(category ? [{ datasetId, fieldId: category.id }] : []),
-        { datasetId, fieldId: value.id },
-      ],
+      dataBindings,
       extensions: {
         ...chart.extensions,
         [DATA_CHART_KEY]: {
