@@ -3,10 +3,11 @@ import { importProject } from '../../packages/project/src/index';
 
 type NativeTest = {
   calls: {
+    command: 'project_export' | 'diagram_export';
     suggestedName: string;
     bytes: number[];
     labels: Record<string, string>;
-    format?: 'svg' | 'png';
+    format?: 'svg' | 'png' | 'jpeg';
   }[];
   finish: (value: string | null, failure?: boolean) => void;
 };
@@ -42,7 +43,10 @@ test.beforeEach(async ({ page }) => {
               return;
             }
             if (command === 'project_export' || command === 'diagram_export') {
-              window.nativeTest.calls.push(args as NativeTest['calls'][number]);
+              window.nativeTest.calls.push({
+                ...(args as Omit<NativeTest['calls'][number], 'command'>),
+                command,
+              });
               return new Promise((resolve, reject) => {
                 window.nativeTest.finish = (value, failure) =>
                   failure ? reject(value) : resolve(value);
@@ -180,19 +184,25 @@ test('native page exports close quietly after saving and keep cancellation and e
     'The image could not be saved. Try again or choose a different location.',
   );
 
-  for (const format of ['svg', 'png'] as const) {
-    if (format === 'png') await openDialog();
+  for (const format of ['svg', 'png', 'jpeg'] as const) {
+    if (format !== 'svg') await openDialog();
     await dialog
       .getByRole('combobox', { name: 'File format' })
       .selectOption(format);
     await startExport();
     const call = await page.evaluate(() => window.nativeTest.calls.at(-1)!);
+    expect(call.command).toBe('diagram_export');
     expect(call.format).toBe(format);
     expect(call.bytes.length).toBeGreaterThan(0);
     expect(call.labels.overwrite).toBe('Replace file');
+    if (format === 'jpeg') {
+      expect(call.labels.filter).toBe('JPEG image (.jpg)');
+      expect(call.bytes.slice(0, 2)).toEqual([0xff, 0xd8]);
+      expect(call.bytes.slice(-2)).toEqual([0xff, 0xd9]);
+    }
     await page.evaluate(
-      (format) => window.nativeTest.finish(`/chosen/Page.${format}`),
-      format,
+      (extension) => window.nativeTest.finish(`/chosen/Page.${extension}`),
+      format === 'jpeg' ? 'jpg' : format,
     );
     await expect(dialog).toHaveCount(0);
     await expect(page.locator('.save-status')).toHaveText(

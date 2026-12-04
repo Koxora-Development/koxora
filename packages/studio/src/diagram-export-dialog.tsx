@@ -14,9 +14,15 @@ export type DiagramExportSelection = Pick<
   'format' | 'background' | 'scale'
 >;
 
-const formats = ['svg', 'png'] as const;
+const formats = ['svg', 'png', 'jpeg'] as const;
 const scales = [1, 2, 3] as const;
-const backgrounds = ['transparent', 'page'] as const;
+const alphaBackgrounds = ['transparent', 'page'] as const;
+const jpegBackgrounds = ['page', 'white'] as const;
+
+type DialogSelection = Pick<DiagramExportSelection, 'format' | 'scale'> & {
+  alphaBackground: (typeof alphaBackgrounds)[number];
+  jpegBackground: (typeof jpegBackgrounds)[number];
+};
 
 export function DiagramExportDialog({
   locale,
@@ -33,9 +39,10 @@ export function DiagramExportDialog({
 }) {
   const t = (key: MessageKey, values?: Record<string, string | number>) =>
     translate(locale, key, values);
-  const [selection, setSelection] = useState<DiagramExportSelection>({
+  const [selection, setSelection] = useState<DialogSelection>({
     format: 'svg',
-    background: 'transparent',
+    alphaBackground: 'transparent',
+    jpegBackground: 'page',
     scale: 1,
   });
   const [working, setWorking] = useState(false);
@@ -45,7 +52,13 @@ export function DiagramExportDialog({
   useLayoutEffect(() => {
     if (feedback && !working) exportButton.current?.focus();
   }, [feedback, working]);
-  const scale = selection.format === 'png' ? selection.scale : 1;
+  const raster = selection.format !== 'svg';
+  const jpeg = selection.format === 'jpeg';
+  const scale = raster ? selection.scale : 1;
+  const background = jpeg
+    ? selection.jpegBackground
+    : selection.alphaBackground;
+  const backgrounds = jpeg ? jpegBackgrounds : alphaBackgrounds;
   let size: ReturnType<typeof diagramExportSize> | undefined;
   let issue = planError;
   if (plan) {
@@ -59,9 +72,19 @@ export function DiagramExportDialog({
     }
   }
 
-  function change(patch: Partial<DiagramExportSelection>) {
+  function change(patch: Partial<DialogSelection>) {
     setSelection((current) => ({ ...current, ...patch }));
     setFeedback(null);
+  }
+
+  function changeBackground(value: string) {
+    if (jpeg) {
+      const jpegBackground = jpegBackgrounds.find((item) => item === value);
+      if (jpegBackground) change({ jpegBackground });
+      return;
+    }
+    const alphaBackground = alphaBackgrounds.find((item) => item === value);
+    if (alphaBackground) change({ alphaBackground });
   }
 
   async function exportImage() {
@@ -70,7 +93,8 @@ export function DiagramExportDialog({
     setWorking(true);
     setFeedback(null);
     try {
-      if (await onExport({ ...selection, scale })) onClose();
+      if (await onExport({ format: selection.format, background, scale }))
+        onClose();
       else setFeedback('export.cancelled');
     } catch (error) {
       setFeedback(
@@ -130,13 +154,10 @@ export function DiagramExportDialog({
                 <label className="project-data-field">
                   {t('diagramExport.background')}
                   <select
-                    value={selection.background}
-                    onChange={(event) => {
-                      const background = backgrounds.find(
-                        (item) => item === event.currentTarget.value,
-                      );
-                      if (background) change({ background });
-                    }}
+                    value={background}
+                    onChange={(event) =>
+                      changeBackground(event.currentTarget.value)
+                    }
                     disabled={working}
                   >
                     {backgrounds.map((background) => (
@@ -146,7 +167,7 @@ export function DiagramExportDialog({
                     ))}
                   </select>
                 </label>
-                {selection.format === 'png' && (
+                {raster && (
                   <label className="project-data-field">
                     {t('diagramExport.scale')}
                     <select
