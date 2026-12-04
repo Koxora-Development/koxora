@@ -64,7 +64,10 @@ export function NativeOpen({
             if (request.error) state.current.onError(request.error);
             if (ok) {
               completed.current = request.id;
-              await invoke('project_open_ack', { id: request.id });
+              await invoke('project_open_ack', {
+                id: request.id,
+                opened: true,
+              });
               completed.current = null;
               setFailed(null);
               setCopy(false);
@@ -100,7 +103,10 @@ export function NativeOpen({
       return;
     if (retry) completed.current = failed.id;
     try {
-      await invoke('project_open_ack', { id: failed.id });
+      await invoke('project_open_ack', {
+        id: failed.id,
+        opened: completed.current === failed.id,
+      });
       completed.current = null;
       setFailed(null);
       setCopy(false);

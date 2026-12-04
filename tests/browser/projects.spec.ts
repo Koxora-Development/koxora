@@ -39,6 +39,8 @@ test('create, rename, reopen offline, export, import and recover', async ({
   const path = await download.path();
   const data = await importProject(new Uint8Array(readFileSync(path!)));
   expect(data.manifest.title).toBe('Portable 世界');
+  await saved(page);
+  await expect(page.locator('.notification[role="status"]')).toHaveCount(0);
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller)
