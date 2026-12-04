@@ -208,7 +208,7 @@ async function exportImage(
   page: Page,
   dialog: Locator,
   messages: Record<string, string>,
-  format: 'svg' | 'png',
+  extension: 'svg' | 'png' | 'jpg',
 ) {
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -221,7 +221,7 @@ async function exportImage(
   ]);
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.notification[role="status"]')).toHaveCount(0);
-  expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${format}$`));
+  expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${extension}$`));
   return readFileSync((await download.path())!);
 }
 
@@ -413,17 +413,18 @@ test('tree mind map SVG defines clips and positions plain labels independently',
   expect(second.y - first.y).toBe(20);
 });
 
-async function samplePng(page: Page, bytes: Buffer) {
-  expect([...bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
-  const width = bytes.readUInt32BE(16);
-  const height = bytes.readUInt32BE(20);
-  const samples = await page.evaluate(
+async function sampleRaster(
+  page: Page,
+  bytes: Buffer,
+  mimeType: 'image/png' | 'image/jpeg',
+) {
+  return page.evaluate(
     async (url) => {
       const image = new Image();
       await new Promise<void>((resolve, reject) => {
         image.onload = () => resolve();
         image.onerror = () =>
-          reject(new Error('Downloaded PNG could not be decoded'));
+          reject(new Error('Downloaded image could not be decoded'));
         image.src = url;
       });
       const canvas = document.createElement('canvas');
@@ -434,9 +435,23 @@ async function samplePng(page: Page, bytes: Buffer) {
       const pixel = (x: number, y: number) => [
         ...context.getImageData(x, y, 1, 1).data,
       ];
+      const pixels = context.getImageData(
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      ).data;
       return {
         width: canvas.width,
         height: canvas.height,
+        hasDarkInk: pixels.some(
+          (red, i) =>
+            i % 4 === 0 &&
+            red < 100 &&
+            pixels[i + 1] < 100 &&
+            pixels[i + 2] < 100 &&
+            pixels[i + 3] === 255,
+        ),
         corner: pixel(0, 0),
         center: pixel(
           Math.floor(canvas.width / 2),
@@ -444,29 +459,20 @@ async function samplePng(page: Page, bytes: Buffer) {
         ),
       };
     },
-    `data:image/png;base64,${bytes.toString('base64')}`,
+    `data:${mimeType};base64,${bytes.toString('base64')}`,
   );
-  expect(samples.width).toBe(width);
-  expect(samples.height).toBe(height);
+}
+
+async function samplePng(page: Page, bytes: Buffer) {
+  expect([...bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+  const samples = await sampleRaster(page, bytes, 'image/png');
+  expect(samples.width).toBe(bytes.readUInt32BE(16));
+  expect(samples.height).toBe(bytes.readUInt32BE(20));
   return samples;
 }
 
-test('German compact PNG export doubles resolution and preserves transparent and opaque pixels', async ({
-  page,
-}) => {
-  const messages = messagesFor('de');
-  await page.addInitScript(() =>
-    localStorage.setItem(
-      'koxora.preferences.v1',
-      JSON.stringify({
-        locale: 'de',
-        guiScale: 200,
-        theme: 'dark',
-      }),
-    ),
-  );
-  await page.setViewportSize({ width: 390, height: 650 });
-  let project = createProject('PNG-Prüfung', id, now);
+function rasterFixture(title: string) {
+  let project = createProject(title, id, now);
   const documentId = project.documents[0].id;
   const model = project.documents[0].pages[0];
   const nodeId = id();
@@ -484,7 +490,7 @@ test('German compact PNG export doubles resolution and preserves transparent and
     },
     now,
   );
-  project = applyEdit(
+  return applyEdit(
     project,
     documentId,
     model.id,
@@ -495,7 +501,24 @@ test('German compact PNG export doubles resolution and preserves transparent and
     },
     now,
   );
-  await openProject(page, messages, project);
+}
+
+test('German compact PNG export doubles resolution and preserves transparent and opaque pixels', async ({
+  page,
+}) => {
+  const messages = messagesFor('de');
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({
+        locale: 'de',
+        guiScale: 200,
+        theme: 'dark',
+      }),
+    ),
+  );
+  await page.setViewportSize({ width: 390, height: 650 });
+  await openProject(page, messages, rasterFixture('PNG-Prüfung'));
 
   const choosePng = async () => {
     const dialog = await openImageDialog(page, messages);
@@ -542,4 +565,139 @@ test('German compact PNG export doubles resolution and preserves transparent and
   });
   expect(two.corner).toEqual([11, 14, 26, 255]);
   expect(two.center).toEqual(one.center);
+});
+
+async function sampleJpeg(page: Page, bytes: Buffer) {
+  expect([...bytes.subarray(0, 2)]).toEqual([0xff, 0xd8]);
+  expect([...bytes.subarray(-2)]).toEqual([0xff, 0xd9]);
+  return sampleRaster(page, bytes, 'image/jpeg');
+}
+
+function expectJpegPixel(pixel: number[], expected: [number, number, number]) {
+  // JPEG compression can change RGB channels slightly, even in a solid area.
+  for (const [index, channel] of expected.entries())
+    expect(Math.abs(pixel[index] - channel)).toBeLessThanOrEqual(5);
+  expect(pixel[3]).toBe(255);
+}
+
+test('JPEG downloads an opaque image with the selected background and resolution', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ theme: 'dark' }),
+    ),
+  );
+  await openProject(page, messages, rasterFixture('JPEG review'));
+
+  const chooseJpeg = async () => {
+    const dialog = await openImageDialog(page, messages);
+    const format = dialog.getByRole('combobox', {
+      name: messages['diagramExport.format'],
+      exact: true,
+    });
+    const background = dialog.getByRole('combobox', {
+      name: messages['diagramExport.background'],
+      exact: true,
+    });
+    await format.selectOption({ label: 'JPEG image (.jpg)' });
+    await expect(background.getByRole('option')).toHaveText([
+      'Page background',
+      'White',
+    ]);
+    return { dialog, format, background };
+  };
+
+  const original = await chooseJpeg();
+  await expect(original.background).toHaveValue('page');
+  const one = await sampleJpeg(
+    page,
+    await exportImage(page, original.dialog, messages, 'jpg'),
+  );
+  expectJpegPixel(one.corner, [11, 14, 26]);
+  expectJpegPixel(one.center, [18, 105, 211]);
+
+  const enlarged = await chooseJpeg();
+  await enlarged.background.selectOption('white');
+  await enlarged.format.selectOption('png');
+  await expect(enlarged.background).toHaveValue('transparent');
+  await enlarged.format.selectOption('jpeg');
+  await expect(enlarged.background).toHaveValue('white');
+  await enlarged.dialog
+    .getByRole('combobox', {
+      name: messages['diagramExport.scale'],
+      exact: true,
+    })
+    .selectOption('3');
+  const dimensions = messages['diagramExport.dimensions']
+    .replace('{width}', (one.width * 3).toLocaleString('en'))
+    .replace('{height}', (one.height * 3).toLocaleString('en'));
+  await expect(
+    enlarged.dialog.getByText(dimensions, { exact: true }),
+  ).toBeVisible();
+  const three = await sampleJpeg(
+    page,
+    await exportImage(page, enlarged.dialog, messages, 'jpg'),
+  );
+  expect({ width: three.width, height: three.height }).toEqual({
+    width: one.width * 3,
+    height: one.height * 3,
+  });
+  expectJpegPixel(three.corner, [255, 255, 255]);
+  expectJpegPixel(three.center, [18, 105, 211]);
+});
+
+test('JPEG on white uses readable automatic text and surface colors from the dark theme', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ theme: 'dark' }),
+    ),
+  );
+  let project = createProject('JPEG contrast review', id, now);
+  const document = project.documents[0];
+  const model = document.pages[0];
+  const layerId = model.layers[0].id;
+  const tableId = id();
+  const commands: EditCommand[] = [
+    {
+      type: 'insert',
+      id: id(),
+      kind: 'text',
+      layerId,
+      position: { x: 0, y: 0 },
+      text: 'Readable text',
+    },
+    {
+      type: 'insert',
+      id: tableId,
+      kind: 'table',
+      layerId,
+      position: { x: 0, y: 120 },
+      geometry: { x: 0, y: 120, width: 210, height: 180, rotation: 0 },
+    },
+    { type: 'format', ids: [tableId], patch: { fill: 'none', stroke: 'none' } },
+  ];
+  for (const command of commands)
+    project = applyEdit(project, document.id, model.id, command, now);
+  await openProject(page, messages, project);
+  const dialog = await openImageDialog(page, messages);
+  await dialog
+    .getByRole('combobox', { name: messages['diagramExport.format'] })
+    .selectOption('jpeg');
+  await dialog
+    .getByRole('combobox', { name: messages['diagramExport.background'] })
+    .selectOption('white');
+  const image = await sampleJpeg(
+    page,
+    await exportImage(page, dialog, messages, 'jpg'),
+  );
+  expectJpegPixel(image.corner, [255, 255, 255]);
+  expectJpegPixel(image.center, [239, 240, 248]);
+  expect(image.hasDarkInk).toBe(true);
 });

@@ -80,4 +80,4 @@ The remaining editor project/element navigation from Issue #24 was accepted and 
 
 [PR #73](https://github.com/Koxora-Development/koxora/pull/73) merged on 2026-12-01 (`5cee90b`). [Scatter plots and histograms](docs/development/data-charts.md#scatter-plots-and-histograms) compare two numeric columns or count values from one. Both update from their saved dataset.
 
-[Page image export](docs/development/page-image-export.md) saves the visible contents of the active page as SVG or PNG without editor controls. PNG offers 1×, 2× or 3× resolution.
+[Page image export](docs/development/page-image-export.md) saves the visible contents of the active page as SVG, PNG or JPEG without editor controls. PNG and JPEG offer 1×, 2× or 3× resolution.

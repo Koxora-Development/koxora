@@ -17,27 +17,33 @@ function imagePlan(width: number, height: number): DiagramExportPlan {
 }
 
 describe('page image bounds', () => {
-  it('offers SVG when the PNG axis limit is exceeded', () => {
-    const plan = imagePlan(9_000, 200);
-    expect(diagramExportSize(plan, 1, 'svg')).toEqual({
-      width: 9_000,
-      height: 200,
-    });
-    expect(() => diagramExportSize(plan, 1, 'png')).toThrow(
-      expect.objectContaining({ code: 'limit' }),
-    );
-  });
+  it.each(['png', 'jpeg'] as const)(
+    'offers SVG above the %s axis limit',
+    (format) => {
+      const plan = imagePlan(9_000, 200);
+      expect(diagramExportSize(plan, 1, 'svg')).toEqual({
+        width: 9_000,
+        height: 200,
+      });
+      expect(() => diagramExportSize(plan, 1, format)).toThrow(
+        expect.objectContaining({ code: 'limit' }),
+      );
+    },
+  );
 
-  it('applies the PNG pixel budget after scaling', () => {
-    const plan = imagePlan(2_000, 2_000);
-    expect(diagramExportSize(plan, 2, 'png')).toEqual({
-      width: 4_000,
-      height: 4_000,
-    });
-    expect(() => diagramExportSize(plan, 3, 'png')).toThrow(
-      expect.objectContaining({ code: 'limit' }),
-    );
-  });
+  it.each(['png', 'jpeg'] as const)(
+    'applies the %s pixel budget after scaling',
+    (format) => {
+      const plan = imagePlan(2_000, 2_000);
+      expect(diagramExportSize(plan, 2, format)).toEqual({
+        width: 4_000,
+        height: 4_000,
+      });
+      expect(() => diagramExportSize(plan, 3, format)).toThrow(
+        expect.objectContaining({ code: 'limit' }),
+      );
+    },
+  );
 
   it('reports an empty page before creating export bytes', () => {
     const project = createProject(

@@ -22,13 +22,19 @@ const maxElements = 4_000;
 const maxTextUnits = 200_000;
 const maxGeometryUnits = 100_000;
 const maxSvgDimension = 65_536;
-const maxPngDimension = 8_192;
-const maxPngPixels = 16_777_216;
+const maxRasterDimension = 8_192;
+const maxRasterPixels = 16_777_216;
 const maxSvgBytes = 16 * 1024 * 1024;
-const maxPngBytes = 64 * 1024 * 1024;
+const maxRasterBytes = 64 * 1024 * 1024;
+const imageFormats = {
+  svg: { extension: 'svg', mimeType: 'image/svg+xml' },
+  png: { extension: 'png', mimeType: 'image/png' },
+  jpeg: { extension: 'jpg', mimeType: 'image/jpeg' },
+} as const;
 
-export type DiagramImageFormat = 'svg' | 'png';
+export type DiagramImageFormat = keyof typeof imageFormats;
 export type DiagramExportScale = 1 | 2 | 3;
+export type DiagramExportBackground = 'transparent' | 'page' | 'white';
 type ExportWarning = 'richText' | 'unsupported' | 'content';
 
 export interface DiagramExportPlan {
@@ -166,10 +172,10 @@ export function diagramExportSize(
   const width = plan.bounds.width * factor;
   const height = plan.bounds.height * factor;
   if (
-    format === 'png' &&
-    (width > maxPngDimension ||
-      height > maxPngDimension ||
-      width * height > maxPngPixels)
+    format !== 'svg' &&
+    (width > maxRasterDimension ||
+      height > maxRasterDimension ||
+      width * height > maxRasterPixels)
   )
     throw new DiagramExportError('limit');
   return { width, height };
@@ -254,16 +260,20 @@ function xmlText(value: string): string {
   );
 }
 
-function themeColor(value: string, fallback: string): string {
-  const color = value.trim();
+function themeColor(value: string | undefined, fallback: string): string {
+  const color = value?.trim() ?? '';
   return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : fallback;
 }
 
-function portableSvg(root: SVGSVGElement, palette: ExportPalette): void {
+function portableSvg(
+  root: SVGSVGElement,
+  { palette, background }: DiagramExportOptions,
+): void {
+  const theme = background === 'white' ? undefined : palette;
   const colors = new Map([
-    ['var(--ink)', themeColor(palette.ink, '#20233d')],
-    ['var(--surface)', themeColor(palette.surface, '#ffffff')],
-    ['var(--surface-muted)', themeColor(palette.muted, '#eff0f8')],
+    ['var(--ink)', themeColor(theme?.ink, '#20233d')],
+    ['var(--surface)', themeColor(theme?.surface, '#ffffff')],
+    ['var(--surface-muted)', themeColor(theme?.muted, '#eff0f8')],
   ]);
   root
     .querySelectorAll('.stroke-hit,.connection-hit')
@@ -333,13 +343,15 @@ function svgDocument(plan: DiagramExportPlan, options: DiagramExportOptions) {
   const title = document.createElementNS(svgNamespace, 'title');
   title.textContent = plan.title;
   root.append(title);
-  if (options.background === 'page') {
+  if (options.background !== 'transparent') {
     const background = document.createElementNS(svgNamespace, 'rect');
     for (const [name, value] of Object.entries({ x, y, width, height }))
       background.setAttribute(name, String(value));
     background.setAttribute(
       'fill',
-      themeColor(options.palette.canvas, '#ffffff'),
+      options.background === 'page'
+        ? themeColor(options.palette.canvas, '#ffffff')
+        : '#ffffff',
     );
     root.append(background);
   }
@@ -355,7 +367,7 @@ function svgDocument(plan: DiagramExportPlan, options: DiagramExportOptions) {
       root.insertBefore(definitions, title.nextSibling);
     }
   }
-  portableSvg(root, options.palette);
+  portableSvg(root, options);
   const bytes = new TextEncoder().encode(
     new XMLSerializer().serializeToString(root),
   );
@@ -374,9 +386,10 @@ function dataUrl(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   });
 }
 
-async function pngBytes(
+async function rasterBytes(
   source: Uint8Array<ArrayBuffer>,
   size: { width: number; height: number },
+  format: Exclude<DiagramImageFormat, 'svg'>,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const url = await dataUrl(source);
   const image = new Image();
@@ -391,12 +404,18 @@ async function pngBytes(
   try {
     const context = canvas.getContext('2d');
     if (!context) throw new DiagramExportError('encoding');
+    // JPEG composites any uncovered or translucent areas onto white.
+    if (format === 'jpeg') {
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, size.width, size.height);
+    }
     context.drawImage(image, 0, 0, size.width, size.height);
+    const { mimeType } = imageFormats[format];
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/png'),
+      canvas.toBlob(resolve, mimeType, format === 'jpeg' ? 0.92 : undefined),
     );
-    if (!blob) throw new DiagramExportError('encoding');
-    if (blob.size > maxPngBytes) throw new DiagramExportError('limit');
+    if (blob?.type !== mimeType) throw new DiagramExportError('encoding');
+    if (blob.size > maxRasterBytes) throw new DiagramExportError('limit');
     return new Uint8Array(await blob.arrayBuffer());
   } finally {
     canvas.width = 0;
@@ -407,19 +426,19 @@ async function pngBytes(
 interface DiagramExportOptions {
   format: DiagramImageFormat;
   scale: DiagramExportScale;
-  background: 'transparent' | 'page';
+  background: DiagramExportBackground;
   locale: string;
   palette: ExportPalette;
 }
 
-function exportFilename(title: string, format: DiagramImageFormat) {
+function exportFilename(title: string, extension: string) {
   const name = Array.from(title)
     .slice(0, 100)
     .join('')
     .replace(/[\p{Cc}<>:"/\\|?*]/gu, '_')
     .trim()
     .replace(/^\.+|\.+$/g, '');
-  return `koxora-${name || 'page'}.${format}`;
+  return `koxora-${name || 'page'}.${extension}`;
 }
 
 export async function createDiagramExport(
@@ -433,11 +452,17 @@ export async function createDiagramExport(
   try {
     const { format, scale } = options;
     const size = diagramExportSize(plan, scale, format);
-    const source = svgDocument(plan, options);
+    const background =
+      format === 'jpeg' && options.background === 'transparent'
+        ? 'white'
+        : options.background;
+    const source = svgDocument(plan, { ...options, background });
+    const { extension, mimeType } = imageFormats[format];
     return {
-      bytes: format === 'svg' ? source : await pngBytes(source, size),
-      filename: exportFilename(plan.title, format),
-      mimeType: format === 'svg' ? 'image/svg+xml' : 'image/png',
+      bytes:
+        format === 'svg' ? source : await rasterBytes(source, size, format),
+      filename: exportFilename(plan.title, extension),
+      mimeType,
     };
   } catch (error) {
     if (error instanceof DiagramExportError) throw error;

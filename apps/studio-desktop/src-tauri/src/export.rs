@@ -10,6 +10,7 @@ const MAX_EXPORT: usize = 64 * 1024 * 1024;
 pub enum DiagramFormat {
     Svg,
     Png,
+    Jpeg,
 }
 
 #[derive(Clone, Copy)]
@@ -24,6 +25,7 @@ impl Format {
             Self::Project => "koxora",
             Self::Diagram(DiagramFormat::Svg) => "svg",
             Self::Diagram(DiagramFormat::Png) => "png",
+            Self::Diagram(DiagramFormat::Jpeg) => "jpg",
         }
     }
 
@@ -37,8 +39,23 @@ impl Format {
                         && bytes.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
                         && bytes.ends_with(b"\x00\x00\x00\x00IEND\xae\x42\x60\x82")
                 }
+                Self::Diagram(DiagramFormat::Jpeg) => has_jpeg_markers(bytes),
             }
     }
+}
+
+fn has_jpeg_markers(bytes: &[u8]) -> bool {
+    let Some(segments) = bytes
+        .strip_prefix(b"\xff\xd8")
+        .and_then(|image| image.strip_suffix(b"\xff\xd9"))
+    else {
+        return false;
+    };
+    // A scan needs its two-byte marker, at least eight header bytes and image data.
+    segments.starts_with(b"\xff")
+        && segments
+            .windows(11)
+            .any(|scan| scan.starts_with(b"\xff\xda"))
 }
 
 fn has_svg_root(bytes: &[u8]) -> bool {
@@ -186,6 +203,17 @@ mod tests {
     const SVG: &[u8] =
         br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>"#;
     const PNG: &[u8] = include_bytes!("../icons/icon.png");
+    // One white pixel in a grayscale JFIF image.
+    const JPEG: &[u8] = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\
+        \x00\x01\x00\x00\xff\xdb\x00\x43\x00\x03\x02\x02\x02\x02\x02\x03\
+        \x02\x02\x02\x03\x03\x03\x03\x04\x06\x04\x04\x04\x04\x04\x08\x06\
+        \x06\x05\x06\x09\x08\x0a\x0a\x09\x08\x09\x09\x0a\x0c\x0f\x0c\x0a\
+        \x0b\x0e\x0b\x09\x09\x0d\x11\x0d\x0e\x0f\x10\x10\x11\x10\x0a\x0c\
+        \x12\x13\x12\x10\x13\x0f\x10\x10\x10\xff\xc0\x00\x0b\x08\x00\x01\
+        \x00\x01\x01\x01\x11\x00\xff\xc4\x00\x14\x00\x01\x00\x00\x00\x00\
+        \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x09\xff\xc4\x00\x14\
+        \x10\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\
+        \x00\x00\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\x54\xdf\xff\xd9";
 
     #[test]
     fn cancel_and_declined_overwrite_write_nothing() {
@@ -310,7 +338,7 @@ mod tests {
         assert_eq!(suggested_filename(Project, "..."), "koxora-project.koxora");
     }
     #[test]
-    fn only_svg_and_png_are_available_at_the_diagram_command_boundary() {
+    fn only_supported_diagram_formats_and_matching_bytes_reach_the_dialog() {
         assert_eq!(
             serde_json::from_str::<DiagramFormat>(r#""svg""#).unwrap(),
             DiagramFormat::Svg
@@ -319,11 +347,21 @@ mod tests {
             serde_json::from_str::<DiagramFormat>(r#""png""#).unwrap(),
             DiagramFormat::Png
         );
-        for format in [r#""gif""#, r#""koxora""#, r#""/tmp/sample.svg""#] {
+        assert_eq!(
+            serde_json::from_str::<DiagramFormat>(r#""jpeg""#).unwrap(),
+            DiagramFormat::Jpeg
+        );
+        for format in [
+            r#""gif""#,
+            r#""jpg""#,
+            r#""koxora""#,
+            r#""/tmp/sample.svg""#,
+        ] {
             assert!(serde_json::from_str::<DiagramFormat>(format).is_err());
         }
         let svg = Format::Diagram(DiagramFormat::Svg);
         let png = Format::Diagram(DiagramFormat::Png);
+        let jpeg = Format::Diagram(DiagramFormat::Jpeg);
         assert!(svg.accepts(br#"<svg xmlns="http://www.w3.org/2000/svg"/>"#));
         for (format, bytes) in [
             (svg, &b""[..]),
@@ -331,6 +369,10 @@ mod tests {
             (svg, &b"<svg-prefix/>"[..]),
             (png, SVG),
             (png, &PNG[..8]),
+            (jpeg, PNG),
+            (jpeg, &JPEG[2..]),
+            (jpeg, &JPEG[..JPEG.len() - 2]),
+            (jpeg, &b"\xff\xd8\xff\xda\xff\xd9"[..]),
         ] {
             assert_eq!(
                 save_as(format, bytes, || panic!(), |_| panic!()),
@@ -344,6 +386,7 @@ mod tests {
         for (kind, extension, bytes) in [
             (DiagramFormat::Svg, "svg", SVG),
             (DiagramFormat::Png, "png", PNG),
+            (DiagramFormat::Jpeg, "jpg", JPEG),
         ] {
             let format = Format::Diagram(kind);
             assert_eq!(
@@ -367,26 +410,31 @@ mod tests {
     }
     #[test]
     fn diagram_overwrite_is_confirmed_at_the_normalized_destination() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("Roadmap.svg");
-        fs::write(&path, b"original").unwrap();
-        let format = Format::Diagram(DiagramFormat::Svg);
-        let result = save_as(
-            format,
-            SVG,
-            || Ok(Some(path.with_extension("png"))),
-            |actual| {
-                assert_eq!(actual, path);
-                false
-            },
-        );
-        assert_eq!(result, Ok(None));
-        assert_eq!(fs::read(&path).unwrap(), b"original");
-        assert_eq!(
-            save_as(format, SVG, || Ok(Some(path.clone())), |_| true).unwrap(),
-            Some(path.clone())
-        );
-        assert_eq!(fs::read(&path).unwrap(), SVG);
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        for (kind, extension, alternate_extension, bytes) in [
+            (DiagramFormat::Svg, "svg", "png", SVG),
+            (DiagramFormat::Jpeg, "jpg", "jpeg", JPEG),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("Roadmap").with_extension(extension);
+            fs::write(&path, b"original").unwrap();
+            let format = Format::Diagram(kind);
+            let result = save_as(
+                format,
+                bytes,
+                || Ok(Some(path.with_extension(alternate_extension))),
+                |actual| {
+                    assert_eq!(actual, path);
+                    false
+                },
+            );
+            assert_eq!(result, Ok(None));
+            assert_eq!(fs::read(&path).unwrap(), b"original");
+            assert_eq!(
+                save_as(format, bytes, || Ok(Some(path.clone())), |_| true).unwrap(),
+                Some(path.clone())
+            );
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
     }
 }
