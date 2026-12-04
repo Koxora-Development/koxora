@@ -80,4 +80,6 @@ The remaining editor project/element navigation from Issue #24 was accepted and 
 
 [PR #73](https://github.com/Koxora-Development/koxora/pull/73) merged on 2026-12-01 (`5cee90b`). [Scatter plots and histograms](docs/development/data-charts.md#scatter-plots-and-histograms) compare two numeric columns or count values from one. Both update from their saved dataset.
 
+[Bubble and radar charts](docs/development/data-charts.md#bubble-and-radar-charts) compare positions and sizes or profiles across multiple numeric columns. They use the same local dataset bindings and page image export.
+
 [Page image export](docs/development/page-image-export.md) saves the visible contents of the active page as SVG, PNG or JPEG without editor controls. PNG and JPEG offer 1×, 2× or 3× resolution.

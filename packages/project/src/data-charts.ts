@@ -5,6 +5,9 @@ export const DATA_CHART_KEY = 'org.koxora.chart';
 export const DATA_CHART_FEATURE = 'data-charts-v1';
 export const DATA_CHART_TYPES_FEATURE = 'data-chart-types-v2';
 export const DATA_CHART_NUMERIC_FEATURE = 'data-chart-types-v3';
+export const DATA_CHART_MULTIVARIATE_FEATURE = 'data-chart-types-v4';
+export const MIN_RADAR_AXES = 3;
+export const MAX_RADAR_AXES = 6;
 
 export const chartTypes = [
   'column',
@@ -13,6 +16,8 @@ export const chartTypes = [
   'pie',
   'scatter',
   'histogram',
+  'bubble',
+  'radar',
 ] as const;
 export const chartPalettes = ['studio', 'ocean', 'warm'] as const;
 export type ChartType = (typeof chartTypes)[number];
@@ -21,12 +26,22 @@ export interface ChartConfig {
   type: ChartType;
   palette: ChartPalette;
 }
-
-export function isChartCategoryField(field: Field, type?: ChartType): boolean {
-  return type === 'scatter' ? field.type === 'number' : field.type !== 'json';
+export interface ChartBindings {
+  datasetId: string;
+  categoryFieldId?: string;
+  valueFieldId?: string;
+  sizeFieldId?: string;
+  radarFieldIds?: string[];
 }
 
-export function chartProfileVersion(type: ChartType): 1 | 2 | 3 {
+export function isChartCategoryField(field: Field, type?: ChartType): boolean {
+  return type === 'scatter' || type === 'bubble'
+    ? field.type === 'number'
+    : field.type !== 'json';
+}
+
+export function chartProfileVersion(type: ChartType): 1 | 2 | 3 | 4 {
+  if (type === 'bubble' || type === 'radar') return 4;
   if (type === 'scatter' || type === 'histogram') return 3;
   return type === 'area' || type === 'pie' ? 2 : 1;
 }
@@ -61,6 +76,24 @@ export function hasNumericChartProfile(node: Node): boolean {
   );
 }
 
+function hasMultivariateChartProfile(node: Node): boolean {
+  const profile = chartProfile(node);
+  return (
+    profile?.version === 4 &&
+    (profile.type === 'bubble' || profile.type === 'radar')
+  );
+}
+
+const profileFeatures = [
+  [DATA_CHART_TYPES_FEATURE, hasExpandedChartProfile],
+  [DATA_CHART_NUMERIC_FEATURE, hasNumericChartProfile],
+  [DATA_CHART_MULTIVARIATE_FEATURE, hasMultivariateChartProfile],
+] as const;
+
+export function chartProfileFeature(node: Node): string | undefined {
+  return profileFeatures.find(([, matches]) => matches(node))?.[0];
+}
+
 export function readChartConfig(node: Node): ChartConfig | null {
   const profile = chartProfile(node);
   if (!profile) return null;
@@ -71,29 +104,101 @@ export function readChartConfig(node: Node): ChartConfig | null {
     : null;
 }
 
-export function readChartBindings(node: Node): {
-  datasetId: string;
-  valueFieldId: string;
-  categoryFieldId?: string;
-} | null {
-  const [category, value] = node.dataBindings;
-  const profile = chartProfile(node);
-  if (profile?.version === 3 && profile.type === 'histogram') {
-    return node.dataBindings.length === 1
-      ? { datasetId: category.datasetId, valueFieldId: category.fieldId }
-      : null;
-  }
+function validRadarAxisCount(count: number) {
+  return count >= MIN_RADAR_AXES && count <= MAX_RADAR_AXES;
+}
+
+export function readChartBindings(node: Node): ChartBindings | null {
+  if (node.dataBindings.length > MAX_RADAR_AXES) return null;
+  const [first] = node.dataBindings;
   if (
-    node.dataBindings.length !== 2 ||
-    category.datasetId !== value.datasetId ||
-    category.fieldId === value.fieldId
+    !first ||
+    node.dataBindings.some(({ datasetId }) => datasetId !== first.datasetId)
   )
     return null;
-  return {
-    datasetId: category.datasetId,
-    categoryFieldId: category.fieldId,
-    valueFieldId: value.fieldId,
-  };
+  const { datasetId } = first;
+  const fieldIds = node.dataBindings.map(({ fieldId }) => fieldId);
+  if (new Set(fieldIds).size !== fieldIds.length) return null;
+  const [categoryFieldId, valueFieldId, sizeFieldId] = fieldIds;
+  const profile = chartProfile(node);
+  if (profile?.version === 3 && profile.type === 'histogram') {
+    return fieldIds.length === 1
+      ? { datasetId, valueFieldId: categoryFieldId }
+      : null;
+  }
+  if (profile?.version === 4 && profile.type === 'radar') {
+    return validRadarAxisCount(fieldIds.length)
+      ? { datasetId, radarFieldIds: fieldIds }
+      : null;
+  }
+  if (profile?.version === 4 && profile.type === 'bubble') {
+    return fieldIds.length === 3
+      ? { datasetId, categoryFieldId, valueFieldId, sizeFieldId }
+      : null;
+  }
+  return fieldIds.length === 2
+    ? { datasetId, categoryFieldId, valueFieldId }
+    : null;
+}
+
+/** Serialize the editable fields to their profile's ordered node bindings. */
+export function writeChartBindings(
+  type: ChartType,
+  {
+    datasetId,
+    categoryFieldId,
+    valueFieldId,
+    sizeFieldId,
+    radarFieldIds,
+  }: ChartBindings,
+): Node['dataBindings'] | null {
+  let fieldIds: (string | undefined)[];
+  if (type === 'radar') {
+    if (
+      !Array.isArray(radarFieldIds) ||
+      !validRadarAxisCount(radarFieldIds.length) ||
+      categoryFieldId !== undefined ||
+      valueFieldId !== undefined ||
+      sizeFieldId !== undefined
+    )
+      return null;
+    fieldIds = [...radarFieldIds];
+  } else {
+    if (
+      radarFieldIds !== undefined ||
+      (type !== 'bubble' && sizeFieldId !== undefined) ||
+      (type === 'histogram' && categoryFieldId !== undefined)
+    )
+      return null;
+    fieldIds =
+      type === 'histogram' ? [valueFieldId] : [categoryFieldId, valueFieldId];
+    if (type === 'bubble') fieldIds.push(sizeFieldId);
+  }
+  if (
+    !fieldIds.every((fieldId) => typeof fieldId === 'string') ||
+    new Set(fieldIds).size !== fieldIds.length
+  )
+    return null;
+  return fieldIds.map((fieldId) => ({ datasetId, fieldId }));
+}
+
+/** The binding positions have already been checked when reading or writing a profile. */
+export function chartFieldError(
+  type: ChartType,
+  fields: readonly (Field | undefined)[],
+): { index: number; reason: string } | null {
+  for (const [index, field] of fields.entries()) {
+    if (index === 0 && type !== 'histogram' && type !== 'radar') {
+      if (!field || !isChartCategoryField(field, type))
+        return { index, reason: 'chartCategoryField' };
+    } else if (field?.type !== 'number') {
+      if (type === 'radar') return { index, reason: 'chartRadarField' };
+      if (type === 'bubble' && index === 2)
+        return { index, reason: 'chartSizeField' };
+      return { index, reason: 'chartValueField' };
+    }
+  }
+  return null;
 }
 
 function hasDataChart(
@@ -113,16 +218,9 @@ export function withDataChartFeature(project: Project): Project {
   const requiredFeatures = [...manifest.requiredFeatures];
   if (!requiredFeatures.includes(DATA_CHART_FEATURE) && hasDataChart(project))
     requiredFeatures.push(DATA_CHART_FEATURE);
-  if (
-    !requiredFeatures.includes(DATA_CHART_TYPES_FEATURE) &&
-    hasDataChart(project, hasExpandedChartProfile)
-  )
-    requiredFeatures.push(DATA_CHART_TYPES_FEATURE);
-  if (
-    !requiredFeatures.includes(DATA_CHART_NUMERIC_FEATURE) &&
-    hasDataChart(project, hasNumericChartProfile)
-  )
-    requiredFeatures.push(DATA_CHART_NUMERIC_FEATURE);
+  for (const [feature, matches] of profileFeatures)
+    if (!requiredFeatures.includes(feature) && hasDataChart(project, matches))
+      requiredFeatures.push(feature);
   if (requiredFeatures.length === manifest.requiredFeatures.length)
     return project;
   return {

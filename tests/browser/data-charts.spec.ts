@@ -602,3 +602,257 @@ test('German histogram accepts one numeric column and reopens offline with its b
   await expect(bins).toHaveCount(3);
   expect(await counts()).toEqual([3, 1, 2]);
 });
+
+test('bubble size follows its numeric binding and skips incomplete or nonpositive rows', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await startProject(page, messages);
+  const data = await openData(page, messages);
+  await importData(
+    data,
+    messages,
+    'bubbles.csv',
+    [
+      'Depth,Cost,Volume,Alternate,Name',
+      '2,0,4,16,First',
+      '8,10,16,4,Second',
+      '5,5,0,9,Zero size',
+      '5,7,-2,3,Negative size',
+      ',8,25,16,Missing Y',
+      '9,9,,25,Missing size',
+    ].join('\n'),
+  );
+  await data
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+
+  const chooser = await openChartChooser(page, messages);
+  await chooser
+    .getByRole('combobox', { name: messages['chart.type'], exact: true })
+    .selectOption({ label: messages['chart.type.bubble'] });
+  await chooser
+    .getByRole('combobox', { name: messages['chart.x'], exact: true })
+    .selectOption({ label: 'Cost' });
+  await chooser
+    .getByRole('combobox', { name: messages['chart.y'], exact: true })
+    .selectOption({ label: 'Depth' });
+  await chooser
+    .getByRole('combobox', { name: messages['chart.size'], exact: true })
+    .selectOption({ label: 'Volume' });
+  await chooser
+    .getByRole('button', { name: messages['chart.insertConfirm'], exact: true })
+    .press('Enter');
+
+  const chart = page.locator('svg[data-chart="bubble"]');
+  const points = chart.locator('[data-chart-bubble-point]');
+  const rowIndices = () =>
+    points.evaluateAll((elements) =>
+      elements.map((element) =>
+        Number(element.getAttribute('data-chart-bubble-point')),
+      ),
+    );
+  await expect.poll(rowIndices).toEqual([1, 0]);
+  const firstBubble = chart.locator('[data-chart-bubble-point="0"]');
+  const secondBubble = chart.locator('[data-chart-bubble-point="1"]');
+  const small = Number(await firstBubble.getAttribute('r'));
+  const large = Number(await secondBubble.getAttribute('r'));
+  expect(small).toBeGreaterThan(0);
+  expect((large / small) ** 2).toBeCloseTo(4, 1);
+
+  await firstBubble.dblclick();
+  const edit = page.getByRole('dialog', {
+    name: messages['chart.edit'],
+    exact: true,
+  });
+  await edit
+    .getByRole('combobox', { name: messages['chart.size'], exact: true })
+    .selectOption({ label: 'Alternate' });
+  await edit
+    .getByRole('button', { name: messages['chart.apply'], exact: true })
+    .press('Enter');
+  await expect.poll(rowIndices).toEqual([5, 0, 2, 1, 3]);
+
+  await page
+    .getByRole('button', { name: messages['editing.undo'], exact: true })
+    .press('Enter');
+  await expect.poll(rowIndices).toEqual([1, 0]);
+  await page
+    .getByRole('button', { name: messages['editing.redo'], exact: true })
+    .press('Enter');
+  await expect.poll(rowIndices).toEqual([5, 0, 2, 1, 3]);
+
+  const stored = await archive(page, messages);
+  const [dataset] = stored.datasets;
+  const [node] = stored.documents[0].pages[0].nodes;
+  expect(stored.manifest.requiredFeatures).toContain('data-chart-types-v4');
+  expect(node.extensions['org.koxora.chart']).toMatchObject({
+    version: 4,
+    type: 'bubble',
+  });
+  expect(node.dataBindings).toEqual(
+    ['Cost', 'Depth', 'Alternate'].map((name) => ({
+      datasetId: dataset.id,
+      fieldId: dataset.fields.find((field) => field.name === name)!.id,
+    })),
+  );
+});
+
+test('German radar preserves axis order, renders six complete rows, and exports its polygons', async ({
+  page,
+}) => {
+  const messages = messagesFor('de');
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'de' }),
+    ),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await startProject(page, messages);
+  const data = await openData(page, messages);
+  await importData(
+    data,
+    messages,
+    'metriken.csv',
+    [
+      'Tempo,Qualität,Preis,Reichweite,Komfort',
+      '-1,2,3,4,5',
+      '0,3,1,7,4',
+      '2,3,,7,4',
+      '1,4,4,3,1',
+      '3,2,1,4,3',
+      '4,5,3,5,2',
+      '6,4,7,1,4',
+      '2,5,6,6,7',
+      '7,3,9,2,1',
+    ].join('\n'),
+  );
+  await data
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+
+  const chooser = await openChartChooser(page, messages);
+  await chooser
+    .getByRole('combobox', { name: messages['chart.type'], exact: true })
+    .selectOption({ label: messages['chart.type.radar'] });
+  const axis = (dialog: Locator, index: number) =>
+    dialog.getByRole('combobox', {
+      name: messages['chart.radarAxis'].replace('{index}', `${index}`),
+      exact: true,
+    });
+  await expect(axis(chooser, 4)).toHaveCount(0);
+  await axis(chooser, 1).selectOption({ label: 'Preis' });
+  await axis(chooser, 2).selectOption({ label: 'Reichweite' });
+  await axis(chooser, 3).selectOption({ label: 'Tempo' });
+  await chooser
+    .getByRole('button', { name: messages['chart.addRadarAxis'], exact: true })
+    .click();
+  await axis(chooser, 4).selectOption({ label: 'Komfort' });
+  await chooser
+    .getByRole('button', { name: messages['chart.insertConfirm'], exact: true })
+    .press('Enter');
+
+  const chart = page.locator('svg[data-chart="radar"]');
+  const axes = chart.locator('[data-chart-radar-axis-label]');
+  const series = chart.locator('[data-chart-radar-series]');
+  const legend = [
+    'Zeile 2',
+    'Zeile 4',
+    'Zeile 5',
+    'Zeile 6',
+    'Zeile 7',
+    'Zeile 8',
+  ];
+  await expect(axes).toHaveText(['Preis', 'Reichweite', 'Tempo', 'Komfort']);
+  await expect(series).toHaveCount(6);
+  await expect(chart.locator('[data-chart-radar-legend]')).toHaveText(legend);
+
+  await chart
+    .locator('[data-chart-radar-point][data-chart-radar-row="3"]')
+    .first()
+    .dblclick();
+  const edit = page.getByRole('dialog', {
+    name: messages['chart.edit'],
+    exact: true,
+  });
+  await edit
+    .getByRole('button', {
+      name: messages['chart.removeRadarAxis'].replace('{index}', '4'),
+      exact: true,
+    })
+    .click();
+  await expect(axis(edit, 4)).toHaveCount(0);
+  await edit
+    .getByRole('button', { name: messages['chart.apply'], exact: true })
+    .press('Enter');
+  const keptAxes = ['Preis', 'Reichweite', 'Tempo'];
+  await expect(axes).toHaveText(keptAxes);
+
+  const stored = await archive(page, messages);
+  const [dataset] = stored.datasets;
+  const [node] = stored.documents[0].pages[0].nodes;
+  expect(stored.manifest.requiredFeatures).toContain('data-chart-types-v4');
+  expect(node.extensions['org.koxora.chart']).toMatchObject({
+    version: 4,
+    type: 'radar',
+  });
+  expect(node.dataBindings).toEqual(
+    keptAxes.map((name) => ({
+      datasetId: dataset.id,
+      fieldId: dataset.fields.find((field) => field.name === name)!.id,
+    })),
+  );
+
+  await page.reload();
+  await page
+    .getByRole('button', { name: messages['project.open'], exact: true })
+    .click();
+  await expect(axes).toHaveText(keptAxes);
+  await expect(chart.locator('[data-chart-radar-legend]')).toHaveText(legend);
+  const polygonPoints = await series.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute('points')),
+  );
+
+  const file = messages['office.menu.file'];
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: file, exact: true })
+    .press('Enter');
+  await page
+    .getByRole('menu', { name: file, exact: true })
+    .getByRole('menuitem', {
+      name: messages['diagramExport.menu'],
+      exact: true,
+    })
+    .press('Enter');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page
+      .getByRole('dialog', {
+        name: messages['diagramExport.title'],
+        exact: true,
+      })
+      .getByRole('button', {
+        name: messages['diagramExport.confirm'],
+        exact: true,
+      })
+      .click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.svg$/);
+  const source = readFileSync((await download.path())!, 'utf8');
+  const exported = await page.evaluate((source) => {
+    const svg = new DOMParser().parseFromString(source, 'image/svg+xml');
+    return {
+      polygons: [...svg.querySelectorAll('polygon')].map((element) =>
+        element.getAttribute('points'),
+      ),
+      labels: [...svg.querySelectorAll('text')].map(
+        (element) => element.textContent,
+      ),
+    };
+  }, source);
+  expect(exported.polygons).toEqual(expect.arrayContaining(polygonPoints));
+  expect(exported.labels).toEqual(expect.arrayContaining(legend));
+});

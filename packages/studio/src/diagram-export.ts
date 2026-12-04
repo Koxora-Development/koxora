@@ -119,6 +119,16 @@ export function planDiagramExport(
     if (node.chart) {
       geometryUnits += Math.min(node.chart.rowCount, MAX_CHART_ROWS) * 3;
       for (const point of node.chart.points) textUnits += point.label.length;
+      if (node.chart.bubble)
+        textUnits +=
+          node.chart.categoryLabel.length +
+          node.chart.valueLabel.length +
+          node.chart.bubble.sizeLabel.length;
+      if (node.chart.radar) {
+        const { axes, series } = node.chart.radar;
+        geometryUnits += axes.length * (series.length + 5);
+        for (const axis of axes) textUnits += axis.length;
+      }
     }
     richText ||= !!node.richText;
   }

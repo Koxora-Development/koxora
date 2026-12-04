@@ -1,7 +1,10 @@
 import {
   isChartCategoryField,
+  MAX_RADAR_AXES,
+  MIN_RADAR_AXES,
   readChartBindings,
   readChartConfig,
+  type ChartBindings,
   type ChartConfig,
   type ChartPalette,
   type ChartType,
@@ -12,6 +15,7 @@ import {
 } from '@koxora/project';
 
 export const MAX_CHART_ROWS = 100;
+export const MAX_RADAR_SERIES = 6;
 const MAX_CATEGORY_LABEL_LENGTH = 256;
 const MAX_PIE_SLICES = 6;
 const MAX_HISTOGRAM_BINS = 10;
@@ -23,10 +27,7 @@ export const CHART_PALETTES: Readonly<Record<ChartPalette, readonly string[]>> =
     warm: ['#c2410c', '#be123c', '#a16207', '#9d174d', '#b45309', '#9f1239'],
   };
 
-export interface ChartSettings extends ChartConfig {
-  datasetId: string;
-  categoryFieldId?: string;
-  valueFieldId: string;
+export interface ChartSettings extends ChartConfig, ChartBindings {
   title: string;
 }
 
@@ -40,6 +41,15 @@ interface ScatterPoint {
   x: number;
   y: number;
   rowIndex: number;
+}
+
+interface BubblePoint extends ScatterPoint {
+  size: number;
+}
+
+interface RadarSeries {
+  rowIndex: number;
+  values: number[];
 }
 
 interface HistogramBin {
@@ -60,15 +70,21 @@ export interface DataChart extends ChartConfig {
   pie?: PieChartData;
   scatter?: ScatterPoint[];
   histogram?: HistogramBin[];
+  bubble?: { sizeLabel: string; points: BubblePoint[]; omittedRows: number };
+  radar?: {
+    axes: string[];
+    series: RadarSeries[];
+    omittedRows: number;
+    completeRows: number;
+  };
 }
 
 export function readChartSettings(node: Node): ChartSettings | null {
   const config = readChartConfig(node);
-  const bindings = readChartBindings(node);
   const title = node.content.text;
-  return config && bindings && typeof title === 'string'
-    ? { ...config, ...bindings, title }
-    : null;
+  if (!config || typeof title !== 'string') return null;
+  const bindings = readChartBindings(node);
+  return bindings ? { ...config, ...bindings, title } : null;
 }
 
 export function chartFields(
@@ -83,8 +99,13 @@ export function chartFields(
   );
   const values = categories.filter((field) => field.type === 'number');
   if (type === 'histogram') return { categories: [], values };
-  if (type === 'scatter')
-    return values.length >= 2
+  if (type === 'radar')
+    return {
+      categories: [],
+      values: values.length >= MIN_RADAR_AXES ? values : [],
+    };
+  if (type === 'scatter' || type === 'bubble')
+    return values.length >= (type === 'bubble' ? 3 : 2)
       ? { categories: values, values }
       : { categories: [], values: [] };
   if (categories.length < 2 || values.length === 0)
@@ -194,6 +215,30 @@ function buildPieChart(rows: ChartRow[]): PieChartData {
   return { status: 'ready', slices };
 }
 
+function buildRadarChart(
+  fields: readonly Field[],
+  rows: Dataset['rows'],
+): NonNullable<DataChart['radar']> {
+  const series: RadarSeries[] = [];
+  let completeRows = 0;
+  for (const [rowIndex, row] of rows.entries()) {
+    const values = fields.map(({ id }) => numericValue(row[id]));
+    if (
+      !values.every((value) => value !== null) ||
+      values.some((value) => value < 0)
+    )
+      continue;
+    completeRows++;
+    if (series.length < MAX_RADAR_SERIES) series.push({ rowIndex, values });
+  }
+  return {
+    axes: fields.map(({ name }) => categoryLabel(name)),
+    series,
+    omittedRows: rows.length - completeRows,
+    completeRows,
+  };
+}
+
 /** The saved chart holds field references; visible rows always come from the dataset. */
 export function buildDataChart(
   node: Node,
@@ -202,11 +247,7 @@ export function buildDataChart(
   const settings = readChartSettings(node);
   if (!settings) return null;
   const dataset = datasets.find(({ id }) => id === settings.datasetId);
-  const category = dataset?.fields.find(
-    ({ id }) => id === settings.categoryFieldId,
-  );
-  const value = dataset?.fields.find(({ id }) => id === settings.valueFieldId);
-  if (!dataset || value?.type !== 'number') return null;
+  if (!dataset) return null;
   const sourceRows = dataset.rows.slice(0, MAX_CHART_ROWS);
   const base = {
     type: settings.type,
@@ -215,6 +256,28 @@ export function buildDataChart(
     rowCount: dataset.rows.length,
   };
 
+  if (settings.type === 'radar') {
+    const fields = settings.radarFieldIds?.map((fieldId) =>
+      dataset.fields.find(({ id }) => id === fieldId),
+    );
+    if (
+      !fields ||
+      fields.length < MIN_RADAR_AXES ||
+      fields.length > MAX_RADAR_AXES ||
+      !fields.every((field): field is Field => field?.type === 'number')
+    )
+      return null;
+    return {
+      ...base,
+      categoryLabel: '',
+      valueLabel: '',
+      points: [],
+      radar: buildRadarChart(fields, sourceRows),
+    };
+  }
+
+  const value = dataset.fields.find(({ id }) => id === settings.valueFieldId);
+  if (value?.type !== 'number') return null;
   if (settings.type === 'histogram') {
     const samples = sourceRows
       .map((row) => numericValue(row[value.id]))
@@ -228,7 +291,33 @@ export function buildDataChart(
     };
   }
 
+  const category = dataset.fields.find(
+    ({ id }) => id === settings.categoryFieldId,
+  );
   if (!category || !isChartCategoryField(category, settings.type)) return null;
+  if (settings.type === 'bubble') {
+    const size = dataset.fields.find(({ id }) => id === settings.sizeFieldId);
+    if (size?.type !== 'number') return null;
+    const points: BubblePoint[] = [];
+    for (const [rowIndex, row] of sourceRows.entries()) {
+      const x = numericValue(row[category.id]);
+      const y = numericValue(row[value.id]);
+      const weight = numericValue(row[size.id]);
+      if (x !== null && y !== null && weight !== null && weight > 0)
+        points.push({ x, y, size: weight, rowIndex });
+    }
+    return {
+      ...base,
+      categoryLabel: categoryLabel(category.name),
+      valueLabel: categoryLabel(value.name),
+      points: [],
+      bubble: {
+        sizeLabel: categoryLabel(size.name),
+        points,
+        omittedRows: sourceRows.length - points.length,
+      },
+    };
+  }
   if (settings.type === 'scatter') {
     const scatter: ScatterPoint[] = [];
     for (const [rowIndex, row] of sourceRows.entries()) {

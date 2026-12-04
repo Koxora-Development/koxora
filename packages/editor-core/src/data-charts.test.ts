@@ -17,6 +17,7 @@ import {
   buildDataChart,
   chartFields,
   MAX_CHART_ROWS,
+  MAX_RADAR_SERIES,
   readChartSettings,
   suggestChartType,
 } from './data-charts';
@@ -129,6 +130,23 @@ describe('chart field suggestions', () => {
     expect(chartFields({ ...dataset, fields: [value] }, 'histogram')).toEqual({
       categories: [],
       values: [value],
+    });
+  });
+
+  it('requires three numeric columns for bubble and radar', () => {
+    const { dataset, category, value } = fixture('number');
+    expect(chartFields(dataset, 'bubble').values).toEqual([]);
+    expect(chartFields(dataset, 'radar').values).toEqual([]);
+    const size = field('Population', 'number');
+    dataset.fields.push(size, field('Date', 'date'));
+    const numeric = [category, value, size];
+    expect(chartFields(dataset, 'bubble')).toEqual({
+      categories: numeric,
+      values: numeric,
+    });
+    expect(chartFields(dataset, 'radar')).toEqual({
+      categories: [],
+      values: numeric,
     });
   });
 });
@@ -482,6 +500,82 @@ describe('numeric chart data projection', () => {
     expect(histogram([1, next, next])?.histogram).toEqual([
       { lower: 1, upper: next, count: 3 },
     ]);
+  });
+});
+
+describe('bubble and radar data projection', () => {
+  it('keeps positive bubble sizes and complete numeric positions within the source window', () => {
+    const {
+      dataset,
+      node,
+      value: y,
+      category: x,
+    } = fixture('number', 'bubble');
+    const size = field('Population', 'number');
+    dataset.fields.push(size);
+    node.dataBindings.push({ datasetId: dataset.id, fieldId: size.id });
+    const row = (a: Json, b: Json, c: Json) => ({
+      [x.id]: a,
+      [y.id]: b,
+      [size.id]: c,
+    });
+    dataset.rows = [
+      row(4, -2, 1),
+      row(1, 3, 0),
+      row(2, 6, -8),
+      row(null, 4, 3),
+      row(0, 0, Number.MAX_VALUE),
+      ...Array.from({ length: MAX_CHART_ROWS - 5 }, () =>
+        row(null, null, null),
+      ),
+      row(10, 10, 4),
+    ];
+    const chart = buildDataChart(node, [dataset]);
+    expect(chart?.rowCount).toBe(MAX_CHART_ROWS + 1);
+    expect(chart?.bubble).toEqual({
+      sizeLabel: 'Population',
+      points: [
+        { x: 4, y: -2, size: 1, rowIndex: 0 },
+        { x: 0, y: 0, size: Number.MAX_VALUE, rowIndex: 4 },
+      ],
+      omittedRows: MAX_CHART_ROWS - 2,
+    });
+  });
+
+  it('uses the saved radar axis order and caps complete, nonnegative source series', () => {
+    const { dataset, node, category, value } = fixture('number', 'radar');
+    const third = field('Support', 'number');
+    dataset.fields.push(third);
+    node.dataBindings = [third, value, category].map(({ id }) => ({
+      datasetId: dataset.id,
+      fieldId: id,
+    }));
+    const row = (a: Json, b: Json, c: Json) => ({
+      [category.id]: a,
+      [value.id]: b,
+      [third.id]: c,
+    });
+    dataset.rows = [
+      row(0, 4, 9),
+      row(2, -1, 2),
+      row(null, 3, 2),
+      ...Array.from({ length: 7 }, (_, i) => row(i + 1, 8, 3)),
+      ...Array.from({ length: MAX_CHART_ROWS - 10 }, () =>
+        row(null, null, null),
+      ),
+      row(10, 10, 10),
+    ];
+    const chart = buildDataChart(node, [dataset]);
+    expect(chart?.rowCount).toBe(MAX_CHART_ROWS + 1);
+    expect(chart?.radar).toMatchObject({
+      axes: ['Support', 'Orders', 'Month'],
+      completeRows: 8,
+      omittedRows: MAX_CHART_ROWS - 8,
+    });
+    expect(chart?.radar?.series).toHaveLength(MAX_RADAR_SERIES);
+    expect(chart?.radar?.series[0]).toEqual({ rowIndex: 0, values: [9, 4, 0] });
+    expect(chart?.radar?.series[1]).toEqual({ rowIndex: 3, values: [3, 8, 1] });
+    expect(chart?.radar?.series.at(-1)?.rowIndex).toBe(7);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CHART_PALETTES,
   MAX_CHART_ROWS,
@@ -11,11 +11,27 @@ import { translate, type MessageKey } from '@koxora/i18n';
 import {
   chartPalettes,
   chartTypes,
+  MAX_RADAR_AXES,
+  MIN_RADAR_AXES,
+  type ChartBindings,
   type ChartType,
   type Dataset,
+  type Field,
 } from '@koxora/project';
-import { Dialog } from '@koxora/ui';
+import { Dialog, Icon } from '@koxora/ui';
 import './project-data.css';
+
+const bubbleRoles = [
+  { binding: 'categoryFieldId', label: 'chart.x' },
+  { binding: 'valueFieldId', label: 'chart.y' },
+  { binding: 'sizeFieldId', label: 'chart.size' },
+] as const;
+const clearedFieldIds = {
+  categoryFieldId: undefined,
+  valueFieldId: undefined,
+  sizeFieldId: undefined,
+  radarFieldIds: undefined,
+};
 
 function eligibleDatasets(datasets: readonly Dataset[]) {
   return datasets.flatMap((dataset) => {
@@ -25,6 +41,8 @@ function eligibleDatasets(datasets: readonly Dataset[]) {
     const types = chartTypes.filter((type) => {
       if (type === 'histogram') return true;
       if (type === 'scatter') return values.length >= 2;
+      if (type === 'bubble') return values.length >= bubbleRoles.length;
+      if (type === 'radar') return values.length >= MIN_RADAR_AXES;
       return !!category;
     });
     return [
@@ -56,7 +74,34 @@ function chartColumns(
   const valueOptions = values.filter((field) => field.id !== category?.id);
   const value =
     valueOptions.find((field) => field.id === valueFieldId) ?? valueOptions[0];
-  return { category, categories, value, valueOptions };
+  return { category, categories, value, values, valueOptions };
+}
+
+function orderedFields(
+  fields: readonly Field[],
+  preferred: readonly (string | undefined)[],
+  count: number,
+) {
+  const remaining = new Map(fields.map((field) => [field.id, field]));
+  const selected = preferred.slice(0, count).map((id) => {
+    const field = id ? remaining.get(id) : undefined;
+    if (field) remaining.delete(field.id);
+    return field;
+  });
+  const defaults = remaining.values();
+  return Array.from(
+    { length: count },
+    (_, index) => selected[index] ?? defaults.next().value,
+  ).filter((field) => field !== undefined);
+}
+
+function suggestedTitle(locale: string, value: Field, category?: Field) {
+  return category
+    ? translate(locale, 'chart.suggestedTitle', {
+        category: category.name,
+        value: value.name,
+      })
+    : translate(locale, 'chart.histogramTitle', { value: value.name });
 }
 
 function resolvedChart(
@@ -75,23 +120,47 @@ function resolvedChart(
     selection.categoryFieldId,
     selection.valueFieldId,
   );
-  const { category, value } = columns;
-  if (!value || (!category && type !== 'histogram')) return null;
-  const suggestion = (
-    category
-      ? translate(locale, 'chart.suggestedTitle', {
-          category: category.name,
-          value: value.name,
-        })
-      : translate(locale, 'chart.histogramTitle', { value: value.name })
-  )
+  let title = selected.dataset.title;
+  let bindings: Omit<ChartBindings, 'datasetId'>;
+  if (type === 'bubble') {
+    const [x, y, size] = orderedFields(
+      columns.values,
+      bubbleRoles.map(({ binding }) => selection[binding]),
+      bubbleRoles.length,
+    );
+    if (!x || !y || !size) return null;
+    bindings = {
+      categoryFieldId: x.id,
+      valueFieldId: y.id,
+      sizeFieldId: size.id,
+    };
+    title = suggestedTitle(locale, y, x);
+  } else if (type === 'radar') {
+    const preferred = selection.radarFieldIds ?? [];
+    const count = Math.min(
+      columns.values.length,
+      MAX_RADAR_AXES,
+      Math.max(MIN_RADAR_AXES, preferred.length),
+    );
+    const axes = orderedFields(columns.values, preferred, count);
+    if (axes.length < MIN_RADAR_AXES) return null;
+    bindings = { radarFieldIds: axes.map((field) => field.id) };
+  } else {
+    const { category, value } = columns;
+    if (!value || (!category && type !== 'histogram')) return null;
+    bindings = {
+      ...(category ? { categoryFieldId: category.id } : {}),
+      valueFieldId: value.id,
+    };
+    title = suggestedTitle(locale, value, category);
+  }
+  const suggestion = title
     .replace(/[\p{Cc}\s]+/gu, ' ')
     .trim()
     .slice(0, MAX_TEXT);
   const settings: ChartSettings = {
     datasetId: selected.dataset.id,
-    ...(category ? { categoryFieldId: category.id } : {}),
-    valueFieldId: value.id,
+    ...bindings,
     type,
     palette: selection.palette ?? 'studio',
     title: selection.title?.trim() || suggestion,
@@ -99,21 +168,149 @@ function resolvedChart(
   return { settings, columns, suggestion };
 }
 
-function ChartColumnInputs({
+// Choosing an occupied field swaps its assignment so all roles stay editable
+// even when the dataset has exactly as many numeric columns as the chart.
+function replaceField<T>(fieldIds: readonly T[], index: number, fieldId: T) {
+  return fieldIds.map((id, slot) =>
+    slot === index ? fieldId : id === fieldId ? fieldIds[index] : id,
+  );
+}
+
+function RadarAxisInputs({
+  locale,
+  fields,
+  fieldIds,
+  onChange,
+}: {
+  locale: string;
+  fields: readonly Field[];
+  fieldIds: readonly string[];
+  onChange: (fieldIds: string[]) => void;
+}) {
+  const axisRefs = useRef<(HTMLSelectElement | null)[]>([]);
+  const focusIndex = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (focusIndex.current === null) return;
+    axisRefs.current[focusIndex.current]?.focus();
+    focusIndex.current = null;
+  }, [fieldIds.length]);
+  const t = (key: MessageKey, values?: Record<string, string | number>) =>
+    translate(locale, key, values);
+  const addable =
+    fieldIds.length < MAX_RADAR_AXES
+      ? fields.find((field) => !fieldIds.includes(field.id))
+      : undefined;
+  return (
+    <fieldset className="chart-radar-axes">
+      <legend>{t('chart.radarAxes')}</legend>
+      <div className="project-data-fields">
+        {fieldIds.map((id, index) => {
+          const label = { index: index + 1 };
+          const remove = t('chart.removeRadarAxis', label);
+          return (
+            <div className="chart-radar-axis" key={index}>
+              <label className="project-data-field">
+                {t('chart.radarAxis', label)}
+                <select
+                  ref={(element) => {
+                    axisRefs.current[index] = element;
+                  }}
+                  value={id}
+                  onChange={(event) =>
+                    onChange(
+                      replaceField(fieldIds, index, event.currentTarget.value),
+                    )
+                  }
+                >
+                  {fields.map((field) => (
+                    <option key={field.id} value={field.id}>
+                      {field.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {fieldIds.length > MIN_RADAR_AXES && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={remove}
+                  title={remove}
+                  onClick={() => {
+                    focusIndex.current = Math.min(index, fieldIds.length - 2);
+                    onChange(fieldIds.filter((_, slot) => slot !== index));
+                  }}
+                >
+                  <Icon name="close" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        className="button"
+        disabled={!addable}
+        onClick={() => {
+          if (!addable) return;
+          focusIndex.current = fieldIds.length;
+          onChange([...fieldIds, addable.id]);
+        }}
+      >
+        {t('chart.addRadarAxis')}
+      </button>
+    </fieldset>
+  );
+}
+
+function ChartBindingInputs({
   locale,
   settings,
   columns,
-  onSelectCategory,
-  onSelectValue,
+  onChange,
 }: {
   locale: string;
   settings: ChartSettings;
   columns: ReturnType<typeof chartColumns>;
-  onSelectCategory: (fieldId: string) => void;
-  onSelectValue: (fieldId: string) => void;
+  onChange: (patch: Partial<ChartBindings>) => void;
 }) {
   const { type } = settings;
   const t = (key: MessageKey) => translate(locale, key);
+  if (type === 'radar')
+    return (
+      <RadarAxisInputs
+        locale={locale}
+        fields={columns.values}
+        fieldIds={settings.radarFieldIds ?? []}
+        onChange={(radarFieldIds) => onChange({ radarFieldIds })}
+      />
+    );
+  if (type === 'bubble') {
+    const fieldIds = bubbleRoles.map(({ binding }) => settings[binding]);
+    return (
+      <div className="project-data-fields">
+        {bubbleRoles.map(({ binding, label }, index) => (
+          <label key={binding} className="project-data-field">
+            {t(label)}
+            <select
+              value={fieldIds[index]}
+              onChange={(event) => {
+                const [categoryFieldId, valueFieldId, sizeFieldId] =
+                  replaceField(fieldIds, index, event.currentTarget.value);
+                onChange({ categoryFieldId, valueFieldId, sizeFieldId });
+              }}
+            >
+              {columns.values.map((field) => (
+                <option key={field.id} value={field.id}>
+                  {field.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+    );
+  }
   const valueInput = (
     <label className="project-data-field">
       {t(
@@ -125,7 +322,9 @@ function ChartColumnInputs({
       )}
       <select
         value={settings.valueFieldId}
-        onChange={(event) => onSelectValue(event.currentTarget.value)}
+        onChange={(event) =>
+          onChange({ valueFieldId: event.currentTarget.value })
+        }
       >
         {columns.valueOptions.map((field) => (
           <option key={field.id} value={field.id}>
@@ -142,7 +341,9 @@ function ChartColumnInputs({
         {t(type === 'scatter' ? 'chart.x' : 'chart.category')}
         <select
           value={settings.categoryFieldId}
-          onChange={(event) => onSelectCategory(event.currentTarget.value)}
+          onChange={(event) =>
+            onChange({ categoryFieldId: event.currentTarget.value })
+          }
         >
           {columns.categories.map((field) => (
             <option key={field.id} value={field.id}>
@@ -243,8 +444,7 @@ export function ChartInsertDialog({
                       type: next?.types.includes('scatter')
                         ? selection.type
                         : undefined,
-                      categoryFieldId: undefined,
-                      valueFieldId: undefined,
+                      ...clearedFieldIds,
                     });
                   }}
                 >
@@ -266,15 +466,14 @@ export function ChartInsertDialog({
                     }
                   />
                   {(chart.settings.type === 'scatter' ||
-                    chart.settings.type === 'histogram') && (
-                    <ChartColumnInputs
+                    chart.settings.type === 'histogram' ||
+                    chart.settings.type === 'bubble' ||
+                    chart.settings.type === 'radar') && (
+                    <ChartBindingInputs
                       locale={locale}
                       settings={chart.settings}
                       columns={chart.columns}
-                      onSelectCategory={(categoryFieldId) =>
-                        change({ categoryFieldId })
-                      }
-                      onSelectValue={(valueFieldId) => change({ valueFieldId })}
+                      onChange={change}
                     />
                   )}
                 </>
@@ -375,8 +574,7 @@ export function ChartSettingsDialog({
                 onChange={(event) =>
                   changeBinding({
                     datasetId: event.currentTarget.value,
-                    categoryFieldId: undefined,
-                    valueFieldId: '',
+                    ...clearedFieldIds,
                   })
                 }
               >
@@ -387,14 +585,11 @@ export function ChartSettingsDialog({
                 ))}
               </select>
             </label>
-            <ChartColumnInputs
+            <ChartBindingInputs
               locale={locale}
               settings={chart.settings}
               columns={chart.columns}
-              onSelectCategory={(categoryFieldId) =>
-                changeBinding({ categoryFieldId })
-              }
-              onSelectValue={(valueFieldId) => changeBinding({ valueFieldId })}
+              onChange={changeBinding}
             />
             <div className="project-data-fields">
               <ChartTypeInput
