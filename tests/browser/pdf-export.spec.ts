@@ -271,3 +271,33 @@ test('exports vector PDF offline and preserves Unicode, blank sheets and links i
   expect(blank.commands).not.toMatch(/\b(?:BT|Do|B)\b/);
   await expect(page.locator('.notification[role="status"]')).toHaveCount(0);
 });
+
+test('keeps PDF feedback visible in a narrow window at 200% scale', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 650 });
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'en', guiScale: 200 }),
+    ),
+  );
+  await page.goto('/');
+  await page
+    .locator('.start-actions')
+    .getByRole('button', { name: 'New blank project', exact: true })
+    .click();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+
+  const dialog = await openPdfDialog(page);
+  const submit = dialog.getByRole('button', {
+    name: 'Export PDF',
+    exact: true,
+  });
+  await submit.click();
+  const error = dialog.getByRole('alert');
+  await expect(error).toHaveText('This page has no visible content to export.');
+  await expect(error).toBeInViewport({ ratio: 1 });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await expect(submit).toBeFocused();
+});

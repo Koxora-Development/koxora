@@ -154,13 +154,17 @@ export function PdfExportDialog({
             </p>
           )}
           <p className="project-data-meta">{t('pdfExport.printNote')}</p>
-          {feedback && (
-            <p className="error" role="alert">
-              {t(feedback)}
-            </p>
-          )}
-          {working && <p role="status">{t('pdfExport.working')}</p>}
         </div>
+        {feedback && (
+          <p className="error project-data-error" role="alert">
+            {t(feedback)}
+          </p>
+        )}
+        {working && (
+          <p className="project-data-working" role="status">
+            {t('pdfExport.working')}
+          </p>
+        )}
         <div className="dialog-actions">
           <button
             type="button"
