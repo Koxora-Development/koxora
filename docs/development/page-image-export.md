@@ -4,7 +4,7 @@ Use **File → Export page image…** from an open Studio page. Choose **SVG** f
 
 The image is fitted to the visible elements on the active page with a 24-unit margin. It includes locked layers and elements beyond the viewport. Hidden layers and connections to their elements stay out of the image. The editor grid, selection handles and other controls stay on the canvas.
 
-In the browser the image downloads locally. Desktop Studio opens Save As in the [last-used folder](native-opening.md#desktop-file-dialog-folders) and checks the normalized filename before replacing an existing file. Routine save and export success banners are omitted. Studio still shows the project save status and reports export errors and cancellations. Use the ordinary `.koxora` export to share an editable project with its source data and interactions.
+In the browser the image downloads locally. Desktop Studio opens Save As in the [last-used folder](native-opening.md#desktop-file-dialog-folders) and checks the normalized filename before replacing an existing file. Canceling the save dialog returns to the selected image settings. Export errors appear in the export dialog. Use **File → Save as…** to share an editable project with its source data and interactions.
 
 ## Fidelity and limits
 

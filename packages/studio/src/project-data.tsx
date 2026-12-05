@@ -57,7 +57,8 @@ type ImportSource = { generation: number; name: string } & (
   | { kind: 'spreadsheet'; workbook: Workbook; worksheetId: string }
 );
 type DataMode =
-  { kind: 'saved' | 'import' } | { kind: 'refresh'; target: Dataset };
+  | { kind: 'saved' | 'import' | 'export' }
+  | { kind: 'refresh'; target: Dataset };
 
 function importIssue(
   error: unknown,
@@ -391,6 +392,8 @@ function DatasetTable({
 export function ProjectData({
   locale,
   datasets,
+  initialMode,
+  onExport,
   onAdd,
   onRefresh,
   onRemove,
@@ -399,6 +402,8 @@ export function ProjectData({
 }: {
   locale: string;
   datasets: readonly Dataset[];
+  initialMode?: 'import' | 'export';
+  onExport: (id: string) => Promise<'saved' | 'cancelled' | MessageKey>;
   onAdd: (dataset: Dataset) => Promise<MessageKey | null>;
   onRefresh: (
     target: Dataset,
@@ -412,10 +417,11 @@ export function ProjectData({
   const t = (key: MessageKey, values?: Record<string, string | number>) =>
     translate(locale, key, values);
   const [mode, setMode] = useState<DataMode>({
-    kind: datasets.length ? 'saved' : 'import',
+    kind: initialMode ?? (datasets.length ? 'saved' : 'import'),
   });
   const refreshTarget = mode.kind === 'refresh' ? mode.target : null;
   const refreshing = refreshTarget !== null;
+  const exporting = mode.kind === 'export';
   const [selectedId, setSelectedId] = useState(datasets[0]?.id ?? '');
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [source, setSource] = useState<ImportSource | null>(null);
@@ -434,12 +440,22 @@ export function ProjectData({
   const chooseFileButton = useRef<HTMLButtonElement>(null);
   const transaction = useRef(false);
   const cancelCellEdit = useRef<HTMLButtonElement>(null);
-  const nextFocus = useRef<'saved' | 'remove' | 'refresh' | 'file' | null>(
-    null,
-  );
+  const nextFocus = useRef<
+    | 'saved'
+    | 'remove'
+    | 'refresh'
+    | 'file'
+    | 'export'
+    | 'dataset'
+    | 'export-confirm'
+    | null
+  >(null);
   const savedTab = useRef<HTMLButtonElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
+  const exportButton = useRef<HTMLButtonElement>(null);
+  const exportConfirmButton = useRef<HTMLButtonElement>(null);
+  const datasetSelect = useRef<HTMLSelectElement>(null);
   const cancelRemove = useRef<HTMLButtonElement>(null);
   useEffect(
     () => () => {
@@ -453,6 +469,10 @@ export function ProjectData({
     else if (nextFocus.current === 'remove') removeButton.current?.focus();
     else if (nextFocus.current === 'refresh') refreshButton.current?.focus();
     else if (nextFocus.current === 'file') chooseFileButton.current?.focus();
+    else if (nextFocus.current === 'export') exportButton.current?.focus();
+    else if (nextFocus.current === 'dataset') datasetSelect.current?.focus();
+    else if (nextFocus.current === 'export-confirm')
+      exportConfirmButton.current?.focus();
     else if (removeId) cancelRemove.current?.focus();
     nextFocus.current = null;
   }, [mode.kind, removeId, saving]);
@@ -517,7 +537,7 @@ export function ProjectData({
         : null
     : null;
   const displayedIssue =
-    mode.kind !== 'saved'
+    mode.kind === 'import' || refreshing
       ? (issue ?? parsed.issue ?? previewIssue ?? refreshIssue)
       : issue;
 
@@ -650,10 +670,31 @@ export function ProjectData({
     });
   }
 
+  async function exportCsv() {
+    if (!selected || transaction.current) return;
+    transaction.current = true;
+    nextFocus.current = 'export-confirm';
+    setSaving(true);
+    setIssue(null);
+    try {
+      const result = await onExport(selected.id);
+      if (result === 'saved') onClose();
+      else if (result !== 'cancelled') setIssue({ key: result });
+    } catch {
+      setIssue({ key: 'data.error.export' });
+    } finally {
+      transaction.current = false;
+      setSaving(false);
+    }
+  }
+
   function close() {
     if (transaction.current || cellEditing) return;
     if (refreshing) {
       nextFocus.current = 'refresh';
+      switchMode({ kind: 'saved' });
+    } else if (exporting && initialMode !== 'export') {
+      nextFocus.current = 'export';
       switchMode({ kind: 'saved' });
     } else onClose();
   }
@@ -662,6 +703,72 @@ export function ProjectData({
     if (transaction.current) return;
     if (cancelCellEdit.current) cancelCellEdit.current.click();
     else close();
+  }
+
+  const datasetField = selected && (
+    <label className="project-data-field">
+      {t('data.selected')}
+      <select
+        ref={exporting ? datasetSelect : undefined}
+        value={selected.id}
+        disabled={savedActionsDisabled}
+        onChange={(event) => {
+          setSelectedId(event.currentTarget.value);
+          setRemoveId(null);
+          setIssue(null);
+        }}
+      >
+        {datasets.map((dataset) => (
+          <option key={dataset.id} value={dataset.id}>
+            {dataset.title}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  if (exporting) {
+    return (
+      <Dialog
+        title={t('data.exportTitle')}
+        onCancel={close}
+        className="project-data-dialog project-data-export-dialog"
+      >
+        <div className="project-data-body" aria-busy={saving}>
+          {datasetField ?? <p>{t('data.noDatasets')}</p>}
+        </div>
+        {issue && (
+          <p className="error project-data-error" role="alert">
+            {t(issue.key)}
+          </p>
+        )}
+        {saving && (
+          <p className="project-data-working" role="status">
+            <span className="spinner" aria-hidden="true" />
+            {t('data.exportWorking')}
+          </p>
+        )}
+        <div className="dialog-actions">
+          <button
+            type="button"
+            className="button"
+            disabled={saving}
+            onClick={close}
+          >
+            {t('project.cancel')}
+          </button>
+          <button
+            type="button"
+            className="button primary"
+            ref={exportConfirmButton}
+            disabled={saving || !selected}
+            onClick={() => void exportCsv()}
+          >
+            {t('data.exportCsv')}
+          </button>
+        </div>
+      </Dialog>
+    );
   }
 
   return (
@@ -859,24 +966,7 @@ export function ProjectData({
           </>
         ) : selected ? (
           <>
-            <label className="project-data-field">
-              {t('data.selected')}
-              <select
-                value={selected.id}
-                disabled={savedActionsDisabled}
-                onChange={(event) => {
-                  setSelectedId(event.currentTarget.value);
-                  setRemoveId(null);
-                  setIssue(null);
-                }}
-              >
-                {datasets.map((dataset) => (
-                  <option key={dataset.id} value={dataset.id}>
-                    {dataset.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {datasetField}
             <DatasetTable
               key={selected.id}
               locale={locale}
@@ -940,6 +1030,18 @@ export function ProjectData({
                 </>
               ) : (
                 <>
+                  <button
+                    type="button"
+                    className="button"
+                    ref={exportButton}
+                    disabled={savedActionsDisabled}
+                    onClick={() => {
+                      nextFocus.current = 'dataset';
+                      switchMode({ kind: 'export' });
+                    }}
+                  >
+                    {t('data.exportAction')}
+                  </button>
                   {canRefreshDataset(selected) && (
                     <button
                       type="button"

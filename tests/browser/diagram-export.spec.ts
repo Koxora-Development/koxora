@@ -14,6 +14,7 @@ import {
   importProject,
   type Project,
 } from '../../packages/project/src/index';
+import { activateOfficeMenu } from './office-menu-path';
 
 const now = '2026-11-30T12:00:00.000Z';
 const id = () => crypto.randomUUID();
@@ -184,18 +185,11 @@ async function openProject(
 }
 
 async function openImageDialog(page: Page, messages: Record<string, string>) {
-  const file = messages['office.menu.file'];
-  await page
-    .getByRole('menubar')
-    .getByRole('menuitem', { name: file, exact: true })
-    .press('Enter');
-  await page
-    .getByRole('menu', { name: file, exact: true })
-    .getByRole('menuitem', {
-      name: messages['diagramExport.menu'],
-      exact: true,
-    })
-    .press('Enter');
+  await activateOfficeMenu(
+    page,
+    messages['office.menu.file'],
+    messages['diagramExport.menu'],
+  );
   const dialog = page.getByRole('dialog', {
     name: messages['diagramExport.title'],
     exact: true,
@@ -329,7 +323,7 @@ test('SVG exports the full active page with styled text and keeps the native pro
   const [archive] = await Promise.all([
     page.waitForEvent('download'),
     page
-      .getByRole('button', { name: messages['project.export'], exact: true })
+      .getByRole('button', { name: messages['export.saveAs'], exact: true })
       .click(),
   ]);
   expect(archive.suggestedFilename()).toMatch(/\.koxora$/);

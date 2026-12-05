@@ -48,10 +48,14 @@ export function DiagramExportDialog({
   const [working, setWorking] = useState(false);
   const [feedback, setFeedback] = useState<MessageKey | null>(null);
   const submitting = useRef(false);
+  const focusAfterExport = useRef(false);
   const exportButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (feedback && !working) exportButton.current?.focus();
-  }, [feedback, working]);
+    if (!working && focusAfterExport.current) {
+      focusAfterExport.current = false;
+      exportButton.current?.focus();
+    }
+  }, [working]);
   const raster = selection.format !== 'svg';
   const jpeg = selection.format === 'jpeg';
   const scale = raster ? selection.scale : 1;
@@ -90,12 +94,12 @@ export function DiagramExportDialog({
   async function exportImage() {
     if (!size || submitting.current) return;
     submitting.current = true;
+    focusAfterExport.current = true;
     setWorking(true);
     setFeedback(null);
     try {
       if (await onExport({ format: selection.format, background, scale }))
         onClose();
-      else setFeedback('export.cancelled');
     } catch (error) {
       setFeedback(
         error instanceof DiagramExportError
@@ -209,10 +213,7 @@ export function DiagramExportDialog({
             </>
           )}
           {message && (
-            <p
-              className={message === 'export.cancelled' ? undefined : 'error'}
-              role={message === 'export.cancelled' ? 'status' : 'alert'}
-            >
+            <p className="error" role="alert">
               {t(message)}
             </p>
           )}

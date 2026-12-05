@@ -4,6 +4,8 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 const MAX_EXPORT: usize = 64 * 1024 * 1024;
+const MAX_CSV_EXPORT: usize = 8 * 1024 * 1024;
+const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -17,6 +19,7 @@ pub enum DiagramFormat {
 pub enum Format {
     Project,
     Diagram(DiagramFormat),
+    Csv,
 }
 
 impl Format {
@@ -26,6 +29,7 @@ impl Format {
             Self::Diagram(DiagramFormat::Svg) => "svg",
             Self::Diagram(DiagramFormat::Png) => "png",
             Self::Diagram(DiagramFormat::Jpeg) => "jpg",
+            Self::Csv => "csv",
         }
     }
 
@@ -40,6 +44,14 @@ impl Format {
                         && bytes.ends_with(b"\x00\x00\x00\x00IEND\xae\x42\x60\x82")
                 }
                 Self::Diagram(DiagramFormat::Jpeg) => has_jpeg_markers(bytes),
+                Self::Csv => {
+                    bytes.len() <= MAX_CSV_EXPORT
+                        && bytes.strip_prefix(UTF8_BOM).is_some_and(|text| {
+                            !text.is_empty()
+                                && !text.contains(&0)
+                                && std::str::from_utf8(text).is_ok()
+                        })
+                }
             }
     }
 }
@@ -102,6 +114,7 @@ pub fn suggested_filename(format: Format, title: &str) -> String {
         match format {
             Format::Project => "project",
             Format::Diagram(_) => "diagram",
+            Format::Csv => "dataset",
         }
     } else {
         name
@@ -203,6 +216,7 @@ mod tests {
     const SVG: &[u8] =
         br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>"#;
     const PNG: &[u8] = include_bytes!("../icons/icon.png");
+    const CSV: &[u8] = b"\xef\xbb\xbfName,Count\r\n\"\xce\x94, south\",1\r\n";
     // One white pixel in a grayscale JFIF image.
     const JPEG: &[u8] = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\
         \x00\x01\x00\x00\xff\xdb\x00\x43\x00\x03\x02\x02\x02\x02\x02\x03\
@@ -436,5 +450,67 @@ mod tests {
             assert_eq!(fs::read(&path).unwrap(), bytes);
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         }
+    }
+
+    #[test]
+    fn csv_rejects_malformed_or_oversized_bytes_before_the_dialog() {
+        for bytes in [
+            &b""[..],
+            UTF8_BOM,
+            &CSV[UTF8_BOM.len()..],
+            &b"\xef\xbb\xbfName\r\n\xff\r\n"[..],
+            &b"\xef\xbb\xbfName\r\n\0\r\n"[..],
+        ] {
+            assert_eq!(
+                save_as(Format::Csv, bytes, || panic!(), |_| panic!()),
+                Err("invalid".into())
+            );
+        }
+        let mut bytes = vec![b'a'; MAX_CSV_EXPORT];
+        bytes[..UTF8_BOM.len()].copy_from_slice(UTF8_BOM);
+        assert!(Format::Csv.accepts(&bytes));
+        bytes.push(b'a');
+        assert_eq!(
+            save_as(Format::Csv, &bytes, || panic!(), |_| panic!()),
+            Err("invalid".into())
+        );
+    }
+
+    #[test]
+    fn csv_normalizes_filename_and_writes_original_bytes_after_confirmation() {
+        assert_eq!(
+            suggested_filename(Format::Csv, "Metrics"),
+            "koxora-Metrics.csv"
+        );
+        assert_eq!(suggested_filename(Format::Csv, "..."), "koxora-dataset.csv");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Metrics.csv");
+        assert_eq!(
+            save_as(Format::Csv, CSV, || Ok(None), |_| panic!()),
+            Ok(None)
+        );
+        assert!(!path.exists());
+        fs::write(&path, b"original").unwrap();
+        let chosen = path.with_extension("txt");
+        assert_eq!(
+            save_as(
+                Format::Csv,
+                CSV,
+                || Ok(Some(chosen.clone())),
+                |actual| {
+                    assert_eq!(actual, path);
+                    false
+                }
+            ),
+            Ok(None)
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(
+            save_as(Format::Csv, CSV, || Ok(Some(chosen.clone())), |_| true),
+            Ok(Some(path.clone()))
+        );
+        assert_eq!(fs::read(path).unwrap(), CSV);
+        assert!(!chosen.exists());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

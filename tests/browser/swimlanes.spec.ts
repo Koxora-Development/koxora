@@ -73,10 +73,10 @@ async function armShape(
 async function exported(page: Page, messages: Record<string, string>) {
   await saved(page, messages);
   const pending = page.waitForEvent('download');
-  await button(page, messages['project.export']).click();
+  await button(page, messages['export.saveAs']).click();
   const bytes = readFileSync((await (await pending).path())!);
   const project = await importProject(new Uint8Array(bytes));
-  await expect(button(page, messages['project.export'])).toBeEnabled();
+  await expect(button(page, messages['export.saveAs'])).toBeEnabled();
   return { bytes, project, sheet: project.documents[0].pages[0] };
 }
 

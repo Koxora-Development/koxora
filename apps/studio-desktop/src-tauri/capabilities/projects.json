@@ -1,6 +1,6 @@
 {
   "identifier": "projects",
-  "description": "Local project snapshots, project and diagram exports, and validated external links for the main studio window only.",
+  "description": "Local project snapshots, export of projects, datasets, and diagrams, and validated external links for the main studio window only.",
   "windows": ["main"],
   "permissions": [
     "allow-project-list",
@@ -8,6 +8,7 @@
     "allow-project-write",
     "allow-project-remove",
     "allow-project-export",
+    "allow-dataset-export",
     "allow-diagram-export",
     "allow-project-read-previous",
     "allow-open-external-url",

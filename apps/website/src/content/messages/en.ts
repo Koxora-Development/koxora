@@ -794,7 +794,7 @@ export const en = {
     'Choose an element in the palette above the canvas and click or drag to place it. Categories and the search field narrow the palette, and Browse elements shows every element with its name. Use Line or Arrow to connect, and Freehand pen to sketch. The sheet tabs below the canvas and the project navigator in the sidebar add documents and pages; each page keeps its own view.',
   'docsStart.step4.title': 'Automatic saves and portable backups',
   'docsStart.step4.body':
-    'Changes save on this device after a short pause; the toolbar shows the save status. Save project, or Ctrl/Cmd+S, also saves immediately. Export .koxora, or Ctrl/Cmd+Shift+S, creates a portable backup. Nothing is uploaded to a Koxora server.',
+    'Changes save on this device after a short pause. The toolbar shows the save status. Export a .koxora file to keep a portable backup on another device or drive. Nothing is uploaded to a Koxora server.',
   'docsStart.shot.caption':
     'The first screen of the studio, before any project exists. Captured from the development version.',
   'docsStart.warning.title': 'One thing to know on the first day',

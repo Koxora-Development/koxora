@@ -101,7 +101,7 @@ const port = (page: Page, id: string, anchor: Anchor) =>
 async function exported(page: Page, t: Messages) {
   const download = page.waitForEvent('download');
   await page
-    .getByRole('button', { name: t['project.export'], exact: true })
+    .getByRole('button', { name: t['export.saveAs'], exact: true })
     .click();
   return importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),

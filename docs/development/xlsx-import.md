@@ -4,7 +4,7 @@ This Phase 3 slice implements the XLSX portion of DATA-002 and extends DATA-007 
 
 ## Import a worksheet
 
-1. In an open project, choose **File → Project data… → Import data…**, then choose an `.xlsx` file.
+1. In an open project, choose **Data → Import dataset…**, then choose an `.xlsx` file.
 2. Choose a visible worksheet. Review its column names, types and values. Adjust the first-row header setting, dataset name and column types as needed.
 3. Choose **Import dataset**. The worksheet appears under **Saved datasets**. Undo and Redo restore the import as one operation.
 4. Use **Insert → Chart…** to visualize compatible columns. Save or export the `.koxora` project to reopen the dataset and chart offline. [Charts from project data](data-charts.md)

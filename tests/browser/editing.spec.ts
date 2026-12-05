@@ -137,16 +137,15 @@ async function shape(p: Page, name: string, x: number, y: number) {
 }
 async function exported(p: Page) {
   const download = p.waitForEvent('download');
-  await button(p, 'Export .koxora').click();
+  await button(p, 'Save as…').click();
   const path = (await (await download).path())!;
-  await expect(button(p, 'Export .koxora')).toBeEnabled();
+  await expect(button(p, 'Save as…')).toBeEnabled();
   return {
     path,
     project: await importProject(new Uint8Array(readFileSync(path))),
   };
 }
-async function save(p: Page) {
-  await button(p, 'Save project').click();
+async function waitForAutosave(p: Page) {
   await expect(
     p.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
@@ -196,7 +195,7 @@ test('direct visual insertion, move at zoom, snapping override, resize and singl
   await page.keyboard.up('Alt');
   model = (await exported(page)).project.documents[0].pages[0];
   expect(model.nodes[0].geometry.x - before.x).toBeCloseTo(13, 0);
-  await save(page);
+  await waitForAutosave(page);
   await page.reload();
   await button(page, 'Open project').click();
   expect((await exported(page)).project.documents[0].pages[0].nodes).toEqual(
@@ -280,7 +279,7 @@ test('standalone arrows have editable endpoints, labels and heads and survive po
   await page.getByLabel('Arrowhead at start', { exact: true }).check();
   await page.locator('.interactive-canvas').focus();
   await expect(page.locator('.scene-arrow')).toHaveCount(2);
-  await save(page);
+  await waitForAutosave(page);
   const { path, project } = await exported(page);
   expect(project.documents[0].pages[0].nodes[0].kind).toBe('arrow');
   await context.setOffline(true);
@@ -393,7 +392,7 @@ test('workspace name field and dashboard inline rename commit, cancel, validate 
 }) => {
   await create(page);
   await shape(page, 'Rectangle', 0, 0);
-  await save(page);
+  await waitForAutosave(page);
   const before = (await exported(page)).project;
   const name = page.getByRole('textbox', { name: 'Project name', exact: true });
   await name.fill('Renamed project 世界');
@@ -401,7 +400,7 @@ test('workspace name field and dashboard inline rename commit, cancel, validate 
   await expect(page.locator('.workspace-header h1')).toHaveText(
     'Renamed project 世界',
   );
-  await save(page);
+  await waitForAutosave(page);
   await name.fill('Discard');
   await name.press('Escape');
   await expect(name).toHaveValue('Renamed project 世界');
@@ -416,7 +415,7 @@ test('workspace name field and dashboard inline rename commit, cancel, validate 
   await name.press('Escape');
   await expect(name).toHaveValue('Renamed project 世界');
   await name.fill('Name with spaces');
-  await button(page, 'Save project').click();
+  await name.press('Tab');
   await expect(page.locator('.workspace-header h1')).toHaveText(
     'Name with spaces',
   );
@@ -637,7 +636,7 @@ test('palette keyboard navigation, repeat insertion, alignment and localized nar
     await worldDrag(page, -150, 100, 150, 100);
     await button(page, 'Select').click();
     await click(page, centers[1].x, centers[1].y);
-    await save(page);
+    await waitForAutosave(page);
     const dismiss = page.getByRole('button', {
       name: 'Dismiss notification',
       exact: true,

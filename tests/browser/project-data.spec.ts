@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { importProject } from '../../packages/project/src/index';
+import { activateOfficeMenu } from './office-menu-path';
 
 function messagesFor(locale: 'en' | 'de'): Record<string, string> {
   return JSON.parse(
@@ -15,15 +16,11 @@ function saved(page: Page, messages: Record<string, string>) {
 }
 
 async function openData(page: Page, messages: Record<string, string>) {
-  const file = messages['office.menu.file'];
-  await page
-    .getByRole('menubar')
-    .getByRole('menuitem', { name: file, exact: true })
-    .press('Enter');
-  await page
-    .getByRole('menu', { name: file, exact: true })
-    .getByRole('menuitem', { name: messages['data.menu'], exact: true })
-    .press('Enter');
+  await activateOfficeMenu(
+    page,
+    messages['office.menu.data'],
+    messages['data.menu'],
+  );
   const dialog = page.getByRole('dialog', {
     name: messages['data.title'],
     exact: true,
@@ -35,14 +32,14 @@ async function openData(page: Page, messages: Record<string, string>) {
 async function exportArchive(page: Page, messages: Record<string, string>) {
   await saved(page, messages);
   const pending = page.waitForEvent('download');
-  const exportButton = page.getByRole('button', {
-    name: messages['project.export'],
-    exact: true,
-  });
-  await exportButton.click();
+  await activateOfficeMenu(
+    page,
+    messages['office.menu.file'],
+    messages['export.saveAs'],
+  );
   const bytes = readFileSync((await (await pending).path())!);
   const project = await importProject(new Uint8Array(bytes));
-  await expect(exportButton).toBeEnabled();
+  await saved(page, messages);
   return { bytes, project };
 }
 
@@ -126,9 +123,11 @@ test('CSV import infers types, preserves overridden source text and round-trips 
   try {
     const fresh = await context.newPage();
     await fresh.goto('/');
-    await fresh
-      .getByRole('button', { name: messages['project.import'], exact: true })
-      .click();
+    await activateOfficeMenu(
+      fresh,
+      messages['office.menu.file'],
+      messages['project.import'],
+    );
     await fresh
       .getByRole('dialog')
       .getByLabel(messages['project.import'], { exact: true })
@@ -168,6 +167,118 @@ test('CSV import infers types, preserves overridden source text and round-trips 
   } finally {
     await context.close();
   }
+});
+
+test('Data handles CSV and recent projects stay reachable at 200% scale', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await page.setViewportSize({ width: 390, height: 650 });
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'en', guiScale: 200 }),
+    ),
+  );
+  await page.goto('/');
+  await page
+    .locator('.start-actions')
+    .getByRole('button', { name: messages['start.blank'], exact: true })
+    .click();
+  await saved(page, messages);
+
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: 'File', exact: true })
+    .click();
+  const file = page.getByRole('menu', { name: 'File', exact: true });
+  await expect(
+    file.getByRole('menuitem', { name: /dataset|tabular/i }),
+  ).toHaveCount(0);
+  const recentTrigger = file.getByRole('menuitem', {
+    name: 'Recent projects',
+    exact: true,
+  });
+  await recentTrigger.hover();
+  const recentProject = page
+    .getByRole('menu', { name: 'Recent projects', exact: true })
+    .getByRole('menuitem', { name: 'Untitled project', exact: true });
+  await expect(recentProject).toBeVisible();
+  await recentTrigger.click();
+  await expect(recentProject).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(recentTrigger).toBeFocused();
+  await page.keyboard.press('Escape');
+
+  await activateOfficeMenu(page, 'Data');
+  await expect(
+    page
+      .getByRole('menu', { name: 'Data', exact: true })
+      .getByRole('menuitem', { name: 'Export dataset as CSV…', exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  const data = page.getByRole('dialog', { name: 'Project data', exact: true });
+  const importCsv = async (name: string, value: string) => {
+    await expect(
+      data.getByRole('button', { name: 'Choose file…', exact: true }),
+    ).toBeVisible();
+    await expect(
+      data.getByRole('combobox', { name: 'Dataset', exact: true }),
+    ).toHaveCount(0);
+    await data
+      .getByLabel('CSV, TSV, XLSX or ODS file', { exact: true })
+      .setInputFiles({
+        name,
+        mimeType: 'text/csv',
+        buffer: Buffer.from(value),
+      });
+    await data
+      .getByRole('button', { name: 'Import dataset', exact: true })
+      .click();
+    await data.getByRole('button', { name: 'Close', exact: true }).click();
+    await saved(page, messages);
+  };
+
+  await activateOfficeMenu(page, 'Data', 'Import dataset…');
+  await importCsv('result.csv', 'City,Count\n"Berlin, DE",2\nMünchen,-4');
+  await activateOfficeMenu(page, 'Data', 'Import dataset…');
+  await importCsv('comparison.csv', 'City,Count\nHamburg,1');
+
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: 'Data', exact: true })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Data', exact: true })
+    .getByRole('menuitem', { name: 'Export dataset as CSV…', exact: true })
+    .click();
+
+  const csv = page.getByRole('dialog', { name: 'Export dataset', exact: true });
+  const datasets = csv.getByRole('combobox', { name: 'Dataset', exact: true });
+  await expect(datasets.getByRole('option')).toHaveCount(2);
+  await datasets.selectOption({ label: 'result' });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    csv.getByRole('button', { name: 'Export CSV', exact: true }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('koxora-result.csv');
+  expect(readFileSync((await download.path())!, 'utf8')).toBe(
+    '\ufeff"City","Count"\r\n"Berlin, DE","2"\r\n"München","-4"\r\n',
+  );
+  await expect(csv).toHaveCount(0);
+
+  await activateOfficeMenu(page, 'Data', 'Export dataset as CSV…');
+  await expect(csv).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(csv).toHaveCount(0);
+
+  await openData(page, messages);
+  await data
+    .getByRole('combobox', { name: 'Dataset', exact: true })
+    .selectOption({ label: 'comparison' });
+  await data.getByRole('button', { name: 'Export CSV…', exact: true }).click();
+  await expect(datasets.locator('option:checked')).toHaveText('comparison');
 });
 
 test('German TSV import rejects malformed data and closing a corrected preview leaves the project unchanged', async ({
@@ -275,15 +386,11 @@ test('imports a LibreOffice worksheet and refreshes its bound chart from CSV in 
   ).toBeVisible();
   await close.click();
 
-  const menu = messages['office.menu.insert'];
-  await page
-    .getByRole('menubar')
-    .getByRole('menuitem', { name: menu, exact: true })
-    .press('Enter');
-  await page
-    .getByRole('menu', { name: menu, exact: true })
-    .getByRole('menuitem', { name: messages['chart.insert'], exact: true })
-    .press('Enter');
+  await activateOfficeMenu(
+    page,
+    messages['office.menu.data'],
+    messages['data.chartMenu'],
+  );
   await page
     .getByRole('dialog', { name: messages['chart.insertTitle'], exact: true })
     .getByRole('button', { name: messages['chart.insertConfirm'], exact: true })

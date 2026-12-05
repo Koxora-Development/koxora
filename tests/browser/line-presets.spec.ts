@@ -56,9 +56,7 @@ test('line presets create routed free connections and preserve both arrowheads i
   await expect(page.locator('[data-connection-id]')).toHaveCount(1);
   await expect(page.locator('.scene-connection')).toHaveAttribute('d', /C/);
   const pending = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   const reopened = await importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
   );

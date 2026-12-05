@@ -61,11 +61,11 @@ async function exported(p: Page) {
   if (await button(p, 'Restore workspace').isVisible())
     await button(p, 'Restore workspace').click();
   const download = p.waitForEvent('download');
-  await button(p, 'Export .koxora').click();
+  await button(p, 'Save as…').click();
   const result = await importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
   );
-  await expect(button(p, 'Export .koxora')).toBeEnabled();
+  await expect(button(p, 'Save as…')).toBeEnabled();
   return result;
 }
 async function point(p: Page, x: number, y: number) {
@@ -367,7 +367,6 @@ test('pen samples mouse, touch and pen strokes, supports keyboard drawing, cance
   ).toBe(true);
   await button(page, 'Freehand pen').click();
   await capture(page, 'freehand');
-  await button(page, 'Save project').click();
   await expect(
     page.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();

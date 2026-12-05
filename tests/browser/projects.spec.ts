@@ -19,7 +19,7 @@ async function saved(page: import('@playwright/test').Page) {
     page.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
 }
-test('create, rename, reopen offline, export, import and recover', async ({
+test('create, rename, save a copy with the save shortcut, reopen offline, import and recover', async ({
   page,
   context,
 }) => {
@@ -29,12 +29,8 @@ test('create, rename, reopen offline, export, import and recover', async ({
   await page
     .getByRole('textbox', { name: 'Project name' })
     .fill('Portable 世界');
-  await page.getByRole('textbox', { name: 'Project name' }).press('Enter');
-  await saved(page);
   const downloadPromise = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.keyboard.press('ControlOrMeta+s');
   const download = await downloadPromise;
   const path = await download.path();
   const data = await importProject(new Uint8Array(readFileSync(path!)));
@@ -157,9 +153,7 @@ test('a quota failure keeps unsaved changes exportable and the stored version in
     page.getByText('Unsaved changes', { exact: true }),
   ).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   expect(
     (
       await importProject(
@@ -291,9 +285,7 @@ test('blocked project storage keeps edits exportable and replacement requires ex
     'Session only',
   );
   const downloadPromise = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   expect(
     (
       await importProject(
@@ -319,9 +311,7 @@ test('compressed multi-document import retains all binary and optional data on e
   ).setInputFiles('packages/project/fixtures/complete-v1-deflated.koxora');
   await saved(page);
   const downloadPromise = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   const path = await (await downloadPromise).path();
   expect(readFileSync(path!)).toEqual(golden);
 });

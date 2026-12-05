@@ -347,9 +347,7 @@ test('enhanced accessibility is optional, persists, enlarges targets and preserv
     .getByRole('button', { name: 'Open project', exact: true })
     .click();
   const download = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   const exported = await importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
   );

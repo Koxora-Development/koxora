@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { importProject } from '../../packages/project/src/index';
+import { activateOfficeMenu } from './office-menu-path';
 
 function messagesFor(locale: 'en' | 'de'): Record<string, string> {
   return JSON.parse(
@@ -15,15 +16,11 @@ async function saved(page: Page, messages: Record<string, string>) {
 }
 
 async function openData(page: Page, messages: Record<string, string>) {
-  const name = messages['office.menu.file'];
-  await page
-    .getByRole('menubar')
-    .getByRole('menuitem', { name, exact: true })
-    .press('Enter');
-  await page
-    .getByRole('menu', { name, exact: true })
-    .getByRole('menuitem', { name: messages['data.menu'], exact: true })
-    .press('Enter');
+  await activateOfficeMenu(
+    page,
+    messages['office.menu.data'],
+    messages['data.menu'],
+  );
   return page.getByRole('dialog', {
     name: messages['data.title'],
     exact: true,
@@ -62,15 +59,11 @@ async function importData(
 }
 
 async function openChartChooser(page: Page, messages: Record<string, string>) {
-  const name = messages['office.menu.insert'];
-  await page
-    .getByRole('menubar')
-    .getByRole('menuitem', { name, exact: true })
-    .press('Enter');
-  await page
-    .getByRole('menu', { name, exact: true })
-    .getByRole('menuitem', { name: messages['chart.insert'], exact: true })
-    .press('Enter');
+  await activateOfficeMenu(
+    page,
+    messages['office.menu.insert'],
+    messages['chart.insert'],
+  );
   return page.getByRole('dialog', {
     name: messages['chart.insertTitle'],
     exact: true,
@@ -81,7 +74,7 @@ async function archive(page: Page, messages: Record<string, string>) {
   await saved(page, messages);
   const pending = page.waitForEvent('download');
   await page
-    .getByRole('button', { name: messages['project.export'], exact: true })
+    .getByRole('button', { name: messages['export.saveAs'], exact: true })
     .click();
   return importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
@@ -815,18 +808,11 @@ test('German radar preserves axis order, renders six complete rows, and exports 
     elements.map((element) => element.getAttribute('points')),
   );
 
-  const file = messages['office.menu.file'];
-  await page
-    .getByRole('menubar')
-    .getByRole('menuitem', { name: file, exact: true })
-    .press('Enter');
-  await page
-    .getByRole('menu', { name: file, exact: true })
-    .getByRole('menuitem', {
-      name: messages['diagramExport.menu'],
-      exact: true,
-    })
-    .press('Enter');
+  await activateOfficeMenu(
+    page,
+    messages['office.menu.file'],
+    messages['diagramExport.menu'],
+  );
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page

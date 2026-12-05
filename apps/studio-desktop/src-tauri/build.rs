@@ -15,6 +15,7 @@ fn main() {
             "project_write",
             "project_remove",
             "project_export",
+            "dataset_export",
             "diagram_export",
             "open_external_url",
         ]),
