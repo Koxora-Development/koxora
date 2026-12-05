@@ -13,6 +13,7 @@ pub enum DiagramFormat {
     Svg,
     Png,
     Jpeg,
+    Pdf,
 }
 
 #[derive(Clone, Copy)]
@@ -29,6 +30,7 @@ impl Format {
             Self::Diagram(DiagramFormat::Svg) => "svg",
             Self::Diagram(DiagramFormat::Png) => "png",
             Self::Diagram(DiagramFormat::Jpeg) => "jpg",
+            Self::Diagram(DiagramFormat::Pdf) => "pdf",
             Self::Csv => "csv",
         }
     }
@@ -44,6 +46,7 @@ impl Format {
                         && bytes.ends_with(b"\x00\x00\x00\x00IEND\xae\x42\x60\x82")
                 }
                 Self::Diagram(DiagramFormat::Jpeg) => has_jpeg_markers(bytes),
+                Self::Diagram(DiagramFormat::Pdf) => has_pdf_markers(bytes),
                 Self::Csv => {
                     bytes.len() <= MAX_CSV_EXPORT
                         && bytes.strip_prefix(UTF8_BOM).is_some_and(|text| {
@@ -68,6 +71,26 @@ fn has_jpeg_markers(bytes: &[u8]) -> bool {
         && segments
             .windows(11)
             .any(|scan| scan.starts_with(b"\xff\xda"))
+}
+
+fn has_pdf_markers(bytes: &[u8]) -> bool {
+    // Check the export envelope without interpreting PDF objects or streams.
+    let Some([major, b'.', minor, b'\r' | b'\n', rest @ ..]) = bytes.strip_prefix(b"%PDF-") else {
+        return false;
+    };
+    if !matches!((*major, *minor), (b'1', b'0'..=b'7') | (b'2', b'0')) {
+        return false;
+    }
+
+    let end = rest
+        .strip_suffix(b"\r\n")
+        .or_else(|| rest.strip_suffix(b"\n"))
+        .or_else(|| rest.strip_suffix(b"\r"))
+        .unwrap_or(rest);
+    end.strip_suffix(b"%%EOF").is_some_and(|body| {
+        matches!(body.last(), Some(b'\r' | b'\n'))
+            && body.iter().any(|byte| !byte.is_ascii_whitespace())
+    })
 }
 
 fn has_svg_root(bytes: &[u8]) -> bool {
@@ -217,6 +240,13 @@ mod tests {
         br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>"#;
     const PNG: &[u8] = include_bytes!("../icons/icon.png");
     const CSV: &[u8] = b"\xef\xbb\xbfName,Count\r\n\"\xce\x94, south\",1\r\n";
+    const PDF: &[u8] = b"%PDF-1.3\n%\xba\xdf\xac\xe0\n\
+        1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+        2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+        3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>\nendobj\n\
+        xref\n0 4\n0000000000 65535 f \n0000000015 00000 n \n\
+        0000000064 00000 n \n0000000121 00000 n \n\
+        trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n192\n%%EOF";
     // One white pixel in a grayscale JFIF image.
     const JPEG: &[u8] = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\
         \x00\x01\x00\x00\xff\xdb\x00\x43\x00\x03\x02\x02\x02\x02\x02\x03\
@@ -365,6 +395,10 @@ mod tests {
             serde_json::from_str::<DiagramFormat>(r#""jpeg""#).unwrap(),
             DiagramFormat::Jpeg
         );
+        assert_eq!(
+            serde_json::from_str::<DiagramFormat>(r#""pdf""#).unwrap(),
+            DiagramFormat::Pdf
+        );
         for format in [
             r#""gif""#,
             r#""jpg""#,
@@ -395,12 +429,58 @@ mod tests {
         }
     }
     #[test]
+    fn pdf_requires_supported_header_and_terminal_eof_line() {
+        let format = Format::Diagram(DiagramFormat::Pdf);
+        for header in [b"%PDF-1.0", b"%PDF-1.3", b"%PDF-1.7", b"%PDF-2.0"] {
+            for newline in [&b""[..], &b"\n"[..], &b"\r\n"[..], &b"\r"[..]] {
+                let bytes = [&header[..], &PDF[header.len()..], newline].concat();
+                assert!(format.accepts(&bytes));
+            }
+        }
+        for bytes in [
+            PNG,
+            SVG,
+            &PDF[..PDF.len() - 1],
+            &b"%PDF-1.3\n%%EOF"[..],
+            &b"%PDF-1.3\n \n%%EOF"[..],
+            &b"%PDF-1.8\nbody\n%%EOF"[..],
+            &b"%PDF-2.1\nbody\n%%EOF"[..],
+            &b"%PDF-1.30\nbody\n%%EOF"[..],
+            &b"%PDF-1.3 body\n%%EOF"[..],
+            &b"%PDF-1.3\nbody%%EOF"[..],
+            &b"%PDF-1.3\nbody\n%%EOF\nextra"[..],
+        ] {
+            assert_eq!(
+                save_as(format, bytes, || panic!(), |_| panic!()),
+                Err("invalid".into())
+            );
+        }
+    }
+
+    #[test]
+    fn pdf_uses_the_portable_export_size_limit() {
+        let format = Format::Diagram(DiagramFormat::Pdf);
+        let trailer = b"\n%%EOF";
+        let mut bytes = Vec::with_capacity(MAX_EXPORT + 1);
+        bytes.extend_from_slice(b"%PDF-1.3\n");
+        bytes.resize(MAX_EXPORT - trailer.len(), b'x');
+        bytes.extend_from_slice(trailer);
+        assert!(format.accepts(&bytes));
+        bytes.push(b'\n');
+        assert_eq!(
+            save_as(format, &bytes, || panic!(), |_| panic!()),
+            Err("invalid".into())
+        );
+    }
+
+    #[test]
     fn diagram_formats_use_their_own_suggested_and_normalized_names() {
         let dir = tempfile::tempdir().unwrap();
         for (kind, extension, bytes) in [
             (DiagramFormat::Svg, "svg", SVG),
             (DiagramFormat::Png, "png", PNG),
             (DiagramFormat::Jpeg, "jpg", JPEG),
+            (DiagramFormat::Pdf, "pdf", PDF),
         ] {
             let format = Format::Diagram(kind);
             assert_eq!(
@@ -427,6 +507,7 @@ mod tests {
         for (kind, extension, alternate_extension, bytes) in [
             (DiagramFormat::Svg, "svg", "png", SVG),
             (DiagramFormat::Jpeg, "jpg", "jpeg", JPEG),
+            (DiagramFormat::Pdf, "pdf", "svg", PDF),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("Roadmap").with_extension(extension);

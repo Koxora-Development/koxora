@@ -25,6 +25,12 @@ Workbox 7.4.1 brings `glob` 11 and `minimatch` 10 into the build graph. The thre
 - Tauri CLI is MIT OR Apache-2.0; the explicit SPDX expression is allowed. Native Tauri/runtime transitive licenses are a separate Cargo inventory.
 - `MIT-0` was added to the general allowlist rather than as a package exception. It is the MIT license without its attribution clause, so it imposes strictly fewer obligations than MIT, which is already allowed; admitting it cannot introduce a condition the existing list does not already accept.
 
+## Studio PDF export
+
+Studio pins the MIT-licensed `jspdf` 4.2.1 and `svg2pdf.js` 2.9.0. It loads the renderer when exporting a PDF and passes the same allowlisted markup used for local image output. These versions add no advisory findings to the existing lockfile audit. [jsPDF](https://github.com/parallax/jsPDF) · [svg2pdf.js](https://github.com/yWorks/svg2pdf.js)
+
+The published DOMPurify 3.5.1 archive offers Apache-2.0 as an alternative to MPL-2.0. The pako 2.2.0 archive contains its port under MIT and upstream compression source under Zlib. The checker accepts these two manifest expressions for those named packages. Keep their published notices with redistributed dependencies.
+
 ## Website W2.2 runtime addition
 
 The contact endpoint is PHP under the host's existing PHP-FPM ([ADR 0019](../adr/0019-contact-delivery.md)), so its dependencies are resolved by Composer and are recorded in `apps/contact-php/composer.lock`. They face the same licence policy as the JavaScript ones: `pnpm check:licenses` now reads that lock file as well, and a package with a licence outside the allowlist, or with none declared, fails the check exactly as a JavaScript package would. All 41 entries, runtime and development, are MIT.

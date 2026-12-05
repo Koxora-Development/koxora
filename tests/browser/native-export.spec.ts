@@ -8,7 +8,7 @@ type NativeTest = {
     suggestedName: string;
     bytes: number[];
     labels: Record<string, string>;
-    format?: 'svg' | 'png' | 'jpeg';
+    format?: 'svg' | 'png' | 'jpeg' | 'pdf';
   }[];
   finish: (value: string | null, failure?: boolean) => void;
 };
@@ -239,6 +239,60 @@ test('native export failures remain visible and retry preserves the active proje
       page.getByRole('button', { name: 'Save as…', exact: true }),
     ).toBeEnabled();
   }
+});
+
+test('native PDF uses the shared save dialog and retains the print choices after cancellation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  await page.locator('.interactive-canvas').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
+    1,
+  );
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+
+  await activateOfficeMenu(page, 'File', 'Export PDF…');
+  const dialog = page.getByRole('dialog', { name: 'Export PDF', exact: true });
+  const paper = dialog.getByRole('combobox', { name: 'Paper size' });
+  const orientation = dialog.getByRole('combobox', { name: 'Orientation' });
+  const confirm = dialog.getByRole('button', {
+    name: 'Export PDF',
+    exact: true,
+  });
+  await paper.selectOption('letter');
+  await orientation.selectOption('landscape');
+  await confirm.click();
+  await expect
+    .poll(() => page.evaluate(() => window.nativeTest.calls.length))
+    .toBe(1);
+  const first = await page.evaluate(() => window.nativeTest.calls[0]);
+  expect(first).toMatchObject({
+    command: 'diagram_export',
+    format: 'pdf',
+    labels: { filter: 'PDF document (.pdf)', overwrite: 'Replace file' },
+  });
+  const pdf = Buffer.from(first.bytes).toString('latin1');
+  expect(pdf).toMatch(/^%PDF-/);
+  expect(pdf).toMatch(/\/MediaBox \[0 0 792\.? 612\.?\]/);
+  await page.evaluate(() => window.nativeTest.finish(null));
+  await expect(confirm).toBeFocused();
+  await expect(paper).toHaveValue('letter');
+  await expect(orientation).toHaveValue('landscape');
+  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+
+  await confirm.click();
+  await expect
+    .poll(() => page.evaluate(() => window.nativeTest.calls.length))
+    .toBe(2);
+  expect(await page.evaluate(() => window.nativeTest.calls[1].format)).toBe(
+    'pdf',
+  );
+  await page.evaluate(() => window.nativeTest.finish('/chosen/workbook.pdf'));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.notification[role="status"]')).toHaveCount(0);
 });
 
 test('native dataset export retries after cancellation and sends the selected CSV', async ({
