@@ -34,7 +34,7 @@ Suggest suitable diagrams after import while allowing manual selection and field
 
 Support batch export, web/print/presentation profiles, local execution, and embedded assets. Each exporter reports `supported`, `partiallySupported`, or `unsupported` capabilities before output. Secure SVG/HTML, URLs, and active content. Standalone HTML must actually work offline. Raster exports must not imply editable structural reimport.
 
-The [page image export](../development/page-image-export.md) implements local single-page SVG and PNG. It uses the visible scene and the shared SVG renderer, adapts rich text to SVG text, and reports fidelity and size limits in the export dialog.
+Studio uses the visible scene and shared SVG renderer for SVG, PNG, JPEG and PDF. Image exports adapt rich text to SVG text and report fidelity and size limits. PDF export fits one sheet or the active document to paper, converts compatible artwork to vectors and preserves other scripts in high-resolution page images. [Page image export](../development/page-image-export.md) · [PDF export](../development/pdf-export.md)
 
 ## Tests
 

@@ -181,14 +181,21 @@ export function diagramExportSize(
   const factor = format === 'svg' ? 1 : scale;
   const width = plan.bounds.width * factor;
   const height = plan.bounds.height * factor;
+  if (format !== 'svg') checkRasterSize(width, height);
+  return { width, height };
+}
+
+function checkRasterSize(width: number, height: number) {
   if (
-    format !== 'svg' &&
-    (width > maxRasterDimension ||
-      height > maxRasterDimension ||
-      width * height > maxRasterPixels)
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width < 1 ||
+    height < 1 ||
+    width > maxRasterDimension ||
+    height > maxRasterDimension ||
+    width * height > maxRasterPixels
   )
     throw new DiagramExportError('limit');
-  return { width, height };
 }
 
 const tags = new Set([
@@ -277,7 +284,7 @@ function themeColor(value: string | undefined, fallback: string): string {
 
 function portableSvg(
   root: SVGSVGElement,
-  { palette, background }: DiagramExportOptions,
+  { palette, background }: DiagramSvgOptions,
 ): void {
   const theme = background === 'white' ? undefined : palette;
   const colors = new Map([
@@ -343,7 +350,11 @@ function portableSvg(
   }
 }
 
-function svgDocument(plan: DiagramExportPlan, options: DiagramExportOptions) {
+export function createDiagramSvg(
+  plan: DiagramExportPlan,
+  options: DiagramSvgOptions,
+  standalone: boolean,
+): SVGSVGElement {
   const root = document.createElementNS(svgNamespace, 'svg');
   const { x, y, width, height } = plan.bounds;
   root.setAttribute('viewBox', `${x} ${y} ${width} ${height}`);
@@ -360,14 +371,20 @@ function svgDocument(plan: DiagramExportPlan, options: DiagramExportOptions) {
     background.setAttribute(
       'fill',
       options.background === 'page'
-        ? themeColor(options.palette.canvas, '#ffffff')
+        ? themeColor(options.palette?.canvas, '#ffffff')
         : '#ffffff',
     );
     root.append(background);
   }
   root.append(renderStaticScene(plan.scene, options.locale));
-  convertExportRichText(root);
-  if (options.format === 'svg') {
+  try {
+    convertExportRichText(root);
+  } catch (error) {
+    if (error instanceof DiagramExportTextLimit)
+      throw new DiagramExportError('limit');
+    throw error;
+  }
+  if (standalone) {
     positionExportText(root);
     const clips = root.querySelectorAll('clipPath');
     if (clips.length) {
@@ -378,6 +395,10 @@ function svgDocument(plan: DiagramExportPlan, options: DiagramExportOptions) {
     }
   }
   portableSvg(root, options);
+  return root;
+}
+
+export function serializeDiagramSvg(root: SVGSVGElement) {
   const bytes = new TextEncoder().encode(
     new XMLSerializer().serializeToString(root),
   );
@@ -396,11 +417,12 @@ function dataUrl(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   });
 }
 
-async function rasterBytes(
+export async function rasterizeDiagramSvg(
   source: Uint8Array<ArrayBuffer>,
   size: { width: number; height: number },
   format: Exclude<DiagramImageFormat, 'svg'>,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  checkRasterSize(size.width, size.height);
   const url = await dataUrl(source);
   const image = new Image();
   await new Promise<void>((resolve, reject) => {
@@ -433,15 +455,19 @@ async function rasterBytes(
   }
 }
 
-interface DiagramExportOptions {
-  format: DiagramImageFormat;
-  scale: DiagramExportScale;
+interface DiagramSvgOptions {
   background: DiagramExportBackground;
   locale: string;
+  palette?: ExportPalette;
+}
+
+interface DiagramExportOptions extends DiagramSvgOptions {
+  format: DiagramImageFormat;
+  scale: DiagramExportScale;
   palette: ExportPalette;
 }
 
-function exportFilename(title: string, extension: string) {
+export function diagramExportFilename(title: string, extension: string) {
   const name = Array.from(title)
     .slice(0, 100)
     .join('')
@@ -466,18 +492,23 @@ export async function createDiagramExport(
       format === 'jpeg' && options.background === 'transparent'
         ? 'white'
         : options.background;
-    const source = svgDocument(plan, { ...options, background });
+    const root = createDiagramSvg(
+      plan,
+      { ...options, background },
+      format === 'svg',
+    );
+    const source = serializeDiagramSvg(root);
     const { extension, mimeType } = imageFormats[format];
     return {
       bytes:
-        format === 'svg' ? source : await rasterBytes(source, size, format),
-      filename: exportFilename(plan.title, extension),
+        format === 'svg'
+          ? source
+          : await rasterizeDiagramSvg(source, size, format),
+      filename: diagramExportFilename(plan.title, extension),
       mimeType,
     };
   } catch (error) {
     if (error instanceof DiagramExportError) throw error;
-    if (error instanceof DiagramExportTextLimit)
-      throw new DiagramExportError('limit');
     throw new DiagramExportError('encoding');
   }
 }

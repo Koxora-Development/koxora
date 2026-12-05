@@ -17,6 +17,8 @@ import {
   DiagramExportDialog,
   type DiagramExportSelection,
 } from './diagram-export-dialog';
+import { PdfExportDialog } from './pdf-export-dialog';
+import type { PdfExportSelection } from './pdf-export';
 import {
   createDiagramExport,
   DiagramExportError,
@@ -69,6 +71,8 @@ import {
   importProject,
   exportProject,
   ProjectError,
+  type Document as ProjectDocument,
+  type Page,
   type Project,
 } from '@koxora/project';
 import {
@@ -85,6 +89,12 @@ const native = (
 ).__TAURI__?.core;
 type Operation = 'loading' | 'opening' | 'saving' | 'importing' | 'exporting';
 type ProjectDataMode = 'import' | 'export';
+type PageExportSource = {
+  project: Project;
+  document: ProjectDocument;
+  page: Page;
+  loadVersion: number;
+};
 
 function downloadFile(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
@@ -180,6 +190,7 @@ export function Projects({
     plan: DiagramExportPlan | null;
     planError: MessageKey | null;
   } | null>(null);
+  const [pdfTarget, setPdfTarget] = useState<PageExportSource | null>(null);
   const [navigatorVisible, setNavigatorVisible] = useState(
     () => window.innerWidth >= 1000,
   );
@@ -282,6 +293,10 @@ export function Projects({
     pageImageTarget?.pageId === workspacePageId &&
     pageImageTarget?.loadVersion === loadVersion &&
     pageImageTarget.projectId === project?.manifest.projectId;
+  const pdfOpen =
+    pdfTarget?.page.id === workspacePageId &&
+    pdfTarget?.loadVersion === loadVersion &&
+    pdfTarget.project.manifest.projectId === project?.manifest.projectId;
   const dataOpen =
     view === 'workspace' &&
     dataTarget?.loadVersion === loadVersion &&
@@ -686,6 +701,7 @@ export function Projects({
     setFocusTarget(null);
     setChartInsertTarget(null);
     setPageImageTarget(null);
+    setPdfTarget(null);
     history.clear();
     session.current += 1;
     setLoadVersion(session.current);
@@ -1166,7 +1182,7 @@ export function Projects({
       setOperation(null);
     }
   }
-  function beginPageImageExport() {
+  function preparePageExport(): PageExportSource | undefined {
     if (
       !activePage ||
       !activeDocument ||
@@ -1177,17 +1193,23 @@ export function Projects({
       (canvasRef.current && !canvasRef.current.prepare())
     )
       return;
-    const current = snapshot();
-    const active = current?.documents.find(
+    const project = snapshot();
+    const document = project?.documents.find(
       (document) => document.id === activeDocument.id,
     );
-    const page = active?.pages.find((page) => page.id === activePage.id);
-    if (!current || !active || !page) return;
+    const page = document?.pages.find((page) => page.id === activePage.id);
+    if (project && document && page)
+      return { project, document, page, loadVersion };
+  }
 
+  function beginPageImageExport() {
+    const source = preparePageExport();
+    if (!source) return;
+    const { project, document, page, loadVersion } = source;
     let plan: DiagramExportPlan | null = null;
     let planError: MessageKey | null = null;
     try {
-      plan = planDiagramExport(page, renderStyles, current.datasets, active);
+      plan = planDiagramExport(page, renderStyles, project.datasets, document);
     } catch (error) {
       planError =
         error instanceof DiagramExportError
@@ -1195,22 +1217,35 @@ export function Projects({
           : 'diagramExport.error.encoding';
     }
     setPageImageTarget({
-      projectId: current.manifest.projectId,
+      projectId: project.manifest.projectId,
       pageId: page.id,
       loadVersion,
       plan,
       planError,
     });
   }
+  function beginPdfExport() {
+    const source = preparePageExport();
+    if (source) setPdfTarget(source);
+  }
+  function currentExportPage(
+    projectId: string,
+    pageId: string,
+    version: number,
+  ): boolean {
+    return (
+      !navigationLock.current &&
+      session.current === version &&
+      workspacePageRef.current === pageId &&
+      projectRef.current?.manifest.projectId === projectId
+    );
+  }
   async function exportPageImage(selection: DiagramExportSelection) {
     const target = pageImageTarget;
     if (!target?.plan || !pageImageOpen)
       throw new DiagramExportError('encoding');
     const currentPage = () =>
-      !navigationLock.current &&
-      session.current === target.loadVersion &&
-      workspacePageRef.current === target.pageId &&
-      projectRef.current?.manifest.projectId === target.projectId;
+      currentExportPage(target.projectId, target.pageId, target.loadVersion);
     if (!currentPage()) throw new DiagramExportError('encoding');
 
     setNotice(null);
@@ -1226,16 +1261,56 @@ export function Projects({
       },
     });
     if (!currentPage()) throw new DiagramExportError('encoding');
+    return saveDiagramFile(file, selection.format, target.plan.title);
+  }
+  async function exportPdf(selection: PdfExportSelection) {
+    if (!pdfTarget || !pdfOpen) throw new DiagramExportError('encoding');
+    const { project, document, page, loadVersion } = pdfTarget;
+    const currentPage = () =>
+      currentExportPage(project.manifest.projectId, page.id, loadVersion);
+    if (!currentPage()) throw new DiagramExportError('encoding');
+
+    setNotice(null);
+    const { createPdfExport } = await import('./pdf-export');
+    const file = await createPdfExport(
+      project,
+      document.id,
+      page.id,
+      selection,
+      locale,
+    );
+    if (!currentPage()) throw new DiagramExportError('encoding');
+    return saveDiagramFile(
+      file,
+      'pdf',
+      selection.scope === 'document' ? document.title : page.title,
+    );
+  }
+  async function saveDiagramFile(
+    file: Awaited<ReturnType<typeof createDiagramExport>>,
+    format: DiagramExportSelection['format'] | 'pdf',
+    suggestedName: string,
+  ) {
     if (native) {
       const path = await native.invoke<string | null>('diagram_export', {
-        format: selection.format,
+        format,
         bytes: Array.from(file.bytes),
-        suggestedName: target.plan.title,
+        suggestedName,
         labels: {
-          title: t('diagramExport.saveAs'),
-          filter: t(`diagramExport.format.${selection.format}`),
+          title: t(
+            format === 'pdf' ? 'pdfExport.saveAs' : 'diagramExport.saveAs',
+          ),
+          filter: t(
+            format === 'pdf'
+              ? 'pdfExport.fileType'
+              : `diagramExport.format.${format}`,
+          ),
           overwriteTitle: t('export.overwriteTitle'),
-          overwriteMessage: t('diagramExport.overwrite'),
+          overwriteMessage: t(
+            format === 'pdf'
+              ? 'pdfExport.overwrite'
+              : 'diagramExport.overwrite',
+          ),
           overwrite: t('export.replace'),
           cancel: t('project.cancel'),
         },
@@ -1517,6 +1592,11 @@ export function Projects({
         {
           label: t('diagramExport.menu'),
           action: beginPageImageExport,
+          disabled: unavailable || propertyDraft || !workspacePageId,
+        },
+        {
+          label: t('pdfExport.menu'),
+          action: beginPdfExport,
           disabled: unavailable || propertyDraft || !workspacePageId,
         },
         { label: '', separator: true },
@@ -1808,7 +1888,7 @@ export function Projects({
       onDrop={(event) => {
         if (native || !event.dataTransfer.files.length) return;
         event.preventDefault();
-        if (dataOpen || pageImageOpen) return;
+        if (dataOpen || pageImageOpen || pdfOpen) return;
         const files = Array.from(event.dataTransfer.files);
         if (dropped.length + files.length > 32) {
           setError('opening.tooMany');
@@ -2418,6 +2498,16 @@ export function Projects({
           planError={pageImageTarget.planError}
           onExport={exportPageImage}
           onClose={() => setPageImageTarget(null)}
+        />
+      )}
+      {pdfTarget && pdfOpen && (
+        <PdfExportDialog
+          locale={locale}
+          pageTitle={pdfTarget.page.title}
+          documentTitle={pdfTarget.document.title}
+          pageCount={pdfTarget.document.pages.length}
+          onExport={exportPdf}
+          onClose={() => setPdfTarget(null)}
         />
       )}
       {project && dataTarget && dataOpen && (
