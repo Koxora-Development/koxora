@@ -20,7 +20,7 @@ A changed value is one Undo/Redo step. Dataset and field IDs stay stable, so bou
 
 ## Export a dataset
 
-Choose **Data → Export dataset as CSV…** or **File → Export → Dataset (CSV)…**. Select a saved dataset and choose **Export CSV**. The browser downloads the file. Desktop Studio opens its save dialog in the [last-used folder](native-opening.md#desktop-file-dialog-folders) and asks before replacing an existing file.
+Choose **Data → Export dataset as CSV…**. Select a saved dataset and choose **Export CSV**. The browser downloads the file. Desktop Studio opens its save dialog in the [last-used folder](native-opening.md#desktop-file-dialog-folders) and asks before replacing an existing file. Canceling the save dialog returns to the dataset selector.
 
 The export writes the column names and current rows in order. It uses commas, quoted fields and UTF-8 with a byte order mark. Studio prefixes formula-like text with an apostrophe for spreadsheet apps and limits the file to 8 MiB. Empty text and missing values both export as empty fields. Export a `.koxora` project to preserve column types, source metadata and chart bindings.
 

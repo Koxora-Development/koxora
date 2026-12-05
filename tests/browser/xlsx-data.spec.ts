@@ -41,7 +41,7 @@ async function exportArchive(page: Page, messages: Record<string, string>) {
   await waitForSave(page, messages);
   const pending = page.waitForEvent('download');
   const exp = page.getByRole('button', {
-    name: messages['project.export'],
+    name: messages['export.saveAs'],
     exact: true,
   });
   await exp.click();

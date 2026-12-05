@@ -62,9 +62,7 @@ async function open(page: Page, project: Project, locale = 'en') {
 async function exported(page: Page) {
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   const pending = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   return importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
   );

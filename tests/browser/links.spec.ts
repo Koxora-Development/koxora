@@ -124,7 +124,7 @@ async function german(page: Page) {
 }
 async function exported(page: Page) {
   const download = page.waitForEvent('download');
-  await button(page, 'Export .koxora').click();
+  await button(page, 'Save as…').click();
   return importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
   );

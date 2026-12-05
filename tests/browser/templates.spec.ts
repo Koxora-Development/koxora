@@ -14,9 +14,7 @@ async function saved(page: Page) {
 async function exported(page: Page, waitForSave = true) {
   if (waitForSave) await saved(page);
   const pending = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   return importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
   );

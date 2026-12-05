@@ -100,9 +100,7 @@ test('local project search filters full titles, follows a rename and opens the s
     page.getByRole('textbox', { name: 'Project name', exact: true }),
   ).toHaveValue('Résumé 世界');
   const pending = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   const project = await importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
   );

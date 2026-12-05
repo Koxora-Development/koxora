@@ -35,8 +35,7 @@ async function exportArchive(page: Page, messages: Record<string, string>) {
   await activateOfficeMenu(
     page,
     messages['office.menu.file'],
-    messages['office.menu.export'],
-    messages['project.export'],
+    messages['export.saveAs'],
   );
   const bytes = readFileSync((await (await pending).path())!);
   const project = await importProject(new Uint8Array(bytes));
@@ -127,7 +126,6 @@ test('CSV import infers types, preserves overridden source text and round-trips 
     await activateOfficeMenu(
       fresh,
       messages['office.menu.file'],
-      messages['office.menu.import'],
       messages['project.import'],
     );
     await fresh
@@ -171,7 +169,7 @@ test('CSV import infers types, preserves overridden source text and round-trips 
   }
 });
 
-test('Data and File menus import and export CSV on a narrow screen at 200% scale', async ({
+test('Data handles CSV and recent projects stay reachable at 200% scale', async ({
   page,
 }) => {
   const messages = messagesFor('en');
@@ -188,6 +186,29 @@ test('Data and File menus import and export CSV on a narrow screen at 200% scale
     .getByRole('button', { name: messages['start.blank'], exact: true })
     .click();
   await saved(page, messages);
+
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: 'File', exact: true })
+    .click();
+  const file = page.getByRole('menu', { name: 'File', exact: true });
+  await expect(
+    file.getByRole('menuitem', { name: /dataset|tabular/i }),
+  ).toHaveCount(0);
+  const recentTrigger = file.getByRole('menuitem', {
+    name: 'Recent projects',
+    exact: true,
+  });
+  await recentTrigger.hover();
+  const recentProject = page
+    .getByRole('menu', { name: 'Recent projects', exact: true })
+    .getByRole('menuitem', { name: 'Untitled project', exact: true });
+  await expect(recentProject).toBeVisible();
+  await recentTrigger.click();
+  await expect(recentProject).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(recentTrigger).toBeFocused();
+  await page.keyboard.press('Escape');
 
   await activateOfficeMenu(page, 'Data');
   await expect(
@@ -219,24 +240,18 @@ test('Data and File menus import and export CSV on a narrow screen at 200% scale
     await saved(page, messages);
   };
 
-  await activateOfficeMenu(page, 'File', 'Import', 'Tabular dataset…');
+  await activateOfficeMenu(page, 'Data', 'Import dataset…');
   await importCsv('result.csv', 'City,Count\n"Berlin, DE",2\nMünchen,-4');
   await activateOfficeMenu(page, 'Data', 'Import dataset…');
   await importCsv('comparison.csv', 'City,Count\nHamburg,1');
 
   await page
     .getByRole('menubar')
-    .getByRole('menuitem', { name: 'File', exact: true })
+    .getByRole('menuitem', { name: 'Data', exact: true })
     .click();
-  const exportTrigger = page
-    .getByRole('menu', { name: 'File', exact: true })
-    .getByRole('menuitem', { name: 'Export', exact: true });
-  await exportTrigger.hover();
-  const exportMenu = page.getByRole('menu', { name: 'Export', exact: true });
-  await expect(exportMenu).toBeVisible();
-  await exportTrigger.click();
-  await exportMenu
-    .getByRole('menuitem', { name: 'Dataset (CSV)…', exact: true })
+  await page
+    .getByRole('menu', { name: 'Data', exact: true })
+    .getByRole('menuitem', { name: 'Export dataset as CSV…', exact: true })
     .click();
 
   const csv = page.getByRole('dialog', { name: 'Export dataset', exact: true });

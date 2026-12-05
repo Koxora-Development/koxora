@@ -84,9 +84,7 @@ test('ordinary labels wrap at word boundaries and precise geometry stays intact 
   await x.focus();
   await panel.getByLabel('Position Y', { exact: true }).focus();
   const pending = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   const archive = await importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
   );
@@ -97,9 +95,7 @@ test('ordinary labels wrap at word boundaries and precise geometry stays intact 
   await panel.getByLabel('Position Y', { exact: true }).focus();
   await expect(x).toHaveValue('-123.46');
   const changed = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   const edited = await importProject(
     new Uint8Array(readFileSync((await (await changed).path())!)),
   );

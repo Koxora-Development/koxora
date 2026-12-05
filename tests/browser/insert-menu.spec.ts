@@ -53,7 +53,7 @@ async function archivedNodeKinds(page: Page, messages: Record<string, string>) {
   );
   const pending = page.waitForEvent('download');
   await page
-    .getByRole('button', { name: messages['project.export'], exact: true })
+    .getByRole('button', { name: messages['export.saveAs'], exact: true })
     .click();
   const archive = await importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),

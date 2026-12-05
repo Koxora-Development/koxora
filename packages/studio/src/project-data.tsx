@@ -441,7 +441,14 @@ export function ProjectData({
   const transaction = useRef(false);
   const cancelCellEdit = useRef<HTMLButtonElement>(null);
   const nextFocus = useRef<
-    'saved' | 'remove' | 'refresh' | 'file' | 'export' | 'dataset' | null
+    | 'saved'
+    | 'remove'
+    | 'refresh'
+    | 'file'
+    | 'export'
+    | 'dataset'
+    | 'export-confirm'
+    | null
   >(null);
   const savedTab = useRef<HTMLButtonElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
@@ -464,12 +471,11 @@ export function ProjectData({
     else if (nextFocus.current === 'file') chooseFileButton.current?.focus();
     else if (nextFocus.current === 'export') exportButton.current?.focus();
     else if (nextFocus.current === 'dataset') datasetSelect.current?.focus();
+    else if (nextFocus.current === 'export-confirm')
+      exportConfirmButton.current?.focus();
     else if (removeId) cancelRemove.current?.focus();
     nextFocus.current = null;
   }, [mode.kind, removeId, saving]);
-  useLayoutEffect(() => {
-    if (exporting && issue && !saving) exportConfirmButton.current?.focus();
-  }, [exporting, issue, saving]);
 
   const selected =
     datasets.find((dataset) => dataset.id === selectedId) ?? datasets[0];
@@ -667,15 +673,13 @@ export function ProjectData({
   async function exportCsv() {
     if (!selected || transaction.current) return;
     transaction.current = true;
+    nextFocus.current = 'export-confirm';
     setSaving(true);
     setIssue(null);
     try {
       const result = await onExport(selected.id);
       if (result === 'saved') onClose();
-      else
-        setIssue({
-          key: result === 'cancelled' ? 'export.cancelled' : result,
-        });
+      else if (result !== 'cancelled') setIssue({ key: result });
     } catch {
       setIssue({ key: 'data.error.export' });
     } finally {
@@ -724,7 +728,6 @@ export function ProjectData({
   );
 
   if (exporting) {
-    const exportCancelled = issue?.key === 'export.cancelled';
     return (
       <Dialog
         title={t('data.exportTitle')}
@@ -735,14 +738,7 @@ export function ProjectData({
           {datasetField ?? <p>{t('data.noDatasets')}</p>}
         </div>
         {issue && (
-          <p
-            className={
-              exportCancelled
-                ? 'project-data-working'
-                : 'error project-data-error'
-            }
-            role={exportCancelled ? 'status' : 'alert'}
-          >
+          <p className="error project-data-error" role="alert">
             {t(issue.key)}
           </p>
         )}

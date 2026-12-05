@@ -67,7 +67,7 @@ test('opening a project visibly enters its workspace, focuses its name and survi
       ),
     ).toBe(true);
     const exportAction = page.getByRole('button', {
-      name: 'Export .koxora',
+      name: 'Save as…',
       exact: true,
     });
     await exportAction.scrollIntoViewIfNeeded();

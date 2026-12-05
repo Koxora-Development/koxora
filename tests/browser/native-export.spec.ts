@@ -70,10 +70,11 @@ test.beforeEach(async ({ page }) => {
   ).toBeVisible();
 });
 
-test('Save As awaits the native choice, cancellation is explicit and the project remains saved', async ({
+test('the save shortcut opens native Save As and cancellation leaves the project saved', async ({
   page,
 }) => {
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Project name' }).focus();
+  await page.keyboard.press('ControlOrMeta+s');
   await expect(
     page.getByRole('button', { name: 'Save as…', exact: true }),
   ).toBeDisabled();
@@ -83,13 +84,14 @@ test('Save As awaits the native choice, cancellation is explicit and the project
   await expect
     .poll(() => page.evaluate(() => window.nativeTest.calls.length))
     .toBe(1);
-  await page.evaluate(() => window.nativeTest.finish(null));
-  await expect(page.locator('.notification[role="status"]')).toHaveText(
-    'Export cancelled. No file was written.',
+  expect(await page.evaluate(() => window.nativeTest.calls[0].command)).toBe(
+    'project_export',
   );
+  await page.evaluate(() => window.nativeTest.finish(null));
   await expect(
     page.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
+  await expect(page.locator('.notification')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue(
     'Untitled project',
   );
@@ -116,7 +118,7 @@ test('Save As carries complete project bytes and localized labels without a succ
     .getByRole('dialog')
     .getByRole('button', { name: 'Schließen', exact: true })
     .click();
-  await activateOfficeMenu(page, 'Datei', 'Exportieren', 'Speichern unter…');
+  await activateOfficeMenu(page, 'Datei', 'Speichern unter…');
   await expect
     .poll(() => page.evaluate(() => window.nativeTest.calls.length))
     .toBe(1);
@@ -138,7 +140,7 @@ test('Save As carries complete project bytes and localized labels without a succ
   );
 });
 
-test('native page exports close quietly after saving and keep cancellation and errors visible', async ({
+test('native page exports cancel quietly and keep save errors visible', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -151,7 +153,7 @@ test('native page exports close quietly after saving and keep cancellation and e
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
 
   const openDialog = () =>
-    activateOfficeMenu(page, 'File', 'Export', 'Export page image…');
+    activateOfficeMenu(page, 'File', 'Export page image…');
   const dialog = page.getByRole('dialog', { name: 'Export page image' });
   const exportImage = dialog.getByRole('button', {
     name: 'Export image',
@@ -167,11 +169,16 @@ test('native page exports close quietly after saving and keep cancellation and e
   };
 
   await openDialog();
+  const fileFormat = dialog.getByRole('combobox', { name: 'File format' });
+  await fileFormat.selectOption('png');
   await startExport();
   await page.evaluate(() => window.nativeTest.finish(null));
-  await expect(dialog.getByRole('status')).toHaveText(
-    'Export cancelled. No file was written.',
-  );
+  await expect(exportImage).toBeEnabled();
+  await expect(exportImage).toBeFocused();
+  await expect(dialog).toBeVisible();
+  await expect(fileFormat).toHaveValue('png');
+  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
 
   await startExport();
   await page.evaluate(() => window.nativeTest.finish('storage', true));
@@ -181,9 +188,7 @@ test('native page exports close quietly after saving and keep cancellation and e
 
   for (const format of ['svg', 'png', 'jpeg'] as const) {
     if (format !== 'svg') await openDialog();
-    await dialog
-      .getByRole('combobox', { name: 'File format' })
-      .selectOption(format);
+    await fileFormat.selectOption(format);
     await startExport();
     const call = await page.evaluate(() => window.nativeTest.calls.at(-1)!);
     expect(call.command).toBe('diagram_export');
@@ -211,7 +216,10 @@ test('native export failures remain visible and retry preserves the active proje
   page,
 }) => {
   for (const failure of ['storage', 'conflict']) {
-    await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+    if (failure === 'storage')
+      await page.keyboard.press('ControlOrMeta+Shift+s');
+    else
+      await page.getByRole('button', { name: 'Save as…', exact: true }).click();
     await expect(page.locator('.save-status')).toHaveText(
       'Preparing project export…',
     );
@@ -249,7 +257,7 @@ test('native dataset export retries after cancellation and sends the selected CS
   await data.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
 
-  await activateOfficeMenu(page, 'File', 'Export', 'Dataset (CSV)…');
+  await activateOfficeMenu(page, 'Data', 'Export dataset as CSV…');
   const dialog = page.getByRole('dialog', {
     name: 'Export dataset',
     exact: true,
@@ -264,9 +272,14 @@ test('native dataset export retries after cancellation and sends the selected CS
     .poll(() => page.evaluate(() => window.nativeTest.calls.length))
     .toBe(1);
   await page.evaluate(() => window.nativeTest.finish(null));
-  await expect(dialog.getByRole('status')).toHaveText(
-    'Export cancelled. No file was written.',
-  );
+  await expect(exportCsv).toBeEnabled();
+  await expect(exportCsv).toBeFocused();
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole('combobox', { name: 'Dataset' }).locator('option:checked'),
+  ).toHaveText('results');
+  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
 
   await exportCsv.click();
   await expect

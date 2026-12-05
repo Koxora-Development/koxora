@@ -188,7 +188,6 @@ async function openImageDialog(page: Page, messages: Record<string, string>) {
   await activateOfficeMenu(
     page,
     messages['office.menu.file'],
-    messages['office.menu.export'],
     messages['diagramExport.menu'],
   );
   const dialog = page.getByRole('dialog', {
@@ -324,7 +323,7 @@ test('SVG exports the full active page with styled text and keeps the native pro
   const [archive] = await Promise.all([
     page.waitForEvent('download'),
     page
-      .getByRole('button', { name: messages['project.export'], exact: true })
+      .getByRole('button', { name: messages['export.saveAs'], exact: true })
       .click(),
   ]);
   expect(archive.suggestedFilename()).toMatch(/\.koxora$/);

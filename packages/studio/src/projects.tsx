@@ -1138,8 +1138,8 @@ export function Projects({
     try {
       const bytes = await exportProject(current);
       if (native) {
-        const path = await native.invoke<string | null>('project_export', {
-          suggestedName: project.manifest.title,
+        await native.invoke<string | null>('project_export', {
+          suggestedName: current.manifest.title,
           bytes: Array.from(bytes),
           labels: {
             title: t('export.dialogTitle'),
@@ -1150,7 +1150,6 @@ export function Projects({
             cancel: t('project.cancel'),
           },
         });
-        if (!path) setNotice(t('export.cancelled'));
       } else {
         downloadFile(
           `koxora-${project.manifest.projectId}.koxora`,
@@ -1447,36 +1446,6 @@ export function Projects({
   const csvUnavailable = dataUnavailable || !project?.datasets.length;
   const importDataset = () => openProjectData('import');
   const exportDataset = () => openProjectData('export');
-  const importItems: OfficeMenuItem[] = [
-    {
-      label: t('project.import'),
-      action: openImport,
-      disabled: busy || propertyDraft,
-    },
-    {
-      label: t('data.importFile'),
-      action: importDataset,
-      disabled: dataUnavailable,
-    },
-  ];
-  const exportItems: OfficeMenuItem[] = [
-    {
-      label: t(native ? 'export.saveAs' : 'project.export'),
-      action: () => void exportFile(),
-      disabled: unavailable || propertyDraft,
-      shortcut: 'Ctrl+Shift+S',
-    },
-    {
-      label: t('diagramExport.menu'),
-      action: beginPageImageExport,
-      disabled: unavailable || propertyDraft || !workspacePageId,
-    },
-    {
-      label: t('data.exportFile'),
-      action: exportDataset,
-      disabled: csvUnavailable,
-    },
-  ];
   const menus: {
     label: string;
     disabled?: boolean;
@@ -1507,15 +1476,15 @@ export function Projects({
         },
         { label: '', separator: true },
         {
-          label: t('office.menu.import'),
-          children: importItems,
-          disabled: importItems.every(({ disabled }) => disabled),
+          label: t('project.import'),
+          action: openImport,
+          disabled: busy || propertyDraft,
         },
         { label: '', separator: true },
         {
-          label: t('project.save'),
-          action: () => void save(),
-          disabled: !project || busy || propertyDraft,
+          label: t('export.saveAs'),
+          action: () => void exportFile(),
+          disabled: unavailable || propertyDraft,
           shortcut: 'Ctrl+S',
         },
         {
@@ -1524,9 +1493,9 @@ export function Projects({
           disabled: !project || view !== 'workspace' || busy || propertyDraft,
         },
         {
-          label: t('office.menu.export'),
-          children: exportItems,
-          disabled: exportItems.every(({ disabled }) => disabled),
+          label: t('diagramExport.menu'),
+          action: beginPageImageExport,
+          disabled: unavailable || propertyDraft || !workspacePageId,
         },
         { label: '', separator: true },
         { label: t('office.settings'), action: () => setSettingsOpen(true) },
@@ -1813,13 +1782,15 @@ export function Projects({
       onKeyDown={(event) => {
         if (
           (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
           event.key.toLowerCase() === 's' &&
           !event.defaultPrevented &&
           !(event.target as HTMLElement).closest('dialog')
         ) {
           event.preventDefault();
-          if (event.shiftKey) void exportFile();
-          else void save();
+          if (event.repeat) return;
+          if (event.target === nameRef.current) nameRef.current?.blur();
+          void exportFile();
         }
       }}
       onDragOver={(event) => {
@@ -1864,21 +1835,12 @@ export function Projects({
         </button>
         <button
           className="office-tool-button"
-          aria-label={t('project.save')}
-          title={`${t('project.save')} · Ctrl+S`}
-          disabled={!project || busy || propertyDraft}
-          onClick={() => void save()}
-        >
-          <Icon name="save" />
-        </button>
-        <button
-          className="office-tool-button"
-          aria-label={t(native ? 'export.saveAs' : 'project.export')}
-          title={t(native ? 'export.saveAs' : 'project.export')}
+          aria-label={t('export.saveAs')}
+          title={`${t('export.saveAs')} · Ctrl+S`}
           disabled={unavailable || propertyDraft}
           onClick={() => void exportFile()}
         >
-          <Icon name="export" />
+          <Icon name="save" />
         </button>
         <span className="office-toolbar-divider" />
         <button

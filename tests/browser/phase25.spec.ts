@@ -94,7 +94,7 @@ async function exported(page: Page) {
     );
   }
   const download = page.waitForEvent('download');
-  await button(page, 'Export .koxora').click();
+  await button(page, 'Save as…').click();
   return importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
   );
@@ -224,7 +224,6 @@ test('workbook tree keeps focus, reorder, duplicate, delete/undo, views and docu
   await preference(page, 'Appearance', 'dark');
   await capture(page, 'workbook-dark');
   await preference(page, 'Appearance', 'light');
-  await button(page, 'Save project').click();
   await expect(
     page.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();

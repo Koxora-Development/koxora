@@ -163,7 +163,7 @@ async function exported(page: Page, t: Record<string, string>) {
   await expect(page.locator('.save-status')).toHaveText(t['project.saved']);
   const download = page.waitForEvent('download');
   await page
-    .getByRole('button', { name: t['project.export'], exact: true })
+    .getByRole('button', { name: t['export.saveAs'], exact: true })
     .click();
   return importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),

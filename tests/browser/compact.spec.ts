@@ -227,7 +227,7 @@ test('docked properties persist live and keep their values when the dock is hidd
     .fill('https://example.org/office-review');
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await expect(
-    page.getByRole('button', { name: 'Save project', exact: true }),
+    page.getByRole('button', { name: 'Save as…', exact: true }),
   ).toBeEnabled();
   await expect(
     panel.getByRole('button', { name: /^(Apply changes|Discard)$/ }),
@@ -452,9 +452,7 @@ test('invalid numeric drafts stay local while valid text persists and navigation
     .fill('Live text');
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   const download = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Export .koxora', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   const saved = await importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
   );

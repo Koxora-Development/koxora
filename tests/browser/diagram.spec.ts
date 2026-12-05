@@ -80,15 +80,14 @@ async function edit(p: Page, id: string, label: string) {
     .getByRole('textbox', { name: 'Label / text', exact: true })
     .fill(label);
 }
-async function save(p: Page) {
-  await button(p, 'Save project').click();
+async function waitForAutosave(p: Page) {
   await expect(
     p.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
 }
 async function exported(p: Page) {
   const download = p.waitForEvent('download');
-  await button(p, 'Export .koxora').click();
+  await button(p, 'Save as…').click();
   const path = (await (await download).path())!;
   return {
     path,
@@ -155,7 +154,7 @@ test('a real flowchart supports labels, styling, arrows, native round trip and o
     'PrepareGrüße 世界',
   );
   await expect(page.locator('.scene-edge-label')).toHaveText('Yes');
-  await save(page);
+  await waitForAutosave(page);
   if (process.env.KOXORA_CAPTURE) {
     mkdirSync('docs/design/screenshots/phase-2.3', { recursive: true });
     await button(page, 'Settings…').click();
@@ -209,7 +208,7 @@ test('a real flowchart supports labels, styling, arrows, native round trip and o
   await expect(page.locator('.scene-arrow')).toHaveCount(2);
   await edit(page, ids[2], 'Published ✓');
   await page.locator('.interactive-canvas').focus();
-  await save(page);
+  await waitForAutosave(page);
   await button(page, 'Import .koxora').click();
   await page.getByLabel('Import as a new project').check();
   await page
@@ -220,7 +219,7 @@ test('a real flowchart supports labels, styling, arrows, native round trip and o
   await expect(page.locator('[data-node-id]')).toHaveCount(3);
   await edit(page, ids[2], 'Imported and editable');
   await page.locator('.interactive-canvas').focus();
-  await save(page);
+  await waitForAutosave(page);
 });
 test('all shape tools, keyboard text, transformed snapping, cancellation and navigation stay independent', async ({
   page,

@@ -74,7 +74,7 @@ async function archive(page: Page, messages: Record<string, string>) {
   await saved(page, messages);
   const pending = page.waitForEvent('download');
   await page
-    .getByRole('button', { name: messages['project.export'], exact: true })
+    .getByRole('button', { name: messages['export.saveAs'], exact: true })
     .click();
   return importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
@@ -811,7 +811,6 @@ test('German radar preserves axis order, renders six complete rows, and exports 
   await activateOfficeMenu(
     page,
     messages['office.menu.file'],
-    messages['office.menu.export'],
     messages['diagramExport.menu'],
   );
   const [download] = await Promise.all([

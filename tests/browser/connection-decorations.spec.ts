@@ -115,7 +115,7 @@ for (const locale of ['en', 'de'])
     });
     const pending = page.waitForEvent('download');
     await page
-      .getByRole('button', { name: t['project.export'], exact: true })
+      .getByRole('button', { name: t['export.saveAs'], exact: true })
       .click();
     const reopened = await importProject(
       new Uint8Array(readFileSync((await (await pending).path())!)),

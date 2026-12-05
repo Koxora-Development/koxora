@@ -807,7 +807,7 @@ export const de: Record<WebsiteMessageKey, string> = {
     'In der Palette über der Arbeitsfläche ein Element wählen und es durch Klicken oder Ziehen platzieren. Kategorien und das Suchfeld grenzen die Palette ein, „Elemente durchsuchen…“ zeigt jedes Element mit seinem Namen. Linie oder Pfeil verbindet, der Freihandstift dient zum Skizzieren. Über die Seiten-Tabs unter der Arbeitsfläche und die Projektnavigation in der Seitenleiste lassen sich Dokumente und Seiten ergänzen; jede Seite behält ihre eigene Ansicht.',
   'docsStart.step4.title': 'Automatisch speichern und portable Sicherungen',
   'docsStart.step4.body':
-    'Änderungen werden nach einer kurzen Pause auf diesem Gerät gespeichert; die Werkzeugleiste zeigt den Speicherstatus. „Projekt speichern“ oder Strg/Cmd+S speichert zusätzlich sofort. „.koxora exportieren“ oder Strg/Cmd+Umschalt+S erstellt eine portable Sicherung. Nichts wird auf einen Koxora-Server hochgeladen.',
+    'Änderungen werden nach einer kurzen Pause auf diesem Gerät gespeichert. Die Werkzeugleiste zeigt den Speicherstatus. Exportieren Sie eine .koxora-Datei für eine portable Sicherung auf einem anderen Gerät oder Laufwerk. Nichts wird auf einen Koxora-Server hochgeladen.',
   'docsStart.shot.caption':
     'Der erste Bildschirm des Studios, bevor ein Projekt existiert. Aufgenommen vom Entwicklungsstand.',
   'docsStart.warning.title': 'Eines sollten Sie am ersten Tag wissen',

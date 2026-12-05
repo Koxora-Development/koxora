@@ -142,12 +142,11 @@ async function exported(p: Page) {
     await button(p, 'Restore workspace').click();
   // Expanded-view cleanup restores the background's focusability asynchronously.
   await expect(p.locator('.office-quickbar')).toHaveJSProperty('inert', false);
-  // Stabilize autosave before checking native keyboard activation of Export.
-  await button(p, 'Save project').click();
+  // Wait for autosave before checking keyboard activation of Save As.
   await expect(
     p.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
-  const exportButton = button(p, 'Export .koxora');
+  const exportButton = button(p, 'Save as…');
   await expect(exportButton).toBeEnabled();
   await exportButton.focus();
   await expect(exportButton).toBeFocused();
@@ -252,7 +251,6 @@ test('visible explicit ports attach through move, resize, undo, save and offline
     sourceId: ids[0],
     targetId: ids[1],
   });
-  await button(page, 'Save project').click();
   await expect(
     page.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
@@ -536,7 +534,6 @@ test('whole-label typography renders on shapes, text, free lines and connectors 
       textDecoration: 'underline',
     });
   }
-  await button(page, 'Save project').click();
   await expect(
     page.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();

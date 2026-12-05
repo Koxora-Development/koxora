@@ -118,6 +118,7 @@ export const SHORTCUT_GROUPS: {
   {
     title: 'shortcuts.project',
     entries: [
+      { keys: 'shortcuts.keys.saveCopy', action: 'shortcuts.saveCopy' },
       { keys: 'shortcuts.keys.rename', action: 'shortcuts.rename' },
       { keys: 'shortcuts.keys.enterEscape', action: 'shortcuts.renameCommit' },
       { keys: 'shortcuts.keys.tab', action: 'shortcuts.projectActions' },
