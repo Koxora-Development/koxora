@@ -186,7 +186,10 @@ async function downloadPdf(
     page.waitForEvent('download'),
     dialog.getByRole('button', { name: 'Export PDF', exact: true }).click(),
   ]);
-  expect(download.suggestedFilename()).toBe('koxora-Print workbook.pdf');
+  // WebKit can replace the space in the browser's filename suggestion.
+  expect(download.suggestedFilename()).toMatch(
+    /^koxora-Print[ _]workbook\.pdf$/,
+  );
   await expect(dialog).toHaveCount(0);
   return inspectPdf(readFileSync((await download.path())!));
 }
