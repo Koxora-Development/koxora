@@ -198,6 +198,12 @@
   margin-block: calc(6px * var(--ui-scale, 1));
 }
 
+.project-data-working {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--ui-scale, 1));
+}
+
 :is(
     .studio-dialog.project-data-dialog,
     .chart-settings-form,
@@ -212,7 +218,11 @@
   border-top: 1px solid var(--line);
 }
 
-.studio-dialog:is(.chart-settings-dialog, .diagram-export-dialog)[open] {
+.studio-dialog:is(
+    .chart-settings-dialog,
+    .diagram-export-dialog,
+    .project-data-export-dialog
+  )[open] {
   width: min(calc(550px * var(--ui-scale, 1)), calc(100vw - 24px));
 }
 

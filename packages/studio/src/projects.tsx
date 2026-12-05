@@ -45,7 +45,9 @@ import {
   activePageId,
   copyTemplateProject,
   createFromTemplate,
+  DatasetCsvError,
   DatasetRefreshError,
+  exportDatasetCsv,
   layerStates,
   buildScene,
   readChartSettings,
@@ -82,6 +84,22 @@ const native = (
   window as unknown as { __TAURI__?: { core: { invoke: Invoke } } }
 ).__TAURI__?.core;
 type Operation = 'loading' | 'opening' | 'saving' | 'importing' | 'exporting';
+type ProjectDataMode = 'import' | 'export';
+
+function downloadFile(filename: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+}
+
 export function Projects({
   locale,
   localePreference,
@@ -153,6 +171,7 @@ export function Projects({
   const [dataTarget, setDataTarget] = useState<{
     projectId: string;
     loadVersion: number;
+    initialMode?: ProjectDataMode;
   } | null>(null);
   const [pageImageTarget, setPageImageTarget] = useState<{
     projectId: string;
@@ -358,10 +377,18 @@ export function Projects({
       return false;
     }
   }
-  function openProjectData() {
+  function openProjectData(initialMode?: ProjectDataMode) {
     if (!project || !canvasRef.current?.prepare()) return;
     setChartInsertTarget(null);
-    setDataTarget({ projectId: project.manifest.projectId, loadVersion });
+    setDataTarget({
+      projectId: project.manifest.projectId,
+      loadVersion,
+      initialMode,
+    });
+  }
+  function beginChartInsert() {
+    if (activePage && canvasRef.current?.prepare())
+      setChartInsertTarget({ pageId: activePage.id, loadVersion });
   }
   function createChart(settings: ChartSettings): boolean {
     const canvas = canvasRef.current;
@@ -1125,14 +1152,10 @@ export function Projects({
         });
         if (!path) setNotice(t('export.cancelled'));
       } else {
-        const url = URL.createObjectURL(
+        downloadFile(
+          `koxora-${project.manifest.projectId}.koxora`,
           new Blob([new Uint8Array(bytes)], { type: 'application/zip' }),
         );
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `koxora-${project.manifest.projectId}.koxora`;
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
     } catch (error) {
       report(
@@ -1220,20 +1243,60 @@ export function Projects({
       });
       return Boolean(path);
     }
-    const url = URL.createObjectURL(
+    downloadFile(
+      file.filename,
       new Blob([file.bytes], { type: file.mimeType }),
     );
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = file.filename;
-    document.body.append(link);
-    try {
-      link.click();
-    } finally {
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-    }
     return true;
+  }
+  async function exportDataCsv(
+    datasetId: string,
+  ): Promise<'saved' | 'cancelled' | MessageKey> {
+    const current = projectRef.current;
+    const dataset = current?.datasets.find(({ id }) => id === datasetId);
+    if (
+      !dataset ||
+      !dataOpen ||
+      current?.manifest.projectId !== dataTarget?.projectId ||
+      session.current !== dataTarget?.loadVersion ||
+      navigationLock.current
+    )
+      return 'data.error.export';
+    try {
+      const bytes = exportDatasetCsv(dataset);
+      if (native) {
+        const path = await native.invoke<string | null>('dataset_export', {
+          suggestedName: dataset.title,
+          bytes: Array.from(bytes),
+          labels: {
+            title: t('data.exportTitle'),
+            filter: t('data.exportCsvFileType'),
+            overwriteTitle: t('export.overwriteTitle'),
+            overwriteMessage: t('data.exportOverwrite'),
+            overwrite: t('export.replace'),
+            cancel: t('project.cancel'),
+          },
+        });
+        return path ? 'saved' : 'cancelled';
+      }
+      const title = Array.from(dataset.title)
+        .slice(0, 100)
+        .join('')
+        .replace(/[\p{Cc}<>:"/\\|?*]/gu, '_')
+        .trim()
+        .replace(/^\.+|\.+$/g, '');
+      downloadFile(
+        `koxora-${title || 'dataset'}.csv`,
+        new Blob([bytes], { type: 'text/csv;charset=utf-8' }),
+      );
+      return 'saved';
+    } catch (error) {
+      if (error instanceof DatasetCsvError)
+        return error.code === 'limit'
+          ? 'data.error.exportLimit'
+          : 'data.error.exportInvalid';
+      return 'data.error.export';
+    }
   }
   const resumeExport = useEffectEvent(() => {
     if (
@@ -1380,6 +1443,40 @@ export function Projects({
       setError(null);
       setImporting(true);
     });
+  const dataUnavailable = unavailable || propertyDraft || view !== 'workspace';
+  const csvUnavailable = dataUnavailable || !project?.datasets.length;
+  const importDataset = () => openProjectData('import');
+  const exportDataset = () => openProjectData('export');
+  const importItems: OfficeMenuItem[] = [
+    {
+      label: t('project.import'),
+      action: openImport,
+      disabled: busy || propertyDraft,
+    },
+    {
+      label: t('data.importFile'),
+      action: importDataset,
+      disabled: dataUnavailable,
+    },
+  ];
+  const exportItems: OfficeMenuItem[] = [
+    {
+      label: t(native ? 'export.saveAs' : 'project.export'),
+      action: () => void exportFile(),
+      disabled: unavailable || propertyDraft,
+      shortcut: 'Ctrl+Shift+S',
+    },
+    {
+      label: t('diagramExport.menu'),
+      action: beginPageImageExport,
+      disabled: unavailable || propertyDraft || !workspacePageId,
+    },
+    {
+      label: t('data.exportFile'),
+      action: exportDataset,
+      disabled: csvUnavailable,
+    },
+  ];
   const menus: {
     label: string;
     disabled?: boolean;
@@ -1400,16 +1497,6 @@ export function Projects({
           disabled: busy || propertyDraft,
         },
         {
-          label: t('project.import'),
-          action: openImport,
-          disabled: busy || propertyDraft,
-        },
-        {
-          label: t('data.menu'),
-          action: openProjectData,
-          disabled: unavailable || propertyDraft || view !== 'workspace',
-        },
-        {
           label: t('office.recent'),
           children: items.slice(0, 12).map((item) => ({
             label: item.title ?? t('project.unreadable'),
@@ -1417,6 +1504,12 @@ export function Projects({
             disabled: busy || propertyDraft,
           })),
           disabled: !items.length,
+        },
+        { label: '', separator: true },
+        {
+          label: t('office.menu.import'),
+          children: importItems,
+          disabled: importItems.every(({ disabled }) => disabled),
         },
         { label: '', separator: true },
         {
@@ -1431,15 +1524,9 @@ export function Projects({
           disabled: !project || view !== 'workspace' || busy || propertyDraft,
         },
         {
-          label: t(native ? 'export.saveAs' : 'project.export'),
-          action: () => void exportFile(),
-          disabled: unavailable || propertyDraft,
-          shortcut: 'Ctrl+Shift+S',
-        },
-        {
-          label: t('diagramExport.menu'),
-          action: beginPageImageExport,
-          disabled: unavailable || propertyDraft || !workspacePageId,
+          label: t('office.menu.export'),
+          children: exportItems,
+          disabled: exportItems.every(({ disabled }) => disabled),
         },
         { label: '', separator: true },
         { label: t('office.settings'), action: () => setSettingsOpen(true) },
@@ -1588,10 +1675,7 @@ export function Projects({
         },
         {
           label: t('chart.insert'),
-          action: () => {
-            if (activePage && canvasRef.current?.prepare())
-              setChartInsertTarget({ pageId: activePage.id, loadVersion });
-          },
+          action: beginChartInsert,
           disabled: insertDisabled,
         },
         { label: '', separator: true },
@@ -1684,6 +1768,30 @@ export function Projects({
             preview: (active) =>
               canvasRef.current?.preview(active ? action : null),
           })),
+        },
+      ],
+    },
+    {
+      label: t('office.menu.data'),
+      disabled: dataUnavailable,
+      items: [
+        { label: t('data.menu'), action: () => openProjectData() },
+        { label: t('data.importMenu'), action: importDataset },
+        {
+          label: t('data.exportMenu'),
+          action: exportDataset,
+          disabled: csvUnavailable,
+        },
+        { label: '', separator: true },
+        {
+          label: t('data.chartMenu'),
+          action: beginChartInsert,
+          disabled: insertDisabled,
+        },
+        {
+          label: t('chart.edit'),
+          action: command('text'),
+          disabled: selected !== 1 || !commandState.selectedChart,
         },
       ],
     },
@@ -2342,10 +2450,12 @@ export function Projects({
           onClose={() => setPageImageTarget(null)}
         />
       )}
-      {project && dataOpen && (
+      {project && dataTarget && dataOpen && (
         <ProjectData
           locale={locale}
           datasets={project.datasets}
+          initialMode={dataTarget.initialMode}
+          onExport={exportDataCsv}
           onAdd={(dataset) =>
             updateProjectData((current, now, canCommit) =>
               history.addDataset(current, dataset, now, canCommit),
@@ -2384,7 +2494,7 @@ export function Projects({
           datasets={project.datasets}
           onConfirm={createChart}
           onClose={() => setChartInsertTarget(null)}
-          onOpenProjectData={openProjectData}
+          onOpenProjectData={() => openProjectData()}
         />
       )}
       {project && editingChart && editingChartNode && (

@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { importProject } from '../../packages/project/src/index';
+import { activateOfficeMenu } from './office-menu-path';
 
 type NativeTest = {
   calls: {
-    command: 'project_export' | 'diagram_export';
+    command: 'project_export' | 'diagram_export' | 'dataset_export';
     suggestedName: string;
     bytes: number[];
     labels: Record<string, string>;
@@ -42,7 +43,11 @@ test.beforeEach(async ({ page }) => {
               records.set(args.id as string, args.value as string);
               return;
             }
-            if (command === 'project_export' || command === 'diagram_export') {
+            if (
+              command === 'project_export' ||
+              command === 'diagram_export' ||
+              command === 'dataset_export'
+            ) {
               window.nativeTest.calls.push({
                 ...(args as Omit<NativeTest['calls'][number], 'command'>),
                 command,
@@ -111,9 +116,7 @@ test('Save As carries complete project bytes and localized labels without a succ
     .getByRole('dialog')
     .getByRole('button', { name: 'Schließen', exact: true })
     .click();
-  await page
-    .getByRole('button', { name: 'Speichern unter…', exact: true })
-    .click();
+  await activateOfficeMenu(page, 'Datei', 'Exportieren', 'Speichern unter…');
   await expect
     .poll(() => page.evaluate(() => window.nativeTest.calls.length))
     .toBe(1);
@@ -147,16 +150,8 @@ test('native page exports close quietly after saving and keep cancellation and e
   );
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
 
-  const openDialog = async () => {
-    await page
-      .getByRole('menubar')
-      .getByRole('menuitem', { name: 'File', exact: true })
-      .press('Enter');
-    await page
-      .getByRole('menu', { name: 'File', exact: true })
-      .getByRole('menuitem', { name: 'Export page image…', exact: true })
-      .press('Enter');
-  };
+  const openDialog = () =>
+    activateOfficeMenu(page, 'File', 'Export', 'Export page image…');
   const dialog = page.getByRole('dialog', { name: 'Export page image' });
   const exportImage = dialog.getByRole('button', {
     name: 'Export image',
@@ -234,4 +229,61 @@ test('native export failures remain visible and retry preserves the active proje
       page.getByRole('button', { name: 'Save as…', exact: true }),
     ).toBeEnabled();
   }
+});
+
+test('native dataset export retries after cancellation and sends the selected CSV', async ({
+  page,
+}) => {
+  await activateOfficeMenu(page, 'Data', 'Import dataset…');
+  const data = page.getByRole('dialog', { name: 'Project data', exact: true });
+  await data
+    .getByLabel('CSV, TSV, XLSX or ODS file', { exact: true })
+    .setInputFiles({
+      name: 'results.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('City,Count\nMünchen,-4'),
+    });
+  await data
+    .getByRole('button', { name: 'Import dataset', exact: true })
+    .click();
+  await data.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+
+  await activateOfficeMenu(page, 'File', 'Export', 'Dataset (CSV)…');
+  const dialog = page.getByRole('dialog', {
+    name: 'Export dataset',
+    exact: true,
+  });
+  const exportCsv = dialog.getByRole('button', {
+    name: 'Export CSV',
+    exact: true,
+  });
+  await exportCsv.click();
+  await expect(exportCsv).toBeDisabled();
+  await expect
+    .poll(() => page.evaluate(() => window.nativeTest.calls.length))
+    .toBe(1);
+  await page.evaluate(() => window.nativeTest.finish(null));
+  await expect(dialog.getByRole('status')).toHaveText(
+    'Export cancelled. No file was written.',
+  );
+
+  await exportCsv.click();
+  await expect
+    .poll(() => page.evaluate(() => window.nativeTest.calls.length))
+    .toBe(2);
+  const call = await page.evaluate(() => window.nativeTest.calls.at(-1)!);
+  expect(call.command).toBe('dataset_export');
+  expect(call.suggestedName).toBe('results');
+  expect(call.labels).toMatchObject({
+    title: 'Export dataset',
+    overwrite: 'Replace file',
+  });
+  expect(Object.hasOwn(call, 'path')).toBe(false);
+  expect(Buffer.from(call.bytes).toString('utf8')).toBe(
+    '\ufeff"City","Count"\r\n"München","-4"\r\n',
+  );
+  await page.evaluate(() => window.nativeTest.finish('/chosen/results.csv'));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
 });

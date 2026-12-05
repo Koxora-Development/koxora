@@ -4,7 +4,7 @@ The first column and line charts merged in [PR #69](https://github.com/Koxora-De
 
 ## Create and edit a chart
 
-1. Import a dataset through **File → Project data…**. On the canvas, open **Insert → Chart…**, choose a saved dataset and select **Insert chart**. If you need a dataset, choose **Open project data** from the chooser.
+1. Import a dataset through **Data → Import dataset…**. Open **Data → Create chart…** or **Insert → Chart…**, choose a saved dataset and select **Insert chart**. If you need a dataset, choose **Open project data** from the chooser.
 2. The chooser shows the suggested type and title. Studio selects the starting fields and uses the Studio palette. A text or boolean category suggests a column chart. A date or number category suggests a line chart. A dataset with just one numeric column and no category suggests a histogram.
 3. Double-click the chart on the canvas or choose **Edit chart…** from its selection menu. Change the dataset, category column, separate numeric value column, type, title or **Studio**, **Ocean** or **Warm** palette and choose **Apply**. Move and resize the chart using the ordinary canvas tools.
 

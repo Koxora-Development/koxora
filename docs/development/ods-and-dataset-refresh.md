@@ -4,7 +4,7 @@ This Phase 3 slice adds ODS worksheet import (DATA-003) and advances live data b
 
 ## Import a worksheet
 
-1. Open **File → Project data… → Import data…** and choose an `.ods` workbook.
+1. Open **Data → Import dataset…** and choose an `.ods` workbook.
 2. Choose a visible worksheet. Review its first-row header setting, column types and preview.
 3. Choose **Import dataset**. Use **Insert → Chart…** to chart compatible columns.
 
@@ -14,7 +14,7 @@ The XLSX and ODS limits are 2 MiB per file, 16 MiB of expanded ZIP data, 5,000 r
 
 ## Replace rows in a saved dataset
 
-1. Open **File → Project data… → Saved datasets** and select a dataset imported from CSV, TSV, XLSX or ODS.
+1. Open **Data → Project data… → Saved datasets** and select a dataset imported from CSV, TSV, XLSX or ODS.
 2. Choose **Refresh dataset from file…** and pick an updated file in any of those formats. Choose a worksheet if the file is a workbook.
 3. Review the preview. With headers, the file must have the same unique column names in the same order. For a file without headers, check the column order in the preview because Studio matches by position. Values must fit the saved types and each column's allowance for missing values.
 4. Choose **Replace dataset rows** to confirm. The action replaces every row, including manual cell edits. Undo or Redo reverts or restores the whole update.

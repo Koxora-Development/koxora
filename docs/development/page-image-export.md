@@ -1,6 +1,6 @@
 # Export a page image
 
-Use **File → Export page image…** from an open Studio page. Choose **SVG** for a vector image, **PNG** for a lossless bitmap, or **JPEG** for a compressed bitmap. SVG and PNG offer a transparent or page background. JPEG uses a white or page background and fills any remaining transparency with white. PNG and JPEG offer 1×, 2× or 3× resolution. The dialog shows the output dimensions before saving.
+Use **File → Export → Export page image…** from an open Studio page. Choose **SVG** for a vector image, **PNG** for a lossless bitmap, or **JPEG** for a compressed bitmap. SVG and PNG offer a transparent or page background. JPEG uses a white or page background and fills any remaining transparency with white. PNG and JPEG offer 1×, 2× or 3× resolution. The dialog shows the output dimensions before saving.
 
 The image is fitted to the visible elements on the active page with a 24-unit margin. It includes locked layers and elements beyond the viewport. Hidden layers and connections to their elements stay out of the image. The editor grid, selection handles and other controls stay on the canvas.
 

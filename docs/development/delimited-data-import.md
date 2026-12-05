@@ -1,10 +1,10 @@
-# Local CSV and TSV import
+# Local CSV and TSV import and CSV export
 
 The Product Owner accepted this Phase 3 package, and it was merged in [PR #67](https://github.com/Koxora-Development/koxora/pull/67) on 2026-11-26 (`4e6f0fd`). It adds local delimited import for DATA-001, with initial column type detection for DATA-007 and portable source snapshots for DATA-016. [Feature catalog](../product/feature-catalog.md)
 
 ## Import and inspect data
 
-1. Open a project and choose **File → Project data…**. In **Import data…**, choose a local CSV or TSV file to open the import preview.
+1. Open a project and choose **Data → Import dataset…**. Choose a local CSV or TSV file to open the import preview.
 2. Review the delimiter, header and suggested column types. Adjust the settings and inspect the preview before choosing **Import dataset**.
 3. Open **Saved datasets**, select the imported dataset and page through its rows. Use **Undo** or **Redo** to reverse or restore an import or confirmed removal in one step.
 
@@ -12,11 +12,17 @@ Studio parses the file locally and commits the dataset when the import is confir
 
 ## Edit a saved value
 
-Open **File → Project data… → Saved datasets**, select a dataset and click a cell. With the keyboard, Tab into the table, move with the arrow keys and press Enter or Space. Enter a **Cell value** and choose **Save value**. Studio checks the value against the existing text, number, date or boolean column type. Escape or Cancel returns focus to the cell.
+Open **Data → Project data… → Saved datasets**, select a dataset and click a cell. With the keyboard, Tab into the table, move with the arrow keys and press Enter or Space. Enter a **Cell value** and choose **Save value**. Studio checks the value against the existing text, number, date or boolean column type. Escape or Cancel returns focus to the cell.
 
 For columns that allow missing values, choose **Clear value** and then **Save value** to store null. An empty text string remains a text value. JSON cells are read-only. Changes to row and column structure are separate work.
 
 A changed value is one Undo/Redo step. Dataset and field IDs stay stable, so bound charts update from the changed row. Save and reopen the project to recover the edited value from its stored snapshot. [Charts from project data](data-charts.md)
+
+## Export a dataset
+
+Choose **Data → Export dataset as CSV…** or **File → Export → Dataset (CSV)…**. Select a saved dataset and choose **Export CSV**. The browser downloads the file. Desktop Studio opens its save dialog in the [last-used folder](native-opening.md#desktop-file-dialog-folders) and asks before replacing an existing file.
+
+The export writes the column names and current rows in order. It uses commas, quoted fields and UTF-8 with a byte order mark. Studio prefixes formula-like text with an apostrophe for spreadsheet apps and limits the file to 8 MiB. Empty text and missing values both export as empty fields. Export a `.koxora` project to preserve column types, source metadata and chart bindings.
 
 ## Input and storage
 

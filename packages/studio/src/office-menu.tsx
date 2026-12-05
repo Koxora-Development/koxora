@@ -36,7 +36,11 @@ export function Submenu({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState({ left: 0, top: 0 });
+  const [position, setPosition] = useState<{
+    left: number;
+    top: number;
+    maxHeight?: number;
+  }>({ left: 0, top: 0 });
   const trigger = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef(false);
@@ -44,18 +48,33 @@ export function Submenu({
   useLayoutEffect(() => {
     if (!open) return;
     const menu = panel.current!;
-    const a = trigger.current!.getBoundingClientRect(),
-      b = menu.getBoundingClientRect();
-    setPosition({
-      left: Math.max(
-        6,
-        Math.min(
-          a.right + b.width > innerWidth - 6 ? a.left - b.width : a.right - 1,
-          innerWidth - b.width - 6,
+    const anchor = trigger.current!.getBoundingClientRect();
+    const box = menu.getBoundingClientRect();
+    const margin = 6;
+    const right = anchor.right - 1;
+    const left = anchor.left - box.width + 1;
+    if (right + box.width <= innerWidth - margin || left >= margin) {
+      setPosition({
+        left: right + box.width <= innerWidth - margin ? right : left,
+        top: Math.max(
+          margin,
+          Math.min(anchor.top, innerHeight - box.height - margin),
         ),
-      ),
-      top: Math.max(6, Math.min(a.top, innerHeight - b.height - 6)),
-    });
+      });
+    } else {
+      const below = innerHeight - anchor.bottom - margin;
+      const above = anchor.top - margin;
+      const opensBelow = box.height <= below || below >= above;
+      const height = Math.min(box.height, opensBelow ? below : above);
+      setPosition({
+        left: Math.max(
+          margin,
+          Math.min(anchor.left, innerWidth - box.width - margin),
+        ),
+        top: opensBelow ? anchor.bottom : anchor.top - height,
+        maxHeight: height,
+      });
+    }
     // Hand off focus when the menu opens so it cannot interrupt the next key.
     if (focusOnOpen.current) {
       focusOnOpen.current = false;
@@ -73,6 +92,7 @@ export function Submenu({
   function close() {
     focusOnOpen.current = false;
     setOpen(false);
+    setPosition({ left: 0, top: 0 });
   }
   return (
     <div

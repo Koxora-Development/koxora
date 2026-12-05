@@ -149,6 +149,24 @@ async fn project_export(
     .await
 }
 #[tauri::command]
+async fn dataset_export(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    suggested_name: String,
+    bytes: Vec<u8>,
+    labels: ExportLabels,
+) -> Result<Option<String>, String> {
+    export_file(
+        app,
+        window,
+        export::Format::Csv,
+        suggested_name,
+        bytes,
+        labels,
+    )
+    .await
+}
+#[tauri::command]
 async fn diagram_export(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
@@ -308,6 +326,7 @@ fn main() {
             project_write,
             project_remove,
             project_export,
+            dataset_export,
             diagram_export,
             open_external_url
         ])
