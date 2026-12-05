@@ -215,6 +215,8 @@ test('native page exports cancel quietly and keep save errors visible', async ({
 test('native export failures remain visible and retry preserves the active project', async ({
   page,
 }) => {
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  await expect(page.locator('body')).toBeFocused();
   for (const failure of ['storage', 'conflict']) {
     if (failure === 'storage')
       await page.keyboard.press('ControlOrMeta+Shift+s');

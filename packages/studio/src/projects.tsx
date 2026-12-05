@@ -1317,6 +1317,28 @@ export function Projects({
     const timer = window.setTimeout(() => resumeExport(), 0);
     return () => window.clearTimeout(timer);
   }, [queuedExport, busy, navigationBusy, dialogOpen, propertyDraft]);
+  const saveShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      (!event.ctrlKey && !event.metaKey) ||
+      event.altKey ||
+      event.key.toLowerCase() !== 's' ||
+      !projectRef.current ||
+      (event.target instanceof Element && event.target.closest('dialog')) ||
+      document.querySelector('dialog[open]:not([data-live-editor])')
+    )
+      return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (event.target === nameRef.current) nameRef.current?.blur();
+    void exportFile();
+  });
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => saveShortcut(event);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, []);
   const projectDetails = project && (
     <InfoDisclosure
       className="office-project-details"
@@ -1779,20 +1801,6 @@ export function Projects({
   return (
     <div
       className={`application-body office-application ${view !== 'workspace' || !project ? 'office-dashboard' : ''} ${navigatorVisible ? '' : 'navigator-hidden'}`}
-      onKeyDown={(event) => {
-        if (
-          (event.ctrlKey || event.metaKey) &&
-          !event.altKey &&
-          event.key.toLowerCase() === 's' &&
-          !event.defaultPrevented &&
-          !(event.target as HTMLElement).closest('dialog')
-        ) {
-          event.preventDefault();
-          if (event.repeat) return;
-          if (event.target === nameRef.current) nameRef.current?.blur();
-          void exportFile();
-        }
-      }}
       onDragOver={(event) => {
         if (!native && event.dataTransfer.types.includes('Files'))
           event.preventDefault();
