@@ -35,6 +35,8 @@ const allowed = new Set([
 // Scoped exceptions reviewed in docs/development/dependencies.md.
 const reviewed = {
   'CC-BY-4.0': new Set(['caniuse-lite']),
+  '(MPL-2.0 OR Apache-2.0)': new Set(['dompurify']),
+  '(MIT AND Zlib)': new Set(['pako']),
   'MPL-2.0': new Set([
     'lightningcss',
     'lightningcss-linux-x64-gnu',
