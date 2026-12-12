@@ -11,9 +11,17 @@ import { Dialog } from '@koxora/ui';
 import { DiagramExportError } from './diagram-export';
 import {
   defaultPrintSelection,
+  maxPrintPages,
   paperSizes,
+  selectPrintPages,
   type PrintSelection,
+  type PrintSettings,
 } from './print-layout';
+import {
+  builtInPrintPresets,
+  readPersonalPrintPreset,
+  savePersonalPrintPreset,
+} from './print-profiles';
 import './project-data.css';
 import './pdf-export-dialog.css';
 
@@ -30,10 +38,15 @@ type RenderPreview = (
   pageIndex: number,
 ) => Promise<PreviewPage>;
 
-const scopes = ['page', 'document'] as const;
+type BuiltInPreset = keyof typeof builtInPrintPresets;
+type LayoutPreset = BuiltInPreset | 'personal' | 'custom';
+type DialogSelection = PrintSelection & { selectedPageIds: readonly string[] };
+
+const scopes = ['page', 'document', 'selection'] as const;
 const formats = Object.keys(paperSizes) as PrintSelection['paper'][];
 const orientations = ['portrait', 'landscape'] as const;
 const scales = ['fit', 'actual'] as const;
+const presets = Object.keys(builtInPrintPresets) as BuiltInPreset[];
 
 function previewImage(svg: string): Promise<string> {
   // The desktop webview allows data images in its content security policy.
@@ -155,18 +168,20 @@ function PrintPreview({
 
 export function PdfExportDialog({
   locale,
+  activePageId,
   pageTitle,
   documentTitle,
-  pageCount,
+  documentPages,
   onPreview,
   onPrint,
   onExport,
   onClose,
 }: {
   locale: string;
+  activePageId: string;
   pageTitle: string;
   documentTitle: string;
-  pageCount: number;
+  documentPages: readonly { id: string; title: string }[];
   onPreview: RenderPreview;
   onPrint: (selection: PrintSelection) => Promise<void>;
   onExport: (selection: PrintSelection) => Promise<boolean>;
@@ -174,7 +189,14 @@ export function PdfExportDialog({
 }) {
   const t = (key: MessageKey, values?: Record<string, string>) =>
     translate(locale, key, values);
-  const [selection, setSelection] = useState(defaultPrintSelection);
+  const numbers = new Intl.NumberFormat(locale);
+  const [selection, setSelection] = useState<DialogSelection>(() => ({
+    ...defaultPrintSelection,
+    selectedPageIds: [activePageId],
+  }));
+  const [preset, setPreset] = useState<LayoutPreset>('standard');
+  const [personalPreset, setPersonalPreset] = useState(readPersonalPrintPreset);
+  const [presetFeedback, setPresetFeedback] = useState<MessageKey | null>(null);
   const [showPreview, setShowPreview] = useState(true);
   const [pageIndex, setPageIndex] = useState(0);
   const [working, setWorking] = useState<OutputAction | null>(null);
@@ -188,8 +210,16 @@ export function PdfExportDialog({
     Number.isInteger(selection.marginMm) &&
     selection.marginMm >= 0 &&
     selection.marginMm <= 40;
-  const issue = validMargin ? feedback : 'pdfExport.marginError';
-  const outputDisabled = working !== null || !validMargin;
+  const count = selectPrintPages(documentPages, activePageId, selection).length;
+  const pageIssue =
+    count === 0
+      ? 'pdfExport.selectionEmpty'
+      : count > maxPrintPages
+        ? 'pdfExport.selectionLimit'
+        : null;
+  const issue = validMargin ? (pageIssue ?? feedback) : 'pdfExport.marginError';
+  const canOutput = validMargin && !pageIssue;
+  const outputDisabled = working !== null || !canOutput;
 
   useLayoutEffect(() => {
     if (working || !focusAfterExport.current) return;
@@ -199,16 +229,57 @@ export function PdfExportDialog({
     button.current?.focus();
   }, [working]);
 
-  function change<K extends keyof PrintSelection>(
-    key: K,
-    value: PrintSelection[K],
+  function changeSettings(
+    patch: Partial<PrintSettings>,
+    preset: LayoutPreset = 'custom',
   ) {
-    setSelection((current) => ({ ...current, [key]: value }));
+    setSelection((current) => ({ ...current, ...patch }));
+    setPreset(preset);
+    setPresetFeedback(null);
     setFeedback(null);
   }
 
-  async function submit(action: OutputAction) {
+  function changeScope(scope: PrintSelection['scope']) {
+    setSelection((current) => ({ ...current, scope }));
+    setPageIndex(0);
+    setFeedback(null);
+  }
+
+  function changePage(pageId: string, checked: boolean) {
+    setSelection((current) => {
+      const selected = new Set(current.selectedPageIds);
+      if (checked) selected.add(pageId);
+      else selected.delete(pageId);
+      return { ...current, selectedPageIds: [...selected] };
+    });
+    setPageIndex(0);
+    setFeedback(null);
+  }
+
+  function choosePreset(value: string) {
+    if (value === 'personal' && personalPreset) {
+      changeSettings(personalPreset, 'personal');
+      return;
+    }
+    const builtIn = presets.find((item) => item === value);
+    if (builtIn) changeSettings(builtInPrintPresets[builtIn], builtIn);
+  }
+
+  function savePreset() {
     if (submitting.current || !validMargin) return;
+    const { paper, orientation, marginMm, scale, coordinates } = selection;
+    const settings = { paper, orientation, marginMm, scale, coordinates };
+    if (!savePersonalPrintPreset(settings)) {
+      setPresetFeedback('pdfExport.preset.saveError');
+      return;
+    }
+    setPersonalPreset(settings);
+    setPreset('personal');
+    setPresetFeedback('pdfExport.preset.saved');
+  }
+
+  async function submit(action: OutputAction) {
+    if (submitting.current || !canOutput) return;
     submitting.current = true;
     focusAfterExport.current = action;
     setWorking(action);
@@ -239,8 +310,10 @@ export function PdfExportDialog({
     if (!submitting.current) onClose();
   }
 
-  const wholeDocument = selection.scope === 'document';
-  const count = wholeDocument ? pageCount : 1;
+  const activePageOnly = selection.scope === 'page';
+  const selectedIds = new Set(selection.selectedPageIds);
+  const pageDescription =
+    issue === pageIssue && pageIssue ? feedbackId : undefined;
 
   return (
     <Dialog
@@ -259,7 +332,7 @@ export function PdfExportDialog({
         <div className="project-data-body print-dialog-body">
           <div className="print-settings">
             <p className="diagram-export-page">
-              {wholeDocument ? documentTitle : pageTitle}
+              {activePageOnly ? pageTitle : documentTitle}
             </p>
             <label className="checkbox-label print-option">
               <input
@@ -277,13 +350,12 @@ export function PdfExportDialog({
                 {t('pdfExport.scope')}
                 <select
                   value={selection.scope}
+                  aria-describedby={pageDescription}
                   onChange={(event) => {
                     const scope = scopes.find(
                       (item) => item === event.currentTarget.value,
                     );
-                    if (!scope) return;
-                    change('scope', scope);
-                    setPageIndex(0);
+                    if (scope) changeScope(scope);
                   }}
                   disabled={working !== null}
                 >
@@ -295,6 +367,58 @@ export function PdfExportDialog({
                 </select>
               </label>
               <label className="project-data-field">
+                {t('pdfExport.layoutPreset')}
+                <select
+                  value={preset}
+                  onChange={(event) => choosePreset(event.currentTarget.value)}
+                  disabled={working !== null}
+                >
+                  {presets.map((name) => (
+                    <option key={name} value={name}>
+                      {t(`pdfExport.preset.${name}`)}
+                    </option>
+                  ))}
+                  {personalPreset && (
+                    <option value="personal">
+                      {t('pdfExport.preset.personal')}
+                    </option>
+                  )}
+                  {preset === 'custom' && (
+                    <option value="custom" disabled>
+                      {t('pdfExport.preset.custom')}
+                    </option>
+                  )}
+                </select>
+              </label>
+            </div>
+            {selection.scope === 'selection' && (
+              <fieldset
+                className="print-page-selection"
+                aria-describedby={pageDescription}
+              >
+                <legend>{t('pdfExport.selectedPages')}</legend>
+                <div className="print-page-selection-list">
+                  {documentPages.map(({ id, title }, index) => (
+                    <label className="checkbox-label print-option" key={id}>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(id)}
+                        onChange={(event) =>
+                          changePage(id, event.currentTarget.checked)
+                        }
+                        disabled={working !== null}
+                      />
+                      {t('pdfExport.numberedPage', {
+                        number: numbers.format(index + 1),
+                        title,
+                      })}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            <div className="project-data-fields">
+              <label className="project-data-field">
                 {t('pdfExport.paper')}
                 <select
                   value={selection.paper}
@@ -302,7 +426,7 @@ export function PdfExportDialog({
                     const paper = formats.find(
                       (item) => item === event.currentTarget.value,
                     );
-                    if (paper) change('paper', paper);
+                    if (paper) changeSettings({ paper });
                   }}
                   disabled={working !== null}
                 >
@@ -321,7 +445,7 @@ export function PdfExportDialog({
                     const orientation = orientations.find(
                       (item) => item === event.currentTarget.value,
                     );
-                    if (orientation) change('orientation', orientation);
+                    if (orientation) changeSettings({ orientation });
                   }}
                   disabled={working !== null}
                 >
@@ -346,7 +470,9 @@ export function PdfExportDialog({
                     Number.isNaN(selection.marginMm) ? '' : selection.marginMm
                   }
                   onChange={(event) =>
-                    change('marginMm', event.currentTarget.valueAsNumber)
+                    changeSettings({
+                      marginMm: event.currentTarget.valueAsNumber,
+                    })
                   }
                   disabled={working !== null}
                 />
@@ -359,7 +485,7 @@ export function PdfExportDialog({
                     const scale = scales.find(
                       (item) => item === event.currentTarget.value,
                     );
-                    if (scale) change('scale', scale);
+                    if (scale) changeSettings({ scale });
                   }}
                   disabled={working !== null}
                 >
@@ -376,21 +502,51 @@ export function PdfExportDialog({
                 type="checkbox"
                 checked={selection.coordinates}
                 onChange={(event) =>
-                  change('coordinates', event.currentTarget.checked)
+                  changeSettings({ coordinates: event.currentTarget.checked })
                 }
                 disabled={working !== null}
               />
               {t('pdfExport.coordinates')}
             </label>
-            {!showPreview && wholeDocument && pageCount > 1 && (
+            <div className="print-preset-actions">
+              <button
+                type="button"
+                className="button"
+                onClick={savePreset}
+                disabled={working !== null || !validMargin}
+              >
+                {t(
+                  personalPreset
+                    ? 'pdfExport.preset.update'
+                    : 'pdfExport.preset.save',
+                )}
+              </button>
+              {presetFeedback && (
+                <p
+                  className={
+                    presetFeedback === 'pdfExport.preset.saved'
+                      ? 'project-data-meta'
+                      : 'error'
+                  }
+                  role={
+                    presetFeedback === 'pdfExport.preset.saved'
+                      ? 'status'
+                      : 'alert'
+                  }
+                >
+                  {t(presetFeedback)}
+                </p>
+              )}
+            </div>
+            {!showPreview && !activePageOnly && !pageIssue && count > 1 && (
               <p className="project-data-meta" aria-live="polite">
                 {t('pdfExport.pageCount', {
-                  count: new Intl.NumberFormat(locale).format(pageCount),
+                  count: numbers.format(count),
                 })}
               </p>
             )}
           </div>
-          {showPreview && validMargin && (
+          {showPreview && canOutput && (
             <PrintPreview
               locale={locale}
               selection={selection}
@@ -404,7 +560,12 @@ export function PdfExportDialog({
         </div>
         {issue && (
           <p id={feedbackId} className="error project-data-error" role="alert">
-            {t(issue)}
+            {t(
+              issue,
+              issue === 'pdfExport.selectionLimit'
+                ? { count: numbers.format(maxPrintPages) }
+                : undefined,
+            )}
           </p>
         )}
         {working && (
