@@ -72,10 +72,15 @@ async function openFixture(page: Page) {
   await expect(page.locator('.save-status')).toHaveText(en['project.saved']);
 }
 
-async function openPdfDialog(page: Page) {
-  await activateOfficeMenu(page, 'File', en['pdfExport.menu']);
+async function openPrintDialog(page: Page) {
+  await activateOfficeMenu(page, 'File');
+  const menu = page.getByRole('menu', { name: 'File', exact: true });
+  await expect(menu.getByRole('menuitem', { name: /PDF/i })).toHaveCount(0);
+  await menu
+    .getByRole('menuitem', { name: en['pdfExport.printMenu'], exact: true })
+    .press('Enter');
   const dialog = page.getByRole('dialog', {
-    name: en['pdfExport.title'],
+    name: en['pdfExport.printTitle'],
     exact: true,
   });
   await expect(dialog).toBeVisible();
@@ -117,7 +122,7 @@ test('exports A2 directly and previews the clipped coordinates on an A6 sheet', 
   page,
 }) => {
   await openFixture(page);
-  let dialog = await openPdfDialog(page);
+  let dialog = await openPrintDialog(page);
   const preview = () =>
     dialog.getByRole('checkbox', {
       name: en['pdfExport.preview'],
@@ -125,8 +130,12 @@ test('exports A2 directly and previews the clipped coordinates on an A6 sheet', 
     });
   const paper = () =>
     dialog.getByRole('combobox', { name: en['pdfExport.paper'], exact: true });
-  await expect(preview()).not.toBeChecked();
-  await expect(dialog.getByRole('img')).toHaveCount(0);
+  const image = () =>
+    dialog.getByRole('img', { name: firstPageTitle, exact: true });
+  await expect(preview()).toBeChecked();
+  await expect(image()).toBeVisible();
+  await preview().uncheck();
+  await expect(image()).toHaveCount(0);
   await paper().selectOption('a2');
   expect(await downloadPdf(page, dialog)).toEqual([
     [
@@ -137,7 +146,8 @@ test('exports A2 directly and previews the clipped coordinates on an A6 sheet', 
     ],
   ]);
 
-  dialog = await openPdfDialog(page);
+  dialog = await openPrintDialog(page);
+  await expect(preview()).toBeChecked();
   await paper().selectOption('a6');
   await dialog
     .getByRole('combobox', { name: en['pdfExport.orientation'], exact: true })
@@ -148,20 +158,18 @@ test('exports A2 directly and previews the clipped coordinates on an A6 sheet', 
   await dialog
     .getByRole('combobox', { name: en['pdfExport.scale'], exact: true })
     .selectOption('actual');
-  await preview().check();
-  const image = dialog.getByRole('img', { name: firstPageTitle, exact: true });
-  await expect(image).toBeVisible();
+  await expect(image()).toBeVisible();
   await expect(
     dialog.getByText(en['pdfExport.previewClipped'], { exact: true }),
   ).toBeVisible();
-  expect(svgSource(await image.getAttribute('src'))).not.toContain(
+  expect(svgSource(await image().getAttribute('src'))).not.toContain(
     'data-print-coordinates',
   );
   await dialog
     .getByRole('checkbox', { name: en['pdfExport.coordinates'], exact: true })
     .check();
   await expect
-    .poll(async () => svgSource(await image.getAttribute('src')))
+    .poll(async () => svgSource(await image().getAttribute('src')))
     .toMatch(/data-print-coordinates="true"[\s\S]*>X<\/text>[\s\S]*>Y<\/text>/);
   expect(await downloadPdf(page, dialog)).toEqual([
     [

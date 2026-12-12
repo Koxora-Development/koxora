@@ -191,9 +191,7 @@ export function Projects({
     plan: DiagramExportPlan | null;
     planError: MessageKey | null;
   } | null>(null);
-  const [printTarget, setPrintTarget] = useState<
-    (PageExportSource & { mode: 'pdf' | 'print' }) | null
-  >(null);
+  const [printTarget, setPrintTarget] = useState<PageExportSource | null>(null);
   const [navigatorVisible, setNavigatorVisible] = useState(
     () => window.innerWidth >= 1000,
   );
@@ -1230,9 +1228,9 @@ export function Projects({
       planError,
     });
   }
-  function beginPrint(mode: 'pdf' | 'print') {
+  function beginPrint() {
     const source = preparePageExport();
-    if (source) setPrintTarget({ ...source, mode });
+    if (source) setPrintTarget(source);
   }
   function currentExportPage(
     projectId: string,
@@ -1456,7 +1454,7 @@ export function Projects({
     event.preventDefault();
     if (event.repeat) return;
     if (event.target === nameRef.current) nameRef.current?.blur();
-    if (print) beginPrint('print');
+    if (print) beginPrint();
     else void exportFile();
   });
   useEffect(() => {
@@ -1645,13 +1643,8 @@ export function Projects({
           disabled: unavailable || propertyDraft || !workspacePageId,
         },
         {
-          label: t('pdfExport.menu'),
-          action: () => beginPrint('pdf'),
-          disabled: unavailable || propertyDraft || !workspacePageId,
-        },
-        {
           label: t('pdfExport.printMenu'),
-          action: () => beginPrint('print'),
+          action: beginPrint,
           disabled: unavailable || propertyDraft || !workspacePageId,
           shortcut: 'Ctrl+P',
         },
@@ -2559,7 +2552,6 @@ export function Projects({
       {printTarget && printOpen && (
         <PdfExportDialog
           locale={locale}
-          mode={printTarget.mode}
           pageTitle={printTarget.page.title}
           documentTitle={printTarget.document.title}
           pageCount={printTarget.document.pages.length}

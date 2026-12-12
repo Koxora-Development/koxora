@@ -171,20 +171,20 @@ function inspectPdf(bytes: Buffer) {
   return { source, pages };
 }
 
-async function openPdfDialog(page: Page) {
-  await activateOfficeMenu(page, 'File', 'Export PDF…');
-  const dialog = page.getByRole('dialog', { name: 'Export PDF', exact: true });
+async function openPrintDialog(page: Page) {
+  await activateOfficeMenu(page, 'File', 'Print…');
+  const dialog = page.getByRole('dialog', { name: 'Print', exact: true });
   await expect(dialog).toBeVisible();
   return dialog;
 }
 
 async function downloadPdf(
   page: Page,
-  dialog: Awaited<ReturnType<typeof openPdfDialog>>,
+  dialog: Awaited<ReturnType<typeof openPrintDialog>>,
 ) {
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    dialog.getByRole('button', { name: 'Export PDF', exact: true }).click(),
+    dialog.getByRole('button', { name: 'Save as PDF', exact: true }).click(),
   ]);
   // WebKit can replace the space in the browser's filename suggestion.
   expect(download.suggestedFilename()).toMatch(
@@ -226,7 +226,7 @@ test('exports vector PDF offline and preserves Unicode, blank sheets and links i
   });
   await context.setOffline(true);
 
-  let dialog = await openPdfDialog(page);
+  let dialog = await openPrintDialog(page);
   await expect(dialog.getByRole('combobox', { name: 'Pages' })).toHaveValue(
     'page',
   );
@@ -247,7 +247,7 @@ test('exports vector PDF offline and preserves Unicode, blank sheets and links i
   expect(active.dictionary).not.toContain('/Dest ');
   expect(single.source).not.toMatch(/\/Subtype\s*\/Image\b/);
 
-  dialog = await openPdfDialog(page);
+  dialog = await openPrintDialog(page);
   await dialog
     .getByRole('combobox', { name: 'Pages' })
     .selectOption('document');
@@ -292,9 +292,9 @@ test('keeps PDF feedback visible in a narrow window at 200% scale', async ({
     .click();
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
 
-  const dialog = await openPdfDialog(page);
+  const dialog = await openPrintDialog(page);
   const submit = dialog.getByRole('button', {
-    name: 'Export PDF',
+    name: 'Save as PDF',
     exact: true,
   });
   await submit.click();

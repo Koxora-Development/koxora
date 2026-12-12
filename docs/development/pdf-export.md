@@ -1,10 +1,10 @@
 # Print pages and export PDFs
 
-Open a page and choose **File → Print…** (Ctrl+P or Cmd+P) or **File → Export PDF…**. Both commands open the same settings. The Print command opens with a preview. The PDF command opens with the preview collapsed. Use **Show preview** to switch, and use the page arrows to inspect each sheet when exporting a document.
+Open a page and choose **File → Print…** (Ctrl+P or Cmd+P). The dialog always opens with the preview visible. Use **Show preview** to toggle it or the page arrows to inspect each sheet when printing or saving a document.
 
 Choose the active page or all pages of its document in workbook order. Paper choices include ISO A0–A6, ISO B4 and B5, US Letter, US Legal and US Tabloid. Choose portrait or landscape and margins from 0 to 40 mm. **Fit to page** centers the drawing inside the margins. **Actual size (100%)** uses one CSS pixel per drawing unit at 96 dpi and clips artwork beyond the printable area. The preview indicates when this happens. **Show coordinate grid** adds labeled drawing coordinates with positive Y pointing down, as in Studio.
 
-The same layout drives the preview, PDF and print. **Print…** opens the browser or desktop system print dialog with the selected paper size. Paper, scaling and header/footer selections in the system dialog can affect the final print. Use **Export PDF** from the Studio dialog to save with the selected page dimensions directly.
+The same layout drives the preview, PDF and print. **Print…** opens the browser or desktop system print dialog with the selected paper size. Paper, scaling and header/footer selections in the system dialog can affect the final print. Select **Save as PDF** in the Studio dialog to save directly with the selected page dimensions.
 
 Document output keeps blank sheets in their original positions. An export can include up to 32 pages and produce a PDF up to 64 MiB.
 

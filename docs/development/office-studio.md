@@ -8,7 +8,7 @@ A fixed application menu exposes File, Edit, View, Insert, Format, Data and Help
 
 **File** offers **Import .koxora**, **Save as…**, **Save as template…** and **Export page image…** directly. Studio saves changes on the device automatically. **Save as…** (Ctrl+S or Cmd+S) creates a portable `.koxora` copy through the desktop save dialog or a browser download. **Data** brings together project data, dataset import and CSV export, chart creation and editing a selected data chart. Use **Insert → Chart…** when adding a chart from the canvas. See [dataset import and export](delimited-data-import.md) and [page image export](page-image-export.md).
 
-**File → Print…** (Ctrl+P or Cmd+P) and **File → Export PDF…** share paper, margins, scale and coordinate settings. The preview can be shown or collapsed. [Print pages and export PDFs](pdf-export.md)
+**File → Print…** (Ctrl+P or Cmd+P) opens with the preview visible. Choose paper, margins, scale and coordinates, then print or save as PDF. [Print pages and export PDFs](pdf-export.md)
 
 Element properties use Format, Text and Links tabs. Applying a single-element form commits one existing edit transaction; Discard resets the form. Switching tabs retains the draft. Selection, project/page navigation, tools, history, file saves/exports and native opening cannot silently discard an unapplied form. Queued native requests resume after Apply or Discard. The draft indicator is distinct from the committed project's saved status. Invalid fields reveal their tab and receive focus. Clean forms refresh after model/history changes. Multi-selection formatting retains its existing immediate-application semantics.
 

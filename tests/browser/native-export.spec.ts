@@ -253,16 +253,17 @@ test('native PDF uses the shared save dialog and retains the print choices after
   );
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
 
-  await activateOfficeMenu(page, 'File', 'Export PDF…');
-  const dialog = page.getByRole('dialog', { name: 'Export PDF', exact: true });
+  await activateOfficeMenu(page, 'File', 'Print…');
+  const dialog = page.getByRole('dialog', { name: 'Print', exact: true });
   const paper = dialog.getByRole('combobox', { name: 'Paper size' });
   const orientation = dialog.getByRole('combobox', { name: 'Orientation' });
   const confirm = dialog.getByRole('button', {
-    name: 'Export PDF',
+    name: 'Save as PDF',
     exact: true,
   });
   await paper.selectOption('letter');
   await orientation.selectOption('landscape');
+  await expect(dialog.getByRole('img')).toBeVisible();
   await confirm.click();
   await expect
     .poll(() => page.evaluate(() => window.nativeTest.calls.length))

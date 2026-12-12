@@ -17,7 +17,7 @@ import {
 import './project-data.css';
 import './pdf-export-dialog.css';
 
-type ExportMode = 'pdf' | 'print';
+type OutputAction = 'pdf' | 'print';
 type PreviewPage = {
   svg: string;
   width: number;
@@ -158,7 +158,6 @@ export function PdfExportDialog({
   pageTitle,
   documentTitle,
   pageCount,
-  mode,
   onPreview,
   onPrint,
   onExport,
@@ -168,7 +167,6 @@ export function PdfExportDialog({
   pageTitle: string;
   documentTitle: string;
   pageCount: number;
-  mode: ExportMode;
   onPreview: RenderPreview;
   onPrint: (selection: PrintSelection) => Promise<void>;
   onExport: (selection: PrintSelection) => Promise<boolean>;
@@ -177,13 +175,13 @@ export function PdfExportDialog({
   const t = (key: MessageKey, values?: Record<string, string>) =>
     translate(locale, key, values);
   const [selection, setSelection] = useState(defaultPrintSelection);
-  const [showPreview, setShowPreview] = useState(mode === 'print');
+  const [showPreview, setShowPreview] = useState(true);
   const [pageIndex, setPageIndex] = useState(0);
-  const [working, setWorking] = useState<ExportMode | null>(null);
+  const [working, setWorking] = useState<OutputAction | null>(null);
   const [feedback, setFeedback] = useState<MessageKey | null>(null);
   const feedbackId = useId();
   const submitting = useRef(false);
-  const focusAfterExport = useRef<ExportMode | null>(null);
+  const focusAfterExport = useRef<OutputAction | null>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
   const printButton = useRef<HTMLButtonElement>(null);
   const validMargin =
@@ -209,7 +207,7 @@ export function PdfExportDialog({
     setFeedback(null);
   }
 
-  async function submit(action: ExportMode) {
+  async function submit(action: OutputAction) {
     if (submitting.current || !validMargin) return;
     submitting.current = true;
     focusAfterExport.current = action;
@@ -242,18 +240,11 @@ export function PdfExportDialog({
   }
 
   const wholeDocument = selection.scope === 'document';
-  const printAction = mode === 'print';
   const count = wholeDocument ? pageCount : 1;
-  const primaryLabel = printAction
-    ? 'pdfExport.printConfirm'
-    : 'pdfExport.confirm';
-  const secondaryLabel = printAction
-    ? 'pdfExport.confirm'
-    : 'pdfExport.printConfirm';
 
   return (
     <Dialog
-      title={t(printAction ? 'pdfExport.printTitle' : 'pdfExport.title')}
+      title={t('pdfExport.printTitle')}
       className={`project-data-dialog diagram-export-dialog pdf-export-dialog${showPreview ? ' pdf-export-dialog-preview' : ''}`}
       onCancel={close}
     >
@@ -262,7 +253,7 @@ export function PdfExportDialog({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          void submit(mode);
+          void submit('print');
         }}
       >
         <div className="project-data-body print-dialog-body">
@@ -398,9 +389,6 @@ export function PdfExportDialog({
                 })}
               </p>
             )}
-            {!printAction && (
-              <p className="project-data-meta">{t('pdfExport.printNote')}</p>
-            )}
           </div>
           {showPreview && validMargin && (
             <PrintPreview
@@ -440,19 +428,19 @@ export function PdfExportDialog({
           <button
             type="button"
             className="button"
-            ref={printAction ? exportButton : printButton}
-            onClick={() => void submit(printAction ? 'pdf' : 'print')}
+            ref={exportButton}
+            onClick={() => void submit('pdf')}
             disabled={outputDisabled}
           >
-            {t(secondaryLabel)}
+            {t('pdfExport.confirm')}
           </button>
           <button
             type="submit"
             className="button primary"
-            ref={printAction ? printButton : exportButton}
+            ref={printButton}
             disabled={outputDisabled}
           >
-            {t(primaryLabel)}
+            {t('pdfExport.printConfirm')}
           </button>
         </div>
       </form>
