@@ -17,6 +17,7 @@ fn main() {
             "project_export",
             "dataset_export",
             "diagram_export",
+            "studio_print",
             "open_external_url",
         ]),
     ))

@@ -234,6 +234,10 @@ async fn export_file(
     .map_err(|_| "storage".to_owned())?
 }
 #[tauri::command]
+fn studio_print(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|_| "print".to_owned())
+}
+#[tauri::command]
 async fn open_external_url(url: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || links::open_external_url(&url))
         .await
@@ -328,6 +332,7 @@ fn main() {
             project_export,
             dataset_export,
             diagram_export,
+            studio_print,
             open_external_url
         ])
         .build(tauri::generate_context!())

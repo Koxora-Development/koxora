@@ -1,0 +1,57 @@
+.studio-dialog.pdf-export-dialog.pdf-export-dialog-preview[open] {
+  width: min(calc(920px * var(--ui-scale, 1)), calc(100vw - 24px));
+}
+
+.print-dialog-body {
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, calc(320px * var(--ui-scale, 1))), 1fr)
+  );
+  align-items: start;
+  align-content: start;
+}
+
+.print-settings,
+.print-preview {
+  display: grid;
+  min-width: 0;
+  gap: calc(8px * var(--ui-scale, 1));
+}
+
+.print-option {
+  margin: 0;
+  color: var(--ink);
+}
+
+.print-option input {
+  flex: none;
+}
+
+.print-preview-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--ui-scale, 1));
+}
+
+.print-preview-paper {
+  display: grid;
+  min-height: calc(100px * var(--ui-scale, 1));
+  place-items: center;
+  padding: calc(8px * var(--ui-scale, 1));
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface-muted);
+}
+
+.print-preview-paper img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 52dvh;
+  object-fit: contain;
+  background: #fff;
+  box-shadow: 0 2px 6px #0002;
+}

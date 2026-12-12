@@ -15,7 +15,7 @@ open = { version = "=5.4.5", features = ["shellexecute-on-windows"] }
 url = "2.5.9"
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
-serde_json = "1"
+serde_json = "1.0.157"
 tauri-plugin-single-instance = "=2.5.5"
 
 [target.'cfg(unix)'.dependencies]
