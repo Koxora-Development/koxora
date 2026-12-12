@@ -10,6 +10,8 @@ A fixed application menu exposes File, Edit, View, Insert, Format, Data and Help
 
 **File → Print…** (Ctrl+P or Cmd+P) opens with the preview visible. Choose paper, margins, scale and coordinates, then print or save as PDF. [Print pages and export PDFs](pdf-export.md)
 
+**File → Export HTML…** saves the active page, document, or project as an offline browser file with supported diagram links. [Standalone HTML export](html-export.md)
+
 Element properties use Format, Text and Links tabs. Applying a single-element form commits one existing edit transaction; Discard resets the form. Switching tabs retains the draft. Selection, project/page navigation, tools, history, file saves/exports and native opening cannot silently discard an unapplied form. Queued native requests resume after Apply or Discard. The draft indicator is distinct from the committed project's saved status. Invalid fields reveal their tab and receive focus. Clean forms refresh after model/history changes. Multi-selection formatting retains its existing immediate-application semantics.
 
 Settings use a category list and one content area. General preferences work in browser and desktop; Project storage and File opening are native-only categories. First-run storage onboarding stays modal. Existing migration, restore, registration and failure handling are reused. AppImage setup lives under Settings → File opening → Application menu and Open With; German: Einstellungen → Dateien öffnen → Anwendungsmenü und Öffnen mit. Its description explains registration in the application menu/search as well as the file manager's Open With list; it does not change the default application. See [native opening](native-opening.md) for desktop registration limitations and wrapper usage.
