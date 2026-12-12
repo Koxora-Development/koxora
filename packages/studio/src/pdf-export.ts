@@ -1,8 +1,13 @@
-import { pageLinks, type Bounds } from '@koxora/editor-core';
-import { safeExternalUrl, type Page, type Project } from '@koxora/project';
+import { pageLinks } from '@koxora/editor-core';
+import {
+  safeExternalUrl,
+  type Document,
+  type Page,
+  type Project,
+  type Style,
+} from '@koxora/project';
 import type { jsPDF } from 'jspdf';
 import {
-  createDiagramSvg,
   DiagramExportError,
   diagramExportFilename,
   planDiagramExport,
@@ -10,20 +15,14 @@ import {
   serializeDiagramSvg,
   type DiagramExportPlan,
 } from './diagram-export';
+import {
+  layoutPrintPage,
+  printLinkBounds,
+  printRasterSize,
+  type PrintSelection,
+} from './print-layout';
+import { createPrintPageSvg } from './print-page-svg';
 
-export interface PdfExportSelection {
-  scope: 'page' | 'document';
-  paper: 'a4' | 'letter';
-  orientation: 'portrait' | 'landscape';
-}
-
-const pointsPerMillimeter = 72 / 25.4;
-const paperSizes: Record<PdfExportSelection['paper'], [number, number]> = {
-  a4: [210 * pointsPerMillimeter, 297 * pointsPerMillimeter],
-  letter: [612, 792],
-};
-const margin = 12 * pointsPerMillimeter;
-const pixelsPerPoint = 3;
 const maxPages = 32;
 const maxDocumentSvgBytes = 24 * 1024 * 1024;
 const maxDocumentRasterBytes = 24 * 1024 * 1024;
@@ -57,61 +56,149 @@ function prepareVectorText(root: SVGSVGElement) {
   }
 }
 
-function centeredFit(
-  bounds: Bounds,
-  paperWidth: number,
-  paperHeight: number,
-): Bounds & { scale: number } {
-  const scale = Math.min(
-    (paperWidth - margin * 2) / bounds.width,
-    (paperHeight - margin * 2) / bounds.height,
-  );
-  const width = bounds.width * scale;
-  const height = bounds.height * scale;
-  return {
-    x: (paperWidth - width) / 2,
-    y: (paperHeight - height) / 2,
-    width,
-    height,
-    scale,
-  };
-}
-
 function addNodeLinks(
   pdf: jsPDF,
   project: Project,
   page: Page,
   plan: DiagramExportPlan,
-  layout: ReturnType<typeof centeredFit>,
+  layout: ReturnType<typeof layoutPrintPage>,
   pageNumbers: ReadonlyMap<string, number>,
 ): void {
   const links = pageLinks(project, page);
   for (const node of plan.scene.nodes) {
     const link = links.get(node.id);
     if (link?.state !== 'ready') continue;
+    const bounds = printLinkBounds(node.bounds, plan.bounds, layout);
+    if (!bounds) continue;
+    const { x, y, width, height } = bounds;
     const { target } = link;
-    const { x, y, width, height } = node.bounds;
-    const rect = [
-      layout.x + (x - plan.bounds.x) * layout.scale,
-      layout.y + (y - plan.bounds.y) * layout.scale,
-      width * layout.scale,
-      height * layout.scale,
-    ] as const;
     if (target.type === 'url') {
       const url = safeExternalUrl(target.url);
-      if (url && /^https?:\/\//i.test(url)) pdf.link(...rect, { url });
+      if (url && /^https?:\/\//i.test(url))
+        pdf.link(x, y, width, height, { url });
     } else if (target.type === 'page') {
       const pageNumber = pageNumbers.get(target.pageId);
-      if (pageNumber) pdf.link(...rect, { pageNumber, magFactor: 'Fit' });
+      if (pageNumber)
+        pdf.link(x, y, width, height, { pageNumber, magFactor: 'Fit' });
     }
   }
+}
+
+interface PrintSource {
+  document: Document;
+  pages: readonly Page[];
+  title: string;
+  styles: Style[];
+}
+
+function printSource(
+  project: Project,
+  documentId: string,
+  pageId: string,
+  selection: PrintSelection,
+): PrintSource {
+  const document = project.documents.find(({ id }) => id === documentId);
+  const activePage = document?.pages.find(({ id }) => id === pageId);
+  if (!document || !activePage) throw new DiagramExportError('encoding');
+  const wholeDocument = selection.scope === 'document';
+  const pages = wholeDocument ? document.pages : [activePage];
+  if (pages.length > maxPages) throw new DiagramExportError('limit');
+  return {
+    document,
+    pages,
+    title: wholeDocument ? document.title : activePage.title,
+    styles: [
+      ...project.themes.flatMap((theme) => theme.styles),
+      ...project.documents.flatMap((item) => item.styles),
+    ],
+  };
+}
+
+function printPage(
+  project: Project,
+  source: PrintSource,
+  page: Page,
+  selection: PrintSelection,
+  locale: string,
+  allowEmpty: boolean,
+) {
+  let plan: DiagramExportPlan | null = null;
+  try {
+    plan = planDiagramExport(
+      page,
+      source.styles,
+      project.datasets,
+      source.document,
+    );
+  } catch (error) {
+    if (
+      !allowEmpty ||
+      !(error instanceof DiagramExportError) ||
+      error.code !== 'empty'
+    )
+      throw error;
+  }
+  return { plan, ...createPrintPageSvg(plan, selection, locale) };
+}
+
+export function createPrintPreview(
+  project: Project,
+  documentId: string,
+  pageId: string,
+  selection: PrintSelection,
+  pageIndex: number,
+  locale: string,
+) {
+  const source = printSource(project, documentId, pageId, selection);
+  const page = source.pages[pageIndex];
+  if (!page) throw new DiagramExportError('encoding');
+  const { root, layout } = printPage(
+    project,
+    source,
+    page,
+    selection,
+    locale,
+    true,
+  );
+  return {
+    svg: new TextDecoder().decode(serializeDiagramSvg(root)),
+    ...layout.paper,
+    title: page.title,
+    clipped: layout.clipped,
+  };
+}
+
+export function createPrintDocumentSheets(
+  project: Project,
+  documentId: string,
+  pageId: string,
+  selection: PrintSelection,
+  locale: string,
+) {
+  const source = printSource(project, documentId, pageId, selection);
+  const decoder = new TextDecoder();
+  let svgBytes = 0;
+  return source.pages.map((page) => {
+    const { root, layout } = printPage(
+      project,
+      source,
+      page,
+      selection,
+      locale,
+      selection.scope === 'document',
+    );
+    const bytes = serializeDiagramSvg(root);
+    svgBytes += bytes.byteLength;
+    if (svgBytes > maxDocumentSvgBytes) throw new DiagramExportError('limit');
+    return { svg: decoder.decode(bytes), ...layout.paper };
+  });
 }
 
 export async function createPdfExport(
   project: Project,
   documentId: string,
   pageId: string,
-  selection: PdfExportSelection,
+  selection: PrintSelection,
   locale: string,
 ): Promise<{
   bytes: Uint8Array<ArrayBuffer>;
@@ -119,17 +206,12 @@ export async function createPdfExport(
   mimeType: 'application/pdf';
 }> {
   try {
-    const document = project.documents.find(({ id }) => id === documentId);
-    const activePage = document?.pages.find(({ id }) => id === pageId);
-    if (!document || !activePage) throw new DiagramExportError('encoding');
-    const wholeDocument = selection.scope === 'document';
-    const pages = wholeDocument ? document.pages : [activePage];
-    if (pages.length > maxPages) throw new DiagramExportError('limit');
-    const [portraitWidth, portraitHeight] = paperSizes[selection.paper];
-    const landscape = selection.orientation === 'landscape';
-    const [paperWidth, paperHeight] = landscape
-      ? [portraitHeight, portraitWidth]
-      : [portraitWidth, portraitHeight];
+    const job = printSource(project, documentId, pageId, selection);
+    const { pages } = job;
+    const { width: paperWidth, height: paperHeight } = layoutPrintPage(
+      null,
+      selection,
+    ).paper;
     const [engine, svg] = await Promise.all([
       import('jspdf'),
       import('svg2pdf.js'),
@@ -146,33 +228,19 @@ export async function createPdfExport(
     );
     for (let index = 1; index < pages.length; index++)
       pdf.addPage([paperWidth, paperHeight], selection.orientation);
-    const styles = [
-      ...project.themes.flatMap((theme) => theme.styles),
-      ...project.documents.flatMap((item) => item.styles),
-    ];
     let svgBytes = 0;
     let rasterBytes = 0;
     for (const [index, page] of pages.entries()) {
       pdf.setPage(index + 1);
-      let plan: DiagramExportPlan;
-      try {
-        plan = planDiagramExport(page, styles, project.datasets, document);
-      } catch (error) {
-        if (
-          wholeDocument &&
-          error instanceof DiagramExportError &&
-          error.code === 'empty'
-        )
-          continue;
-        throw error;
-      }
-
-      const root = createDiagramSvg(
-        plan,
-        { background: 'white', locale },
-        true,
+      const { plan, root, layout } = printPage(
+        project,
+        job,
+        page,
+        selection,
+        locale,
+        selection.scope === 'document',
       );
-      const layout = centeredFit(plan.bounds, paperWidth, paperHeight);
+      if (!plan) continue;
       const raster = [...root.querySelectorAll('text')].some((text) => {
         const decoration = text.getAttribute('text-decoration');
         return (
@@ -180,18 +248,15 @@ export async function createPdfExport(
           Boolean(decoration && decoration !== 'none')
         );
       });
-      const size = {
-        width: Math.max(1, Math.round(layout.width * pixelsPerPoint)),
-        height: Math.max(1, Math.round(layout.height * pixelsPerPoint)),
-      };
-      if (raster) {
+      const size = raster ? printRasterSize(paperWidth, paperHeight) : null;
+      if (size) {
         root.setAttribute('width', String(size.width));
         root.setAttribute('height', String(size.height));
       } else prepareVectorText(root);
       const source = serializeDiagramSvg(root);
       svgBytes += source.byteLength;
       if (svgBytes > maxDocumentSvgBytes) throw new DiagramExportError('limit');
-      if (raster) {
+      if (size) {
         const image = await rasterizeDiagramSvg(source, size, 'png');
         rasterBytes += image.byteLength;
         if (rasterBytes > maxDocumentRasterBytes)
@@ -199,19 +264,19 @@ export async function createPdfExport(
         pdf.addImage(
           image,
           'PNG',
-          layout.x,
-          layout.y,
-          layout.width,
-          layout.height,
+          0,
+          0,
+          paperWidth,
+          paperHeight,
           `page-${index}`,
           'FAST',
         );
       } else {
         await svg.svg2pdf(root, pdf, {
-          x: layout.x,
-          y: layout.y,
-          width: layout.width,
-          height: layout.height,
+          x: 0,
+          y: 0,
+          width: paperWidth,
+          height: paperHeight,
           loadExternalStyleSheets: false,
         });
       }
@@ -226,10 +291,7 @@ export async function createPdfExport(
       bytes[7] = '4'.charCodeAt(0);
     return {
       bytes,
-      filename: diagramExportFilename(
-        wholeDocument ? document.title : activePage.title,
-        'pdf',
-      ),
+      filename: diagramExportFilename(job.title, 'pdf'),
       mimeType: 'application/pdf',
     };
   } catch (error) {

@@ -18,7 +18,8 @@ import {
   type DiagramExportSelection,
 } from './diagram-export-dialog';
 import { PdfExportDialog } from './pdf-export-dialog';
-import type { PdfExportSelection } from './pdf-export';
+import { clearPrintDocument, printStudioDocument } from './print-document';
+import type { PrintSelection } from './print-layout';
 import {
   createDiagramExport,
   DiagramExportError,
@@ -190,7 +191,9 @@ export function Projects({
     plan: DiagramExportPlan | null;
     planError: MessageKey | null;
   } | null>(null);
-  const [pdfTarget, setPdfTarget] = useState<PageExportSource | null>(null);
+  const [printTarget, setPrintTarget] = useState<
+    (PageExportSource & { mode: 'pdf' | 'print' }) | null
+  >(null);
   const [navigatorVisible, setNavigatorVisible] = useState(
     () => window.innerWidth >= 1000,
   );
@@ -293,10 +296,13 @@ export function Projects({
     pageImageTarget?.pageId === workspacePageId &&
     pageImageTarget?.loadVersion === loadVersion &&
     pageImageTarget.projectId === project?.manifest.projectId;
-  const pdfOpen =
-    pdfTarget?.page.id === workspacePageId &&
-    pdfTarget?.loadVersion === loadVersion &&
-    pdfTarget.project.manifest.projectId === project?.manifest.projectId;
+  const printOpen =
+    printTarget?.page.id === workspacePageId &&
+    printTarget?.loadVersion === loadVersion &&
+    printTarget.project.manifest.projectId === project?.manifest.projectId;
+  useEffect(() => {
+    if (printOpen) return clearPrintDocument;
+  }, [printOpen]);
   const dataOpen =
     view === 'workspace' &&
     dataTarget?.loadVersion === loadVersion &&
@@ -701,7 +707,7 @@ export function Projects({
     setFocusTarget(null);
     setChartInsertTarget(null);
     setPageImageTarget(null);
-    setPdfTarget(null);
+    setPrintTarget(null);
     history.clear();
     session.current += 1;
     setLoadVersion(session.current);
@@ -1224,9 +1230,9 @@ export function Projects({
       planError,
     });
   }
-  function beginPdfExport() {
+  function beginPrint(mode: 'pdf' | 'print') {
     const source = preparePageExport();
-    if (source) setPdfTarget(source);
+    if (source) setPrintTarget({ ...source, mode });
   }
   function currentExportPage(
     projectId: string,
@@ -1263,23 +1269,58 @@ export function Projects({
     if (!currentPage()) throw new DiagramExportError('encoding');
     return saveDiagramFile(file, selection.format, target.plan.title);
   }
-  async function exportPdf(selection: PdfExportSelection) {
-    if (!pdfTarget || !pdfOpen) throw new DiagramExportError('encoding');
-    const { project, document, page, loadVersion } = pdfTarget;
-    const currentPage = () =>
-      currentExportPage(project.manifest.projectId, page.id, loadVersion);
-    if (!currentPage()) throw new DiagramExportError('encoding');
-
-    setNotice(null);
-    const { createPdfExport } = await import('./pdf-export');
-    const file = await createPdfExport(
+  async function loadPrintTarget() {
+    if (!printTarget || !printOpen) throw new DiagramExportError('encoding');
+    const { project, document, page, loadVersion } = printTarget;
+    const verify = () => {
+      if (!currentExportPage(project.manifest.projectId, page.id, loadVersion))
+        throw new DiagramExportError('encoding');
+    };
+    verify();
+    const renderer = await import('./pdf-export');
+    verify();
+    return { project, document, page, renderer, verify };
+  }
+  async function previewPrint(selection: PrintSelection, pageIndex: number) {
+    const { project, document, page, renderer } = await loadPrintTarget();
+    return renderer.createPrintPreview(
+      project,
+      document.id,
+      page.id,
+      selection,
+      pageIndex,
+      locale,
+    );
+  }
+  async function printPages(selection: PrintSelection) {
+    const { project, document, page, renderer, verify } =
+      await loadPrintTarget();
+    const sheets = renderer.createPrintDocumentSheets(
       project,
       document.id,
       page.id,
       selection,
       locale,
     );
-    if (!currentPage()) throw new DiagramExportError('encoding');
+    setNotice(null);
+    await printStudioDocument(sheets, async () => {
+      verify();
+      if (native) await native.invoke<void>('studio_print', {});
+      else window.print();
+    });
+  }
+  async function exportPdf(selection: PrintSelection) {
+    const { project, document, page, renderer, verify } =
+      await loadPrintTarget();
+    setNotice(null);
+    const file = await renderer.createPdfExport(
+      project,
+      document.id,
+      page.id,
+      selection,
+      locale,
+    );
+    verify();
     return saveDiagramFile(
       file,
       'pdf',
@@ -1392,25 +1433,34 @@ export function Projects({
     const timer = window.setTimeout(() => resumeExport(), 0);
     return () => window.clearTimeout(timer);
   }, [queuedExport, busy, navigationBusy, dialogOpen, propertyDraft]);
-  const saveShortcut = useEffectEvent((event: KeyboardEvent) => {
+  const fileShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const key = event.key.toLowerCase();
+    const print =
+      key === 'p' && !event.shiftKey && Boolean(workspacePageRef.current);
     if (
       event.defaultPrevented ||
       event.isComposing ||
       (!event.ctrlKey && !event.metaKey) ||
       event.altKey ||
-      event.key.toLowerCase() !== 's' ||
-      !projectRef.current ||
-      (event.target instanceof Element && event.target.closest('dialog')) ||
-      document.querySelector('dialog[open]:not([data-live-editor])')
+      (key !== 's' && !print) ||
+      !projectRef.current
     )
       return;
+    if (
+      (event.target instanceof Element && event.target.closest('dialog')) ||
+      document.querySelector('dialog[open]:not([data-live-editor])')
+    ) {
+      if (print) event.preventDefault();
+      return;
+    }
     event.preventDefault();
     if (event.repeat) return;
     if (event.target === nameRef.current) nameRef.current?.blur();
-    void exportFile();
+    if (print) beginPrint('print');
+    else void exportFile();
   });
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => saveShortcut(event);
+    const handleKeyDown = (event: KeyboardEvent) => fileShortcut(event);
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
@@ -1596,8 +1646,14 @@ export function Projects({
         },
         {
           label: t('pdfExport.menu'),
-          action: beginPdfExport,
+          action: () => beginPrint('pdf'),
           disabled: unavailable || propertyDraft || !workspacePageId,
+        },
+        {
+          label: t('pdfExport.printMenu'),
+          action: () => beginPrint('print'),
+          disabled: unavailable || propertyDraft || !workspacePageId,
+          shortcut: 'Ctrl+P',
         },
         { label: '', separator: true },
         { label: t('office.settings'), action: () => setSettingsOpen(true) },
@@ -1888,7 +1944,7 @@ export function Projects({
       onDrop={(event) => {
         if (native || !event.dataTransfer.files.length) return;
         event.preventDefault();
-        if (dataOpen || pageImageOpen || pdfOpen) return;
+        if (dataOpen || pageImageOpen || printOpen) return;
         const files = Array.from(event.dataTransfer.files);
         if (dropped.length + files.length > 32) {
           setError('opening.tooMany');
@@ -2500,14 +2556,17 @@ export function Projects({
           onClose={() => setPageImageTarget(null)}
         />
       )}
-      {pdfTarget && pdfOpen && (
+      {printTarget && printOpen && (
         <PdfExportDialog
           locale={locale}
-          pageTitle={pdfTarget.page.title}
-          documentTitle={pdfTarget.document.title}
-          pageCount={pdfTarget.document.pages.length}
+          mode={printTarget.mode}
+          pageTitle={printTarget.page.title}
+          documentTitle={printTarget.document.title}
+          pageCount={printTarget.document.pages.length}
           onExport={exportPdf}
-          onClose={() => setPdfTarget(null)}
+          onPreview={previewPrint}
+          onPrint={printPages}
+          onClose={() => setPrintTarget(null)}
         />
       )}
       {project && dataTarget && dataOpen && (
