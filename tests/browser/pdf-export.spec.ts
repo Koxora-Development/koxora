@@ -29,12 +29,14 @@ function fixture() {
       id,
       now,
     );
-  const [first, second] = project.documents[0].pages;
+  const [first, second, third] = project.documents[0].pages;
   const externalNode = id();
   const internalNode = id();
+  const blankLinkNode = id();
   for (const [page, nodeId, x, label] of [
     [first, externalNode, -300, firstLabel],
     [first, internalNode, 120, 'Go to Unicode page'],
+    [first, blankLinkNode, 395, 'Go to blank page'],
     [second, id(), 60, 'Unicode 世界'],
   ] as const) {
     project = applyEdit(
@@ -119,17 +121,22 @@ function fixture() {
     },
     now,
   );
-  project = applyEdit(
-    project,
-    documentId,
-    first.id,
-    {
-      type: 'link',
-      id: internalNode,
-      link: { actionId: id(), target: { type: 'page', pageId: second.id } },
-    },
-    now,
-  );
+  for (const [nodeId, target] of [
+    [internalNode, second],
+    [blankLinkNode, third],
+  ] as const) {
+    project = applyEdit(
+      project,
+      documentId,
+      first.id,
+      {
+        type: 'link',
+        id: nodeId,
+        link: { actionId: id(), target: { type: 'page', pageId: target.id } },
+      },
+      now,
+    );
+  }
   return selectPage(project, documentId, first.id);
 }
 
@@ -272,6 +279,20 @@ test('exports vector PDF offline and preserves Unicode, blank sheets and links i
   expect(complete.source).toMatch(/\/Subtype\s*\/Image\b/);
   expect(unicode.commands).toMatch(/\/I\d+ Do\b/);
   expect(blank.commands).not.toMatch(/\b(?:BT|Do|B)\b/);
+
+  dialog = await openPrintDialog(page);
+  await dialog
+    .getByRole('combobox', { name: 'Pages' })
+    .selectOption('selection');
+  await dialog.getByRole('checkbox', { name: '3. Blank', exact: true }).check();
+  const subset = await downloadPdf(page, dialog);
+  expect(subset.pages).toHaveLength(2);
+  const [selectedVector, selectedBlank] = subset.pages;
+  expect(selectedVector.dictionary).toContain('/URI (' + linkUrl + ')');
+  expect(selectedVector.dictionary.match(/\/Dest \[\d+ 0 R \/Fit\]/g)).toEqual([
+    '/Dest [' + selectedBlank.objectNumber + ' 0 R /Fit]',
+  ]);
+  expect(selectedBlank.commands).not.toMatch(/\b(?:BT|Do|B)\b/);
   await expect(page.locator('.notification[role="status"]')).toHaveCount(0);
 });
 

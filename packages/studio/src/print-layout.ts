@@ -27,8 +27,9 @@ export const paperSizes = {
 
 export type PaperFormat = keyof typeof paperSizes;
 
-export interface PrintSelection {
-  scope: 'page' | 'document';
+export const maxPrintPages = 32;
+
+export interface PrintSettings {
   paper: PaperFormat;
   orientation: 'portrait' | 'landscape';
   marginMm: number;
@@ -36,14 +37,34 @@ export interface PrintSelection {
   coordinates: boolean;
 }
 
-export const defaultPrintSelection: Readonly<PrintSelection> = {
-  scope: 'page',
+export interface PrintSelection extends PrintSettings {
+  scope: 'page' | 'document' | 'selection';
+  selectedPageIds?: readonly string[];
+}
+
+export const defaultPrintSettings: Readonly<PrintSettings> = {
   paper: 'a4',
   orientation: 'portrait',
   marginMm: 12,
   scale: 'fit',
   coordinates: false,
 };
+
+export const defaultPrintSelection: Readonly<PrintSelection> = {
+  ...defaultPrintSettings,
+  scope: 'page',
+};
+
+export function selectPrintPages<T extends { id: string }>(
+  pages: readonly T[],
+  activePageId: string,
+  { scope, selectedPageIds }: Pick<PrintSelection, 'scope' | 'selectedPageIds'>,
+): readonly T[] {
+  if (scope === 'document') return pages;
+  if (scope === 'page') return pages.filter(({ id }) => id === activePageId);
+  const selected = new Set(selectedPageIds);
+  return pages.filter(({ id }) => selected.has(id));
+}
 
 export interface PrintLayout {
   paper: { width: number; height: number };
@@ -54,7 +75,7 @@ export interface PrintLayout {
 
 export function layoutPrintPage(
   bounds: Bounds | null,
-  selection: PrintSelection,
+  selection: PrintSettings,
 ): PrintLayout {
   if (
     !Object.hasOwn(paperSizes, selection.paper) ||

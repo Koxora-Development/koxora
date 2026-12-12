@@ -1322,7 +1322,7 @@ export function Projects({
     return saveDiagramFile(
       file,
       'pdf',
-      selection.scope === 'document' ? document.title : page.title,
+      selection.scope === 'page' ? page.title : document.title,
     );
   }
   async function saveDiagramFile(
@@ -2552,9 +2552,10 @@ export function Projects({
       {printTarget && printOpen && (
         <PdfExportDialog
           locale={locale}
+          activePageId={printTarget.page.id}
           pageTitle={printTarget.page.title}
           documentTitle={printTarget.document.title}
-          pageCount={printTarget.document.pages.length}
+          documentPages={printTarget.document.pages}
           onExport={exportPdf}
           onPreview={previewPrint}
           onPrint={printPages}

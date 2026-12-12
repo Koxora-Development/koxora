@@ -5,9 +5,35 @@ import {
   paperSizes,
   printLinkBounds,
   printRasterSize,
+  selectPrintPages,
 } from './print-layout';
 
 const mm = 72 / 25.4;
+
+describe('print page selection', () => {
+  const pages = [{ id: 'first' }, { id: 'middle' }, { id: 'last' }];
+
+  it('resolves the active page and the whole document', () => {
+    expect(selectPrintPages(pages, 'middle', { scope: 'page' })).toEqual([
+      pages[1],
+    ]);
+    expect(selectPrintPages(pages, 'middle', { scope: 'document' })).toBe(
+      pages,
+    );
+  });
+
+  it('preserves document order and only includes existing selected pages once', () => {
+    expect(
+      selectPrintPages(pages, 'middle', {
+        scope: 'selection',
+        selectedPageIds: ['last', 'last', 'unavailable', 'first'],
+      }),
+    ).toEqual([pages[0], pages[2]]);
+    expect(selectPrintPages(pages, 'middle', { scope: 'selection' })).toEqual(
+      [],
+    );
+  });
+});
 
 describe('print layout', () => {
   it('uses physical ISO dimensions and rotates the paper before applying margins', () => {

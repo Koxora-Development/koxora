@@ -17,13 +17,14 @@ import {
 } from './diagram-export';
 import {
   layoutPrintPage,
+  maxPrintPages,
   printLinkBounds,
   printRasterSize,
+  selectPrintPages,
   type PrintSelection,
 } from './print-layout';
 import { createPrintPageSvg } from './print-page-svg';
 
-const maxPages = 32;
 const maxDocumentSvgBytes = 24 * 1024 * 1024;
 const maxDocumentRasterBytes = 24 * 1024 * 1024;
 const maxPdfBytes = 64 * 1024 * 1024;
@@ -100,13 +101,13 @@ function printSource(
   const document = project.documents.find(({ id }) => id === documentId);
   const activePage = document?.pages.find(({ id }) => id === pageId);
   if (!document || !activePage) throw new DiagramExportError('encoding');
-  const wholeDocument = selection.scope === 'document';
-  const pages = wholeDocument ? document.pages : [activePage];
-  if (pages.length > maxPages) throw new DiagramExportError('limit');
+  const pages = selectPrintPages(document.pages, pageId, selection);
+  if (pages.length === 0) throw new DiagramExportError('empty');
+  if (pages.length > maxPrintPages) throw new DiagramExportError('limit');
   return {
     document,
     pages,
-    title: wholeDocument ? document.title : activePage.title,
+    title: selection.scope === 'page' ? activePage.title : document.title,
     styles: [
       ...project.themes.flatMap((theme) => theme.styles),
       ...project.documents.flatMap((item) => item.styles),
@@ -185,7 +186,7 @@ export function createPrintDocumentSheets(
       page,
       selection,
       locale,
-      selection.scope === 'document',
+      selection.scope !== 'page',
     );
     const bytes = serializeDiagramSvg(root);
     svgBytes += bytes.byteLength;
@@ -238,7 +239,7 @@ export async function createPdfExport(
         page,
         selection,
         locale,
-        selection.scope === 'document',
+        selection.scope !== 'page',
       );
       if (!plan) continue;
       const raster = [...root.querySelectorAll('text')].some((text) => {

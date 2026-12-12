@@ -19,23 +19,31 @@ const now = '2026-12-11T12:00:00.000Z';
 const id = () => crypto.randomUUID();
 const firstPageTitle = 'Print layout';
 const secondPageTitle = 'Second sheet';
+const blankPageTitle = 'Blank sheet';
+const lastPageTitle = 'Last sheet';
+const lastDrawing = 'Last drawing';
 const pointsPerMillimeter = 72 / 25.4;
 
-function fixture() {
+function fixture(includeAdditionalSheets = false) {
   let project = createProject(firstPageTitle, id, now);
   const documentId = project.documents[0].id;
-  project = applyWorkbook(
-    project,
-    { type: 'newPage', documentId, title: secondPageTitle },
-    id,
-    now,
-  );
-  const [first, second] = project.documents[0].pages;
+  const additionalTitles = includeAdditionalSheets
+    ? [secondPageTitle, blankPageTitle, lastPageTitle]
+    : [secondPageTitle];
+  for (const title of additionalTitles)
+    project = applyWorkbook(
+      project,
+      { type: 'newPage', documentId, title },
+      id,
+      now,
+    );
+  const [first, second, , last] = project.documents[0].pages;
   for (const [page, x, y, label] of [
     [first, -660, -160, 'Left boundary'],
     [first, 480, 100, 'Right boundary'],
     [first, -90, -50, 'Origin'],
     [second, 20, 20, 'Second drawing'],
+    ...(last ? ([[last, 40, 20, lastDrawing]] as const) : []),
   ] as const) {
     project = applyEdit(
       project,
@@ -56,7 +64,7 @@ function fixture() {
   return selectPage(project, documentId, first.id);
 }
 
-async function openFixture(page: Page) {
+async function openFixture(page: Page, project = fixture()) {
   await page.goto('/');
   await page
     .getByRole('button', { name: 'Import .koxora', exact: true })
@@ -67,7 +75,7 @@ async function openFixture(page: Page) {
     .setInputFiles({
       name: 'print.koxora',
       mimeType: 'application/zip',
-      buffer: Buffer.from(await exportProject(fixture())),
+      buffer: Buffer.from(await exportProject(project)),
     });
   await expect(page.locator('.save-status')).toHaveText(en['project.saved']);
 }
@@ -239,6 +247,128 @@ async function mockPrint(page: Page, native = false) {
     });
   }, native);
 }
+
+test('previews, prints and saves selected sheets in document order', async ({
+  page,
+}) => {
+  await mockPrint(page);
+  await openFixture(page, fixture(true));
+  const dialog = await openPrintDialog(page);
+  await dialog
+    .getByRole('combobox', { name: en['pdfExport.scope'], exact: true })
+    .selectOption('selection');
+  const sheets = dialog.getByRole('group', {
+    name: en['pdfExport.selectedPages'],
+    exact: true,
+  });
+  const sheet = (number: number, title: string) =>
+    sheets.getByRole('checkbox', { name: `${number}. ${title}`, exact: true });
+  const print = dialog.getByRole('button', {
+    name: en['pdfExport.printConfirm'],
+    exact: true,
+  });
+  const save = dialog.getByRole('button', {
+    name: en['pdfExport.confirm'],
+    exact: true,
+  });
+  await expect(sheet(1, firstPageTitle)).toBeChecked();
+  await sheet(1, firstPageTitle).uncheck();
+  await expect(dialog.getByText(en['pdfExport.selectionEmpty'])).toBeVisible();
+  await expect(print).toBeDisabled();
+  await expect(save).toBeDisabled();
+
+  await sheet(4, lastPageTitle).check();
+  await sheet(3, blankPageTitle).check();
+  await sheet(1, firstPageTitle).check();
+  await expect(sheet(2, secondPageTitle)).not.toBeChecked();
+  const next = dialog.getByRole('button', {
+    name: en['pdfExport.nextPage'],
+    exact: true,
+  });
+  for (const [index, title] of [
+    firstPageTitle,
+    blankPageTitle,
+    lastPageTitle,
+  ].entries()) {
+    if (index > 0) await next.click();
+    await expect(
+      dialog.getByRole('img', { name: title, exact: true }),
+    ).toBeVisible();
+  }
+  await expect(next).toBeDisabled();
+  await print.click();
+  await expect
+    .poll(() => page.evaluate(() => window.printTestCalls.length))
+    .toBe(1);
+  const [call] = await page.evaluate(() => window.printTestCalls);
+  expect(call.sheets).toHaveLength(3);
+  expect(call.sheets.every(({ decoded }) => decoded)).toBe(true);
+  const [first, blank, last] = call.sheets.map(({ uri }) => svgSource(uri));
+  expect(first).toContain('Left boundary');
+  expect(blank).not.toMatch(/Left boundary|Second drawing|Last drawing/);
+  expect(last).toContain(lastDrawing);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(dialog).toBeVisible();
+  expect(await downloadPdf(page, dialog)).toHaveLength(3);
+});
+
+test('saves a personal layout preset and restores it without changing the page scope', async ({
+  page,
+}) => {
+  await openFixture(page);
+  await openPrintDialog(page);
+  const dialog = page.getByRole('dialog', {
+    name: en['pdfExport.printTitle'],
+    exact: true,
+  });
+  const combo = (name: string) =>
+    dialog.getByRole('combobox', { name: en[name], exact: true });
+  const check = (name: string) =>
+    dialog.getByRole('checkbox', { name: en[name], exact: true });
+  const preset = combo('pdfExport.layoutPreset');
+  const scope = combo('pdfExport.scope');
+  const paper = combo('pdfExport.paper');
+  const orientation = combo('pdfExport.orientation');
+  const scale = combo('pdfExport.scale');
+  const margin = dialog.getByRole('spinbutton', {
+    name: en['pdfExport.margin'],
+    exact: true,
+  });
+  const grid = check('pdfExport.coordinates');
+  const preview = check('pdfExport.preview');
+  await scope.selectOption('document');
+  await preset.selectOption('largeDiagram');
+  await expect(paper).toHaveValue('a3');
+  await expect(orientation).toHaveValue('landscape');
+  await expect(scope).toHaveValue('document');
+  await expect(preview).toBeChecked();
+
+  await margin.fill('17');
+  await scale.selectOption('actual');
+  await grid.check();
+  await preview.uncheck();
+  await dialog
+    .getByRole('button', { name: en['pdfExport.preset.save'], exact: true })
+    .click();
+  await expect(dialog.getByText(en['pdfExport.preset.saved'])).toBeVisible();
+
+  await page.reload();
+  await page
+    .getByRole('button', { name: en['project.open'], exact: true })
+    .click();
+  await openPrintDialog(page);
+  await expect(preset).toHaveValue('standard');
+  await expect(scope).toHaveValue('page');
+  await expect(preview).toBeChecked();
+  await preset.selectOption('personal');
+  await expect(paper).toHaveValue('a3');
+  await expect(orientation).toHaveValue('landscape');
+  await expect(margin).toHaveValue('17');
+  await expect(scale).toHaveValue('actual');
+  await expect(grid).toBeChecked();
+  await expect(scope).toHaveValue('page');
+  await expect(preview).toBeChecked();
+});
 
 test('the print shortcut previews each sheet and sends the chosen paper to the browser', async ({
   page,
