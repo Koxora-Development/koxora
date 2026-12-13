@@ -12,15 +12,18 @@ import {
 import {
   createDerivedDataset,
   DATASET_AGGREGATE_KEY,
+  DATASET_CALCULATED_KEY,
   DatasetTransformError,
   datasetFilterOperators,
   describeDatasetTransform,
+  type DatasetArithmeticOperator,
   type DatasetTransformRecipe,
 } from './dataset-transform';
 import { canRefreshDataset } from './dataset-refresh';
 
 const makeId = () => crypto.randomUUID();
 const options = { title: 'Result', aggregateName: 'Summary', makeId };
+type Calculation = NonNullable<DatasetTransformRecipe['calculation']>;
 
 function dataset(
   columns: readonly (readonly [string, Field['type']])[],
@@ -417,5 +420,367 @@ describe('dataset transforms', () => {
         '',
       ),
     ).toThrow(new DatasetTransformError('limit'));
+  });
+});
+
+describe('dataset calculated columns', () => {
+  it('uses numeric columns or locale-friendly constants in all four operations', () => {
+    const source = dataset(
+      [
+        ['Amount', 'number'],
+        ['Quantity', 'number'],
+      ],
+      [
+        [6, 2],
+        [12, 4],
+      ],
+    );
+    const [amount, quantity] = source.fields;
+    const calculate = (
+      operator: DatasetArithmeticOperator,
+      right: Calculation['right'],
+    ) =>
+      describeDatasetTransform(
+        source,
+        {
+          calculation: {
+            name: ' Summe € ',
+            fieldId: amount.id,
+            operator,
+            right,
+          },
+        },
+        '',
+      );
+    const column = { kind: 'field', fieldId: quantity.id } as const;
+    const constant = { kind: 'constant', value: ' 1,5 ' } as const;
+
+    expect(calculate('add', column)).toEqual({
+      columns: [
+        { key: amount.id, name: 'Amount', type: 'number', nullable: false },
+        { key: quantity.id, name: 'Quantity', type: 'number', nullable: false },
+        {
+          key: DATASET_CALCULATED_KEY,
+          name: 'Summe €',
+          type: 'number',
+          nullable: false,
+        },
+      ],
+      rows: [
+        [6, 2, 8],
+        [12, 4, 16],
+      ],
+      matchedRows: 2,
+    });
+    expect(calculate('subtract', column).rows).toEqual([
+      [6, 2, 4],
+      [12, 4, 8],
+    ]);
+    expect(calculate('multiply', constant).rows).toEqual([
+      [6, 2, 9],
+      [12, 4, 18],
+    ]);
+    expect(calculate('divide', constant).rows).toEqual([
+      [6, 2, 4],
+      [12, 4, 8],
+    ]);
+  });
+
+  it('distinguishes missing operands from zero divisors and normalizes negative zero', () => {
+    const source = dataset(
+      [
+        ['Amount', 'number'],
+        ['Divisor', 'number'],
+      ],
+      [
+        [8, 0],
+        [20, 4],
+        [null, 0],
+        [10, null],
+        [2, -0],
+        [0, -2],
+      ],
+    );
+    const calculation = {
+      name: 'Quotient',
+      fieldId: source.fields[0].id,
+      operator: 'divide',
+      right: { kind: 'field', fieldId: source.fields[1].id },
+    } as const;
+    const preview = describeDatasetTransform(
+      source,
+      {
+        calculation,
+        sort: { column: DATASET_CALCULATED_KEY, direction: 'asc' },
+      },
+      '',
+    );
+    expect(preview.rows.map((row) => row[2])).toEqual([
+      0,
+      5,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(preview.rows[0][2]).toBe(0);
+    expect(preview.columns[2].nullable).toBe(true);
+    expect(preview.zeroDivisions).toBe(2);
+    const filtered = describeDatasetTransform(
+      source,
+      {
+        calculation,
+        filter: { fieldId: DATASET_CALCULATED_KEY, operator: 'present' },
+      },
+      '',
+    );
+    expect(filtered.rows.map((row) => row[2])).toEqual([5, 0]);
+    expect(filtered.zeroDivisions).toBe(2);
+    const divideByZero = describeDatasetTransform(
+      source,
+      {
+        calculation: {
+          ...calculation,
+          right: { kind: 'constant', value: '0' },
+        },
+      },
+      '',
+    );
+    expect(divideByZero.rows.every((row) => row[2] === null)).toBe(true);
+    expect(divideByZero.zeroDivisions).toBe(5);
+  });
+
+  it('filters calculated values before grouping and sorts both totals and calculated group keys', () => {
+    const source = dataset(
+      [
+        ['Region', 'string'],
+        ['Quantity', 'number'],
+        ['Price', 'number'],
+      ],
+      [
+        ['A', 3, 5],
+        ['A', 4, 5],
+        ['A', 1, 5],
+        ['B', 5, 5],
+        ['B', 3, 5],
+        ['C', null, 2],
+      ],
+    );
+    const [region, quantity, price] = source.fields;
+    const recipe = {
+      calculation: {
+        name: 'Line total',
+        fieldId: quantity.id,
+        operator: 'multiply',
+        right: { kind: 'field', fieldId: price.id },
+      },
+      filter: {
+        fieldId: DATASET_CALCULATED_KEY,
+        operator: 'atLeast',
+        value: '10',
+      },
+    } as const;
+    const totals = describeDatasetTransform(
+      source,
+      {
+        ...recipe,
+        group: {
+          fieldId: region.id,
+          operation: 'sum',
+          valueFieldId: DATASET_CALCULATED_KEY,
+        },
+        sort: { column: DATASET_AGGREGATE_KEY, direction: 'desc' },
+      },
+      'Total',
+    );
+    expect(totals.rows).toEqual([
+      ['B', 40],
+      ['A', 35],
+    ]);
+    expect(totals.matchedRows).toBe(4);
+    const groups = describeDatasetTransform(
+      source,
+      {
+        ...recipe,
+        group: { fieldId: DATASET_CALCULATED_KEY, operation: 'count' },
+        sort: { column: DATASET_CALCULATED_KEY, direction: 'desc' },
+      },
+      'Count',
+    );
+    expect(groups.rows).toEqual([
+      [25, 1],
+      [20, 1],
+      [15, 2],
+    ]);
+  });
+
+  it('validates names, constants and operand types before creating a preview', () => {
+    const source = dataset(
+      [
+        ['Value', 'number'],
+        ['Text', 'string'],
+      ],
+      [[3, '4']],
+    );
+    const [value, text] = source.fields;
+    const calculation = {
+      name: 'Result',
+      fieldId: value.id,
+      operator: 'add',
+      right: { kind: 'constant', value: '1' },
+    } as const;
+    const preview = (overrides: Partial<Calculation>) =>
+      describeDatasetTransform(
+        source,
+        { calculation: { ...calculation, ...overrides } },
+        '',
+      );
+
+    for (const name of ['', ' \t ', 'a\u0000b', 'X'.repeat(4_097)])
+      expect(() => preview({ name })).toThrow(
+        new DatasetTransformError('calculationName'),
+      );
+    for (const value of ['', 'true', '1e-999', '9007199254740992'])
+      expect(() => preview({ right: { kind: 'constant', value } })).toThrow(
+        new DatasetTransformError('constantValue'),
+      );
+    expect(() =>
+      preview({ right: { kind: 'constant', value: '1'.repeat(16_385) } }),
+    ).toThrow(new DatasetTransformError('limit'));
+    for (const fieldId of [text.id, DATASET_CALCULATED_KEY]) {
+      expect(() => preview({ fieldId })).toThrow(
+        new DatasetTransformError('recipe'),
+      );
+      expect(() => preview({ right: { kind: 'field', fieldId } })).toThrow(
+        new DatasetTransformError('recipe'),
+      );
+    }
+  });
+
+  it.each([
+    ['add', Number.MAX_SAFE_INTEGER, 1],
+    ['divide', 1, Number.MIN_VALUE],
+    ['divide', Number.MIN_VALUE, 2],
+    ['multiply', Number.MIN_VALUE, 0.5],
+  ] as const)(
+    'rejects unsupported numeric results for %s (%s, %s)',
+    (operator, left, right) => {
+      const source = dataset(
+        [
+          ['Left', 'number'],
+          ['Right', 'number'],
+        ],
+        [[left, right]],
+      );
+      expect(() =>
+        describeDatasetTransform(
+          source,
+          {
+            calculation: {
+              name: 'Result',
+              fieldId: source.fields[0].id,
+              operator,
+              right: { kind: 'field', fieldId: source.fields[1].id },
+            },
+          },
+          '',
+        ),
+      ).toThrow(new DatasetTransformError('number'));
+    },
+  );
+
+  it('applies the same dimension limits to the working dataset including its calculated column', () => {
+    const columns = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) => [`Column ${index}`, 'number'] as const,
+      );
+    const wide = dataset(columns(128), []);
+    const dense = dataset(columns(20), [Array.from({ length: 20 }, () => 1)]);
+    dense.rows = Array.from({ length: 5_000 }, () => dense.rows[0]);
+    expect(describeDatasetTransform(wide, {}, '').columns).toHaveLength(128);
+    expect(describeDatasetTransform(dense, {}, '').matchedRows).toBe(5_000);
+    for (const source of [wide, dense]) {
+      expect(() =>
+        describeDatasetTransform(
+          source,
+          {
+            calculation: {
+              name: 'Result',
+              fieldId: source.fields[0].id,
+              operator: 'add',
+              right: { kind: 'constant', value: '1' },
+            },
+          },
+          '',
+        ),
+      ).toThrow(new DatasetTransformError('limit'));
+    }
+  });
+
+  it('stores the calculated column and a replayable recipe without changing the source', async () => {
+    const source = dataset(
+      [
+        ['Amount', 'number'],
+        ['Details', 'json'],
+      ],
+      [
+        [2, { line: ['first'] }],
+        [null, null],
+      ],
+    );
+    const calculation = {
+      name: ' New € ',
+      fieldId: source.fields[0].id,
+      operator: 'add',
+      right: { kind: 'constant', value: '2,5' },
+    } satisfies Calculation;
+    const recipe = { calculation };
+    const before = structuredClone(source);
+    const result = createDerivedDataset(source, recipe, options);
+    expect(source).toEqual(before);
+    expect(calculation.name).toBe(' New € ');
+    expect(result.id).not.toBe(source.id);
+    const [amount, details, calculated] = result.fields;
+    expect(calculated).toEqual({
+      id: expect.any(String),
+      name: 'New €',
+      type: 'number',
+      nullable: true,
+      extensions: {},
+    });
+    expect(
+      new Set([...source.fields, ...result.fields].map(({ id }) => id)).size,
+    ).toBe(5);
+    expect(result.rows.map((row) => row[calculated.id])).toEqual([4.5, null]);
+    const originalDetails = source.rows[0][source.fields[1].id];
+    expect(result.rows[0][details.id]).toEqual(originalDetails);
+    expect(result.rows[0][details.id]).not.toBe(originalDetails);
+    expect(result.source.recipe).toEqual({
+      calculation: { ...calculation, name: 'New €' },
+    });
+    calculation.right.value = '10';
+    const project = createProject(
+      'Example',
+      makeId,
+      '2026-12-13T08:00:00.000Z',
+    );
+    const saved = synchronizeIndexes({
+      ...project,
+      datasets: [source, result],
+    });
+    const imported = await importProject(await exportProject(saved));
+    expect(imported.datasets).toEqual([source, result]);
+    const recorded = imported.datasets[1].source
+      .recipe as DatasetTransformRecipe;
+    expect(
+      describeDatasetTransform(imported.datasets[0], recorded, '').rows,
+    ).toEqual(
+      result.rows.map((row) => [
+        row[amount.id],
+        row[details.id],
+        row[calculated.id],
+      ]),
+    );
   });
 });

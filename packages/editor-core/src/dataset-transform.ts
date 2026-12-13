@@ -8,12 +8,16 @@ import {
 import { DelimitedDataError, parseDatasetCellInput } from './delimited-data';
 
 export const DATASET_AGGREGATE_KEY = 'aggregate';
+export const DATASET_CALCULATED_KEY = 'calculated';
 
 const maxRows = 5_000;
 const maxColumns = 128;
 const maxCells = 100_000;
 const maxFilterLength = 16_384;
 const maxNameLength = 4_096;
+
+export type DatasetArithmeticOperator =
+  'add' | 'subtract' | 'multiply' | 'divide';
 
 export type DatasetFilterOperator =
   | 'equals'
@@ -27,6 +31,13 @@ export type DatasetFilterOperator =
   | 'present';
 
 export interface DatasetTransformRecipe {
+  calculation?: {
+    name: string;
+    fieldId: string;
+    operator: DatasetArithmeticOperator;
+    right:
+      { kind: 'field'; fieldId: string } | { kind: 'constant'; value: string };
+  };
   filter?: { fieldId: string; operator: DatasetFilterOperator; value?: string };
   group?: {
     fieldId: string;
@@ -44,12 +55,20 @@ export interface DatasetTransformPreview {
   columns: readonly TransformColumn[];
   rows: readonly (readonly Json[])[];
   matchedRows: number;
+  zeroDivisions?: number;
 }
 
 export class DatasetTransformError extends Error {
   constructor(
     public readonly code:
-      'recipe' | 'value' | 'limit' | 'number' | 'title' | 'empty',
+      | 'recipe'
+      | 'value'
+      | 'limit'
+      | 'number'
+      | 'title'
+      | 'empty'
+      | 'calculationName'
+      | 'constantValue',
   ) {
     super(code);
   }
@@ -82,12 +101,126 @@ export function datasetFilterOperators(
 
 type Scalar = string | number | boolean;
 type Row = Dataset['rows'][number];
+type DatasetRows = Pick<Dataset, 'fields' | 'rows'>;
+type DatasetCalculation = NonNullable<DatasetTransformRecipe['calculation']>;
+
+function validName(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name.length <= maxNameLength &&
+    !Array.from(name).some(
+      (value) => value.charCodeAt(0) < 32 || value.charCodeAt(0) === 127,
+    )
+  );
+}
 
 function scalarField(fields: readonly Field[], id: string): Field {
   const field = fields.find((candidate) => candidate.id === id);
   if (!field || field.type === 'json')
     throw new DatasetTransformError('recipe');
   return field;
+}
+
+function numberField(fields: readonly Field[], id: string): Field {
+  const field = fields.find((candidate) => candidate.id === id);
+  if (field?.type !== 'number') throw new DatasetTransformError('recipe');
+  return field;
+}
+
+function supportedNumber(value: Json): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    (!Number.isInteger(value) || Number.isSafeInteger(value))
+  );
+}
+
+function parseConstant(field: Field, input: string): number {
+  if (typeof input !== 'string')
+    throw new DatasetTransformError('constantValue');
+  if (input.length > maxFilterLength) throw new DatasetTransformError('limit');
+  try {
+    const value = parseDatasetCellInput(field, input);
+    if (typeof value === 'number') return value;
+  } catch (error) {
+    if (!(error instanceof DelimitedDataError)) throw error;
+  }
+  throw new DatasetTransformError('constantValue');
+}
+
+function arithmeticOperation(
+  operator: DatasetArithmeticOperator,
+): (left: number, right: number) => number {
+  switch (operator) {
+    case 'add':
+      return (left, right) => left + right;
+    case 'subtract':
+      return (left, right) => left - right;
+    case 'multiply':
+      return (left, right) => left * right;
+    case 'divide':
+      return (left, right) => left / right;
+    default:
+      throw new DatasetTransformError('recipe');
+  }
+}
+
+function calculateRows(
+  source: DatasetRows,
+  calculation: DatasetCalculation,
+): DatasetRows & { zeroDivisions: number } {
+  const name =
+    typeof calculation.name === 'string' ? calculation.name.trim() : '';
+  if (!validName(name)) throw new DatasetTransformError('calculationName');
+  const { fieldId, operator, right } = calculation;
+  const leftField = numberField(source.fields, fieldId);
+  const evaluate = arithmeticOperation(operator);
+  if (right?.kind !== 'field' && right?.kind !== 'constant')
+    throw new DatasetTransformError('recipe');
+  const rightField =
+    right.kind === 'field' ? numberField(source.fields, right.fieldId) : null;
+  const constant =
+    right.kind === 'constant' ? parseConstant(leftField, right.value) : null;
+  let zeroDivisions = 0;
+  let nullable = false;
+  const rows = source.rows.map((row) => {
+    const leftValue = row[leftField.id];
+    const rightValue = rightField ? row[rightField.id] : constant;
+    let value: number | null = null;
+    if (leftValue !== null && rightValue !== null) {
+      if (!supportedNumber(leftValue) || !supportedNumber(rightValue))
+        throw new DatasetTransformError('number');
+      if (operator === 'divide' && rightValue === 0) zeroDivisions++;
+      else {
+        const result = evaluate(leftValue, rightValue);
+        if (
+          !supportedNumber(result) ||
+          ((operator === 'multiply' || operator === 'divide') &&
+            result === 0 &&
+            leftValue !== 0 &&
+            rightValue !== 0)
+        )
+          throw new DatasetTransformError('number');
+        value = result === 0 ? 0 : result;
+      }
+    }
+    if (value === null) nullable = true;
+    return { ...row, [DATASET_CALCULATED_KEY]: value };
+  });
+  return {
+    fields: [
+      ...source.fields,
+      {
+        id: DATASET_CALCULATED_KEY,
+        name,
+        type: 'number',
+        nullable,
+        extensions: {},
+      },
+    ],
+    rows,
+    zeroDivisions,
+  };
 }
 
 function scalar(value: Json): Scalar | null {
@@ -107,7 +240,7 @@ function compare(left: Scalar, right: Scalar): number {
 }
 
 function filterRows(
-  source: Dataset,
+  source: DatasetRows,
   filter: DatasetTransformRecipe['filter'],
 ): readonly Row[] {
   if (!filter) return source.rows;
@@ -180,11 +313,7 @@ function sumOrMean(values: readonly number[], mean: boolean): number | null {
     result = total / (mean ? values.length : 1);
     if (total !== 0 && result === 0) throw new DatasetTransformError('number');
   }
-  if (
-    !Number.isFinite(result) ||
-    (Number.isInteger(result) && !Number.isSafeInteger(result))
-  )
-    throw new DatasetTransformError('number');
+  if (!supportedNumber(result)) throw new DatasetTransformError('number');
   return result === 0 ? 0 : result;
 }
 
@@ -219,12 +348,7 @@ function groupRows(
     if (valueField) {
       const value = row[valueField.id];
       if (value === null) continue;
-      if (
-        typeof value !== 'number' ||
-        !Number.isFinite(value) ||
-        (Number.isInteger(value) && !Number.isSafeInteger(value))
-      )
-        throw new DatasetTransformError('number');
+      if (!supportedNumber(value)) throw new DatasetTransformError('number');
       group.values.push(value);
     }
   }
@@ -258,23 +382,28 @@ export function describeDatasetTransform(
   aggregateName: string,
 ): DatasetTransformPreview {
   if (!source.fields.length) throw new DatasetTransformError('empty');
+  const columnCount = source.fields.length + (recipe.calculation ? 1 : 0);
   if (
     source.rows.length > maxRows ||
-    source.fields.length > maxColumns ||
-    source.rows.length * source.fields.length > maxCells
+    columnCount > maxColumns ||
+    source.rows.length * columnCount > maxCells
   )
     throw new DatasetTransformError('limit');
-  const filtered = filterRows(source, recipe.filter);
+  const working = recipe.calculation
+    ? calculateRows(source, recipe.calculation)
+    : { fields: source.fields, rows: source.rows, zeroDivisions: 0 };
+  const { fields, zeroDivisions } = working;
+  const filtered = filterRows(working, recipe.filter);
   const result = recipe.group
-    ? groupRows(source.fields, filtered, recipe.group, aggregateName)
+    ? groupRows(fields, filtered, recipe.group, aggregateName)
     : {
-        columns: source.fields.map(({ id, name, type, nullable }) => ({
+        columns: fields.map(({ id, name, type, nullable }) => ({
           key: id,
           name,
           type,
           nullable,
         })),
-        rows: filtered.map((row) => source.fields.map(({ id }) => row[id])),
+        rows: filtered.map((row) => fields.map(({ id }) => row[id])),
       };
   if (recipe.sort) {
     const { column, direction } = recipe.sort;
@@ -293,13 +422,30 @@ export function describeDatasetTransform(
       return direction === 'asc' ? compare(left, right) : compare(right, left);
     });
   }
-  return { ...result, matchedRows: filtered.length };
+  const preview: DatasetTransformPreview = {
+    ...result,
+    matchedRows: filtered.length,
+  };
+  if (zeroDivisions > 0) preview.zeroDivisions = zeroDivisions;
+  return preview;
 }
 
 function recipeMetadata(recipe: DatasetTransformRecipe): {
   [key: string]: Json;
 } {
   const saved: { [key: string]: Json } = {};
+  if (recipe.calculation) {
+    const { name, fieldId, operator, right } = recipe.calculation;
+    saved.calculation = {
+      name: name.trim(),
+      fieldId,
+      operator,
+      right:
+        right.kind === 'field'
+          ? { kind: right.kind, fieldId: right.fieldId }
+          : { kind: right.kind, value: right.value },
+    };
+  }
   if (recipe.filter) {
     const { fieldId, operator, value } = recipe.filter;
     saved.filter = { fieldId, operator };
@@ -325,14 +471,7 @@ export function createDerivedDataset(
   options: { title: string; aggregateName: string; makeId: () => string },
 ): Dataset {
   const title = options.title.trim();
-  if (
-    !title ||
-    title.length > maxNameLength ||
-    Array.from(title).some(
-      (value) => value.charCodeAt(0) < 32 || value.charCodeAt(0) === 127,
-    )
-  )
-    throw new DatasetTransformError('title');
+  if (!validName(title)) throw new DatasetTransformError('title');
   const result = describeDatasetTransform(
     source,
     recipe,

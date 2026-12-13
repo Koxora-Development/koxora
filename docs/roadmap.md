@@ -48,7 +48,8 @@ The 2026-11-13 Product Owner assignment requested continued development in the e
 | PR #85: print presets and page selection | Accepted and merged on 2026-12-12 (`16818d5`). [Print or save selected pages and reuse layout presets](development/pdf-export.md). Advances IO-004, IO-012 and IO-013. |
 | PR #86: standalone HTML export | Accepted and merged on 2026-12-13 (`8b22fe4`). [Open one portable HTML file offline](development/html-export.md) with inline SVG drawings, zoom, page navigation and supported diagram links. First HTML export slice of Issue #24. Advances IO-005, IO-014, IO-016 and IO-017. |
 | PR #87: JSON and clipboard import | Accepted and merged on 2026-12-13 (`8a28bc5`). [Choose record arrays and columns from JSON, or paste a copied table](development/json-and-clipboard-import.md). Advances DATA-004, DATA-005, DATA-007 and DATA-016. |
-| Phase 3: dataset transformation | [Filter rows, group values and sort the result](development/dataset-transformation.md) before saving a separate dataset. Advances DATA-010 and DATA-016. |
+| PR #88: dataset transformation | Accepted and merged on 2026-12-13 (`76d2b80`). [Filter rows, group values and sort the result](development/dataset-transformation.md) before saving a separate dataset. Advances DATA-010 and DATA-016. |
+| Phase 3: calculated dataset columns | [Calculate numeric values from columns and constants](development/dataset-transformation.md#calculated-column) before filtering, grouping and sorting. Advances DATA-011. |
 | Further Phase 3 data and export | Legacy XLS, other visualization types, further data-source workflows and richer HTML interactions, followed by the planned animation/video experiments. |
 | Phase 4: visualization breadth | Further network/IT families and their ports/metadata/templates, plus the other diagram families in the preserved table above. See [network and IT planning](planning/network-it-diagrams.md). |
 
