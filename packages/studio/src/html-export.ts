@@ -1,4 +1,5 @@
 import {
+  isDrawing,
   pageLinks,
   sceneDisplayText,
   type Bounds,
@@ -23,7 +24,12 @@ export type HtmlExportScope = 'page' | 'document' | 'project';
 export const maxHtmlExportPages = 32;
 const maxHtmlExportBytes = 24 * 1024 * 1024;
 const svgNamespace = 'http://www.w3.org/2000/svg';
-const svgDataPrefix = 'data:image/svg+xml;base64,';
+
+const zoomOptions = [
+  { value: 'fit', label: 'htmlExport.viewer.zoomFit' },
+  { value: 'actual', label: 'htmlExport.viewer.zoomActual' },
+  { value: 'double', label: 'htmlExport.viewer.zoomDouble' },
+] as const;
 
 const viewerCss = `
   :root { background: #f3f5f8; color: #20233d; font: 1rem/1.5 system-ui, sans-serif; }
@@ -36,39 +42,37 @@ const viewerCss = `
   section { margin-block-start: 1.25rem; scroll-margin-block: 1rem; }
   section:target { border-color: #2353c4; }
   .document-title { color: #4a5167; margin: 0; }
-  .diagram { position: relative; margin-inline: auto; }
-  .diagram img { display: block; width: 100%; height: auto; }
-  .diagram-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  .diagram-links a { cursor: pointer; }
-  .link-box { fill: transparent; stroke: #2353c459; stroke-width: 1px; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; pointer-events: all; }
-  .link-path { fill: none; stroke: transparent; stroke-width: 14px; vector-effect: non-scaling-stroke; pointer-events: stroke; }
-  .diagram-links a:is(:hover, :focus) > .link-box { fill: #2353c421; stroke: #2353c4; stroke-width: 2px; }
-  .diagram-links a:is(:hover, :focus) > .link-path { stroke: #2353c450; }
-  .element-target { position: absolute; scroll-margin-block: 1rem; pointer-events: none; }
-  .element-target:target { outline: 3px solid #2353c4; outline-offset: 3px; border-radius: .25rem; }
+  .diagram { --viewport-height: min(65vh, 44rem); margin-block-end: 1rem; }
+  .diagram-zoom { display: flex; flex-wrap: wrap; gap: .25rem .75rem; min-inline-size: 0; padding: 0; margin: 0 0 .75rem; border: 0; }
+  .diagram-zoom legend { padding: 0; font-weight: 600; }
+  .diagram-zoom label { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.5rem; cursor: pointer; }
+  .diagram-zoom input { margin: 0; accent-color: #2353c4; }
+  .diagram-viewport { max-height: var(--viewport-height); overflow: auto; outline: 1px solid #d5dbe6; border-radius: .5rem; }
+  .diagram-viewport:focus-visible { outline: 2px solid #2353c4; }
+  .diagram-canvas { display: block; width: min(100%, var(--diagram-width), calc(var(--viewport-height) * var(--diagram-ratio))); height: auto; max-width: none; margin-inline: auto; }
+  .diagram:has(input[value="actual"]:checked) .diagram-canvas { width: var(--diagram-width); }
+  .diagram:has(input[value="double"]:checked) .diagram-canvas { width: calc(2 * var(--diagram-width)); }
+  .diagram-canvas text { -webkit-user-select: text; user-select: text; }
+  .diagram-canvas a { cursor: pointer; }
+  .diagram-target { scroll-margin: .5rem; }
+  .diagram-area, .diagram-track { fill: none; stroke: transparent; pointer-events: none; vector-effect: non-scaling-stroke; }
+  .diagram-canvas a .diagram-area { fill: transparent; stroke: #2353c459; stroke-width: 1px; stroke-dasharray: 4 4; pointer-events: fill; }
+  .diagram-canvas a .diagram-track { stroke-width: 14px; pointer-events: stroke; }
+  .diagram-canvas a:is(:hover, :focus) .diagram-area, .diagram-target:target > .diagram-area { fill: #2353c421; stroke: #2353c4; stroke-width: 2px; }
+  .diagram-canvas a:is(:hover, :focus) .diagram-track, .diagram-target:target > .diagram-track { stroke: #2353c450; stroke-width: 14px; }
 `;
 
-type ElementRegion = { bounds: Bounds; label: string; path?: string };
-type LinkRegion = ElementRegion & { target: LinkTarget };
+type DiagramElement = {
+  group: SVGGElement;
+  label: string;
+  stroke: boolean;
+  fragment?: string;
+  target?: LinkTarget;
+};
 type ExportedPage = {
   title: string;
-  elements: Map<string, ElementRegion>;
-  diagram?: { bounds: Bounds; host: HTMLElement; links: LinkRegion[] };
+  elements: Map<string, DiagramElement>;
 };
-
-function svgData(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const source = reader.result;
-      if (typeof source === 'string' && source.startsWith(svgDataPrefix))
-        resolve(source);
-      else reject(new DiagramExportError('encoding'));
-    };
-    reader.onerror = () => reject(new DiagramExportError('encoding'));
-    reader.readAsDataURL(new Blob([bytes], { type: 'image/svg+xml' }));
-  });
-}
 
 function pageFragment(pageId: string): string {
   return `page-${pageId}`;
@@ -101,9 +105,9 @@ function linkDestination(
     }
     case 'element': {
       const element = pages.get(target.pageId)?.elements.get(target.elementId);
-      return element
+      return element?.fragment
         ? {
-            href: `#${elementFragment(target.elementId)}`,
+            href: `#${element.fragment}`,
             title: element.label,
             external: false,
           }
@@ -114,88 +118,135 @@ function linkDestination(
   }
 }
 
-function focusRegion(
-  document: globalThis.Document,
-  id: string,
-  element: ElementRegion,
-  diagram: Bounds,
-): HTMLElement {
-  const marker = document.createElement('span');
-  marker.id = elementFragment(id);
-  marker.className = 'element-target';
-  marker.tabIndex = -1;
-  marker.setAttribute('role', 'group');
-  marker.setAttribute('aria-label', element.label);
-  marker.style.left = `${((element.bounds.x - diagram.x) / diagram.width) * 100}%`;
-  marker.style.top = `${((element.bounds.y - diagram.y) / diagram.height) * 100}%`;
-  marker.style.width = `${(element.bounds.width / diagram.width) * 100}%`;
-  marker.style.height = `${(element.bounds.height / diagram.height) * 100}%`;
-  return marker;
+function rebaseSvgReferences(svg: SVGSVGElement, prefix: string): void {
+  const ids = new Map<string, string>();
+  for (const [index, node] of [...svg.querySelectorAll('[id]')].entries()) {
+    const id = `${prefix}-svg-${index + 1}`;
+    if (!ids.has(node.id)) ids.set(node.id, id);
+    node.id = id;
+  }
+  for (const node of svg.querySelectorAll('[clip-path]')) {
+    const source = node.getAttribute('clip-path');
+    const rebased = source && ids.get(source.slice(5, -1));
+    if (!rebased) throw new DiagramExportError('encoding');
+    node.setAttribute('clip-path', `url(#${rebased})`);
+  }
+  for (const attribute of ['aria-labelledby', 'aria-describedby']) {
+    for (const node of svg.querySelectorAll(`[${attribute}]`)) {
+      const source = node.getAttribute(attribute)?.trim().split(/\s+/u) ?? [];
+      const values = source.map((id) => ids.get(id)).filter(Boolean);
+      if (values.length) node.setAttribute(attribute, values.join(' '));
+      else node.removeAttribute(attribute);
+    }
+  }
 }
 
-function appendDiagramLinks(
+function diagramViewport(
+  document: globalThis.Document,
+  svg: SVGSVGElement,
+  page: Page,
+  bounds: Bounds,
+  locale: string,
+): HTMLElement {
+  svg.classList.add('diagram-canvas');
+  svg.setAttribute('role', 'group');
+  svg.setAttribute('aria-label', page.title);
+  const host = document.createElement('div');
+  host.className = 'diagram';
+  host.style.setProperty('--diagram-width', `${bounds.width}px`);
+  host.style.setProperty(
+    '--diagram-ratio',
+    String(bounds.width / bounds.height),
+  );
+  const zoom = document.createElement('fieldset');
+  zoom.className = 'diagram-zoom';
+  const legend = document.createElement('legend');
+  legend.textContent = translate(locale, 'htmlExport.viewer.zoom');
+  zoom.append(legend);
+  for (const { value, label } of zoomOptions) {
+    const option = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = `zoom-${page.id}`;
+    input.value = value;
+    input.defaultChecked = value === 'fit';
+    option.append(input, translate(locale, label));
+    zoom.append(option);
+  }
+  const viewport = document.createElement('div');
+  viewport.className = 'diagram-viewport';
+  viewport.tabIndex = 0;
+  viewport.setAttribute('role', 'region');
+  viewport.setAttribute(
+    'aria-label',
+    translate(locale, 'htmlExport.viewer.viewport', { title: page.title }),
+  );
+  viewport.append(svg);
+  host.append(zoom, viewport);
+  return host;
+}
+
+function decorateDiagramElements(
   document: globalThis.Document,
   pages: Map<string, ExportedPage>,
   locale: string,
-  consume: (bytes: number) => void,
-  encoder: TextEncoder,
+  consume: (size: string) => void,
 ): void {
-  for (const { diagram, elements } of pages.values()) {
-    if (!diagram) continue;
-    for (const [id, element] of elements) {
-      const marker = focusRegion(document, id, element, diagram.bounds);
-      consume(encoder.encode(marker.outerHTML).length);
-      diagram.host.append(marker);
-    }
-    const overlay = document.createElementNS(svgNamespace, 'svg');
-    const { x, y, width, height } = diagram.bounds;
-    overlay.setAttribute('class', 'diagram-links');
-    overlay.setAttribute('viewBox', `${x} ${y} ${width} ${height}`);
-    overlay.setAttribute('role', 'group');
-    overlay.setAttribute(
-      'aria-label',
-      translate(locale, 'htmlExport.viewer.diagramLinks'),
-    );
-    for (const region of diagram.links) {
-      const destination = linkDestination(region.target, pages);
+  for (const { elements } of pages.values()) {
+    for (const {
+      group,
+      label,
+      stroke,
+      fragment,
+      target,
+    } of elements.values()) {
+      const destination = target ? linkDestination(target, pages) : null;
+      if (!destination && !fragment) continue;
+      const outline = group.querySelector(':scope > path');
+      if (outline) {
+        const area = document.createElementNS(svgNamespace, 'path');
+        for (const attribute of ['d', 'transform', 'fill-rule']) {
+          const value = outline.getAttribute(attribute);
+          if (value) area.setAttribute(attribute, value);
+        }
+        area.setAttribute('class', stroke ? 'diagram-track' : 'diagram-area');
+        area.setAttribute('aria-hidden', 'true');
+        consume(area.outerHTML);
+        outline.after(area);
+      }
+      if (fragment) {
+        group.id = fragment;
+        group.classList.add('diagram-target');
+        group.setAttribute('tabindex', '-1');
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', label);
+      }
       if (!destination) continue;
       const link = document.createElementNS(svgNamespace, 'a');
       link.setAttribute('href', destination.href);
       link.setAttribute('tabindex', '0');
-      const label = translate(
+      const description = translate(
         locale,
         destination.external
           ? 'htmlExport.viewer.externalLink'
           : 'htmlExport.viewer.linkTo',
         {
-          source: region.label,
+          source: label,
           destination: destination.title,
         },
       );
-      link.setAttribute('aria-label', label);
+      link.setAttribute('aria-label', description);
       const title = document.createElementNS(svgNamespace, 'title');
-      title.textContent = label;
+      title.textContent = description;
       link.append(title);
       if (destination.external) {
         link.setAttribute('target', '_blank');
         link.setAttribute('rel', 'noopener noreferrer');
       }
-      if (region.path) {
-        const path = document.createElementNS(svgNamespace, 'path');
-        path.setAttribute('class', 'link-path');
-        path.setAttribute('d', region.path);
-        link.append(path);
-      } else {
-        const box = document.createElementNS(svgNamespace, 'rect');
-        box.setAttribute('class', 'link-box');
-        for (const [key, value] of Object.entries(region.bounds))
-          box.setAttribute(key, String(value));
-        link.append(box);
-      }
-      consume(encoder.encode(link.outerHTML).length);
-      overlay.append(link);
+      consume(link.outerHTML);
+      group.before(link);
+      link.append(group);
     }
-    if (overlay.firstElementChild) diagram.host.append(overlay);
   }
 }
 
@@ -236,7 +287,7 @@ function viewerDocument(title: string, locale: string): globalThis.Document {
   const csp = result.createElement('meta');
   csp.httpEquiv = 'Content-Security-Policy';
   csp.content =
-    "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+    "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'";
   const referrer = result.createElement('meta');
   referrer.name = 'referrer';
   referrer.content = 'no-referrer';
@@ -331,8 +382,9 @@ export async function createHtmlExport(
     ];
     const encoder = new TextEncoder();
     let remaining = maxHtmlExportBytes;
-    const consume = (size: number) => {
-      remaining -= size;
+    const consume = (source: number | string) => {
+      remaining -=
+        typeof source === 'number' ? source : encoder.encode(source).length;
       if (remaining < 0) throw new DiagramExportError('limit');
     };
     const exported = new Map<string, ExportedPage>();
@@ -359,45 +411,41 @@ export async function createHtmlExport(
       const entry: ExportedPage = { title: page.title, elements: new Map() };
       exported.set(page.id, entry);
       try {
+        // Give the Studio dialog a chance to paint progress between pages.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
         const plan = planDiagramExport(page, styles, project.datasets);
+        const groups = new Map<string, SVGGElement>();
         const svg = createDiagramSvg(
           plan,
           { background: 'white', locale: viewLocale },
           true,
+          groups,
         );
-        const bytes = serializeDiagramSvg(svg);
-        consume(svgDataPrefix.length + 4 * Math.ceil(bytes.byteLength / 3));
-        const host = output.createElement('div');
-        host.className = 'diagram';
-        host.style.maxWidth = `${plan.bounds.width}px`;
-        const image = output.createElement('img');
-        image.width = plan.bounds.width;
-        image.height = plan.bounds.height;
-        image.alt = page.title;
-        image.src = await svgData(bytes);
-        host.append(image);
-        section.append(host);
-        const regions: LinkRegion[] = [];
-        const items = [...plan.scene.nodes, ...plan.scene.connections].sort(
-          (a, b) => a.paintOrder - b.paintOrder,
+        rebaseSvgReferences(svg, section.id);
+        consume(serializeDiagramSvg(svg).byteLength);
+        section.append(
+          diagramViewport(output, svg, page, plan.bounds, viewLocale),
         );
-        for (const item of items) {
+        for (const item of [...plan.scene.nodes, ...plan.scene.connections]) {
+          const group = groups.get(item.id);
+          if (!group) continue;
           const link = links.get(item.id);
           const linked = linkedElements.get(page.id)?.has(item.id);
           if (link?.state !== 'ready' && !linked) continue;
           const label =
             sceneDisplayText(item).trim().replace(/\s+/gu, ' ').slice(0, 120) ||
             translate(viewLocale, 'htmlExport.viewer.untitledElement');
-          const region: ElementRegion = {
-            bounds: item.bounds,
+          entry.elements.set(item.id, {
+            group,
             label,
-            ...('path' in item ? { path: item.path } : {}),
-          };
-          if (linked) entry.elements.set(item.id, region);
-          if (link?.state === 'ready')
-            regions.push({ ...region, target: link.target });
+            stroke:
+              'path' in item ||
+              item.kind === 'freehand' ||
+              isDrawing(item.kind),
+            ...(linked ? { fragment: elementFragment(item.id) } : {}),
+            ...(link?.state === 'ready' ? { target: link.target } : {}),
+          });
         }
-        entry.diagram = { bounds: plan.bounds, host, links: regions };
       } catch (error) {
         if (!(
           error instanceof DiagramExportError &&
@@ -419,7 +467,7 @@ export async function createHtmlExport(
         section.append(back);
       }
     }
-    appendDiagramLinks(output, exported, viewLocale, consume, encoder);
+    decorateDiagramElements(output, exported, viewLocale, consume);
     const bytes = encoder.encode(
       `<!DOCTYPE html>${output.documentElement.outerHTML.replaceAll('\0', '\uFFFD')}`,
     );

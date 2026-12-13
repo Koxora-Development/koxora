@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import {
   applyEdit,
@@ -73,15 +74,19 @@ function fixture() {
     },
     now,
   );
-  const links: ReadonlyArray<[string, LinkTarget]> = [
-    [vectorLabel, { type: 'url', url: referenceUrl }],
-    ['Open detail page', { type: 'page', pageId: detail.id }],
-    ['Open detail element', { type: 'element', pageId: detail.id, elementId }],
-    ['Open blank sheet', { type: 'page', pageId: blank.id }],
-    ['Open other project', { type: 'project', projectId: id() }],
+  const pageLinkId = id();
+  const links: ReadonlyArray<[string, string, LinkTarget]> = [
+    [id(), vectorLabel, { type: 'url', url: referenceUrl }],
+    [pageLinkId, 'Open detail page', { type: 'page', pageId: detail.id }],
+    [
+      id(),
+      'Open detail element',
+      { type: 'element', pageId: detail.id, elementId },
+    ],
+    [id(), 'Open blank sheet', { type: 'page', pageId: blank.id }],
+    [id(), 'Open other project', { type: 'project', projectId: id() }],
   ];
-  for (const [index, [label, target]] of links.entries()) {
-    const nodeId = id();
+  for (const [index, [nodeId, label, target]] of links.entries()) {
     const position = { x: -180, y: index * 90 };
     project = applyEdit(
       project,
@@ -93,7 +98,7 @@ function fixture() {
         kind: 'rectangle',
         layerId: overview.layers[0].id,
         position,
-        geometry: { ...position, width: 360, height: 65, rotation: 0 },
+        geometry: { ...position, width: 1_600, height: 65, rotation: 0 },
         text: label,
       },
       now,
@@ -114,6 +119,26 @@ function fixture() {
         now,
       );
   }
+  for (const [owner, page, node, text] of [
+    [documentId, overview.id, pageLinkId, 'Open detail page'],
+    [reference.id, detail.id, elementId, 'Detailed diagram element'],
+  ])
+    project = applyEdit(
+      project,
+      owner,
+      page,
+      {
+        type: 'richText',
+        id: node,
+        value: {
+          version: 1,
+          paragraphs: [
+            { align: 'center', runs: [{ text, style: { fontWeight: 700 } }] },
+          ],
+        },
+      },
+      now,
+    );
   return {
     project: selectPage(project, documentId, overview.id),
     firstSection: `page-${overview.id}`,
@@ -147,7 +172,7 @@ async function downloadHtml(
   return file;
 }
 
-test('exports a self-contained offline HTML viewer with working page and element links', async ({
+test('exports inline SVG with offline links and zoom in a self-contained HTML viewer', async ({
   page,
   context,
 }, testInfo) => {
@@ -203,26 +228,30 @@ test('exports a self-contained offline HTML viewer with working page and element
     'project.html',
   );
 
+  // Firefox rejects offline navigations before Playwright can fulfill them.
+  // The viewer is isolated from the app and every navigation is served from disk.
+  await context.setOffline(false);
   const viewer = await context.newPage();
-  const viewerUrls = new Set<string>();
+  const viewerFiles = new Map<string, string>();
   const networkRequests: string[] = [];
-  viewer.on('request', (request) => {
-    if (/^https?:/i.test(request.url()) && !viewerUrls.has(request.url()))
-      networkRequests.push(request.url());
+  await viewer.route('**/*', (route) => {
+    const url = route.request().url();
+    const path = viewerFiles.get(url);
+    if (path)
+      return route.fulfill({ path, contentType: 'text/html; charset=utf-8' });
+    networkRequests.push(url);
+    return route.abort();
   });
   async function openDownloadedFile(path: string) {
-    // Load the exact file bytes offline on a distinct origin with no app service worker.
     const url = `http://127.0.0.1:4174/${basename(path)}`;
-    viewerUrls.add(url);
-    await viewer.route(url, (route) =>
-      route.fulfill({ path, contentType: 'text/html; charset=utf-8' }),
-    );
+    viewerFiles.set(url, path);
     await viewer.goto(url);
   }
   await openDownloadedFile(singleFile);
   await expect(viewer.locator('section')).toHaveCount(1);
   const overview = viewer.locator(`#${firstSection}`);
-  await expect(overview.locator('.diagram-links a')).toHaveCount(1);
+  const drawing = overview.locator('svg.diagram-canvas');
+  await expect(drawing.locator('a')).toHaveCount(1);
   await expect(overview.locator(`a[href="${referenceUrl}"]`)).toHaveAttribute(
     'target',
     '_blank',
@@ -246,40 +275,94 @@ test('exports a self-contained offline HTML viewer with working page and element
   ).toHaveAttribute('href', `#${firstSection}`);
   const blank = viewer.locator(`#${blankSection}`);
   await expect(blank.getByRole('heading', { name: blankTitle })).toBeVisible();
-  await expect(blank.getByRole('img')).toHaveCount(0);
+  await expect(blank.locator('svg')).toHaveCount(0);
+  const detail = viewer.locator(`#${detailSection}`);
   await expect(
-    viewer
-      .locator(`#${detailSection}`)
-      .getByRole('heading', { name: detailTitle }),
+    detail.getByRole('heading', { name: detailTitle }),
   ).toBeVisible();
-  await expect(viewer.locator('script')).toHaveCount(0);
+  await expect(viewer.locator('img, image, script, foreignObject')).toHaveCount(
+    0,
+  );
+  expect(readFileSync(projectFile, 'utf8')).not.toMatch(
+    /data:image\/|;base64,/i,
+  );
   await expect(
     viewer.locator('meta[http-equiv="Content-Security-Policy"]'),
   ).toHaveAttribute('content', /script-src 'none'/);
-  const image = overview.getByRole('img', { name: overviewTitle });
-  await expect
-    .poll(() => image.evaluate((img) => (img as HTMLImageElement).naturalWidth))
-    .toBeGreaterThan(0);
-  const imageUrl = (await image.getAttribute('src'))!;
-  expect(imageUrl).toMatch(/^data:image\/svg\+xml(?:;[^;,]+)*;base64,/);
-  const svg = Buffer.from(imageUrl.split(',')[1], 'base64').toString('utf8');
-  expect(svg).toContain('&lt;plan&gt; &amp; Grüße 世界');
-  expect(svg).toContain('fill="#1269d3"');
-
-  const external = overview.locator(`a[href="${referenceUrl}"]`);
+  const external = drawing.locator(`a[href="${referenceUrl}"]`);
+  const renderedLabel = external.locator('g text');
+  await expect(renderedLabel).toHaveText(vectorLabel);
+  await expect(external.locator('g path[fill="#1269d3"]')).toBeVisible();
+  expect(
+    await renderedLabel.evaluate((text) => {
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      const selectedText = selection?.toString();
+      selection?.removeAllRanges();
+      return selectedText;
+    }),
+  ).toBe(vectorLabel);
   await expect(external).toHaveAttribute('target', '_blank');
   await expect(external).toHaveAttribute('rel', /\bnoopener\b/);
   await expect(external).toHaveAttribute('rel', /\bnoreferrer\b/);
-  await expect(overview.locator('.diagram-links a')).toHaveCount(4);
-  await overview.locator(`a[href="#${detailSection}"]`).click();
+  await expect(drawing.locator('a')).toHaveCount(4);
+  const clips = await viewer.locator('svg.diagram-canvas').evaluateAll((svgs) =>
+    svgs.map((svg) => {
+      const ids = [...svg.querySelectorAll('clipPath[id]')].map(
+        (clip) => clip.id,
+      );
+      const references = [...svg.querySelectorAll('[clip-path]')].map(
+        (node) =>
+          /^url\(#(.+)\)$/.exec(node.getAttribute('clip-path') ?? '')?.[1],
+      );
+      return { ids, local: references.every((id) => id && ids.includes(id)) };
+    }),
+  );
+  expect(clips).toHaveLength(2);
+  expect(clips.every(({ ids, local }) => ids.length > 0 && local)).toBe(true);
+  const clipIds = clips.flatMap(({ ids }) => ids);
+  expect(new Set(clipIds).size).toBe(clipIds.length);
+
+  const zoom = overview.getByRole('group', { name: 'Diagram zoom' });
+  await expect(
+    zoom.getByRole('radio', { name: 'Fit', exact: true }),
+  ).toBeChecked();
+  const width = () =>
+    drawing.evaluate((svg) => svg.getBoundingClientRect().width);
+  const fitWidth = await width();
+  await zoom.getByRole('radio', { name: '100%', exact: true }).check();
+  await expect.poll(width).toBeGreaterThan(fitWidth);
+  const actualWidth = await width();
+  await zoom.getByRole('radio', { name: '200%', exact: true }).check();
+  await expect
+    .poll(async () => (await width()) / actualWidth)
+    .toBeCloseTo(2, 1);
+  const viewport = overview.locator('.diagram-viewport');
+  await viewport.press('ArrowRight');
+  await expect
+    .poll(() => viewport.evaluate((region) => region.scrollLeft))
+    .toBeGreaterThan(0);
+
+  const pageLink = drawing.locator(`a[href="#${detailSection}"]`);
+  await expect(pageLink).toHaveAccessibleName(
+    `Open detail page → ${detailTitle}`,
+  );
+  await pageLink.click();
   await expect.poll(() => new URL(viewer.url()).hash).toBe(`#${detailSection}`);
+  await expect(
+    detail.getByRole('radio', { name: 'Fit', exact: true }),
+  ).toBeChecked();
   await contents.getByRole('link', { name: overviewTitle }).click();
   await expect.poll(() => new URL(viewer.url()).hash).toBe(`#${firstSection}`);
-  await overview.locator(`a[href="#${elementAnchor}"]`).press('Enter');
-  await expect.poll(() => new URL(viewer.url()).hash).toBe(`#${elementAnchor}`);
   await expect(
-    viewer.locator(`#${detailSection} #${elementAnchor}`),
-  ).toHaveCount(1);
+    zoom.getByRole('radio', { name: '200%', exact: true }),
+  ).toBeChecked();
+  await drawing.locator(`a[href="#${elementAnchor}"]`).press('Enter');
+  await expect.poll(() => new URL(viewer.url()).hash).toBe(`#${elementAnchor}`);
+  await expect(detail.locator(`svg g#${elementAnchor}`)).toHaveCount(1);
   expect(networkRequests).toEqual([]);
 });
 
