@@ -125,10 +125,11 @@ export function DatasetTransformPanel({
         name: valueField?.name ?? '',
       })
     : '';
-  const aggregateName =
+  const aggregateName = String(
     group && resultName.length > 4096
       ? t(`data.transform.aggregate.${group.operation}`)
-      : resultName;
+      : resultName,
+  );
   const disabled = stale || saving;
 
   const { preview, previewIssue } = useMemo<{
