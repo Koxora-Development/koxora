@@ -35,6 +35,7 @@ import { translate, type MessageKey } from '@koxora/i18n';
 import type { Dataset, Field, Json } from '@koxora/project';
 import { Dialog } from '@koxora/ui';
 import { DatasetCellEditor } from './dataset-cell-editor';
+import { DatasetTransformPanel } from './dataset-transform-panel';
 import './project-data.css';
 
 const typeOptions = ['string', 'number', 'boolean', 'date'] as const;
@@ -66,7 +67,7 @@ type ImportSource = { generation: number; name: string } & (
 );
 type DataMode =
   | { kind: 'saved' | 'import' | 'export' }
-  | { kind: 'refresh'; target: Dataset };
+  | { kind: 'refresh' | 'transform'; target: Dataset };
 
 function importIssue(
   error: unknown,
@@ -460,6 +461,7 @@ export function ProjectData({
     | 'saved'
     | 'remove'
     | 'refresh'
+    | 'transform'
     | 'file'
     | 'export'
     | 'dataset'
@@ -469,6 +471,7 @@ export function ProjectData({
   const savedTab = useRef<HTMLButtonElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
+  const transformButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
   const exportConfirmButton = useRef<HTMLButtonElement>(null);
   const datasetSelect = useRef<HTMLSelectElement>(null);
@@ -484,6 +487,8 @@ export function ProjectData({
     if (nextFocus.current === 'saved') savedTab.current?.focus();
     else if (nextFocus.current === 'remove') removeButton.current?.focus();
     else if (nextFocus.current === 'refresh') refreshButton.current?.focus();
+    else if (nextFocus.current === 'transform')
+      transformButton.current?.focus();
     else if (nextFocus.current === 'file') chooseFileButton.current?.focus();
     else if (nextFocus.current === 'export') exportButton.current?.focus();
     else if (nextFocus.current === 'dataset') datasetSelect.current?.focus();
@@ -807,6 +812,9 @@ export function ProjectData({
     if (refreshing) {
       nextFocus.current = 'refresh';
       switchMode({ kind: 'saved' });
+    } else if (mode.kind === 'transform') {
+      nextFocus.current = 'transform';
+      switchMode({ kind: 'saved' });
     } else if (exporting && initialMode !== 'export') {
       nextFocus.current = 'export';
       switchMode({ kind: 'saved' });
@@ -840,6 +848,47 @@ export function ProjectData({
       </select>
     </label>
   );
+
+  if (mode.kind === 'transform') {
+    const target = mode.target;
+    const stale = !datasets.includes(target);
+    return (
+      <Dialog
+        title={t('data.transform.title')}
+        onCancel={close}
+        className="project-data-dialog"
+      >
+        <DatasetTransformPanel
+          locale={locale}
+          source={target}
+          stale={stale}
+          saving={saving}
+          onCancel={close}
+          onAdd={(dataset) =>
+            changeDataset(async () => {
+              if (stale) return 'data.transform.error.stale';
+              const failure = await onAdd(dataset);
+              if (failure) return failure;
+              nextFocus.current = 'saved';
+              setSelectedId(dataset.id);
+              setMode({ kind: 'saved' });
+              return null;
+            }, false)
+          }
+          renderPreview={(result, revision) => (
+            <DatasetTable
+              key={revision}
+              locale={locale}
+              columns={result.columns}
+              rowCount={result.rows.length}
+              cell={(row, column) => result.rows[row]?.[column]}
+              busy={saving}
+            />
+          )}
+        />
+      </Dialog>
+    );
+  }
 
   if (exporting) {
     return (
@@ -1191,6 +1240,14 @@ export function ProjectData({
         ) : selected ? (
           <>
             {datasetField}
+            {selected.source.format === 'derived' &&
+              typeof selected.source.sourceTitle === 'string' && (
+                <p className="project-data-meta">
+                  {t('data.transform.derivedFrom', {
+                    name: selected.source.sourceTitle,
+                  })}
+                </p>
+              )}
             <DatasetTable
               key={selected.id}
               locale={locale}
@@ -1278,6 +1335,19 @@ export function ProjectData({
                       }}
                     >
                       {t('data.refresh')}
+                    </button>
+                  )}
+                  {selected.fields.some(({ type }) => type !== 'json') && (
+                    <button
+                      type="button"
+                      className="button"
+                      ref={transformButton}
+                      disabled={savedActionsDisabled || !selected.rows.length}
+                      onClick={() =>
+                        switchMode({ kind: 'transform', target: selected })
+                      }
+                    >
+                      {t('data.transform.action')}
                     </button>
                   )}
                   <button

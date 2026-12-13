@@ -367,6 +367,172 @@ test('pasted TSV reuses the typed preview and edits cannot commit a stale previe
   ]);
 });
 
+test('filters, groups and sorts a saved dataset into an independent portable result', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await page.goto('/');
+  await page
+    .locator('.start-actions')
+    .getByRole('button', { name: messages['start.blank'], exact: true })
+    .click();
+  await saved(page, messages);
+
+  const data = await openData(page, messages);
+  await data
+    .getByLabel(messages['data.importFile'], { exact: true })
+    .setInputFiles({
+      name: 'transactions.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        [
+          'Region,Units',
+          'North,4',
+          'South,8',
+          'North,2',
+          'West,1',
+          'South,3',
+        ].join('\n'),
+      ),
+    });
+  await data
+    .getByRole('button', { name: messages['data.import'], exact: true })
+    .click();
+  await expect(
+    data.getByRole('cell', { name: 'West', exact: true }),
+  ).toBeVisible();
+
+  const transformAction = data.getByRole('button', {
+    name: messages['data.transform.action'],
+    exact: true,
+  });
+  await transformAction.click();
+  const transform = page.getByRole('dialog', {
+    name: messages['data.transform.title'],
+    exact: true,
+  });
+  const control = (key: string) =>
+    transform.getByRole('combobox', {
+      name: messages[`data.transform.${key}`],
+      exact: true,
+    });
+  const sumHeader = messages['data.transform.result.sum'].replace(
+    '{name}',
+    'Units',
+  );
+  const filterValue = transform.getByLabel(messages['data.transform.value'], {
+    exact: true,
+  });
+  const save = transform.getByRole('button', {
+    name: messages['data.transform.save'],
+    exact: true,
+  });
+  const datasetSelect = data.getByRole('combobox', {
+    name: messages['data.selected'],
+    exact: true,
+  });
+  async function filterUnits(minimum: string) {
+    await control('filterField').selectOption({ label: 'Units' });
+    await control('operator').selectOption('atLeast');
+    await filterValue.fill(minimum);
+  }
+
+  await filterUnits('99');
+  await expect(save).toBeDisabled();
+  await expect(transform.getByRole('cell')).toHaveCount(0);
+  await expect(transform.getByRole('alert')).toHaveText(
+    messages['data.transform.error.empty'],
+  );
+  await transform
+    .getByRole('button', { name: messages['project.cancel'], exact: true })
+    .click();
+  await expect(datasetSelect.getByRole('option')).toHaveText(['transactions']);
+
+  await transformAction.click();
+  await transform
+    .getByRole('textbox', { name: messages['data.name'], exact: true })
+    .fill('Region totals');
+  await filterUnits('3');
+  await control('groupField').selectOption({ label: 'Region' });
+  await control('operation').selectOption('sum');
+  await control('valueField').selectOption({ label: 'Units' });
+  await control('sortColumn').selectOption({ label: sumHeader });
+  await control('direction').selectOption('desc');
+
+  const result = transform.getByRole('table', {
+    name: messages['data.preview'],
+    exact: true,
+  });
+  await expect(result.getByRole('columnheader')).toContainText([
+    'Region',
+    sumHeader,
+  ]);
+  await expect(result.getByRole('cell')).toHaveText([
+    'South',
+    '11',
+    'North',
+    '4',
+  ]);
+  await save.click();
+  await expect(datasetSelect.locator('option:checked')).toHaveText(
+    'Region totals',
+  );
+  await data
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+
+  await page
+    .getByRole('button', { name: messages['editing.undo'], exact: true })
+    .press('Enter');
+  const beforeRedo = (await exportArchive(page, messages)).project.datasets;
+  expect(beforeRedo.map(({ title }) => title)).toEqual(['transactions']);
+  await page
+    .getByRole('button', { name: messages['editing.redo'], exact: true })
+    .press('Enter');
+
+  const { project } = await exportArchive(page, messages);
+  expect(project.datasets).toHaveLength(2);
+  const [source, derived] = project.datasets;
+  expect(source).toEqual(beforeRedo[0]);
+  expect(
+    source.rows.map((row) => source.fields.map(({ id }) => row[id])),
+  ).toEqual([
+    ['North', 4],
+    ['South', 8],
+    ['North', 2],
+    ['West', 1],
+    ['South', 3],
+  ]);
+  expect(derived.title).toBe('Region totals');
+  expect(derived.id).not.toBe(source.id);
+  expect(derived.fields.map(({ name, type }) => [name, type])).toEqual([
+    ['Region', 'string'],
+    [sumHeader, 'number'],
+  ]);
+  expect(
+    new Set([...source.fields, ...derived.fields].map(({ id }) => id)).size,
+  ).toBe(4);
+  expect(
+    derived.rows.map((row) => derived.fields.map(({ id }) => row[id])),
+  ).toEqual([
+    ['South', 11],
+    ['North', 4],
+  ]);
+  expect(derived.source).toMatchObject({
+    format: 'derived',
+    sourceDatasetId: source.id,
+    recipe: {
+      filter: { fieldId: source.fields[1].id, operator: 'atLeast', value: '3' },
+      group: {
+        fieldId: source.fields[0].id,
+        operation: 'sum',
+        valueFieldId: source.fields[1].id,
+      },
+      sort: { direction: 'desc' },
+    },
+  });
+});
+
 test('Data handles CSV and recent projects stay reachable at 200% scale', async ({
   page,
 }) => {
