@@ -301,13 +301,11 @@ test('native dataset export retries after cancellation and sends the selected CS
 }) => {
   await activateOfficeMenu(page, 'Data', 'Import dataset…');
   const data = page.getByRole('dialog', { name: 'Project data', exact: true });
-  await data
-    .getByLabel('CSV, TSV, XLSX or ODS file', { exact: true })
-    .setInputFiles({
-      name: 'results.csv',
-      mimeType: 'text/csv',
-      buffer: Buffer.from('City,Count\nMünchen,-4'),
-    });
+  await data.getByLabel('Dataset file', { exact: true }).setInputFiles({
+    name: 'results.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('City,Count\nMünchen,-4'),
+  });
   await data
     .getByRole('button', { name: 'Import dataset', exact: true })
     .click();

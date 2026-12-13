@@ -57,7 +57,7 @@ test('imports typed XLSX values from a selected worksheet and retains chart bind
   await page.setViewportSize({ width: 1280, height: 850 });
   const dialog = await startImport(page, messages);
   await dialog
-    .getByLabel(messages['data.file'], { exact: true })
+    .getByLabel(messages['data.importFile'], { exact: true })
     .setInputFiles(fixture);
   const worksheet = dialog.getByRole('combobox', {
     name: messages['data.worksheet'],
@@ -174,7 +174,7 @@ test('German XLSX import recovers from invalid and empty selections and leaves t
     ),
   );
   const dialog = await startImport(page, messages);
-  const file = dialog.getByLabel(messages['data.file'], { exact: true });
+  const file = dialog.getByLabel(messages['data.importFile'], { exact: true });
   const confirm = dialog.getByRole('button', {
     name: messages['data.import'],
     exact: true,
