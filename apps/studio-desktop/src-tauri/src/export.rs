@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 const MAX_EXPORT: usize = 64 * 1024 * 1024;
 const MAX_CSV_EXPORT: usize = 8 * 1024 * 1024;
+const MAX_HTML_EXPORT: usize = 24 * 1024 * 1024;
 const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -14,6 +15,7 @@ pub enum DiagramFormat {
     Png,
     Jpeg,
     Pdf,
+    Html,
 }
 
 #[derive(Clone, Copy)]
@@ -31,6 +33,7 @@ impl Format {
             Self::Diagram(DiagramFormat::Png) => "png",
             Self::Diagram(DiagramFormat::Jpeg) => "jpg",
             Self::Diagram(DiagramFormat::Pdf) => "pdf",
+            Self::Diagram(DiagramFormat::Html) => "html",
             Self::Csv => "csv",
         }
     }
@@ -47,6 +50,9 @@ impl Format {
                 }
                 Self::Diagram(DiagramFormat::Jpeg) => has_jpeg_markers(bytes),
                 Self::Diagram(DiagramFormat::Pdf) => has_pdf_markers(bytes),
+                Self::Diagram(DiagramFormat::Html) => {
+                    bytes.len() <= MAX_HTML_EXPORT && has_html_envelope(bytes)
+                }
                 Self::Csv => {
                     bytes.len() <= MAX_CSV_EXPORT
                         && bytes.strip_prefix(UTF8_BOM).is_some_and(|text| {
@@ -113,6 +119,24 @@ fn has_svg_root(bytes: &[u8]) -> bool {
         || root
             .strip_suffix("/>")
             .is_some_and(|start| !start.contains('<'))
+}
+
+fn has_html_envelope(bytes: &[u8]) -> bool {
+    // Validate the wire format before the native dialog without loading the HTML.
+    if bytes.contains(&0) {
+        return false;
+    }
+    std::str::from_utf8(bytes)
+        .ok()
+        .and_then(|document| document.strip_prefix("<!DOCTYPE html>"))
+        .and_then(|document| document.trim_ascii_start().strip_prefix("<html"))
+        .and_then(|root| root.strip_suffix("</html>"))
+        .is_some_and(|root| {
+            root.as_bytes()
+                .first()
+                .is_some_and(|byte| *byte == b'>' || byte.is_ascii_whitespace())
+                && root.contains('>')
+        })
 }
 
 fn storage<T>(result: std::io::Result<T>) -> Result<T, String> {
@@ -240,6 +264,8 @@ mod tests {
         br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>"#;
     const PNG: &[u8] = include_bytes!("../icons/icon.png");
     const CSV: &[u8] = b"\xef\xbb\xbfName,Count\r\n\"\xce\x94, south\",1\r\n";
+    const HTML: &[u8] = b"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"></head>\
+        <body><p>Diagram \xce\x94</p></body></html>";
     const PDF: &[u8] = b"%PDF-1.3\n%\xba\xdf\xac\xe0\n\
         1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
         2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
@@ -399,6 +425,10 @@ mod tests {
             serde_json::from_str::<DiagramFormat>(r#""pdf""#).unwrap(),
             DiagramFormat::Pdf
         );
+        assert_eq!(
+            serde_json::from_str::<DiagramFormat>(r#""html""#).unwrap(),
+            DiagramFormat::Html
+        );
         for format in [
             r#""gif""#,
             r#""jpg""#,
@@ -474,6 +504,42 @@ mod tests {
     }
 
     #[test]
+    fn html_requires_a_utf8_document_within_the_export_size_limit() {
+        let format = Format::Diagram(DiagramFormat::Html);
+        assert!(format.accepts(HTML));
+        assert!(format.accepts(b"<!DOCTYPE html>\n<html><body></body></html>"));
+        for bytes in [
+            &b""[..],
+            SVG,
+            PDF,
+            &HTML[..HTML.len() - 1],
+            &b"<html><body></body></html>"[..],
+            &b"<!DOCTYPE html><html-prefix>text</html>"[..],
+            &b"<!DOCTYPE html><html </html>"[..],
+            &b"<!DOCTYPE html><html>\0</html>"[..],
+            &b"<!DOCTYPE html><html>\xff</html>"[..],
+            &b"<!DOCTYPE html><html></html>extra"[..],
+        ] {
+            assert_eq!(
+                save_as(format, bytes, || panic!(), |_| panic!()),
+                Err("invalid".into())
+            );
+        }
+
+        let header = b"<!DOCTYPE html><html>";
+        let trailer = b"</html>";
+        let mut bytes = vec![b'x'; MAX_HTML_EXPORT + 1];
+        bytes[..header.len()].copy_from_slice(header);
+        bytes[MAX_HTML_EXPORT + 1 - trailer.len()..].copy_from_slice(trailer);
+        assert_eq!(
+            save_as(format, &bytes, || panic!(), |_| panic!()),
+            Err("invalid".into())
+        );
+        bytes.remove(header.len());
+        assert!(format.accepts(&bytes));
+    }
+
+    #[test]
     fn diagram_formats_use_their_own_suggested_and_normalized_names() {
         let dir = tempfile::tempdir().unwrap();
         for (kind, extension, bytes) in [
@@ -481,6 +547,7 @@ mod tests {
             (DiagramFormat::Png, "png", PNG),
             (DiagramFormat::Jpeg, "jpg", JPEG),
             (DiagramFormat::Pdf, "pdf", PDF),
+            (DiagramFormat::Html, "html", HTML),
         ] {
             let format = Format::Diagram(kind);
             assert_eq!(
@@ -508,6 +575,7 @@ mod tests {
             (DiagramFormat::Svg, "svg", "png", SVG),
             (DiagramFormat::Jpeg, "jpg", "jpeg", JPEG),
             (DiagramFormat::Pdf, "pdf", "svg", PDF),
+            (DiagramFormat::Html, "html", "svg", HTML),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("Roadmap").with_extension(extension);

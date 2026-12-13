@@ -354,6 +354,7 @@ export function createDiagramSvg(
   plan: DiagramExportPlan,
   options: DiagramSvgOptions,
   standalone: boolean,
+  groups?: Map<string, SVGGElement>,
 ): SVGSVGElement {
   const root = document.createElementNS(svgNamespace, 'svg');
   const { x, y, width, height } = plan.bounds;
@@ -376,7 +377,17 @@ export function createDiagramSvg(
     );
     root.append(background);
   }
-  root.append(renderStaticScene(plan.scene, options.locale));
+  const drawing = renderStaticScene(plan.scene, options.locale);
+  if (groups) {
+    for (const group of drawing.children) {
+      if (!(group instanceof SVGGElement)) continue;
+      const id =
+        group.getAttribute('data-node-id') ??
+        group.getAttribute('data-connection-id');
+      if (id) groups.set(id, group);
+    }
+  }
+  root.append(drawing);
   try {
     convertExportRichText(root);
   } catch (error) {

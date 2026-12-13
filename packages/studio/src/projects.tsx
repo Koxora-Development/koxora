@@ -18,6 +18,8 @@ import {
   type DiagramExportSelection,
 } from './diagram-export-dialog';
 import { PdfExportDialog } from './pdf-export-dialog';
+import { HtmlExportDialog } from './html-export-dialog';
+import { createHtmlExport, type HtmlExportScope } from './html-export';
 import { clearPrintDocument, printStudioDocument } from './print-document';
 import type { PrintSelection } from './print-layout';
 import {
@@ -192,6 +194,7 @@ export function Projects({
     planError: MessageKey | null;
   } | null>(null);
   const [printTarget, setPrintTarget] = useState<PageExportSource | null>(null);
+  const [htmlTarget, setHtmlTarget] = useState<PageExportSource | null>(null);
   const [navigatorVisible, setNavigatorVisible] = useState(
     () => window.innerWidth >= 1000,
   );
@@ -298,6 +301,10 @@ export function Projects({
     printTarget?.page.id === workspacePageId &&
     printTarget?.loadVersion === loadVersion &&
     printTarget.project.manifest.projectId === project?.manifest.projectId;
+  const htmlOpen =
+    htmlTarget?.page.id === workspacePageId &&
+    htmlTarget?.loadVersion === loadVersion &&
+    htmlTarget.project.manifest.projectId === project?.manifest.projectId;
   useEffect(() => {
     if (printOpen) return clearPrintDocument;
   }, [printOpen]);
@@ -706,6 +713,7 @@ export function Projects({
     setChartInsertTarget(null);
     setPageImageTarget(null);
     setPrintTarget(null);
+    setHtmlTarget(null);
     history.clear();
     session.current += 1;
     setLoadVersion(session.current);
@@ -1232,6 +1240,10 @@ export function Projects({
     const source = preparePageExport();
     if (source) setPrintTarget(source);
   }
+  function beginHtmlExport() {
+    const source = preparePageExport();
+    if (source) setHtmlTarget(source);
+  }
   function currentExportPage(
     projectId: string,
     pageId: string,
@@ -1325,31 +1337,52 @@ export function Projects({
       selection.scope === 'page' ? page.title : document.title,
     );
   }
+  async function exportHtml(scope: HtmlExportScope) {
+    if (!htmlTarget || !htmlOpen) throw new DiagramExportError('encoding');
+    const { project, document, page, loadVersion } = htmlTarget;
+    const stillCurrent = () =>
+      currentExportPage(project.manifest.projectId, page.id, loadVersion);
+    if (!stillCurrent()) throw new DiagramExportError('encoding');
+    setNotice(null);
+    const file = await createHtmlExport(
+      project,
+      document.id,
+      page.id,
+      scope,
+      locale,
+    );
+    if (!stillCurrent()) throw new DiagramExportError('encoding');
+    const title =
+      scope === 'page'
+        ? page.title
+        : scope === 'document'
+          ? document.title
+          : project.manifest.title;
+    return saveDiagramFile(file, 'html', title);
+  }
   async function saveDiagramFile(
     file: Awaited<ReturnType<typeof createDiagramExport>>,
-    format: DiagramExportSelection['format'] | 'pdf',
+    format: DiagramExportSelection['format'] | 'pdf' | 'html',
     suggestedName: string,
   ) {
     if (native) {
+      const messageGroup =
+        format === 'pdf' || format === 'html'
+          ? (`${format}Export` as const)
+          : 'diagramExport';
       const path = await native.invoke<string | null>('diagram_export', {
         format,
         bytes: Array.from(file.bytes),
         suggestedName,
         labels: {
-          title: t(
-            format === 'pdf' ? 'pdfExport.saveAs' : 'diagramExport.saveAs',
-          ),
+          title: t(`${messageGroup}.saveAs`),
           filter: t(
-            format === 'pdf'
-              ? 'pdfExport.fileType'
+            format === 'pdf' || format === 'html'
+              ? `${format}Export.fileType`
               : `diagramExport.format.${format}`,
           ),
           overwriteTitle: t('export.overwriteTitle'),
-          overwriteMessage: t(
-            format === 'pdf'
-              ? 'pdfExport.overwrite'
-              : 'diagramExport.overwrite',
-          ),
+          overwriteMessage: t(`${messageGroup}.overwrite`),
           overwrite: t('export.replace'),
           cancel: t('project.cancel'),
         },
@@ -1640,6 +1673,11 @@ export function Projects({
         {
           label: t('diagramExport.menu'),
           action: beginPageImageExport,
+          disabled: unavailable || propertyDraft || !workspacePageId,
+        },
+        {
+          label: t('htmlExport.menu'),
+          action: beginHtmlExport,
           disabled: unavailable || propertyDraft || !workspacePageId,
         },
         {
@@ -1937,7 +1975,7 @@ export function Projects({
       onDrop={(event) => {
         if (native || !event.dataTransfer.files.length) return;
         event.preventDefault();
-        if (dataOpen || pageImageOpen || printOpen) return;
+        if (dataOpen || pageImageOpen || printOpen || htmlOpen) return;
         const files = Array.from(event.dataTransfer.files);
         if (dropped.length + files.length > 32) {
           setError('opening.tooMany');
@@ -2560,6 +2598,21 @@ export function Projects({
           onPreview={previewPrint}
           onPrint={printPages}
           onClose={() => setPrintTarget(null)}
+        />
+      )}
+      {htmlTarget && htmlOpen && (
+        <HtmlExportDialog
+          locale={locale}
+          pageCounts={{
+            page: 1,
+            document: htmlTarget.document.pages.length,
+            project: htmlTarget.project.documents.reduce(
+              (count, document) => count + document.pages.length,
+              0,
+            ),
+          }}
+          onExport={exportHtml}
+          onClose={() => setHtmlTarget(null)}
         />
       )}
       {project && dataTarget && dataOpen && (

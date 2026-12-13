@@ -1,0 +1,485 @@
+import {
+  isDrawing,
+  pageLinks,
+  sceneDisplayText,
+  type Bounds,
+  type LinkTarget,
+} from '@koxora/editor-core';
+import { locales, resolveLocale, translate } from '@koxora/i18n';
+import {
+  safeExternalUrl,
+  type Document,
+  type Page,
+  type Project,
+} from '@koxora/project';
+import {
+  createDiagramSvg,
+  diagramExportFilename,
+  DiagramExportError,
+  planDiagramExport,
+  serializeDiagramSvg,
+} from './diagram-export';
+
+export type HtmlExportScope = 'page' | 'document' | 'project';
+export const maxHtmlExportPages = 32;
+const maxHtmlExportBytes = 24 * 1024 * 1024;
+const svgNamespace = 'http://www.w3.org/2000/svg';
+
+const zoomOptions = [
+  { value: 'fit', label: 'htmlExport.viewer.zoomFit' },
+  { value: 'actual', label: 'htmlExport.viewer.zoomActual' },
+  { value: 'double', label: 'htmlExport.viewer.zoomDouble' },
+] as const;
+
+const viewerCss = `
+  :root { background: #f3f5f8; color: #20233d; font: 1rem/1.5 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 76rem; padding: clamp(1rem, 3vw, 2.5rem); overflow-wrap: anywhere; }
+  h1, h2 { line-height: 1.2; margin: .25rem 0 1rem; }
+  a { color: #21499f; }
+  nav, section { background: #fff; border: 1px solid #d5dbe6; border-radius: .75rem; padding: clamp(1rem, 3vw, 1.5rem); }
+  nav ol { padding-inline-start: 1.75rem; margin-block: .5rem; }
+  section { margin-block-start: 1.25rem; scroll-margin-block: 1rem; }
+  section:target { border-color: #2353c4; }
+  .document-title { color: #4a5167; margin: 0; }
+  .diagram { --viewport-height: min(65vh, 44rem); margin-block-end: 1rem; }
+  .diagram-zoom { display: flex; flex-wrap: wrap; gap: .25rem .75rem; min-inline-size: 0; padding: 0; margin: 0 0 .75rem; border: 0; }
+  .diagram-zoom legend { padding: 0; font-weight: 600; }
+  .diagram-zoom label { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.5rem; cursor: pointer; }
+  .diagram-zoom input { margin: 0; accent-color: #2353c4; }
+  .diagram-viewport { max-height: var(--viewport-height); overflow: auto; outline: 1px solid #d5dbe6; border-radius: .5rem; }
+  .diagram-viewport:focus-visible { outline: 2px solid #2353c4; }
+  .diagram-canvas { display: block; width: min(100%, var(--diagram-width), calc(var(--viewport-height) * var(--diagram-ratio))); height: auto; max-width: none; margin-inline: auto; }
+  .diagram:has(input[value="actual"]:checked) .diagram-canvas { width: var(--diagram-width); }
+  .diagram:has(input[value="double"]:checked) .diagram-canvas { width: calc(2 * var(--diagram-width)); }
+  .diagram-canvas text { -webkit-user-select: text; user-select: text; }
+  .diagram-canvas a { cursor: pointer; }
+  .diagram-target { scroll-margin: .5rem; }
+  .diagram-area, .diagram-track { fill: none; stroke: transparent; pointer-events: none; vector-effect: non-scaling-stroke; }
+  .diagram-canvas a .diagram-area { fill: transparent; stroke: #2353c459; stroke-width: 1px; stroke-dasharray: 4 4; pointer-events: fill; }
+  .diagram-canvas a .diagram-track { stroke-width: 14px; pointer-events: stroke; }
+  .diagram-canvas a:is(:hover, :focus) .diagram-area, .diagram-target:target > .diagram-area { fill: #2353c421; stroke: #2353c4; stroke-width: 2px; }
+  .diagram-canvas a:is(:hover, :focus) .diagram-track, .diagram-target:target > .diagram-track { stroke: #2353c450; stroke-width: 14px; }
+`;
+
+type DiagramElement = {
+  group: SVGGElement;
+  label: string;
+  stroke: boolean;
+  fragment?: string;
+  target?: LinkTarget;
+};
+type ExportedPage = {
+  title: string;
+  elements: Map<string, DiagramElement>;
+};
+
+function pageFragment(pageId: string): string {
+  return `page-${pageId}`;
+}
+
+function elementFragment(elementId: string): string {
+  return `element-${elementId}`;
+}
+
+function linkDestination(
+  target: LinkTarget,
+  pages: Map<string, ExportedPage>,
+): { href: string; title: string; external: boolean } | null {
+  switch (target.type) {
+    case 'url': {
+      const href = safeExternalUrl(target.url);
+      if (!href) return null;
+      const url = new URL(href);
+      return { href, title: url.host || url.pathname, external: true };
+    }
+    case 'page': {
+      const page = pages.get(target.pageId);
+      return page
+        ? {
+            href: `#${pageFragment(target.pageId)}`,
+            title: page.title,
+            external: false,
+          }
+        : null;
+    }
+    case 'element': {
+      const element = pages.get(target.pageId)?.elements.get(target.elementId);
+      return element?.fragment
+        ? {
+            href: `#${element.fragment}`,
+            title: element.label,
+            external: false,
+          }
+        : null;
+    }
+    case 'project':
+      return null;
+  }
+}
+
+function rebaseSvgReferences(svg: SVGSVGElement, prefix: string): void {
+  const ids = new Map<string, string>();
+  for (const [index, node] of [...svg.querySelectorAll('[id]')].entries()) {
+    const id = `${prefix}-svg-${index + 1}`;
+    if (!ids.has(node.id)) ids.set(node.id, id);
+    node.id = id;
+  }
+  for (const node of svg.querySelectorAll('[clip-path]')) {
+    const source = node.getAttribute('clip-path');
+    const rebased = source && ids.get(source.slice(5, -1));
+    if (!rebased) throw new DiagramExportError('encoding');
+    node.setAttribute('clip-path', `url(#${rebased})`);
+  }
+  for (const attribute of ['aria-labelledby', 'aria-describedby']) {
+    for (const node of svg.querySelectorAll(`[${attribute}]`)) {
+      const source = node.getAttribute(attribute)?.trim().split(/\s+/u) ?? [];
+      const values = source.map((id) => ids.get(id)).filter(Boolean);
+      if (values.length) node.setAttribute(attribute, values.join(' '));
+      else node.removeAttribute(attribute);
+    }
+  }
+}
+
+function diagramViewport(
+  document: globalThis.Document,
+  svg: SVGSVGElement,
+  page: Page,
+  bounds: Bounds,
+  locale: string,
+): HTMLElement {
+  svg.classList.add('diagram-canvas');
+  svg.setAttribute('role', 'group');
+  svg.setAttribute('aria-label', page.title);
+  const host = document.createElement('div');
+  host.className = 'diagram';
+  host.style.setProperty('--diagram-width', `${bounds.width}px`);
+  host.style.setProperty(
+    '--diagram-ratio',
+    String(bounds.width / bounds.height),
+  );
+  const zoom = document.createElement('fieldset');
+  zoom.className = 'diagram-zoom';
+  const legend = document.createElement('legend');
+  legend.textContent = translate(locale, 'htmlExport.viewer.zoom');
+  zoom.append(legend);
+  for (const { value, label } of zoomOptions) {
+    const option = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = `zoom-${page.id}`;
+    input.value = value;
+    input.defaultChecked = value === 'fit';
+    option.append(input, translate(locale, label));
+    zoom.append(option);
+  }
+  const viewport = document.createElement('div');
+  viewport.className = 'diagram-viewport';
+  viewport.tabIndex = 0;
+  viewport.setAttribute('role', 'region');
+  viewport.setAttribute(
+    'aria-label',
+    translate(locale, 'htmlExport.viewer.viewport', { title: page.title }),
+  );
+  viewport.append(svg);
+  host.append(zoom, viewport);
+  return host;
+}
+
+function decorateDiagramElements(
+  document: globalThis.Document,
+  pages: Map<string, ExportedPage>,
+  locale: string,
+  consume: (size: string) => void,
+): void {
+  for (const { elements } of pages.values()) {
+    for (const {
+      group,
+      label,
+      stroke,
+      fragment,
+      target,
+    } of elements.values()) {
+      const destination = target ? linkDestination(target, pages) : null;
+      if (!destination && !fragment) continue;
+      const outline = group.querySelector(':scope > path');
+      if (outline) {
+        const area = document.createElementNS(svgNamespace, 'path');
+        for (const attribute of ['d', 'transform', 'fill-rule']) {
+          const value = outline.getAttribute(attribute);
+          if (value) area.setAttribute(attribute, value);
+        }
+        area.setAttribute('class', stroke ? 'diagram-track' : 'diagram-area');
+        area.setAttribute('aria-hidden', 'true');
+        consume(area.outerHTML);
+        outline.after(area);
+      }
+      if (fragment) {
+        group.id = fragment;
+        group.classList.add('diagram-target');
+        group.setAttribute('tabindex', '-1');
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', label);
+      }
+      if (!destination) continue;
+      const link = document.createElementNS(svgNamespace, 'a');
+      link.setAttribute('href', destination.href);
+      link.setAttribute('tabindex', '0');
+      const description = translate(
+        locale,
+        destination.external
+          ? 'htmlExport.viewer.externalLink'
+          : 'htmlExport.viewer.linkTo',
+        {
+          source: label,
+          destination: destination.title,
+        },
+      );
+      link.setAttribute('aria-label', description);
+      const title = document.createElementNS(svgNamespace, 'title');
+      title.textContent = description;
+      link.append(title);
+      if (destination.external) {
+        link.setAttribute('target', '_blank');
+        link.setAttribute('rel', 'noopener noreferrer');
+      }
+      consume(link.outerHTML);
+      group.before(link);
+      link.append(group);
+    }
+  }
+}
+
+function sourcePages(
+  project: Project,
+  documentId: string,
+  pageId: string,
+  scope: HtmlExportScope,
+) {
+  const owner = project.documents.find(({ id }) => id === documentId);
+  const page = owner?.pages.find(({ id }) => id === pageId);
+  if (!owner || !page) throw new DiagramExportError('encoding');
+  const docs = scope === 'project' ? project.documents : [owner];
+  const title =
+    scope === 'project'
+      ? project.manifest.title
+      : scope === 'document'
+        ? owner.title
+        : page.title;
+  const count =
+    scope === 'page'
+      ? 1
+      : docs.reduce((sum, item) => sum + item.pages.length, 0);
+  if (count > maxHtmlExportPages) throw new DiagramExportError('limit');
+  const pages =
+    scope === 'page'
+      ? [{ owner, page }]
+      : docs.flatMap((owner) => owner.pages.map((page) => ({ owner, page })));
+  return { title, pages };
+}
+
+function viewerDocument(title: string, locale: string): globalThis.Document {
+  const result = document.implementation.createHTMLDocument(title);
+  result.documentElement.lang = locale;
+  result.documentElement.dir = locales[locale].direction;
+  const charset = result.createElement('meta');
+  charset.setAttribute('charset', 'utf-8');
+  const csp = result.createElement('meta');
+  csp.httpEquiv = 'Content-Security-Policy';
+  csp.content =
+    "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'";
+  const referrer = result.createElement('meta');
+  referrer.name = 'referrer';
+  referrer.content = 'no-referrer';
+  const viewport = result.createElement('meta');
+  viewport.name = 'viewport';
+  viewport.content = 'width=device-width, initial-scale=1';
+  result.head.prepend(charset, csp, referrer, viewport);
+  const style = result.createElement('style');
+  style.textContent = viewerCss;
+  result.head.append(style);
+  const heading = result.createElement('h1');
+  heading.textContent = title;
+  result.body.append(heading);
+  return result;
+}
+
+function contents(
+  document: globalThis.Document,
+  pages: { owner: Document; page: Page }[],
+  grouped: boolean,
+  locale: string,
+): void {
+  const nav = document.createElement('nav');
+  nav.id = 'contents';
+  const title = translate(locale, 'htmlExport.viewer.contents');
+  nav.setAttribute('aria-label', title);
+  const heading = document.createElement('strong');
+  heading.textContent = title;
+  const list = document.createElement('ol');
+  nav.append(heading, list);
+  let currentDocument = '';
+  let pageList = list;
+  for (const { owner, page } of pages) {
+    if (grouped && owner.id !== currentDocument) {
+      currentDocument = owner.id;
+      const group = document.createElement('li');
+      group.textContent = owner.title;
+      pageList = document.createElement('ol');
+      group.append(pageList);
+      list.append(group);
+    }
+    const entry = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = `#${pageFragment(page.id)}`;
+    link.textContent = page.title;
+    entry.append(link);
+    pageList.append(entry);
+  }
+  document.body.append(nav);
+}
+
+export async function createHtmlExport(
+  project: Project,
+  documentId: string,
+  pageId: string,
+  scope: HtmlExportScope,
+  locale: string,
+): Promise<{
+  bytes: Uint8Array<ArrayBuffer>;
+  filename: string;
+  mimeType: 'text/html';
+}> {
+  try {
+    const { title, pages } = sourcePages(project, documentId, pageId, scope);
+    const viewLocale = resolveLocale(locale);
+    const output = viewerDocument(title, viewLocale);
+    const grouped = new Set(pages.map(({ owner }) => owner.id)).size > 1;
+    if (pages.length > 1) contents(output, pages, grouped, viewLocale);
+    const main = output.createElement('main');
+    output.body.append(main);
+
+    const selectedIds = new Set(pages.map(({ page }) => page.id));
+    const linkedElements = new Map<string, Set<string>>();
+    const entries = pages.map(({ owner, page }) => {
+      const links = pageLinks(project, page);
+      for (const link of links.values()) {
+        if (
+          link.state !== 'ready' ||
+          link.target.type !== 'element' ||
+          !selectedIds.has(link.target.pageId)
+        )
+          continue;
+        const ids = linkedElements.get(link.target.pageId) ?? new Set<string>();
+        ids.add(link.target.elementId);
+        linkedElements.set(link.target.pageId, ids);
+      }
+      return { owner, page, links };
+    });
+    const styles = [
+      ...project.themes.flatMap(({ styles }) => styles),
+      ...project.documents.flatMap(({ styles }) => styles),
+    ];
+    const encoder = new TextEncoder();
+    let remaining = maxHtmlExportBytes;
+    const consume = (source: number | string) => {
+      remaining -=
+        typeof source === 'number' ? source : encoder.encode(source).length;
+      if (remaining < 0) throw new DiagramExportError('limit');
+    };
+    const exported = new Map<string, ExportedPage>();
+
+    for (const { owner, page, links } of entries) {
+      const section = output.createElement('section');
+      section.id = pageFragment(page.id);
+      section.tabIndex = -1;
+      if (grouped) {
+        const documentTitle = output.createElement('p');
+        documentTitle.className = 'document-title';
+        documentTitle.textContent = owner.title;
+        section.append(documentTitle);
+      }
+      if (pages.length > 1 || page.title !== title) {
+        const heading = output.createElement('h2');
+        heading.id = `${section.id}-title`;
+        heading.textContent = page.title;
+        section.setAttribute('aria-labelledby', heading.id);
+        section.append(heading);
+      }
+      main.append(section);
+
+      const entry: ExportedPage = { title: page.title, elements: new Map() };
+      exported.set(page.id, entry);
+      try {
+        // Give the Studio dialog a chance to paint progress between pages.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        const plan = planDiagramExport(page, styles, project.datasets);
+        const groups = new Map<string, SVGGElement>();
+        const svg = createDiagramSvg(
+          plan,
+          { background: 'white', locale: viewLocale },
+          true,
+          groups,
+        );
+        rebaseSvgReferences(svg, section.id);
+        consume(serializeDiagramSvg(svg).byteLength);
+        section.append(
+          diagramViewport(output, svg, page, plan.bounds, viewLocale),
+        );
+        for (const item of [...plan.scene.nodes, ...plan.scene.connections]) {
+          const group = groups.get(item.id);
+          if (!group) continue;
+          const link = links.get(item.id);
+          const linked = linkedElements.get(page.id)?.has(item.id);
+          if (link?.state !== 'ready' && !linked) continue;
+          const label =
+            sceneDisplayText(item).trim().replace(/\s+/gu, ' ').slice(0, 120) ||
+            translate(viewLocale, 'htmlExport.viewer.untitledElement');
+          entry.elements.set(item.id, {
+            group,
+            label,
+            stroke:
+              'path' in item ||
+              item.kind === 'freehand' ||
+              isDrawing(item.kind),
+            ...(linked ? { fragment: elementFragment(item.id) } : {}),
+            ...(link?.state === 'ready' ? { target: link.target } : {}),
+          });
+        }
+      } catch (error) {
+        if (!(
+          error instanceof DiagramExportError &&
+          error.code === 'empty' &&
+          scope !== 'page'
+        ))
+          throw error;
+        const blank = output.createElement('p');
+        blank.textContent = translate(viewLocale, 'htmlExport.viewer.blank');
+        section.append(blank);
+      }
+      if (pages.length > 1) {
+        const back = output.createElement('a');
+        back.href = '#contents';
+        back.textContent = translate(
+          viewLocale,
+          'htmlExport.viewer.backToContents',
+        );
+        section.append(back);
+      }
+    }
+    decorateDiagramElements(output, exported, viewLocale, consume);
+    const bytes = encoder.encode(
+      `<!DOCTYPE html>${output.documentElement.outerHTML.replaceAll('\0', '\uFFFD')}`,
+    );
+    if (bytes.byteLength > maxHtmlExportBytes)
+      throw new DiagramExportError('limit');
+    return {
+      bytes,
+      filename: diagramExportFilename(title, 'html'),
+      mimeType: 'text/html',
+    };
+  } catch (error) {
+    if (error instanceof DiagramExportError) throw error;
+    throw new DiagramExportError('encoding');
+  }
+}
