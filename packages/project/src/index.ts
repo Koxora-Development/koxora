@@ -36,7 +36,13 @@ export * from './types';
 export * from './text-regions';
 export * from './rich-text';
 export { safeExternalUrl } from './links';
-export { DEFAULT_LIMITS, ProjectError, sha256, isId } from './validation';
+export {
+  DEFAULT_LIMITS,
+  ProjectError,
+  parseJson,
+  sha256,
+  isId,
+} from './validation';
 export type { ResourceLimits, ErrorCode } from './validation';
 export { validateProject } from './schema';
 export const CURRENT_VERSION = '1.0.0';

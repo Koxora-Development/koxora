@@ -13,7 +13,9 @@
 
 .project-data-switch,
 .project-data-pages,
-.project-data-remove {
+.project-data-remove,
+.project-data-file-actions,
+.project-data-column-list {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -76,7 +78,7 @@
   font-size: var(--ui-font-size);
 }
 
-.project-data-cell-editor textarea {
+:is(.project-data-cell-editor, .project-data-paste) textarea {
   width: 100%;
   resize: vertical;
   padding: calc(6px * var(--ui-scale, 1));
@@ -97,8 +99,30 @@
   font-size: calc(0.75rem * var(--ui-scale, 1));
 }
 
-.project-data-file .button {
+.project-data-paste > .button {
   justify-self: start;
+}
+
+.project-data-column-picker {
+  min-width: 0;
+  padding: calc(6px * var(--ui-scale, 1));
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+
+.project-data-column-list {
+  max-height: min(25dvh, calc(140px * var(--ui-scale, 1)));
+  overflow: auto;
+}
+
+.project-data-column-list .checkbox-label {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+.project-data-column-list input {
+  flex: none;
 }
 
 .project-data-meta,

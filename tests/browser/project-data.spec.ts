@@ -169,6 +169,204 @@ test('CSV import infers types, preserves overridden source text and round-trips 
   }
 });
 
+test('JSON import maps a nested record array into a typed dataset with selected columns', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await page.goto('/');
+  await page
+    .locator('.start-actions')
+    .getByRole('button', { name: messages['start.blank'], exact: true })
+    .click();
+  await saved(page, messages);
+
+  const dialog = await openData(page, messages);
+  const file = dialog.getByLabel(messages['data.importFile'], { exact: true });
+  const importButton = dialog.getByRole('button', {
+    name: messages['data.import'],
+    exact: true,
+  });
+  await file.setInputFiles({
+    name: 'invalid.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"payload": ]'),
+  });
+  await expect(dialog.getByRole('alert')).toHaveText(
+    messages['data.error.jsonSyntax'],
+  );
+  await expect(importButton.and(dialog.locator(':enabled'))).toHaveCount(0);
+
+  await file.setInputFiles({
+    name: 'orders.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        payload: {
+          drafts: [{ id: 'Pending' }],
+          orders: [
+            {
+              id: '0012',
+              customer: { region: 'München', total: 12.5 },
+              active: true,
+              note: '',
+              omit: 'Internal only',
+            },
+            {
+              id: '0007',
+              customer: { region: 'Berlin' },
+              active: false,
+              omit: 'Also internal',
+            },
+          ],
+        },
+      }),
+    ),
+  });
+  const path = dialog.getByRole('combobox', {
+    name: messages['data.jsonPath'],
+    exact: true,
+  });
+  await expect(path.getByRole('option')).toHaveCount(2);
+  await path.selectOption('/payload/drafts');
+  await expect(dialog.getByRole('cell', { name: 'Pending' })).toBeVisible();
+  await path.selectOption('/payload/orders');
+  const columns = dialog.getByRole('group', {
+    name: messages['data.jsonColumns'],
+    exact: true,
+  });
+  const omit = columns.getByRole('checkbox', { name: 'omit', exact: true });
+  await expect(omit).toBeChecked();
+  await omit.uncheck();
+  await expect(dialog.getByRole('cell', { name: 'München' })).toBeVisible();
+  await expect(dialog.getByRole('cell', { name: 'Internal only' })).toHaveCount(
+    0,
+  );
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await importButton.click();
+  await expect(dialog.getByRole('cell', { name: '0012' })).toBeVisible();
+  await dialog
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+
+  await page
+    .getByRole('button', { name: messages['editing.undo'], exact: true })
+    .press('Enter');
+  expect((await exportArchive(page, messages)).project.datasets).toEqual([]);
+  await page
+    .getByRole('button', { name: messages['editing.redo'], exact: true })
+    .press('Enter');
+
+  const { project } = await exportArchive(page, messages);
+  expect(project.datasets).toHaveLength(1);
+  const [dataset] = project.datasets;
+  expect(dataset.title).toBe('orders');
+  expect(dataset.source).toMatchObject({
+    format: 'json',
+    path: '/payload/orders',
+  });
+  expect(
+    dataset.fields.map(({ name, type, nullable }) => [name, type, nullable]),
+  ).toEqual([
+    ['id', 'string', false],
+    ['customer.region', 'string', false],
+    ['customer.total', 'number', true],
+    ['active', 'boolean', false],
+    ['note', 'string', true],
+  ]);
+  expect(
+    dataset.rows.map((row) => dataset.fields.map(({ id }) => row[id])),
+  ).toEqual([
+    ['0012', 'München', 12.5, true, ''],
+    ['0007', 'Berlin', null, false, null],
+  ]);
+});
+
+test('pasted TSV reuses the typed preview and edits cannot commit a stale preview', async ({
+  page,
+}) => {
+  const messages = messagesFor('de');
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'de' }),
+    ),
+  );
+  await page.goto('/');
+  await page
+    .locator('.start-actions')
+    .getByRole('button', { name: messages['start.blank'], exact: true })
+    .click();
+  await saved(page, messages);
+
+  const dialog = await openData(page, messages);
+  const paste = dialog.getByRole('button', {
+    name: messages['data.pasteTable'],
+    exact: true,
+  });
+  const text = dialog.getByRole('textbox', {
+    name: messages['data.pastedText'],
+    exact: true,
+  });
+  const preview = dialog.getByRole('button', {
+    name: messages['data.previewPastedTable'],
+    exact: true,
+  });
+  const importButton = dialog.getByRole('button', {
+    name: messages['data.import'],
+    exact: true,
+  });
+  const table = [
+    'Kennung\tAnzahl\tNotiz',
+    '0012\t2\t"Erste Zeile\nzweite ""Zeile"""',
+    '0007\t-4\t"Berlin\tMitte"',
+  ].join('\n');
+
+  await paste.click();
+  // Fill the same plain-text field used for native paste without clipboard permissions.
+  await text.fill(table);
+  await preview.click();
+  await expect(dialog.getByRole('cell', { name: '-4' })).toBeVisible();
+  await expect(importButton).toBeEnabled();
+  await text.fill('Geänderter Entwurf');
+  await expect(importButton.and(dialog.locator(':enabled'))).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  await openData(page, messages);
+  await expect(
+    dialog.getByRole('combobox', {
+      name: messages['data.selected'],
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  await paste.click();
+  await expect(text).toHaveValue('');
+  await text.fill(table);
+  await preview.click();
+  await importButton.click();
+  await expect(dialog.getByRole('cell', { name: '0007' })).toBeVisible();
+  await dialog
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+
+  const { project } = await exportArchive(page, messages);
+  expect(project.datasets).toHaveLength(1);
+  const [dataset] = project.datasets;
+  expect(dataset.title).toBe(messages['data.pastedTable']);
+  expect(dataset.source).toMatchObject({ format: 'tsv', header: true });
+  expect(dataset.fields.map(({ name, type }) => [name, type])).toEqual([
+    ['Kennung', 'string'],
+    ['Anzahl', 'number'],
+    ['Notiz', 'string'],
+  ]);
+  expect(
+    dataset.rows.map((row) => dataset.fields.map(({ id }) => row[id])),
+  ).toEqual([
+    ['0012', 2, 'Erste Zeile\nzweite "Zeile"'],
+    ['0007', -4, 'Berlin\tMitte'],
+  ]);
+});
+
 test('Data handles CSV and recent projects stay reachable at 200% scale', async ({
   page,
 }) => {
@@ -227,7 +425,7 @@ test('Data handles CSV and recent projects stay reachable at 200% scale', async 
       data.getByRole('combobox', { name: 'Dataset', exact: true }),
     ).toHaveCount(0);
     await data
-      .getByLabel('CSV, TSV, XLSX or ODS file', { exact: true })
+      .getByLabel(messages['data.importFile'], { exact: true })
       .setInputFiles({
         name,
         mimeType: 'text/csv',
@@ -300,7 +498,7 @@ test('German TSV import rejects malformed data and closing a corrected preview l
   await saved(page, messages);
 
   const dialog = await openData(page, messages);
-  const file = dialog.getByLabel(messages['data.file'], { exact: true });
+  const file = dialog.getByLabel(messages['data.importFile'], { exact: true });
   const delimiter = dialog.getByRole('combobox', {
     name: messages['data.delimiter'],
     exact: true,
@@ -360,7 +558,7 @@ test('imports a LibreOffice worksheet and refreshes its bound chart from CSV in 
   await saved(page, messages);
 
   const dialog = await openData(page, messages);
-  const file = dialog.getByLabel(messages['data.file'], { exact: true });
+  const file = dialog.getByLabel(messages['data.importFile'], { exact: true });
   const worksheet = dialog.getByRole('combobox', {
     name: messages['data.worksheet'],
     exact: true,
@@ -434,13 +632,15 @@ test('imports a LibreOffice worksheet and refreshes its bound chart from CSV in 
     exact: true,
   });
   await refresh.click();
-  await file.setInputFiles({
-    name: 'new-sales.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from(
-      'Region,Amount,Active,Day,Code\nDresden,21,false,2026-11-27,0045\nKiel,17,true,2026-11-28,0056',
-    ),
-  });
+  await dialog
+    .getByLabel(messages['data.file'], { exact: true })
+    .setInputFiles({
+      name: 'new-sales.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        'Region,Amount,Active,Day,Code\nDresden,21,false,2026-11-27,0045\nKiel,17,true,2026-11-28,0056',
+      ),
+    });
   await expect(
     dialog.getByRole('cell', { name: 'Dresden', exact: true }),
   ).toBeVisible();
@@ -502,12 +702,13 @@ test('German refresh rejects an incompatible header and preserves the saved rows
     .click();
   await saved(page, messages);
   const dialog = await openData(page, messages);
-  const file = dialog.getByLabel(messages['data.file'], { exact: true });
-  await file.setInputFiles({
-    name: 'bestellungen.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from('Region,Menge\nNord,1'),
-  });
+  await dialog
+    .getByLabel(messages['data.importFile'], { exact: true })
+    .setInputFiles({
+      name: 'bestellungen.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('Region,Menge\nNord,1'),
+    });
   await dialog
     .getByRole('button', { name: messages['data.import'], exact: true })
     .click();
@@ -518,6 +719,7 @@ test('German refresh rejects an incompatible header and preserves the saved rows
     name: messages['data.refreshApply'],
     exact: true,
   });
+  const file = dialog.getByLabel(messages['data.file'], { exact: true });
   await file.setInputFiles({
     name: 'neue-bestellungen.csv',
     mimeType: 'text/csv',

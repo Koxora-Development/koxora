@@ -10,13 +10,17 @@ import {
 } from 'react';
 import {
   canRefreshDataset,
+  createJsonDataset,
   createTabularDataset,
   DelimitedDataError,
   describeTabular,
+  JsonDataError,
   MAX_DELIMITED_BYTES,
+  MAX_JSON_DATA_BYTES,
   MAX_ODS_BYTES,
   MAX_XLSX_BYTES,
   OdsDataError,
+  openJsonData,
   openOds,
   openXlsx,
   parseDelimited,
@@ -24,6 +28,7 @@ import {
   type DatasetCellEdit,
   type Delimiter,
   type EditableType,
+  type JsonDatasetTable,
   type TabularSheet,
 } from '@koxora/editor-core';
 import { translate, type MessageKey } from '@koxora/i18n';
@@ -52,9 +57,12 @@ type CellPosition = { row: number; column: number };
 type Workbook = Awaited<
   ReturnType<typeof openOds> | ReturnType<typeof openXlsx>
 >;
+const workbookFileTypes =
+  '.csv,.tsv,.tab,.xlsx,.ods,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.oasis.opendocument.spreadsheet';
 type ImportSource = { generation: number; name: string } & (
   | { kind: 'delimited'; bytes: Uint8Array }
   | { kind: 'spreadsheet'; workbook: Workbook; worksheetId: string }
+  | { kind: 'json'; file: ReturnType<typeof openJsonData>; tablePath: string }
 );
 type DataMode =
   | { kind: 'saved' | 'import' | 'export' }
@@ -65,6 +73,8 @@ function importIssue(
   worksheet = false,
   refreshing = false,
 ): Issue {
+  if (error instanceof JsonDataError)
+    return { key: `data.error.${error.code}` };
   if (
     error instanceof DelimitedDataError ||
     error instanceof XlsxDataError ||
@@ -425,6 +435,11 @@ export function ProjectData({
   const [selectedId, setSelectedId] = useState(datasets[0]?.id ?? '');
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [source, setSource] = useState<ImportSource | null>(null);
+  const [pastedText, setPastedText] = useState<string | null>(null);
+  const pasting = mode.kind === 'import' && pastedText !== null;
+  const [excludedJsonFields, setExcludedJsonFields] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
   const [delimiter, setDelimiter] = useState<Delimiter | 'auto'>('auto');
   const [header, setHeader] = useState(true);
   const [title, setTitle] = useState('');
@@ -437,6 +452,7 @@ export function ProjectData({
   const [issue, setIssue] = useState<Issue | null>(null);
   const request = useRef(0);
   const filePicker = useRef<HTMLInputElement>(null);
+  const pasteInput = useRef<HTMLTextAreaElement>(null);
   const chooseFileButton = useRef<HTMLButtonElement>(null);
   const transaction = useRef(false);
   const cancelCellEdit = useRef<HTMLButtonElement>(null);
@@ -476,12 +492,15 @@ export function ProjectData({
     else if (removeId) cancelRemove.current?.focus();
     nextFocus.current = null;
   }, [mode.kind, removeId, saving]);
+  useLayoutEffect(() => {
+    if (pasting) pasteInput.current?.focus();
+  }, [pasting]);
 
   const selected =
     datasets.find((dataset) => dataset.id === selectedId) ?? datasets[0];
   const savedActionsDisabled = saving || cellEditing;
   const parsed = useMemo<{
-    sheet: TabularSheet | null;
+    sheet: TabularSheet | JsonDatasetTable | null;
     issue: Issue | null;
   }>(() => {
     if (!source) return { sheet: null, issue: null };
@@ -490,10 +509,12 @@ export function ProjectData({
         sheet:
           source.kind === 'spreadsheet'
             ? source.workbook.readWorksheet(source.worksheetId)
-            : parseDelimited(
-                source.bytes,
-                delimiter === 'auto' ? undefined : delimiter,
-              ),
+            : source.kind === 'json'
+              ? source.file.readTable(source.tablePath)
+              : parseDelimited(
+                  source.bytes,
+                  delimiter === 'auto' ? undefined : delimiter,
+                ),
         issue: null,
       };
     } catch (error) {
@@ -505,13 +526,21 @@ export function ProjectData({
   }, [source, delimiter]);
   const parsedDelimited =
     parsed.sheet && 'delimiter' in parsed.sheet ? parsed.sheet : null;
+  const jsonTable =
+    parsed.sheet && 'fields' in parsed.sheet ? parsed.sheet : null;
+  const jsonColumns =
+    jsonTable?.fields.flatMap((field, index) =>
+      excludedJsonFields.has(field.path) ? [] : [{ field, index }],
+    ) ?? [];
+  const tabularSheet =
+    parsed.sheet && !('fields' in parsed.sheet) ? parsed.sheet : null;
   const isWorksheet = source?.kind === 'spreadsheet';
   const { preview, previewIssue } = useMemo(() => {
-    if (!parsed.sheet) return { preview: null, previewIssue: null };
+    if (!tabularSheet) return { preview: null, previewIssue: null };
     try {
       return {
         preview: describeTabular(
-          parsed.sheet,
+          tabularSheet,
           header,
           (index) =>
             (!header && refreshTarget?.fields[index]?.name) ||
@@ -522,7 +551,10 @@ export function ProjectData({
     } catch (error) {
       return { preview: null, previewIssue: importIssue(error, isWorksheet) };
     }
-  }, [parsed.sheet, header, locale, isWorksheet, refreshTarget]);
+  }, [tabularSheet, header, locale, isWorksheet, refreshTarget]);
+  const hasImportableRows = jsonTable
+    ? jsonTable.rows.length > 0 && jsonColumns.length > 0
+    : !!preview?.rows.length;
   const refreshIssue: Issue | null = refreshTarget
     ? !datasets.includes(refreshTarget)
       ? { key: 'data.error.refreshStale' }
@@ -538,7 +570,13 @@ export function ProjectData({
     : null;
   const displayedIssue =
     mode.kind === 'import' || refreshing
-      ? (issue ?? parsed.issue ?? previewIssue ?? refreshIssue)
+      ? (issue ??
+        parsed.issue ??
+        previewIssue ??
+        refreshIssue ??
+        (jsonTable && !jsonColumns.length
+          ? { key: 'data.error.jsonSelection' as const }
+          : null))
       : issue;
 
   function switchMode(next: typeof mode) {
@@ -546,9 +584,13 @@ export function ProjectData({
     if (mode.kind === 'refresh' || next.kind === 'refresh') {
       request.current++;
       setSource(null);
+      setPastedText(null);
       setLoading(false);
       setDelimiter('auto');
       resetMapping();
+    } else if (loading && next.kind !== 'import') {
+      request.current++;
+      setLoading(false);
     }
     setMode(next);
     setIssue(null);
@@ -557,12 +599,13 @@ export function ProjectData({
 
   function resetMapping() {
     setOverrides({});
+    setExcludedJsonFields(new Set());
     setIssue(null);
   }
 
   async function readFile(file: File) {
     const generation = ++request.current;
-    const format = /\.(xlsx|ods)$/i.exec(file.name)?.[1].toLowerCase();
+    const format = /\.(xlsx|ods|json)$/i.exec(file.name)?.[1].toLowerCase();
     const spreadsheet =
       format === 'xlsx'
         ? { open: openXlsx, bytes: MAX_XLSX_BYTES }
@@ -570,13 +613,22 @@ export function ProjectData({
           ? { open: openOds, bytes: MAX_ODS_BYTES }
           : null;
     setSource(null);
+    setPastedText(null);
     setLoading(false);
     setDelimiter('auto');
     setHeader(refreshTarget?.source.header !== false);
     resetMapping();
     if (!refreshing)
-      setTitle(file.name.replace(/\.(csv|tsv|tab|xlsx|ods)$/i, '').trim());
-    if (file.size > (spreadsheet?.bytes ?? MAX_DELIMITED_BYTES)) {
+      setTitle(file.name.replace(/\.(csv|tsv|tab|xlsx|ods|json)$/i, '').trim());
+    if (refreshing && format === 'json') {
+      setIssue({ key: 'data.error.refreshSchema' });
+      return;
+    }
+    const maxFileBytes =
+      format === 'json'
+        ? MAX_JSON_DATA_BYTES
+        : (spreadsheet?.bytes ?? MAX_DELIMITED_BYTES);
+    if (file.size > maxFileBytes) {
       setIssue({ key: 'data.error.limit' });
       return;
     }
@@ -601,6 +653,14 @@ export function ProjectData({
             workbook,
             worksheetId: (priorWorksheet ?? workbook.worksheets[0]).id,
           });
+      } else if (format === 'json') {
+        const file = openJsonData(bytes);
+        setSource({
+          ...details,
+          kind: 'json',
+          file,
+          tablePath: file.tables[0].path,
+        });
       } else {
         setSource({ ...details, kind: 'delimited', bytes });
       }
@@ -611,12 +671,52 @@ export function ProjectData({
             ? error.code === 'empty'
               ? { key: 'data.error.noWorksheets' }
               : importIssue(error)
-            : { key: 'data.error.read' },
+            : error instanceof JsonDataError
+              ? importIssue(error)
+              : { key: 'data.error.read' },
         );
       }
     } finally {
       if (generation === request.current) setLoading(false);
     }
+  }
+
+  function togglePasteInput() {
+    request.current++;
+    setSource(null);
+    setLoading(false);
+    setPastedText(pasting ? null : '');
+    setDelimiter('auto');
+    setHeader(true);
+    setTitle(t('data.pastedTable'));
+    resetMapping();
+  }
+
+  function updatePastedText(text: string) {
+    setSource(null);
+    resetMapping();
+    if (text.length > MAX_DELIMITED_BYTES) {
+      setIssue({ key: 'data.error.limit' });
+      return;
+    }
+    setPastedText(text);
+  }
+
+  function previewPastedTable() {
+    if (pastedText === null || !pastedText.trim()) return;
+    const bytes = new TextEncoder().encode(pastedText);
+    setSource(null);
+    resetMapping();
+    if (bytes.length > MAX_DELIMITED_BYTES) {
+      setIssue({ key: 'data.error.limit' });
+      return;
+    }
+    setSource({
+      generation: ++request.current,
+      name: t('data.pastedTable'),
+      kind: 'delimited',
+      bytes,
+    });
   }
 
   async function changeDataset(
@@ -642,22 +742,35 @@ export function ProjectData({
   }
 
   function commitImport() {
-    const { sheet } = parsed;
-    if (!sheet || !preview?.rows.length || refreshIssue) return;
-    const types = refreshTarget
-      ? refreshTarget.fields.map((field) => field.type)
-      : preview.fields.map((field, index) => overrides[index] ?? field.type);
-    if (!types.every((type) => type !== 'json')) return;
+    if (!hasImportableRows || refreshIssue) return;
     void changeDataset(async () => {
-      const dataset = createTabularDataset(sheet, {
-        title: refreshTarget ? 'Dataset' : title.trim(),
-        header,
-        types,
-        fallbackName: (index) =>
-          (!header && refreshTarget?.fields[index]?.name) ||
-          t('data.columnName', { index: index + 1 }),
-        makeId: () => crypto.randomUUID(),
-      });
+      const makeId = () => crypto.randomUUID();
+      let dataset: Dataset;
+      if (jsonTable) {
+        dataset = createJsonDataset(jsonTable, {
+          title: title.trim(),
+          include: jsonColumns.map(({ field }) => field.path),
+          makeId,
+        });
+      } else {
+        if (!tabularSheet || !preview) return 'data.error.project';
+        const types = refreshTarget
+          ? refreshTarget.fields.map((field) => field.type)
+          : preview.fields.map(
+              (field, index) => overrides[index] ?? field.type,
+            );
+        if (!types.every((type) => type !== 'json'))
+          return 'data.error.refreshSchema';
+        dataset = createTabularDataset(tabularSheet, {
+          title: refreshTarget ? 'Dataset' : title.trim(),
+          header,
+          types,
+          fallbackName: (index) =>
+            (!header && refreshTarget?.fields[index]?.name) ||
+            t('data.columnName', { index: index + 1 }),
+          makeId,
+        });
+      }
       const failure = refreshTarget
         ? await onRefresh(refreshTarget, dataset, header)
         : await onAdd(dataset);
@@ -665,6 +778,7 @@ export function ProjectData({
       nextFocus.current = 'saved';
       setSelectedId(refreshTarget?.id ?? dataset.id);
       setSource(null);
+      setPastedText(null);
       setMode({ kind: 'saved' });
       return null;
     });
@@ -812,22 +926,39 @@ export function ProjectData({
               </p>
             )}
             <div className="project-data-field project-data-file">
-              <span>{t('data.file')}</span>
-              <button
-                type="button"
-                className="button"
-                ref={chooseFileButton}
-                disabled={saving}
-                onClick={() => filePicker.current?.click()}
-              >
-                {t('data.chooseFile')}
-              </button>
+              <span>{t(refreshing ? 'data.file' : 'data.importFile')}</span>
+              <div className="project-data-file-actions">
+                <button
+                  type="button"
+                  className="button"
+                  ref={chooseFileButton}
+                  disabled={saving}
+                  onClick={() => filePicker.current?.click()}
+                >
+                  {t('data.chooseFile')}
+                </button>
+                {!refreshing && (
+                  <button
+                    type="button"
+                    className="button"
+                    aria-expanded={pasting}
+                    disabled={saving}
+                    onClick={togglePasteInput}
+                  >
+                    {t('data.pasteTable')}
+                  </button>
+                )}
+              </div>
               <input
                 type="file"
                 ref={filePicker}
                 hidden
-                aria-label={t('data.file')}
-                accept=".csv,.tsv,.tab,.xlsx,.ods,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.oasis.opendocument.spreadsheet"
+                aria-label={t(refreshing ? 'data.file' : 'data.importFile')}
+                accept={
+                  refreshing
+                    ? workbookFileTypes
+                    : `${workbookFileTypes},.json,application/json`
+                }
                 disabled={saving}
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
@@ -836,6 +967,31 @@ export function ProjectData({
                 }}
               />
             </div>
+            {pasting && (
+              <div className="project-data-field project-data-paste">
+                <label className="project-data-field">
+                  {t('data.pastedText')}
+                  <textarea
+                    ref={pasteInput}
+                    rows={4}
+                    value={pastedText}
+                    disabled={saving}
+                    spellCheck={false}
+                    onChange={(event) =>
+                      updatePastedText(event.currentTarget.value)
+                    }
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={saving || !pastedText?.trim()}
+                  onClick={previewPastedTable}
+                >
+                  {t('data.previewPastedTable')}
+                </button>
+              </div>
+            )}
             {loading && (
               <p role="status" className="project-data-meta">
                 {t('data.reading')}
@@ -866,64 +1022,89 @@ export function ProjectData({
                       />
                     </label>
                   )}
-                  <label className="project-data-field">
-                    {t(
-                      source.kind === 'spreadsheet'
-                        ? 'data.worksheet'
-                        : 'data.delimiter',
-                    )}
-                    <select
-                      value={
+                  {source.kind === 'json' ? (
+                    <label className="project-data-field">
+                      {t('data.jsonPath')}
+                      <select
+                        value={source.tablePath}
+                        disabled={saving}
+                        onChange={(event) => {
+                          setSource({
+                            ...source,
+                            tablePath: event.currentTarget.value,
+                          });
+                          resetMapping();
+                        }}
+                      >
+                        {source.file.tables.map(({ path }) => (
+                          <option key={path} value={path}>
+                            {path || t('data.jsonRoot')}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="project-data-field">
+                      {t(
                         source.kind === 'spreadsheet'
-                          ? source.worksheetId
-                          : delimiter
-                      }
+                          ? 'data.worksheet'
+                          : 'data.delimiter',
+                      )}
+                      <select
+                        value={
+                          source.kind === 'spreadsheet'
+                            ? source.worksheetId
+                            : delimiter
+                        }
+                        disabled={saving}
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          if (source.kind === 'spreadsheet')
+                            setSource({ ...source, worksheetId: value });
+                          else setDelimiter(value as Delimiter | 'auto');
+                          resetMapping();
+                        }}
+                      >
+                        {source.kind === 'spreadsheet'
+                          ? source.workbook.worksheets.map(({ id, name }) => (
+                              <option key={id} value={id}>
+                                {name}
+                              </option>
+                            ))
+                          : delimiterOptions.map(([id, label]) => (
+                              <option key={id} value={id}>
+                                {id === 'auto' &&
+                                parsedDelimited &&
+                                delimiter === 'auto'
+                                  ? t('data.delimiter.detected', {
+                                      delimiter: t(
+                                        delimiterOptions.find(
+                                          ([value]) =>
+                                            value === parsedDelimited.delimiter,
+                                        )![1],
+                                      ),
+                                    })
+                                  : t(label)}
+                              </option>
+                            ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+                {source.kind !== 'json' && (
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={header}
                       disabled={saving}
                       onChange={(event) => {
-                        const value = event.currentTarget.value;
-                        if (source.kind === 'spreadsheet')
-                          setSource({ ...source, worksheetId: value });
-                        else setDelimiter(value as Delimiter | 'auto');
+                        setHeader(event.currentTarget.checked);
                         resetMapping();
                       }}
-                    >
-                      {source.kind === 'spreadsheet'
-                        ? source.workbook.worksheets.map(({ id, name }) => (
-                            <option key={id} value={id}>
-                              {name}
-                            </option>
-                          ))
-                        : delimiterOptions.map(([id, label]) => (
-                            <option key={id} value={id}>
-                              {id === 'auto' &&
-                              parsedDelimited &&
-                              delimiter === 'auto'
-                                ? t('data.delimiter.detected', {
-                                    delimiter: t(
-                                      delimiterOptions.find(
-                                        ([value]) =>
-                                          value === parsedDelimited.delimiter,
-                                      )![1],
-                                    ),
-                                  })
-                                : t(label)}
-                            </option>
-                          ))}
-                    </select>
+                    />
+                    {t('data.header')}
                   </label>
-                </div>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={header}
-                    disabled={saving}
-                    onChange={(event) => {
-                      setHeader(event.currentTarget.checked);
-                      resetMapping();
-                    }}
-                  />
-                  {t('data.header')}
-                </label>
+                )}
                 {source.kind === 'spreadsheet' && (
                   <p className="project-data-meta">
                     {t('data.spreadsheetValues')}
@@ -933,6 +1114,49 @@ export function ProjectData({
                   <p className="project-data-meta">
                     {t('data.refreshPosition')}
                   </p>
+                )}
+              </>
+            )}
+            {source?.kind === 'json' && jsonTable && (
+              <>
+                <fieldset
+                  className="project-data-column-picker"
+                  disabled={saving}
+                >
+                  <legend>{t('data.jsonColumns')}</legend>
+                  <div className="project-data-column-list">
+                    {jsonTable.fields.map(({ path, name }) => (
+                      <label key={path} className="checkbox-label">
+                        <input
+                          type="checkbox"
+                          checked={!excludedJsonFields.has(path)}
+                          onChange={(event) => {
+                            const included = event.currentTarget.checked;
+                            setExcludedJsonFields((current) => {
+                              const next = new Set(current);
+                              if (included) next.delete(path);
+                              else next.add(path);
+                              return next;
+                            });
+                            setIssue(null);
+                          }}
+                        />
+                        <span>{name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {!!jsonColumns.length && (
+                  <DatasetTable
+                    key={`${source.generation}:${source.tablePath}:${jsonColumns.map(({ index }) => index).join(',')}`}
+                    locale={locale}
+                    columns={jsonColumns.map(({ field }) => field)}
+                    rowCount={jsonTable.rows.length}
+                    cell={(row, column) =>
+                      jsonTable.rows[row]?.[jsonColumns[column].index]
+                    }
+                    busy={saving}
+                  />
                 )}
               </>
             )}
@@ -1110,7 +1334,7 @@ export function ProjectData({
             className="button primary"
             disabled={
               saving ||
-              !preview?.rows.length ||
+              !hasImportableRows ||
               (!refreshing && !title.trim()) ||
               !!refreshIssue
             }

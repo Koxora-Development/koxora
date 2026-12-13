@@ -42,11 +42,13 @@ async function importData(
   filename: string,
   csv: string,
 ) {
-  await data.getByLabel(messages['data.file'], { exact: true }).setInputFiles({
-    name: filename,
-    mimeType: 'text/csv',
-    buffer: Buffer.from(csv),
-  });
+  await data
+    .getByLabel(messages['data.importFile'], { exact: true })
+    .setInputFiles({
+      name: filename,
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv),
+    });
   await data
     .getByRole('button', { name: messages['data.import'], exact: true })
     .click();

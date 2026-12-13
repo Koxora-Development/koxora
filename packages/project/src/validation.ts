@@ -176,11 +176,27 @@ export function json(
     json(item, `${path}.${key}`, budget, depth + 1, maxDepth);
   }
 }
+
+/** Compare decimal values without constructing an arbitrary-precision number. */
+function normalizedDecimal(raw: string): string {
+  const [mantissa, power] = raw.split(/[eE]/);
+  const digits = mantissa.replace(/[.-]/g, '');
+  const start = digits.search(/[1-9]/);
+  if (start === -1) return '0';
+  let end = digits.length;
+  while (digits[end - 1] === '0') end--;
+  const point = mantissa.indexOf('.');
+  const fractionalDigits = point === -1 ? 0 : mantissa.length - point - 1;
+  const exponent = Number(power ?? 0) - fractionalDigits + digits.length - end;
+  return `${mantissa.startsWith('-') ? '-' : ''}${digits.slice(start, end)}e${exponent}`;
+}
+
 export function parseJson(
   bytes: Uint8Array,
   path: string,
   budget: ResourceLimits,
   values = { left: budget.values },
+  { rejectRoundedNumbers = false } = {},
 ): unknown {
   check(bytes.length <= budget.jsonBytes, path, 'jsonBytes', 'tooLarge');
   let source: string;
@@ -190,6 +206,9 @@ export function parseJson(
     throw new ProjectError('invalid', path, 'utf8');
   }
   const objects: (Set<string> | null)[] = [];
+  const numericToken = rejectRoundedNumbers
+    ? /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y
+    : null;
   try {
     // Scan without recursive regular expressions: a single large string must
     // not exhaust the regexp engine's stack. JSON.parse checks grammar below.
@@ -211,6 +230,23 @@ export function parseJson(
           const keys = objects.at(-1);
           check(!keys?.has(key), path, 'duplicateKey');
           keys?.add(key);
+        }
+      } else if (
+        numericToken &&
+        (token === '-' || (token >= '0' && token <= '9'))
+      ) {
+        numericToken.lastIndex = at;
+        const match = numericToken.exec(source);
+        if (match) {
+          const raw = match[0];
+          const value = Number(raw);
+          check(
+            Number.isFinite(value) &&
+              normalizedDecimal(raw) === normalizedDecimal(String(value)),
+            path,
+            'number',
+          );
+          at = numericToken.lastIndex - 1;
         }
       }
       check(objects.length <= budget.depth, path, 'depth', 'tooLarge');
