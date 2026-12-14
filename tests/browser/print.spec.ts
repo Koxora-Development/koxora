@@ -356,6 +356,7 @@ test('saves a personal layout preset and restores it without changing the page s
   await page
     .getByRole('button', { name: en['project.open'], exact: true })
     .click();
+  await expect(page.locator('.save-status')).toHaveText(en['project.saved']);
   await openPrintDialog(page);
   await expect(preset).toHaveValue('standard');
   await expect(scope).toHaveValue('page');
