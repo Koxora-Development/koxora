@@ -24,8 +24,10 @@ import {
   openOds,
   openXlsx,
   parseDelimited,
+  readDatasetTransformRecipe,
   XlsxDataError,
   type DatasetCellEdit,
+  type DatasetTransformRecipe,
   type Delimiter,
   type EditableType,
   type JsonDatasetTable,
@@ -67,7 +69,12 @@ type ImportSource = { generation: number; name: string } & (
 );
 type DataMode =
   | { kind: 'saved' | 'import' | 'export' }
-  | { kind: 'refresh' | 'transform'; target: Dataset };
+  | { kind: 'refresh'; target: Dataset }
+  | {
+      kind: 'transform';
+      target: Dataset;
+      rerun?: { snapshot: Dataset; recipe: DatasetTransformRecipe };
+    };
 
 function importIssue(
   error: unknown,
@@ -415,7 +422,10 @@ export function ProjectData({
   datasets: readonly Dataset[];
   initialMode?: 'import' | 'export';
   onExport: (id: string) => Promise<'saved' | 'cancelled' | MessageKey>;
-  onAdd: (dataset: Dataset) => Promise<MessageKey | null>;
+  onAdd: (
+    dataset: Dataset,
+    expectedDatasets?: readonly Dataset[],
+  ) => Promise<MessageKey | null>;
   onRefresh: (
     target: Dataset,
     incoming: Dataset,
@@ -462,6 +472,7 @@ export function ProjectData({
     | 'remove'
     | 'refresh'
     | 'transform'
+    | 'rerun'
     | 'file'
     | 'export'
     | 'dataset'
@@ -472,6 +483,7 @@ export function ProjectData({
   const removeButton = useRef<HTMLButtonElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const transformButton = useRef<HTMLButtonElement>(null);
+  const rerunButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
   const exportConfirmButton = useRef<HTMLButtonElement>(null);
   const datasetSelect = useRef<HTMLSelectElement>(null);
@@ -489,6 +501,8 @@ export function ProjectData({
     else if (nextFocus.current === 'refresh') refreshButton.current?.focus();
     else if (nextFocus.current === 'transform')
       transformButton.current?.focus();
+    else if (nextFocus.current === 'rerun')
+      (rerunButton.current ?? savedTab.current)?.focus();
     else if (nextFocus.current === 'file') chooseFileButton.current?.focus();
     else if (nextFocus.current === 'export') exportButton.current?.focus();
     else if (nextFocus.current === 'dataset') datasetSelect.current?.focus();
@@ -503,6 +517,18 @@ export function ProjectData({
 
   const selected =
     datasets.find((dataset) => dataset.id === selectedId) ?? datasets[0];
+  const savedTransform = useMemo(
+    () => (selected ? readDatasetTransformRecipe(selected) : null),
+    [selected],
+  );
+  const rerunSource = savedTransform
+    ? datasets.find(({ id }) => id === savedTransform.sourceDatasetId)
+    : undefined;
+  const rerunIssue = !savedTransform
+    ? 'data.transform.recipeUnavailable'
+    : !rerunSource
+      ? 'data.transform.sourceUnavailable'
+      : null;
   const savedActionsDisabled = saving || cellEditing;
   const parsed = useMemo<{
     sheet: TabularSheet | JsonDatasetTable | null;
@@ -813,7 +839,7 @@ export function ProjectData({
       nextFocus.current = 'refresh';
       switchMode({ kind: 'saved' });
     } else if (mode.kind === 'transform') {
-      nextFocus.current = 'transform';
+      nextFocus.current = mode.rerun ? 'rerun' : 'transform';
       switchMode({ kind: 'saved' });
     } else if (exporting && initialMode !== 'export') {
       nextFocus.current = 'export';
@@ -850,8 +876,11 @@ export function ProjectData({
   );
 
   if (mode.kind === 'transform') {
-    const target = mode.target;
-    const stale = !datasets.includes(target);
+    const { target, rerun } = mode;
+    const expectedDatasets = rerun ? [target, rerun.snapshot] : [target];
+    const stale = expectedDatasets.some(
+      (dataset) => !datasets.includes(dataset),
+    );
     return (
       <Dialog
         title={t('data.transform.title')}
@@ -861,13 +890,14 @@ export function ProjectData({
         <DatasetTransformPanel
           locale={locale}
           source={target}
+          initialRecipe={rerun?.recipe}
           stale={stale}
           saving={saving}
           onCancel={close}
           onAdd={(dataset) =>
             changeDataset(async () => {
               if (stale) return 'data.transform.error.stale';
-              const failure = await onAdd(dataset);
+              const failure = await onAdd(dataset, expectedDatasets);
               if (failure) return failure;
               nextFocus.current = 'saved';
               setSelectedId(dataset.id);
@@ -1248,6 +1278,9 @@ export function ProjectData({
                   })}
                 </p>
               )}
+            {selected.source.format === 'derived' && rerunIssue && (
+              <p className="project-data-meta">{t(rerunIssue)}</p>
+            )}
             <DatasetTable
               key={selected.id}
               locale={locale}
@@ -1348,6 +1381,26 @@ export function ProjectData({
                       }
                     >
                       {t('data.transform.action')}
+                    </button>
+                  )}
+                  {savedTransform && rerunSource && (
+                    <button
+                      type="button"
+                      className="button"
+                      ref={rerunButton}
+                      disabled={savedActionsDisabled}
+                      onClick={() =>
+                        switchMode({
+                          kind: 'transform',
+                          target: rerunSource,
+                          rerun: {
+                            snapshot: selected,
+                            recipe: savedTransform.recipe,
+                          },
+                        })
+                      }
+                    >
+                      {t('data.transform.rerun')}
                     </button>
                   )}
                   <button

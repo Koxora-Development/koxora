@@ -32,4 +32,5 @@ export * from './xlsx-data';
 export * from './ods-data';
 export * from './dataset-refresh';
 export * from './dataset-transform';
+export * from './dataset-transform-recipe';
 export * from './data-charts';
