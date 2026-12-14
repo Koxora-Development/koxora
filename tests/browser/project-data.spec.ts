@@ -533,6 +533,190 @@ test('filters, groups and sorts a saved dataset into an independent portable res
   });
 });
 
+test('previews calculated columns and preserves the numeric result and recipe in the project archive', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await page.goto('/');
+  await page
+    .locator('.start-actions')
+    .getByRole('button', { name: messages['start.blank'], exact: true })
+    .click();
+  await saved(page, messages);
+
+  const data = await openData(page, messages);
+  await data
+    .getByLabel(messages['data.importFile'], { exact: true })
+    .setInputFiles({
+      name: 'sales.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        [
+          'Region,Units,Price',
+          'North,4,2.5',
+          'South,4,2',
+          'North,6,0',
+          'West,5,',
+          'East,3,2',
+        ].join('\n'),
+      ),
+    });
+  await data
+    .getByRole('button', { name: messages['data.import'], exact: true })
+    .click();
+  await data
+    .getByRole('button', {
+      name: messages['data.transform.action'],
+      exact: true,
+    })
+    .click();
+
+  const transform = page.getByRole('dialog', {
+    name: messages['data.transform.title'],
+    exact: true,
+  });
+  const control = (key: string) =>
+    transform.getByRole('combobox', {
+      name: messages[`data.transform.${key}`],
+      exact: true,
+    });
+  const result = transform.getByRole('table', {
+    name: messages['data.preview'],
+    exact: true,
+  });
+  const calculatedName = 'Calculated total';
+  await control('firstColumn').selectOption({ label: 'Units' });
+  await transform
+    .getByRole('textbox', {
+      name: messages['data.transform.columnName'],
+      exact: true,
+    })
+    .fill(calculatedName);
+  await control('arithmeticOperation').selectOption('multiply');
+  await control('secondOperand').selectOption({ label: 'Price' });
+  await expect(result.getByRole('columnheader').last()).toContainText(
+    calculatedName,
+  );
+  await expect(result.locator('tbody td:last-child')).toHaveText([
+    '10',
+    '8',
+    '0',
+    '',
+    '6',
+  ]);
+
+  await control('arithmeticOperation').selectOption('divide');
+  const zeroDivisions = transform.getByText(
+    messages['data.transform.zeroDivisions'].replace('{count}', '1'),
+    { exact: true },
+  );
+  await expect(zeroDivisions).toBeVisible();
+  await expect(result.locator('tbody td:last-child')).toHaveText([
+    '1.6',
+    '2',
+    '',
+    '',
+    '1.5',
+  ]);
+
+  await control('arithmeticOperation').selectOption('multiply');
+  await control('secondOperand').selectOption('constant');
+  await transform
+    .getByRole('textbox', {
+      name: messages['data.transform.constantValue'],
+      exact: true,
+    })
+    .fill('2,5');
+  await expect(zeroDivisions).toHaveCount(0);
+  await control('filterField').selectOption({ label: calculatedName });
+  await control('operator').selectOption('atLeast');
+  await transform
+    .getByRole('textbox', {
+      name: messages['data.transform.value'],
+      exact: true,
+    })
+    .fill('10');
+  await control('groupField').selectOption({ label: calculatedName });
+  await control('sortColumn').selectOption({ label: calculatedName });
+  await control('direction').selectOption('desc');
+  await expect(result.getByRole('cell')).toHaveText([
+    '15',
+    '1',
+    '12.5',
+    '1',
+    '10',
+    '2',
+  ]);
+
+  const derivedTitle = 'Grouped calculated totals';
+  await transform
+    .getByRole('textbox', { name: messages['data.name'], exact: true })
+    .fill(derivedTitle);
+  await transform
+    .getByRole('button', { name: messages['data.transform.save'], exact: true })
+    .click();
+  const datasetSelect = data.getByRole('combobox', {
+    name: messages['data.selected'],
+    exact: true,
+  });
+  await expect(datasetSelect.getByRole('option')).toHaveText([
+    'sales',
+    derivedTitle,
+  ]);
+  await expect(datasetSelect.locator('option:checked')).toHaveText(
+    derivedTitle,
+  );
+  await data
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+
+  const { project } = await exportArchive(page, messages);
+  expect(project.datasets).toHaveLength(2);
+  const [source, derived] = project.datasets;
+  expect(
+    source.rows.map((row) => source.fields.map(({ id }) => row[id])),
+  ).toEqual([
+    ['North', 4, 2.5],
+    ['South', 4, 2],
+    ['North', 6, 0],
+    ['West', 5, null],
+    ['East', 3, 2],
+  ]);
+  expect(derived.title).toBe(derivedTitle);
+  expect(derived.id).not.toBe(source.id);
+  expect(derived.fields.map(({ name, type }) => [name, type])).toEqual([
+    [calculatedName, 'number'],
+    [messages['data.transform.result.count'], 'number'],
+  ]);
+  expect(
+    new Set([...source.fields, ...derived.fields].map(({ id }) => id)).size,
+  ).toBe(5);
+  expect(
+    derived.rows.map((row) => derived.fields.map(({ id }) => row[id])),
+  ).toEqual([
+    [15, 1],
+    [12.5, 1],
+    [10, 2],
+  ]);
+  expect(derived.source).toEqual({
+    format: 'derived',
+    version: 1,
+    sourceDatasetId: source.id,
+    sourceTitle: 'sales',
+    recipe: {
+      calculation: {
+        name: calculatedName,
+        fieldId: source.fields[1].id,
+        operator: 'multiply',
+        right: { kind: 'constant', value: '2,5' },
+      },
+      filter: { fieldId: 'calculated', operator: 'atLeast', value: '10' },
+      group: { fieldId: 'calculated', operation: 'count' },
+      sort: { column: 'calculated', direction: 'desc' },
+    },
+  });
+});
+
 test('Data handles CSV and recent projects stay reachable at 200% scale', async ({
   page,
 }) => {
