@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { importProject } from '../../packages/project/src/index';
 import { activateOfficeMenu } from './office-menu-path';
@@ -467,12 +467,8 @@ test('filters, groups and sorts a saved dataset into an independent portable res
     'Region',
     sumHeader,
   ]);
-  await expect(result.getByRole('cell')).toHaveText([
-    'South',
-    '11',
-    'North',
-    '4',
-  ]);
+  const groupedCells = ['South', '11', 'North', '4'];
+  await expect(result.getByRole('cell')).toHaveText(groupedCells);
   await save.click();
   await expect(datasetSelect.locator('option:checked')).toHaveText(
     'Region totals',
@@ -520,6 +516,7 @@ test('filters, groups and sorts a saved dataset into an independent portable res
   ]);
   expect(derived.source).toMatchObject({
     format: 'derived',
+    version: 1,
     sourceDatasetId: source.id,
     recipe: {
       filter: { fieldId: source.fields[1].id, operator: 'atLeast', value: '3' },
@@ -531,12 +528,49 @@ test('filters, groups and sorts a saved dataset into an independent portable res
       sort: { direction: 'desc' },
     },
   });
+
+  await openData(page, messages);
+  await datasetSelect.selectOption({ label: derived.title });
+  await data
+    .getByRole('button', {
+      name: messages['data.transform.rerun'],
+      exact: true,
+    })
+    .click();
+  await expect(control('operation')).toHaveValue('sum');
+  await expect(control('direction')).toHaveValue('desc');
+  await expect(result.getByRole('cell')).toHaveText(groupedCells);
 });
 
-test('previews calculated columns and preserves the numeric result and recipe in the project archive', async ({
+test('reopens and reruns ordered calculated columns without replacing the saved dataset', async ({
   page,
+  browser,
+  baseURL,
 }) => {
   const messages = messagesFor('en');
+  const label = (key: string) => ({
+    name: messages[`data.transform.${key}`],
+    exact: true,
+  });
+  const panelFor = (target: Page) => target.getByRole('dialog', label('title'));
+  const calculation = (panel: Locator, number: number) =>
+    panel.getByRole('group', {
+      name: messages['data.transform.calculationNumber'].replace(
+        '{number}',
+        String(number),
+      ),
+      exact: true,
+    });
+  const results = (panel: Locator) =>
+    panel
+      .getByRole('table', {
+        name: messages['data.preview'],
+        exact: true,
+      })
+      .locator('tbody td:last-child');
+  const datasetName = { name: messages['data.name'], exact: true };
+  const datasetSelect = { name: messages['data.selected'], exact: true };
+  const closeData = { name: messages['office.close'], exact: true };
   await page.goto('/');
   await page
     .locator('.start-actions')
@@ -545,176 +579,263 @@ test('previews calculated columns and preserves the numeric result and recipe in
   await saved(page, messages);
 
   const data = await openData(page, messages);
+  const inputRows = [
+    ['North', 6, 0],
+    ['North', 4, 2.5],
+    ['South', 3, 2],
+    ['West', 5, null],
+    ['East', 4, 2],
+  ];
+  const salesCsv = (rows: typeof inputRows) =>
+    Buffer.from(
+      ['Region,Units,Price', ...rows.map((row) => row.join(','))].join('\n'),
+    );
   await data
     .getByLabel(messages['data.importFile'], { exact: true })
     .setInputFiles({
       name: 'sales.csv',
       mimeType: 'text/csv',
-      buffer: Buffer.from(
-        [
-          'Region,Units,Price',
-          'North,4,2.5',
-          'South,4,2',
-          'North,6,0',
-          'West,5,',
-          'East,3,2',
-        ].join('\n'),
-      ),
+      buffer: salesCsv(inputRows),
     });
   await data
     .getByRole('button', { name: messages['data.import'], exact: true })
     .click();
-  await data
-    .getByRole('button', {
-      name: messages['data.transform.action'],
-      exact: true,
-    })
-    .click();
+  await data.getByRole('button', label('action')).click();
 
-  const transform = page.getByRole('dialog', {
-    name: messages['data.transform.title'],
-    exact: true,
-  });
-  const control = (key: string) =>
-    transform.getByRole('combobox', {
-      name: messages[`data.transform.${key}`],
-      exact: true,
-    });
-  const result = transform.getByRole('table', {
-    name: messages['data.preview'],
-    exact: true,
-  });
-  const calculatedName = 'Calculated total';
-  await control('firstColumn').selectOption({ label: 'Units' });
-  await transform
-    .getByRole('textbox', {
-      name: messages['data.transform.columnName'],
-      exact: true,
-    })
-    .fill(calculatedName);
-  await control('arithmeticOperation').selectOption('multiply');
-  await control('secondOperand').selectOption({ label: 'Price' });
-  await expect(result.getByRole('columnheader').last()).toContainText(
-    calculatedName,
-  );
-  await expect(result.locator('tbody td:last-child')).toHaveText([
-    '10',
-    '8',
-    '0',
-    '',
-    '6',
-  ]);
+  const transform = panelFor(page);
+  async function addCalculation(number: number, name: string) {
+    await transform.getByRole('button', label('addCalculation')).click();
+    const group = calculation(transform, number);
+    await group.getByRole('textbox', label('columnName')).fill(name);
+    return group;
+  }
 
-  await control('arithmeticOperation').selectOption('divide');
-  const zeroDivisions = transform.getByText(
-    messages['data.transform.zeroDivisions'].replace('{count}', '1'),
-    { exact: true },
-  );
-  await expect(zeroDivisions).toBeVisible();
-  await expect(result.locator('tbody td:last-child')).toHaveText([
-    '1.6',
-    '2',
-    '',
-    '',
-    '1.5',
-  ]);
+  const gross = await addCalculation(1, 'Gross');
+  await gross
+    .getByRole('combobox', label('firstOperand'))
+    .selectOption({ label: 'Units' });
+  await gross
+    .getByRole('combobox', label('arithmeticOperation'))
+    .selectOption('multiply');
+  await gross
+    .getByRole('combobox', label('secondOperand'))
+    .selectOption({ label: 'Price' });
+  await expect(results(transform)).toHaveText(['0', '10', '6', '', '8']);
 
-  await control('arithmeticOperation').selectOption('multiply');
-  await control('secondOperand').selectOption('constant');
-  await transform
-    .getByRole('textbox', {
-      name: messages['data.transform.constantValue'],
-      exact: true,
-    })
-    .fill('2,5');
-  await expect(zeroDivisions).toHaveCount(0);
-  await control('filterField').selectOption({ label: calculatedName });
-  await control('operator').selectOption('atLeast');
-  await transform
-    .getByRole('textbox', {
-      name: messages['data.transform.value'],
-      exact: true,
-    })
-    .fill('10');
-  await control('groupField').selectOption({ label: calculatedName });
-  await control('sortColumn').selectOption({ label: calculatedName });
-  await control('direction').selectOption('desc');
-  await expect(result.getByRole('cell')).toHaveText([
-    '15',
+  const quotient = await addCalculation(2, 'Quotient');
+  await quotient
+    .getByRole('combobox', label('firstOperand'))
+    .selectOption({ label: 'Gross' });
+  await quotient
+    .getByRole('combobox', label('arithmeticOperation'))
+    .selectOption('divide');
+  await quotient
+    .getByRole('combobox', label('secondOperand'))
+    .selectOption('constant');
+  await quotient.getByRole('textbox', label('secondConstantValue')).fill('2,5');
+  await expect(results(transform)).toHaveText(['0', '4', '2.4', '', '3.2']);
+
+  await quotient
+    .getByRole('combobox', label('secondOperand'))
+    .selectOption({ label: 'Price' });
+  const warning = messages['data.transform.zeroDivisions'].replace(
+    '{count}',
     '1',
-    '12.5',
-    '1',
-    '10',
-    '2',
-  ]);
-
-  const derivedTitle = 'Grouped calculated totals';
-  await transform
-    .getByRole('textbox', { name: messages['data.name'], exact: true })
-    .fill(derivedTitle);
-  await transform
-    .getByRole('button', { name: messages['data.transform.save'], exact: true })
-    .click();
-  const datasetSelect = data.getByRole('combobox', {
-    name: messages['data.selected'],
-    exact: true,
-  });
-  await expect(datasetSelect.getByRole('option')).toHaveText([
-    'sales',
-    derivedTitle,
-  ]);
-  await expect(datasetSelect.locator('option:checked')).toHaveText(
-    derivedTitle,
   );
-  await data
-    .getByRole('button', { name: messages['office.close'], exact: true })
-    .click();
+  await expect(transform.getByText(warning, { exact: true })).toBeVisible();
+  await expect(results(transform)).toHaveText(['', '4', '3', '', '4']);
 
-  const { project } = await exportArchive(page, messages);
+  const adjustment = await addCalculation(3, 'Adjustment');
+  await adjustment
+    .getByRole('combobox', label('firstOperand'))
+    .selectOption('constant');
+  await adjustment
+    .getByRole('textbox', label('firstConstantValue'))
+    .fill('-2,5');
+  await adjustment
+    .getByRole('combobox', label('arithmeticOperation'))
+    .selectOption('subtract');
+  await adjustment
+    .getByRole('combobox', label('secondOperand'))
+    .selectOption({ label: 'Quotient' });
+  await expect(
+    gross
+      .getByRole('combobox', label('firstOperand'))
+      .getByRole('option', { name: 'Adjustment', exact: true }),
+  ).toHaveCount(0);
+
+  await transform
+    .getByRole('combobox', label('filterField'))
+    .selectOption({ label: 'Units' });
+  await transform
+    .getByRole('combobox', label('operator'))
+    .selectOption('atLeast');
+  await transform.getByRole('textbox', label('value')).fill('4');
+  await transform
+    .getByRole('combobox', label('sortColumn'))
+    .selectOption({ label: 'Adjustment' });
+  await transform
+    .getByRole('combobox', label('direction'))
+    .selectOption('desc');
+  await expect(results(transform)).toHaveText(['-6.5', '-6.5', '', '']);
+
+  const derivedTitle = 'Sales adjustments';
+  await transform.getByRole('textbox', datasetName).fill(derivedTitle);
+  await transform.getByRole('button', label('save')).click();
+  await expect(
+    data.getByRole('combobox', datasetSelect).locator('option:checked'),
+  ).toHaveText(derivedTitle);
+  await data.getByRole('button', closeData).click();
+
+  const { bytes, project } = await exportArchive(page, messages);
   expect(project.datasets).toHaveLength(2);
   const [source, derived] = project.datasets;
-  expect(
-    source.rows.map((row) => source.fields.map(({ id }) => row[id])),
-  ).toEqual([
-    ['North', 4, 2.5],
-    ['South', 4, 2],
-    ['North', 6, 0],
-    ['West', 5, null],
-    ['East', 3, 2],
-  ]);
+  const rowsOf = (dataset: (typeof project.datasets)[number]) =>
+    dataset.rows.map((row) => dataset.fields.map(({ id }) => row[id]));
+  expect(rowsOf(source)).toEqual(inputRows);
   expect(derived.title).toBe(derivedTitle);
-  expect(derived.id).not.toBe(source.id);
   expect(derived.fields.map(({ name, type }) => [name, type])).toEqual([
-    [calculatedName, 'number'],
-    [messages['data.transform.result.count'], 'number'],
+    ['Region', 'string'],
+    ['Units', 'number'],
+    ['Price', 'number'],
+    ['Gross', 'number'],
+    ['Quotient', 'number'],
+    ['Adjustment', 'number'],
   ]);
-  expect(
-    new Set([...source.fields, ...derived.fields].map(({ id }) => id)).size,
-  ).toBe(5);
-  expect(
-    derived.rows.map((row) => derived.fields.map(({ id }) => row[id])),
-  ).toEqual([
-    [15, 1],
-    [12.5, 1],
-    [10, 2],
-  ]);
+  const snapshot = [
+    ['North', 4, 2.5, 10, 4, -6.5],
+    ['East', 4, 2, 8, 4, -6.5],
+    ['North', 6, 0, 0, null, null],
+    ['West', 5, null, null, null, null],
+  ];
+  expect(rowsOf(derived)).toEqual(snapshot);
   expect(derived.source).toEqual({
     format: 'derived',
-    version: 1,
+    version: 2,
     sourceDatasetId: source.id,
     sourceTitle: 'sales',
     recipe: {
-      calculation: {
-        name: calculatedName,
-        fieldId: source.fields[1].id,
-        operator: 'multiply',
-        right: { kind: 'constant', value: '2,5' },
-      },
-      filter: { fieldId: 'calculated', operator: 'atLeast', value: '10' },
-      group: { fieldId: 'calculated', operation: 'count' },
-      sort: { column: 'calculated', direction: 'desc' },
+      calculations: [
+        {
+          key: 'calculated:1',
+          name: 'Gross',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: source.fields[1].id },
+          right: { kind: 'field', fieldId: source.fields[2].id },
+        },
+        {
+          key: 'calculated:2',
+          name: 'Quotient',
+          operator: 'divide',
+          left: { kind: 'field', fieldId: 'calculated:1' },
+          right: { kind: 'field', fieldId: source.fields[2].id },
+        },
+        {
+          key: 'calculated:3',
+          name: 'Adjustment',
+          operator: 'subtract',
+          left: { kind: 'constant', value: '-2,5' },
+          right: { kind: 'field', fieldId: 'calculated:2' },
+        },
+      ],
+      filter: { fieldId: source.fields[1].id, operator: 'atLeast', value: '4' },
+      sort: { column: 'calculated:3', direction: 'desc' },
     },
   });
+
+  const context = await browser.newContext({ baseURL });
+  try {
+    const fresh = await context.newPage();
+    await fresh.goto('/');
+    await activateOfficeMenu(
+      fresh,
+      messages['office.menu.file'],
+      messages['project.import'],
+    );
+    await fresh
+      .getByRole('dialog')
+      .getByLabel(messages['project.import'], { exact: true })
+      .setInputFiles({
+        name: 'sales.koxora',
+        mimeType: 'application/zip',
+        buffer: bytes,
+      });
+    await saved(fresh, messages);
+    const recovered = await openData(fresh, messages);
+    const datasets = recovered.getByRole('combobox', datasetSelect);
+    await datasets.selectOption({ label: 'sales' });
+    await recovered
+      .getByRole('button', { name: messages['data.refresh'], exact: true })
+      .click();
+    await recovered
+      .getByLabel(messages['data.file'], { exact: true })
+      .setInputFiles({
+        name: 'sales-next-month.csv',
+        mimeType: 'text/csv',
+        buffer: salesCsv(
+          inputRows.map((row, index) => (index === 2 ? ['South', 8, 2] : row)),
+        ),
+      });
+    await recovered
+      .getByRole('button', { name: messages['data.refreshApply'], exact: true })
+      .click();
+    await expect(datasets.locator('option:checked')).toHaveText('sales');
+
+    await datasets.selectOption({ label: derivedTitle });
+    await recovered.getByRole('button', label('rerun')).click();
+    const rerun = panelFor(fresh);
+    await expect(rerun.getByRole('textbox', datasetName)).toHaveValue(
+      messages['data.transform.defaultName'].replace('{name}', 'sales'),
+    );
+    await expect(
+      calculation(rerun, 1).getByRole('textbox', label('columnName')),
+    ).toHaveValue('Gross');
+    await expect(
+      calculation(rerun, 2).getByRole('combobox', label('firstOperand')),
+    ).toHaveValue('calculated:1');
+    await expect(
+      calculation(rerun, 3).getByRole('textbox', label('firstConstantValue')),
+    ).toHaveValue('-2,5');
+    await expect(
+      calculation(rerun, 3).getByRole('combobox', label('secondOperand')),
+    ).toHaveValue('calculated:2');
+    await expect(rerun.getByRole('textbox', label('value'))).toHaveValue('4');
+    await expect(rerun.getByRole('combobox', label('sortColumn'))).toHaveValue(
+      'calculated:3',
+    );
+    await expect(results(rerun)).toHaveText(['-6.5', '-6.5', '-10.5', '', '']);
+
+    const rerunTitle = 'Updated sales adjustments';
+    await rerun.getByRole('textbox', datasetName).fill(rerunTitle);
+    await rerun.getByRole('button', label('save')).click();
+    await expect(datasets.getByRole('option')).toHaveText([
+      'sales',
+      derivedTitle,
+      rerunTitle,
+    ]);
+    await recovered.getByRole('button', closeData).click();
+
+    const { project: updatedProject } = await exportArchive(fresh, messages);
+    const [updatedSource, original, copy] = updatedProject.datasets;
+    expect(updatedSource.id).toBe(source.id);
+    expect(updatedSource.fields).toEqual(source.fields);
+    expect(rowsOf(updatedSource)[2]).toEqual(['South', 8, 2]);
+    expect(original).toEqual(derived);
+    expect(copy.title).toBe(rerunTitle);
+    expect(copy.source).toEqual(derived.source);
+    expect(rowsOf(copy)).toEqual([
+      ...snapshot.slice(0, 2),
+      ['South', 8, 2, 16, 8, -10.5],
+      ...snapshot.slice(2),
+    ]);
+    const ids = updatedProject.datasets.flatMap(({ id, fields }) => [
+      id,
+      ...fields.map((field) => field.id),
+    ]);
+    expect(new Set(ids).size).toBe(ids.length);
+  } finally {
+    await context.close();
+  }
 });
 
 test('Data handles CSV and recent projects stay reachable at 200% scale', async ({

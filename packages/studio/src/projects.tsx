@@ -2621,9 +2621,18 @@ export function Projects({
           datasets={project.datasets}
           initialMode={dataTarget.initialMode}
           onExport={exportDataCsv}
-          onAdd={(dataset) =>
-            updateProjectData((current, now, canCommit) =>
-              history.addDataset(current, dataset, now, canCommit),
+          onAdd={(dataset, expectedDatasets) =>
+            updateProjectData(
+              (current, now, canCommit) => {
+                if (
+                  expectedDatasets?.some(
+                    (expected) => !current.datasets.includes(expected),
+                  )
+                )
+                  throw new ProjectError('conflict');
+                return history.addDataset(current, dataset, now, canCommit);
+              },
+              expectedDatasets ? 'data.transform.error.stale' : undefined,
             )
           }
           onRefresh={(target, incoming, header) =>

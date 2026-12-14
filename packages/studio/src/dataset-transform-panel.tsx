@@ -8,11 +8,14 @@ import {
 import {
   createDerivedDataset,
   DATASET_AGGREGATE_KEY,
-  DATASET_CALCULATED_KEY,
+  datasetCalculations,
   datasetFilterOperators,
   DatasetTransformError,
   describeDatasetTransform,
+  MAX_DATASET_TRANSFORM_COLUMNS,
   type DatasetArithmeticOperator,
+  type DatasetCalculatedColumn,
+  type DatasetCalculationOperand,
   type DatasetTransformRecipe,
 } from '@koxora/editor-core';
 import { translate, type MessageKey } from '@koxora/i18n';
@@ -21,6 +24,12 @@ import type { Dataset } from '@koxora/project';
 type Preview = ReturnType<typeof describeDatasetTransform>;
 type Option = { value: string; label: string; disabled?: boolean };
 type Column = { id: string; name: string; position: number };
+type TransformDraft = Pick<
+  DatasetTransformRecipe,
+  'filter' | 'group' | 'sort'
+> & {
+  calculations: readonly DatasetCalculatedColumn[];
+};
 const aggregations = ['count', 'sum', 'mean'] as const;
 const arithmeticOperators: readonly DatasetArithmeticOperator[] = [
   'add',
@@ -29,6 +38,11 @@ const arithmeticOperators: readonly DatasetArithmeticOperator[] = [
   'divide',
 ];
 const constantOperand = { kind: 'constant', value: '0' } as const;
+const missingOperand = { kind: 'field', fieldId: '' } as const;
+const calculationKeys = Array.from(
+  { length: MAX_DATASET_TRANSFORM_COLUMNS },
+  (_, index) => `calculated:${index + 1}`,
+);
 const directions = ['asc', 'desc'] as const;
 
 function columnOptions(
@@ -47,11 +61,13 @@ function TransformSelect({
   label,
   value,
   options,
+  unavailableLabel,
   onChange,
 }: {
   label: string;
   value: string;
   options: readonly Option[];
+  unavailableLabel?: string;
   onChange: (value: string) => void;
 }) {
   return (
@@ -61,6 +77,12 @@ function TransformSelect({
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
       >
+        {unavailableLabel &&
+          !options.some((option) => option.value === value) && (
+            <option value={value} disabled>
+              {unavailableLabel}
+            </option>
+          )}
         {options.map((option) => (
           <option
             key={option.value}
@@ -75,9 +97,60 @@ function TransformSelect({
   );
 }
 
+function CalculationOperandEditor({
+  label,
+  valueLabel,
+  operand,
+  options,
+  none,
+  unavailableLabel,
+  onChange,
+}: {
+  label: string;
+  valueLabel: string;
+  operand: DatasetCalculationOperand;
+  options: readonly Option[];
+  none: Option;
+  unavailableLabel: string;
+  onChange: (operand: DatasetCalculationOperand) => void;
+}) {
+  const value = operand.kind === 'field' ? operand.fieldId : 'constant';
+  return (
+    <>
+      <TransformSelect
+        label={label}
+        value={value}
+        options={value ? options : [{ ...none, disabled: true }, ...options]}
+        unavailableLabel={unavailableLabel}
+        onChange={(fieldId) =>
+          onChange(
+            fieldId === 'constant'
+              ? constantOperand
+              : { kind: 'field', fieldId },
+          )
+        }
+      />
+      {operand.kind === 'constant' && (
+        <label className="project-data-field">
+          {valueLabel}
+          <input
+            type="text"
+            inputMode="decimal"
+            value={operand.value}
+            onChange={(event) =>
+              onChange({ kind: 'constant', value: event.currentTarget.value })
+            }
+          />
+        </label>
+      )}
+    </>
+  );
+}
+
 export function DatasetTransformPanel({
   locale,
   source,
+  initialRecipe,
   stale,
   saving,
   onAdd,
@@ -86,6 +159,7 @@ export function DatasetTransformPanel({
 }: {
   locale: string;
   source: Dataset;
+  initialRecipe?: DatasetTransformRecipe;
   stale: boolean;
   saving: boolean;
   onAdd: (dataset: Dataset) => Promise<MessageKey | null>;
@@ -98,17 +172,33 @@ export function DatasetTransformPanel({
     t('data.transform.defaultName', { name: source.title }),
   );
   const [settings, setSettings] = useState<{
-    draft: DatasetTransformRecipe;
+    draft: TransformDraft;
     revision: number;
-  }>({
-    draft: {},
+  }>(() => ({
+    draft: {
+      calculations: datasetCalculations(initialRecipe ?? {}),
+      filter: initialRecipe?.filter,
+      group: initialRecipe?.group,
+      sort: initialRecipe?.sort,
+    },
     revision: 0,
-  });
+  }));
   const [saveIssue, setSaveIssue] = useState<MessageKey | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
+  const latestCalculationInput = useRef<HTMLInputElement>(null);
+  const addCalculationButton = useRef<HTMLButtonElement>(null);
+  const calculationFocus = useRef<'added' | 'removed' | null>(null);
   useLayoutEffect(() => nameInput.current?.focus(), []);
 
-  const { calculation, filter, group, sort } = settings.draft;
+  const { calculations, filter, group, sort } = settings.draft;
+  useLayoutEffect(() => {
+    if (calculationFocus.current === 'added')
+      latestCalculationInput.current?.focus();
+    if (calculationFocus.current === 'removed')
+      addCalculationButton.current?.focus();
+    calculationFocus.current = null;
+  }, [calculations.length]);
+
   const recipe = useMemo<DatasetTransformRecipe>(() => {
     const activeFilter =
       filter &&
@@ -116,13 +206,18 @@ export function DatasetTransformPanel({
         ? { fieldId: filter.fieldId, operator: filter.operator }
         : filter);
     return {
-      ...(calculation && { calculation }),
+      ...(calculations.length > 0 && { calculations }),
       ...(activeFilter && { filter: activeFilter }),
       ...(group && { group }),
       ...(sort && { sort }),
     };
-  }, [calculation, filter, group, sort]);
-  const configured = !!(calculation || filter || group || sort);
+  }, [calculations, filter, group, sort]);
+  const configured = !!(calculations.length || filter || group || sort);
+  const needsOperand = calculations.some(
+    ({ left, right }) =>
+      (left.kind === 'field' && !left.fieldId) ||
+      (right.kind === 'field' && !right.fieldId),
+  );
   const calculatedName = t('data.transform.calculatedName');
   const sourceFields = source.fields
     .map(({ id, name, type }, index) => ({
@@ -132,18 +227,16 @@ export function DatasetTransformPanel({
       position: index + 1,
     }))
     .filter(({ type }) => type !== 'json');
-  const operandFields = sourceFields.filter(({ type }) => type === 'number');
-  const scalarFields = calculation
-    ? [
-        ...sourceFields,
-        {
-          id: DATASET_CALCULATED_KEY,
-          name: calculation.name.trim() || calculatedName,
-          type: 'number' as const,
-          position: source.fields.length + 1,
-        },
-      ]
-    : sourceFields;
+  const sourceNumericFields = sourceFields.filter(
+    ({ type }) => type === 'number',
+  );
+  const calculatedFields = calculations.map(({ key, name }, index) => ({
+    id: key,
+    name: name.trim() || calculatedName,
+    type: 'number' as const,
+    position: source.fields.length + index + 1,
+  }));
+  const scalarFields = [...sourceFields, ...calculatedFields];
   const numericFields = scalarFields.filter(({ type }) => type === 'number');
   const filterField = scalarFields.find(({ id }) => id === filter?.fieldId);
   const groupField = scalarFields.find(({ id }) => id === group?.fieldId);
@@ -165,6 +258,7 @@ export function DatasetTransformPanel({
     previewIssue?: MessageKey;
   }>(() => {
     if (!configured || stale) return {};
+    if (needsOperand) return { previewIssue: 'data.transform.error.operand' };
     try {
       return {
         preview: describeDatasetTransform(source, recipe, aggregateName),
@@ -177,7 +271,7 @@ export function DatasetTransformPanel({
             : 'data.error.project',
       };
     }
-  }, [source, recipe, aggregateName, stale, configured]);
+  }, [source, recipe, aggregateName, stale, configured, needsOperand]);
 
   const problem = stale
     ? 'data.transform.error.stale'
@@ -186,9 +280,14 @@ export function DatasetTransformPanel({
       (preview?.rows.length === 0 ? 'data.transform.error.empty' : null));
   const canSave = !disabled && !!preview?.rows.length && !!title.trim();
   const none = { value: '', label: t('data.transform.none') };
+  const unavailableLabel = t('data.transform.unavailableChoice');
   const numbered = ({ name, position }: Column) =>
     t('data.transform.numberedColumn', { name, number: position });
-  const operandOptions = columnOptions(operandFields, numbered);
+  const constant = { value: 'constant', label: t('data.transform.constant') };
+  const usedKeys = new Set(calculations.map(({ key }) => key));
+  const nextCalculationKey = calculationKeys.find((key) => !usedKeys.has(key));
+  const atColumnLimit =
+    source.fields.length + calculations.length >= MAX_DATASET_TRANSFORM_COLUMNS;
   const scalarOptions = columnOptions(scalarFields, numbered);
   const sortOptions = groupField
     ? columnOptions(
@@ -200,7 +299,7 @@ export function DatasetTransformPanel({
       )
     : scalarOptions;
 
-  function changeRecipe(patch: Partial<DatasetTransformRecipe>) {
+  function changeRecipe(patch: Partial<TransformDraft>) {
     setSettings(({ draft, revision }) => ({
       draft: { ...draft, ...patch },
       revision: revision + 1,
@@ -208,32 +307,57 @@ export function DatasetTransformPanel({
     setSaveIssue(null);
   }
 
-  function changeCalculationField(fieldId: string) {
-    if (fieldId) {
-      changeRecipe({
-        calculation: {
-          name: calculatedName,
-          operator: 'add',
-          right: constantOperand,
-          ...calculation,
-          fieldId,
-        },
-      });
-      return;
-    }
-
-    const nextGroup =
-      group?.fieldId === DATASET_CALCULATED_KEY ? undefined : group;
+  function addCalculation() {
+    if (!nextCalculationKey || atColumnLimit) return;
+    calculationFocus.current = 'added';
+    const number = calculations.length + 1;
     changeRecipe({
-      calculation: undefined,
-      filter: filter?.fieldId === DATASET_CALCULATED_KEY ? undefined : filter,
+      calculations: [
+        ...calculations,
+        {
+          key: nextCalculationKey,
+          name: number === 1 ? calculatedName : `${calculatedName} ${number}`,
+          operator: 'add',
+          left: missingOperand,
+          right: constantOperand,
+        },
+      ],
+    });
+  }
+
+  function updateCalculation(calculation: DatasetCalculatedColumn) {
+    changeRecipe({
+      calculations: calculations.map((current) =>
+        current.key === calculation.key ? calculation : current,
+      ),
+    });
+  }
+
+  function removeCalculation(key: string) {
+    const clearOperand = (operand: DatasetCalculationOperand) =>
+      operand.kind === 'field' && operand.fieldId === key
+        ? missingOperand
+        : operand;
+    const nextGroup = group?.fieldId === key ? undefined : group;
+    const measureRemoved = nextGroup?.valueFieldId === key;
+    calculationFocus.current = 'removed';
+    changeRecipe({
+      calculations: calculations
+        .filter((calculation) => calculation.key !== key)
+        .map((calculation) => ({
+          ...calculation,
+          left: clearOperand(calculation.left),
+          right: clearOperand(calculation.right),
+        })),
+      filter: filter?.fieldId === key ? undefined : filter,
       group:
-        nextGroup?.valueFieldId === DATASET_CALCULATED_KEY
+        nextGroup && measureRemoved
           ? { ...nextGroup, valueFieldId: undefined }
           : nextGroup,
       sort:
-        sort?.column === DATASET_CALCULATED_KEY ||
-        (sort?.column === DATASET_AGGREGATE_KEY && !nextGroup)
+        sort?.column === key ||
+        (sort?.column === DATASET_AGGREGATE_KEY &&
+          (!nextGroup || measureRemoved))
           ? undefined
           : sort,
     });
@@ -278,100 +402,108 @@ export function DatasetTransformPanel({
             }}
           />
         </label>
-        {operandOptions.length > 0 && (
-          <fieldset
-            className="project-data-fields project-data-transform-options"
-            disabled={disabled}
-          >
-            <legend>{t('data.transform.calculation')}</legend>
-            <TransformSelect
-              label={t('data.transform.firstColumn')}
-              value={calculation?.fieldId ?? ''}
-              options={[none, ...operandOptions]}
-              onChange={changeCalculationField}
-            />
-            {calculation && (
-              <>
-                <label className="project-data-field">
-                  {t('data.transform.columnName')}
-                  <input
-                    type="text"
-                    value={calculation.name}
-                    onChange={(event) =>
-                      changeRecipe({
-                        calculation: {
-                          ...calculation,
-                          name: event.currentTarget.value,
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <TransformSelect
-                  label={t('data.transform.arithmeticOperation')}
-                  value={calculation.operator}
-                  options={arithmeticOperators.map((value) => ({
-                    value,
-                    label: t(`data.transform.arithmetic.${value}`),
-                  }))}
-                  onChange={(value) => {
-                    const operator = arithmeticOperators.find(
-                      (option) => option === value,
-                    );
-                    if (operator)
-                      changeRecipe({
-                        calculation: { ...calculation, operator },
-                      });
-                  }}
-                />
-                <TransformSelect
-                  label={t('data.transform.secondOperand')}
-                  value={
-                    calculation.right.kind === 'field'
-                      ? calculation.right.fieldId
-                      : 'constant'
+        {calculations.map((calculation, index) => {
+          const operandOptions = [
+            ...columnOptions(
+              [...sourceNumericFields, ...calculatedFields.slice(0, index)],
+              numbered,
+            ),
+            constant,
+          ];
+          return (
+            <fieldset
+              key={calculation.key}
+              className="project-data-fields project-data-transform-options"
+              disabled={disabled}
+            >
+              <legend>
+                {t('data.transform.calculationNumber', { number: index + 1 })}
+              </legend>
+              <label className="project-data-field">
+                {t('data.transform.columnName')}
+                <input
+                  type="text"
+                  ref={
+                    index === calculations.length - 1
+                      ? latestCalculationInput
+                      : undefined
                   }
-                  options={[
-                    ...operandOptions,
-                    { value: 'constant', label: t('data.transform.constant') },
-                  ]}
-                  onChange={(value) =>
-                    changeRecipe({
-                      calculation: {
-                        ...calculation,
-                        right:
-                          value === 'constant'
-                            ? constantOperand
-                            : { kind: 'field', fieldId: value },
-                      },
+                  value={calculation.name}
+                  onChange={(event) =>
+                    updateCalculation({
+                      ...calculation,
+                      name: event.currentTarget.value,
                     })
                   }
                 />
-                {calculation.right.kind === 'constant' && (
-                  <label className="project-data-field">
-                    {t('data.transform.constantValue')}
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={calculation.right.value}
-                      onChange={(event) =>
-                        changeRecipe({
-                          calculation: {
-                            ...calculation,
-                            right: {
-                              kind: 'constant',
-                              value: event.currentTarget.value,
-                            },
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                )}
-              </>
-            )}
-          </fieldset>
-        )}
+              </label>
+              <CalculationOperandEditor
+                label={t('data.transform.firstOperand')}
+                valueLabel={t('data.transform.firstConstantValue')}
+                operand={calculation.left}
+                options={operandOptions}
+                none={none}
+                unavailableLabel={unavailableLabel}
+                onChange={(left) => updateCalculation({ ...calculation, left })}
+              />
+              <TransformSelect
+                label={t('data.transform.arithmeticOperation')}
+                value={calculation.operator}
+                options={arithmeticOperators.map((value) => ({
+                  value,
+                  label: t(`data.transform.arithmetic.${value}`),
+                }))}
+                onChange={(value) => {
+                  const operator = arithmeticOperators.find(
+                    (option) => option === value,
+                  );
+                  if (operator) updateCalculation({ ...calculation, operator });
+                }}
+              />
+              <CalculationOperandEditor
+                label={t('data.transform.secondOperand')}
+                valueLabel={t('data.transform.secondConstantValue')}
+                operand={calculation.right}
+                options={operandOptions}
+                none={none}
+                unavailableLabel={unavailableLabel}
+                onChange={(right) =>
+                  updateCalculation({ ...calculation, right })
+                }
+              />
+              <div className="project-data-cell-actions">
+                <button
+                  type="button"
+                  className="button"
+                  aria-label={t('data.transform.removeCalculation', {
+                    name: calculatedFields[index].name,
+                  })}
+                  onClick={() => removeCalculation(calculation.key)}
+                >
+                  {t('data.transform.removeCalculationButton')}
+                </button>
+              </div>
+            </fieldset>
+          );
+        })}
+        <div className="project-data-cell-actions">
+          <button
+            type="button"
+            className="button"
+            ref={addCalculationButton}
+            disabled={disabled || atColumnLimit || !nextCalculationKey}
+            onClick={addCalculation}
+          >
+            {t('data.transform.addCalculation')}
+          </button>
+          {atColumnLimit && (
+            <span className="project-data-meta">
+              {t('data.transform.calculationColumnLimit', {
+                count: MAX_DATASET_TRANSFORM_COLUMNS,
+              })}
+            </span>
+          )}
+        </div>
         <fieldset
           className="project-data-fields project-data-transform-options"
           disabled={disabled}
@@ -381,6 +513,7 @@ export function DatasetTransformPanel({
             label={t('data.transform.filterField')}
             value={filter?.fieldId ?? ''}
             options={[none, ...scalarOptions]}
+            unavailableLabel={unavailableLabel}
             onChange={(fieldId) => {
               const field = scalarFields.find(({ id }) => fieldId === id);
               changeRecipe({
@@ -399,6 +532,7 @@ export function DatasetTransformPanel({
               <TransformSelect
                 label={t('data.transform.operator')}
                 value={filter.operator}
+                unavailableLabel={unavailableLabel}
                 options={datasetFilterOperators(filterField.type).map(
                   (value) => ({
                     value,
@@ -419,6 +553,7 @@ export function DatasetTransformPanel({
                   <TransformSelect
                     label={t('data.transform.value')}
                     value={filter.value ?? 'true'}
+                    unavailableLabel={unavailableLabel}
                     options={[
                       { value: 'true', label: t('data.cellTrue') },
                       { value: 'false', label: t('data.cellFalse') },
@@ -459,6 +594,7 @@ export function DatasetTransformPanel({
             label={t('data.transform.groupField')}
             value={group?.fieldId ?? ''}
             options={[none, ...scalarOptions]}
+            unavailableLabel={unavailableLabel}
             onChange={(fieldId) =>
               changeRecipe({
                 group: fieldId
@@ -503,6 +639,7 @@ export function DatasetTransformPanel({
                 <TransformSelect
                   label={t('data.transform.valueField')}
                   value={group.valueFieldId ?? ''}
+                  unavailableLabel={unavailableLabel}
                   options={[
                     ...(!group.valueFieldId
                       ? [{ ...none, disabled: true }]
@@ -526,6 +663,7 @@ export function DatasetTransformPanel({
             label={t('data.transform.sortColumn')}
             value={sort?.column ?? ''}
             options={[none, ...sortOptions]}
+            unavailableLabel={unavailableLabel}
             onChange={(column) =>
               changeRecipe({
                 sort: column

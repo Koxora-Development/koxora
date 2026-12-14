@@ -14,9 +14,12 @@ import {
   DATASET_AGGREGATE_KEY,
   DATASET_CALCULATED_KEY,
   DatasetTransformError,
+  datasetCalculations,
   datasetFilterOperators,
   describeDatasetTransform,
+  MAX_DATASET_TRANSFORM_COLUMNS,
   type DatasetArithmeticOperator,
+  type DatasetCalculatedColumn,
   type DatasetTransformRecipe,
 } from './dataset-transform';
 import { canRefreshDataset } from './dataset-refresh';
@@ -759,6 +762,7 @@ describe('dataset calculated columns', () => {
     expect(result.source.recipe).toEqual({
       calculation: { ...calculation, name: 'New €' },
     });
+    expect(result.source.version).toBe(1);
     calculation.right.value = '10';
     const project = createProject(
       'Example',
@@ -781,6 +785,312 @@ describe('dataset calculated columns', () => {
         row[details.id],
         row[calculated.id],
       ]),
+    );
+  });
+});
+
+describe('ordered dataset calculations', () => {
+  const field = (fieldId: string) => ({ kind: 'field', fieldId }) as const;
+  const constant = (value: string) => ({ kind: 'constant', value }) as const;
+
+  it('evaluates columns in list order before filtering, grouping and sorting', () => {
+    const source = dataset(
+      [
+        ['Price', 'number'],
+        ['Quantity', 'number'],
+      ],
+      [
+        [6, 2],
+        [12, 4],
+        [null, 1],
+      ],
+    );
+    const [price, quantity] = source.fields;
+    const total = {
+      key: 'calculated:8',
+      name: 'Total',
+      operator: 'multiply',
+      left: field(price.id),
+      right: field(quantity.id),
+    } as const;
+    const balance = {
+      key: 'calculated:1',
+      name: 'Balance',
+      operator: 'subtract',
+      left: constant('50'),
+      right: field(total.key),
+    } as const;
+    const fee = {
+      key: 'calculated:128',
+      name: 'Fee',
+      operator: 'add',
+      left: constant('1,5'),
+      right: constant('1'),
+    } as const;
+    const remaining = {
+      key: 'calculated:9',
+      name: 'Remaining',
+      operator: 'subtract',
+      left: field(balance.key),
+      right: field(fee.key),
+    } as const;
+    const recipe = {
+      calculations: [total, balance, fee, remaining],
+      sort: { column: remaining.key, direction: 'asc' },
+    } as const;
+    const original = structuredClone(source);
+    const sorted = describeDatasetTransform(source, recipe, '');
+    expect(sorted.columns.map(({ key }) => key)).toEqual([
+      price.id,
+      quantity.id,
+      total.key,
+      balance.key,
+      fee.key,
+      remaining.key,
+    ]);
+    expect(sorted.rows).toEqual([
+      [12, 4, 48, 2, 2.5, -0.5],
+      [6, 2, 12, 38, 2.5, 35.5],
+      [null, 1, null, null, 2.5, null],
+    ]);
+    const grouped = describeDatasetTransform(
+      source,
+      {
+        calculations: recipe.calculations,
+        filter: { fieldId: balance.key, operator: 'present' },
+        group: {
+          fieldId: fee.key,
+          operation: 'sum',
+          valueFieldId: remaining.key,
+        },
+      },
+      'Value',
+    );
+    expect(grouped.rows).toEqual([[2.5, 35]]);
+    expect(grouped.matchedRows).toBe(2);
+    expect(source).toEqual(original);
+  });
+
+  it('counts source rows with a zero divisor once even if multiple columns are affected', () => {
+    const source = dataset(
+      [
+        ['Amount', 'number'],
+        ['Divisor', 'number'],
+      ],
+      [
+        [8, 0],
+        [0, 0],
+        [null, 0],
+        [20, 4],
+      ],
+    );
+    const quotient = {
+      key: DATASET_CALCULATED_KEY,
+      name: 'Quotient',
+      operator: 'divide',
+      left: field(source.fields[0].id),
+      right: field(source.fields[1].id),
+    } as const;
+    const second = {
+      ...quotient,
+      key: 'calculated:2',
+      name: 'Second quotient',
+    };
+    const original = describeDatasetTransform(
+      source,
+      { calculations: [quotient, second] },
+      '',
+    );
+    expect(original.zeroDivisions).toBe(2);
+    expect(original.rows.map((row) => row.slice(2))).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+      [5, 5],
+    ]);
+    const filtered = describeDatasetTransform(
+      source,
+      {
+        calculations: [quotient, second],
+        filter: { fieldId: second.key, operator: 'present' },
+      },
+      '',
+    );
+    expect(filtered.zeroDivisions).toBe(2);
+    expect(filtered.matchedRows).toBe(1);
+  });
+
+  it('rejects invalid keys, collisions, forward or self references, and mixed recipe versions', () => {
+    const source = dataset(
+      [
+        ['Value', 'number'],
+        ['Text', 'string'],
+      ],
+      [[3, '4']],
+    );
+    const legacy = {
+      name: 'Previous',
+      fieldId: source.fields[0].id,
+      operator: 'add',
+      right: constant('1'),
+    } as const;
+    expect(datasetCalculations({ calculation: legacy })).toEqual([
+      {
+        key: DATASET_CALCULATED_KEY,
+        name: legacy.name,
+        operator: legacy.operator,
+        left: field(legacy.fieldId),
+        right: legacy.right,
+      },
+    ]);
+    const first = {
+      key: 'calculated:5',
+      name: 'First',
+      operator: 'add',
+      left: field(legacy.fieldId),
+      right: constant('1'),
+    } as const;
+    const dependent = {
+      ...first,
+      key: 'calculated:1',
+      name: 'Dependent',
+      left: field(first.key),
+    } as const;
+    const mixed = { calculation: legacy, calculations: [first] };
+    const valid = { calculations: [first, dependent] };
+    expect(describeDatasetTransform(source, valid, '').rows).toEqual([
+      [3, '4', 4, 5],
+    ]);
+
+    for (const recipe of [
+      mixed,
+      { ...mixed, calculations: [] },
+      { calculations: [first, first] },
+      { calculations: [dependent, first] },
+      { calculations: [{ ...first, right: field(first.key) }] },
+      { calculations: [{ ...first, right: field(source.fields[1].id) }] },
+    ])
+      expect(() => describeDatasetTransform(source, recipe, '')).toThrow(
+        new DatasetTransformError('recipe'),
+      );
+    for (const key of [
+      'calculated:0',
+      'calculated:01',
+      'calculated:129',
+      'calculated:5\n',
+      source.fields[0].id,
+    ])
+      expect(() =>
+        describeDatasetTransform(
+          source,
+          {
+            calculations: [{ ...first, key }],
+          },
+          '',
+        ),
+      ).toThrow(new DatasetTransformError('recipe'));
+    const colliding = {
+      ...source,
+      fields: [{ ...source.fields[0], id: first.key }],
+      rows: [],
+    };
+    expect(() => describeDatasetTransform(colliding, valid, '')).toThrow(
+      new DatasetTransformError('recipe'),
+    );
+  });
+
+  it('checks the full calculated list against the working dimension limits', () => {
+    const columns = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) => [`Column ${index}`, 'number'] as const,
+      );
+    const wide = dataset(columns(MAX_DATASET_TRANSFORM_COLUMNS - 1), []);
+    const dense = dataset(columns(19), [Array.from({ length: 19 }, () => 1)]);
+    dense.rows = Array.from({ length: 5_000 }, () => dense.rows[0]);
+    const first = {
+      key: 'calculated:1',
+      name: 'First',
+      operator: 'add',
+      left: constant('1'),
+      right: constant('2'),
+    } as const;
+    const second = { ...first, key: 'calculated:2', name: 'Second' };
+    for (const source of [wide, dense]) {
+      expect(
+        describeDatasetTransform(source, { calculations: [first] }, '').columns,
+      ).toHaveLength(source.fields.length + 1);
+      expect(() =>
+        describeDatasetTransform(source, { calculations: [first, second] }, ''),
+      ).toThrow(new DatasetTransformError('limit'));
+    }
+  });
+
+  it('preserves ordered version 2 recipe metadata and snapshots across archives', async () => {
+    const source = dataset([['Value', 'number']], [[10], [4]]);
+    const calculations: DatasetCalculatedColumn[] = [
+      {
+        key: DATASET_CALCULATED_KEY,
+        name: ' First ',
+        operator: 'add',
+        left: field(source.fields[0].id),
+        right: constant('0,5'),
+      },
+      {
+        key: 'calculated:2',
+        name: 'Second',
+        operator: 'divide',
+        left: field(DATASET_CALCULATED_KEY),
+        right: constant('2'),
+      },
+    ];
+    const sort = { column: calculations[1].key, direction: 'asc' } as const;
+    const result = createDerivedDataset(
+      source,
+      { calculations, sort },
+      options,
+    );
+    expect(result.source).toEqual({
+      format: 'derived',
+      version: 2,
+      sourceDatasetId: source.id,
+      sourceTitle: source.title,
+      recipe: {
+        calculations: [{ ...calculations[0], name: 'First' }, calculations[1]],
+        sort,
+      },
+    });
+    const empty = createDerivedDataset(source, { calculations: [] }, options);
+    expect(empty.source.version).toBe(1);
+    expect(empty.source.recipe).toEqual({});
+    const [first, second] = calculations;
+    first.right = constant('10');
+    second.name = 'Changed';
+    const project = createProject(
+      'Example',
+      makeId,
+      '2026-12-13T08:00:00.000Z',
+    );
+    const saved = synchronizeIndexes({
+      ...project,
+      datasets: [source, result],
+    });
+    const imported = await importProject(await exportProject(saved));
+    expect(imported.datasets).toEqual([source, result]);
+    const recorded = imported.datasets[1].source
+      .recipe as DatasetTransformRecipe;
+    const replay = describeDatasetTransform(imported.datasets[0], recorded, '');
+    expect(replay.columns.map(({ name }) => name)).toEqual([
+      'Value',
+      'First',
+      'Second',
+    ]);
+    expect(replay.rows).toEqual([
+      [4, 4.5, 2.25],
+      [10, 10.5, 5.25],
+    ]);
+    expect(replay.rows).toEqual(
+      result.rows.map((row) => result.fields.map(({ id }) => row[id])),
     );
   });
 });

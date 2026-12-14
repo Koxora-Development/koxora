@@ -9,15 +9,26 @@ import { DelimitedDataError, parseDatasetCellInput } from './delimited-data';
 
 export const DATASET_AGGREGATE_KEY = 'aggregate';
 export const DATASET_CALCULATED_KEY = 'calculated';
+export const MAX_DATASET_TRANSFORM_COLUMNS = 128;
 
 const maxRows = 5_000;
-const maxColumns = 128;
 const maxCells = 100_000;
-const maxFilterLength = 16_384;
+const maxInputLength = 16_384;
 const maxNameLength = 4_096;
 
 export type DatasetArithmeticOperator =
   'add' | 'subtract' | 'multiply' | 'divide';
+
+export type DatasetCalculationOperand =
+  { kind: 'field'; fieldId: string } | { kind: 'constant'; value: string };
+
+export interface DatasetCalculatedColumn {
+  key: string;
+  name: string;
+  operator: DatasetArithmeticOperator;
+  left: DatasetCalculationOperand;
+  right: DatasetCalculationOperand;
+}
 
 export type DatasetFilterOperator =
   | 'equals'
@@ -35,9 +46,9 @@ export interface DatasetTransformRecipe {
     name: string;
     fieldId: string;
     operator: DatasetArithmeticOperator;
-    right:
-      { kind: 'field'; fieldId: string } | { kind: 'constant'; value: string };
+    right: DatasetCalculationOperand;
   };
+  calculations?: readonly DatasetCalculatedColumn[];
   filter?: { fieldId: string; operator: DatasetFilterOperator; value?: string };
   group?: {
     fieldId: string;
@@ -74,6 +85,37 @@ export class DatasetTransformError extends Error {
   }
 }
 
+export function datasetCalculations(
+  recipe: DatasetTransformRecipe,
+): readonly DatasetCalculatedColumn[] {
+  const { calculation, calculations } = recipe;
+  if (calculations !== undefined) {
+    if (calculation !== undefined || !Array.isArray(calculations))
+      throw new DatasetTransformError('recipe');
+    return calculations;
+  }
+  if (!calculation) return [];
+  const { name, fieldId, operator, right } = calculation;
+  return [
+    {
+      key: DATASET_CALCULATED_KEY,
+      name,
+      operator,
+      left: { kind: 'field', fieldId },
+      right,
+    },
+  ];
+}
+
+export function isDatasetCalculationKey(key: unknown): key is string {
+  if (key === DATASET_CALCULATED_KEY) return true;
+  if (typeof key !== 'string') return false;
+  const indexed = /^calculated:([1-9]\d{0,2})$/.exec(key);
+  return (
+    indexed !== null && Number(indexed[1]) <= MAX_DATASET_TRANSFORM_COLUMNS
+  );
+}
+
 export function datasetFilterOperators(
   type: Field['type'],
 ): readonly DatasetFilterOperator[] {
@@ -102,7 +144,6 @@ export function datasetFilterOperators(
 type Scalar = string | number | boolean;
 type Row = Dataset['rows'][number];
 type DatasetRows = Pick<Dataset, 'fields' | 'rows'>;
-type DatasetCalculation = NonNullable<DatasetTransformRecipe['calculation']>;
 
 function validName(name: string): boolean {
   return (
@@ -121,12 +162,6 @@ function scalarField(fields: readonly Field[], id: string): Field {
   return field;
 }
 
-function numberField(fields: readonly Field[], id: string): Field {
-  const field = fields.find((candidate) => candidate.id === id);
-  if (field?.type !== 'number') throw new DatasetTransformError('recipe');
-  return field;
-}
-
 function supportedNumber(value: Json): value is number {
   return (
     typeof value === 'number' &&
@@ -135,17 +170,34 @@ function supportedNumber(value: Json): value is number {
   );
 }
 
-function parseConstant(field: Field, input: string): number {
+function parseConstant(input: string): number {
   if (typeof input !== 'string')
     throw new DatasetTransformError('constantValue');
-  if (input.length > maxFilterLength) throw new DatasetTransformError('limit');
+  if (input.length > maxInputLength) throw new DatasetTransformError('limit');
   try {
-    const value = parseDatasetCellInput(field, input);
+    const value = parseDatasetCellInput(
+      { type: 'number', nullable: false },
+      input,
+    );
     if (typeof value === 'number') return value;
   } catch (error) {
     if (!(error instanceof DelimitedDataError)) throw error;
   }
   throw new DatasetTransformError('constantValue');
+}
+
+function calculationOperand(
+  fields: ReadonlyMap<string, Field['type']>,
+  operand: DatasetCalculationOperand,
+): (row: Row) => Json {
+  if (operand?.kind === 'constant') {
+    const value = parseConstant(operand.value);
+    return () => value;
+  }
+  if (operand?.kind !== 'field' || fields.get(operand.fieldId) !== 'number')
+    throw new DatasetTransformError('recipe');
+  const { fieldId } = operand;
+  return (row) => row[fieldId];
 }
 
 function arithmeticOperation(
@@ -167,57 +219,65 @@ function arithmeticOperation(
 
 function calculateRows(
   source: DatasetRows,
-  calculation: DatasetCalculation,
+  calculations: readonly DatasetCalculatedColumn[],
 ): DatasetRows & { zeroDivisions: number } {
-  const name =
-    typeof calculation.name === 'string' ? calculation.name.trim() : '';
-  if (!validName(name)) throw new DatasetTransformError('calculationName');
-  const { fieldId, operator, right } = calculation;
-  const leftField = numberField(source.fields, fieldId);
-  const evaluate = arithmeticOperation(operator);
-  if (right?.kind !== 'field' && right?.kind !== 'constant')
-    throw new DatasetTransformError('recipe');
-  const rightField =
-    right.kind === 'field' ? numberField(source.fields, right.fieldId) : null;
-  const constant =
-    right.kind === 'constant' ? parseConstant(leftField, right.value) : null;
+  const available = new Map(source.fields.map(({ id, type }) => [id, type]));
+  const compiled = Array.from(calculations, (calculation) => {
+    if (
+      !isDatasetCalculationKey(calculation?.key) ||
+      available.has(calculation.key)
+    )
+      throw new DatasetTransformError('recipe');
+    const { key, operator } = calculation;
+    const name =
+      typeof calculation.name === 'string' ? calculation.name.trim() : '';
+    if (!validName(name)) throw new DatasetTransformError('calculationName');
+    const field: Field = {
+      id: key,
+      name,
+      type: 'number',
+      nullable: false,
+      extensions: {},
+    };
+    const left = calculationOperand(available, calculation.left);
+    const right = calculationOperand(available, calculation.right);
+    const evaluate = arithmeticOperation(operator);
+    available.set(key, field.type);
+    return { field, left, right, operator, evaluate };
+  });
   let zeroDivisions = 0;
-  let nullable = false;
-  const rows = source.rows.map((row) => {
-    const leftValue = row[leftField.id];
-    const rightValue = rightField ? row[rightField.id] : constant;
-    let value: number | null = null;
-    if (leftValue !== null && rightValue !== null) {
-      if (!supportedNumber(leftValue) || !supportedNumber(rightValue))
-        throw new DatasetTransformError('number');
-      if (operator === 'divide' && rightValue === 0) zeroDivisions++;
-      else {
-        const result = evaluate(leftValue, rightValue);
-        if (
-          !supportedNumber(result) ||
-          ((operator === 'multiply' || operator === 'divide') &&
-            result === 0 &&
-            leftValue !== 0 &&
-            rightValue !== 0)
-        )
+  const rows = source.rows.map((sourceRow) => {
+    const row = { ...sourceRow };
+    let dividedByZero = false;
+    for (const { field, left, right, operator, evaluate } of compiled) {
+      const leftValue = left(row);
+      const rightValue = right(row);
+      let value: number | null = null;
+      if (leftValue !== null && rightValue !== null) {
+        if (!supportedNumber(leftValue) || !supportedNumber(rightValue))
           throw new DatasetTransformError('number');
-        value = result === 0 ? 0 : result;
+        if (operator === 'divide' && rightValue === 0) dividedByZero = true;
+        else {
+          const result = evaluate(leftValue, rightValue);
+          if (
+            !supportedNumber(result) ||
+            ((operator === 'multiply' || operator === 'divide') &&
+              result === 0 &&
+              leftValue !== 0 &&
+              rightValue !== 0)
+          )
+            throw new DatasetTransformError('number');
+          value = result === 0 ? 0 : result;
+        }
       }
+      if (value === null) field.nullable = true;
+      row[field.id] = value;
     }
-    if (value === null) nullable = true;
-    return { ...row, [DATASET_CALCULATED_KEY]: value };
+    if (dividedByZero) zeroDivisions++;
+    return row;
   });
   return {
-    fields: [
-      ...source.fields,
-      {
-        id: DATASET_CALCULATED_KEY,
-        name,
-        type: 'number',
-        nullable,
-        extensions: {},
-      },
-    ],
+    fields: [...source.fields, ...compiled.map(({ field }) => field)],
     rows,
     zeroDivisions,
   };
@@ -253,7 +313,7 @@ function filterRows(
   if (operator === 'present')
     return source.rows.filter((row) => row[field.id] !== null);
   if (typeof value !== 'string') throw new DatasetTransformError('value');
-  if (value.length > maxFilterLength) throw new DatasetTransformError('limit');
+  if (value.length > maxInputLength) throw new DatasetTransformError('limit');
   if (operator === 'contains') {
     const needle = value.toLowerCase();
     return source.rows.filter((row) => {
@@ -382,15 +442,16 @@ export function describeDatasetTransform(
   aggregateName: string,
 ): DatasetTransformPreview {
   if (!source.fields.length) throw new DatasetTransformError('empty');
-  const columnCount = source.fields.length + (recipe.calculation ? 1 : 0);
+  const calculations = datasetCalculations(recipe);
+  const columnCount = source.fields.length + calculations.length;
   if (
     source.rows.length > maxRows ||
-    columnCount > maxColumns ||
+    columnCount > MAX_DATASET_TRANSFORM_COLUMNS ||
     source.rows.length * columnCount > maxCells
   )
     throw new DatasetTransformError('limit');
-  const working = recipe.calculation
-    ? calculateRows(source, recipe.calculation)
+  const working = calculations.length
+    ? calculateRows(source, calculations)
     : { fields: source.fields, rows: source.rows, zeroDivisions: 0 };
   const { fields, zeroDivisions } = working;
   const filtered = filterRows(working, recipe.filter);
@@ -430,6 +491,12 @@ export function describeDatasetTransform(
   return preview;
 }
 
+function operandMetadata(operand: DatasetCalculationOperand): Json {
+  return operand.kind === 'field'
+    ? { kind: operand.kind, fieldId: operand.fieldId }
+    : { kind: operand.kind, value: operand.value };
+}
+
 function recipeMetadata(recipe: DatasetTransformRecipe): {
   [key: string]: Json;
 } {
@@ -440,11 +507,19 @@ function recipeMetadata(recipe: DatasetTransformRecipe): {
       name: name.trim(),
       fieldId,
       operator,
-      right:
-        right.kind === 'field'
-          ? { kind: right.kind, fieldId: right.fieldId }
-          : { kind: right.kind, value: right.value },
+      right: operandMetadata(right),
     };
+  }
+  if (recipe.calculations?.length) {
+    saved.calculations = recipe.calculations.map(
+      ({ key, name, operator, left, right }) => ({
+        key,
+        name: name.trim(),
+        operator,
+        left: operandMetadata(left),
+        right: operandMetadata(right),
+      }),
+    );
   }
   if (recipe.filter) {
     const { fieldId, operator, value } = recipe.filter;
@@ -506,7 +581,7 @@ export function createDerivedDataset(
     ),
     source: {
       format: 'derived',
-      version: 1,
+      version: recipe.calculations?.length ? 2 : 1,
       sourceDatasetId: source.id,
       sourceTitle: source.title,
       recipe: recipeMetadata(recipe),
