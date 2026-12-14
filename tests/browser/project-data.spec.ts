@@ -714,6 +714,11 @@ test('reopens and reruns ordered calculated columns without replacing the saved 
     version: 2,
     sourceDatasetId: source.id,
     sourceTitle: 'sales',
+    sourceFields: source.fields.slice(1).map(({ id, name, type }) => ({
+      id,
+      name,
+      type,
+    })),
     recipe: {
       calculations: [
         {
@@ -836,6 +841,183 @@ test('reopens and reruns ordered calculated columns without replacing the saved 
   } finally {
     await context.close();
   }
+});
+
+test('applies a saved transformation to another dataset with explicitly matched columns', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  const label = (key: string) => ({
+    name: messages[`data.transform.${key}`],
+    exact: true,
+  });
+  const datasetName = { name: messages['data.name'], exact: true };
+  const selectDataset = { name: messages['data.selected'], exact: true };
+  const closeData = { name: messages['office.close'], exact: true };
+  const originalTitle = 'January sales';
+  const resultTitle = 'January totals';
+  const targetTitle = 'February sales';
+  const copiedTitle = 'February totals';
+  await page.goto('/');
+  await page
+    .locator('.start-actions')
+    .getByRole('button', { name: messages['start.blank'], exact: true })
+    .click();
+  await saved(page, messages);
+  const data = await openData(page, messages);
+  const datasets = data.getByRole('combobox', selectDataset);
+  async function importCsv(title: string, csv: string) {
+    await data
+      .getByLabel(messages['data.importFile'], { exact: true })
+      .setInputFiles({
+        name: `${title}.csv`,
+        mimeType: 'text/csv',
+        buffer: Buffer.from(csv),
+      });
+    await data
+      .getByRole('button', { name: messages['data.import'], exact: true })
+      .click();
+    await expect(datasets.locator('option:checked')).toHaveText(title);
+  }
+  await importCsv(originalTitle, 'Units,Price\n2,10\n4,2.50\n3,5');
+  await data.getByRole('button', label('action')).click();
+  const transform = page.getByRole('dialog', label('title'));
+  await transform.getByRole('button', label('addCalculation')).click();
+  await transform.getByRole('textbox', label('columnName')).fill('Line total');
+  await transform
+    .getByRole('combobox', label('firstOperand'))
+    .selectOption({ label: 'Units' });
+  await transform
+    .getByRole('combobox', label('arithmeticOperation'))
+    .selectOption('multiply');
+  await transform
+    .getByRole('combobox', label('secondOperand'))
+    .selectOption({ label: 'Price' });
+  await transform
+    .getByRole('combobox', label('filterField'))
+    .selectOption({ label: 'Units' });
+  await transform
+    .getByRole('combobox', label('operator'))
+    .selectOption('atLeast');
+  await transform.getByRole('textbox', label('value')).fill('3');
+  await transform
+    .getByRole('combobox', label('sortColumn'))
+    .selectOption({ label: 'Line total' });
+  await transform
+    .getByRole('combobox', label('direction'))
+    .selectOption('desc');
+  await transform.getByRole('textbox', datasetName).fill(resultTitle);
+  await transform.getByRole('button', label('save')).click();
+  await expect(datasets.locator('option:checked')).toHaveText(resultTitle);
+  await data.getByRole('button', closeData).click();
+  const { project: before } = await exportArchive(page, messages);
+  expect(before.datasets.map(({ title }) => title)).toEqual([
+    originalTitle,
+    resultTitle,
+  ]);
+  const [, priorResult] = before.datasets;
+
+  await openData(page, messages);
+  await data
+    .getByRole('button', { name: messages['data.newImport'], exact: true })
+    .click();
+  await importCsv(
+    targetTitle,
+    'Note,Unit cost,Price,Units\nrush,4.5,label-A,4\nbulk,2,label-B,7\nexcluded,100,label-C,1',
+  );
+  await datasets.selectOption({ label: originalTitle });
+  await data
+    .getByRole('button', { name: messages['data.remove'], exact: true })
+    .click();
+  await data
+    .getByRole('button', {
+      name: messages['data.confirmRemove'],
+      exact: true,
+    })
+    .click();
+  await expect(datasets.getByRole('option')).toHaveText([
+    resultTitle,
+    targetTitle,
+  ]);
+  await datasets.selectOption({ label: resultTitle });
+  await data.getByRole('button', label('applyToDataset')).click();
+
+  const mapping = page.getByRole('dialog', label('applyToDataset'));
+  const preview = mapping.getByRole('button', label('previewRecipe'));
+  await expect(preview).toBeDisabled();
+  await mapping
+    .getByRole('combobox', label('targetDataset'))
+    .selectOption({ label: targetTitle });
+  const match = (name: string) =>
+    mapping.getByRole('combobox', {
+      name: messages['data.transform.mapColumn'].replace('{name}', name),
+      exact: true,
+    });
+  await expect(match('Units').locator('option:checked')).toHaveText('Units');
+  await expect(match('Price')).toHaveValue('');
+  await expect(
+    match('Price').getByRole('option', { name: 'Price', exact: true }),
+  ).toHaveCount(0);
+  await expect(preview).toBeDisabled();
+  await match('Price').selectOption({ label: 'Unit cost' });
+  await preview.click();
+
+  await expect(
+    transform
+      .getByRole('table', { name: messages['data.preview'], exact: true })
+      .locator('tbody td:last-child'),
+  ).toHaveText(['18', '14']);
+  await transform.getByRole('textbox', datasetName).fill(copiedTitle);
+  await transform.getByRole('button', label('save')).click();
+  await expect(datasets.locator('option:checked')).toHaveText(copiedTitle);
+  await data.getByRole('button', closeData).click();
+  const { project: after } = await exportArchive(page, messages);
+  expect(after.datasets.map(({ title }) => title)).toEqual([
+    resultTitle,
+    targetTitle,
+    copiedTitle,
+  ]);
+  const [original, target, copied] = after.datasets;
+  expect(original).toEqual(priorResult);
+  expect(copied.fields.map(({ name }) => name)).toEqual([
+    'Note',
+    'Unit cost',
+    'Price',
+    'Units',
+    'Line total',
+  ]);
+  expect(
+    copied.rows.map((row) => copied.fields.map(({ id }) => row[id])),
+  ).toEqual([
+    ['rush', 4.5, 'label-A', 4, 18],
+    ['bulk', 2, 'label-B', 7, 14],
+  ]);
+  const [, cost, , units] = target.fields;
+  expect(copied.source).toMatchObject({
+    format: 'derived',
+    version: 2,
+    sourceDatasetId: target.id,
+    sourceTitle: targetTitle,
+    recipe: {
+      calculations: [
+        {
+          key: 'calculated:1',
+          name: 'Line total',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: units.id },
+          right: { kind: 'field', fieldId: cost.id },
+        },
+      ],
+      filter: { fieldId: units.id, operator: 'atLeast', value: '3' },
+      sort: { column: 'calculated:1', direction: 'desc' },
+    },
+  });
+  expect(copied.source.sourceFields).toHaveLength(2);
+  expect(copied.source.sourceFields).toEqual(
+    expect.arrayContaining(
+      [cost, units].map(({ id, name, type }) => ({ id, name, type })),
+    ),
+  );
 });
 
 test('Data handles CSV and recent projects stay reachable at 200% scale', async ({
