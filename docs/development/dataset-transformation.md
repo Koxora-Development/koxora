@@ -20,7 +20,15 @@ Choose **Add calculated column**, name the result and select **Add**, **Subtract
 
 If an operand is missing, the calculated value is blank. Division by zero also yields a blank. The preview counts each affected source row once, including rows that have zero divisors in several calculations. Values outside Studio’s number range produce an error before saving. Calculated columns count toward the transformation’s column and cell limits.
 
-The saved result records the ordered calculations, operands and other operations in its recipe. It remains usable offline with its calculated values. Version 1 recipes with a single calculation or only filtering, grouping and sorting can also be reopened. [Project format](../architecture/project-format.md)
+The saved result records the ordered calculations, operands and other operations in its recipe. It remains usable offline with its calculated values. Version 1 and 2 recipes with simple operations can also be reopened. [Project format](../architecture/project-format.md)
+
+## Write a formula
+
+Select **Formula** as the operation to combine arithmetic in one calculated column. Enter `[Quantity] × [Unit price] × (1 − [Discount])` for a discounted amount. Multiplication and division take precedence over addition and subtraction. Parentheses set a different order. Decimal numbers can use a point or comma.
+
+Use **Insert column reference** to insert an original or earlier calculated number column. The list distinguishes repeated names by column position and inserts a reference such as `$3`. Recipes store field IDs. When applying the recipe to another source, the preview displays the matched column names and uses their values.
+
+The same preview rules apply to missing operands and division by zero. Studio checks formula length, structure and calculation size before evaluating it. Formulas use recipe version 3.
 
 ## Rerun a saved transformation
 
@@ -41,6 +49,7 @@ This continues Phase 3 and advances DATA-010, DATA-011 and DATA-016. [Feature ca
 - Start with a sales dataset containing a region, amount and quarter. Filter by one quarter, group by region, calculate the sum of amount and sort the result in descending order. Confirm that the preview and saved result match.
 - Try a missing-value filter and compare it with a match on empty text. Sum a group that contains only blank numeric cells.
 - Multiply quantity by unit price. Add a second calculation that divides the first result by a decimal constant. Filter, group or sort on the result, and check the preview when a divisor is zero or an operand is missing.
+- Calculate a discounted amount in a single formula with parentheses. Insert a repeated-name column through the column picker. Check that the selected column remains consistent when the recipe is reopened or applied to a different source.
 - Reopen the project and update the source dataset. Rerun a saved recipe and verify that the new snapshot uses the current source rows and the earlier snapshot retains its values.
 - Import a second dataset with a renamed numeric column and a matching column. Apply the saved recipe to it, confirm the suggested match and map the renamed column manually. Check the preview and the new result’s source.
 - Cancel a preview with zero matches. Save another result and verify the source rows and existing charts. Undo and redo the save. Reopen an exported `.koxora` project offline and inspect both datasets.

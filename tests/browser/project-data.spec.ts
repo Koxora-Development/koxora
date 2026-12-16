@@ -843,7 +843,7 @@ test('reopens and reruns ordered calculated columns without replacing the saved 
   }
 });
 
-test('applies a saved transformation to another dataset with explicitly matched columns', async ({
+test('previews an arithmetic formula and remaps its saved column references to another dataset', async ({
   page,
 }) => {
   const messages = messagesFor('en');
@@ -879,20 +879,36 @@ test('applies a saved transformation to another dataset with explicitly matched 
       .click();
     await expect(datasets.locator('option:checked')).toHaveText(title);
   }
-  await importCsv(originalTitle, 'Units,Price\n2,10\n4,2.50\n3,5');
+  await importCsv(
+    originalTitle,
+    'Units,Price,Discount\n2,10,0.5\n4,2.50,0.5\n3,5,0.25',
+  );
   await data.getByRole('button', label('action')).click();
   const transform = page.getByRole('dialog', label('title'));
   await transform.getByRole('button', label('addCalculation')).click();
   await transform.getByRole('textbox', label('columnName')).fill('Line total');
   await transform
-    .getByRole('combobox', label('firstOperand'))
-    .selectOption({ label: 'Units' });
-  await transform
     .getByRole('combobox', label('arithmeticOperation'))
-    .selectOption('multiply');
+    .selectOption('expression');
+  const formula = transform.getByRole('textbox', label('formula'));
+  const save = transform.getByRole('button', label('save'));
+  const results = transform
+    .getByRole('table', { name: messages['data.preview'], exact: true })
+    .locator('tbody td:last-child');
+  await formula.fill('');
   await transform
-    .getByRole('combobox', label('secondOperand'))
-    .selectOption({ label: 'Price' });
+    .getByRole('combobox', label('insertFormulaColumn'))
+    .selectOption({ label: 'Units' });
+  await expect(formula).toHaveValue(/^\s*\[Units\]\s*$/);
+  await formula.fill('[Units] × (');
+  await expect(save).toBeDisabled();
+  await expect(
+    transform.getByText(messages['data.transform.error.expressionSyntax'], {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await formula.fill('[Units] × [Price] × (1,5 − [Discount])');
+  await expect(results).toHaveText(['20', '10', '18.75']);
   await transform
     .getByRole('combobox', label('filterField'))
     .selectOption({ label: 'Units' });
@@ -906,8 +922,9 @@ test('applies a saved transformation to another dataset with explicitly matched 
   await transform
     .getByRole('combobox', label('direction'))
     .selectOption('desc');
+  await expect(results).toHaveText(['18.75', '10']);
   await transform.getByRole('textbox', datasetName).fill(resultTitle);
-  await transform.getByRole('button', label('save')).click();
+  await save.click();
   await expect(datasets.locator('option:checked')).toHaveText(resultTitle);
   await data.getByRole('button', closeData).click();
   const { project: before } = await exportArchive(page, messages);
@@ -915,7 +932,35 @@ test('applies a saved transformation to another dataset with explicitly matched 
     originalTitle,
     resultTitle,
   ]);
-  const [, priorResult] = before.datasets;
+  const [originalSource, priorResult] = before.datasets;
+  const expression = (units: string, price: string, discount: string) => [
+    { kind: 'field', fieldId: units },
+    { kind: 'field', fieldId: price },
+    { kind: 'operator', operator: 'multiply' },
+    { kind: 'constant', value: '1,5' },
+    { kind: 'field', fieldId: discount },
+    { kind: 'operator', operator: 'subtract' },
+    { kind: 'operator', operator: 'multiply' },
+  ];
+  const [originalUnits, originalPrice, originalDiscount] =
+    originalSource.fields;
+  expect(priorResult.source).toMatchObject({
+    version: 3,
+    sourceDatasetId: originalSource.id,
+    recipe: {
+      calculations: [
+        {
+          key: 'calculated:1',
+          name: 'Line total',
+          expression: expression(
+            originalUnits.id,
+            originalPrice.id,
+            originalDiscount.id,
+          ),
+        },
+      ],
+    },
+  });
 
   await openData(page, messages);
   await data
@@ -923,7 +968,7 @@ test('applies a saved transformation to another dataset with explicitly matched 
     .click();
   await importCsv(
     targetTitle,
-    'Note,Unit cost,Price,Units\nrush,4.5,label-A,4\nbulk,2,label-B,7\nexcluded,100,label-C,1',
+    'Note,Unit cost,Price,Discount,Units\nrush,4.5,label-A,0.5,4\nbulk,2,label-B,0.25,7\nexcluded,100,label-C,0,1\nmissing,5,label-D,,3',
   );
   await datasets.selectOption({ label: originalTitle });
   await data
@@ -954,6 +999,9 @@ test('applies a saved transformation to another dataset with explicitly matched 
       exact: true,
     });
   await expect(match('Units').locator('option:checked')).toHaveText('Units');
+  await expect(match('Discount').locator('option:checked')).toHaveText(
+    'Discount',
+  );
   await expect(match('Price')).toHaveValue('');
   await expect(
     match('Price').getByRole('option', { name: 'Price', exact: true }),
@@ -962,13 +1010,10 @@ test('applies a saved transformation to another dataset with explicitly matched 
   await match('Price').selectOption({ label: 'Unit cost' });
   await preview.click();
 
-  await expect(
-    transform
-      .getByRole('table', { name: messages['data.preview'], exact: true })
-      .locator('tbody td:last-child'),
-  ).toHaveText(['18', '14']);
+  await expect(formula).toHaveValue(/\[Units\].*\[Unit cost\].*\[Discount\]/);
+  await expect(results).toHaveText(['18', '17.5', '']);
   await transform.getByRole('textbox', datasetName).fill(copiedTitle);
-  await transform.getByRole('button', label('save')).click();
+  await save.click();
   await expect(datasets.locator('option:checked')).toHaveText(copiedTitle);
   await data.getByRole('button', closeData).click();
   const { project: after } = await exportArchive(page, messages);
@@ -983,19 +1028,21 @@ test('applies a saved transformation to another dataset with explicitly matched 
     'Note',
     'Unit cost',
     'Price',
+    'Discount',
     'Units',
     'Line total',
   ]);
   expect(
     copied.rows.map((row) => copied.fields.map(({ id }) => row[id])),
   ).toEqual([
-    ['rush', 4.5, 'label-A', 4, 18],
-    ['bulk', 2, 'label-B', 7, 14],
+    ['rush', 4.5, 'label-A', 0.5, 4, 18],
+    ['bulk', 2, 'label-B', 0.25, 7, 17.5],
+    ['missing', 5, 'label-D', null, 3, null],
   ]);
-  const [, cost, , units] = target.fields;
+  const [, cost, , discount, units] = target.fields;
   expect(copied.source).toMatchObject({
     format: 'derived',
-    version: 2,
+    version: 3,
     sourceDatasetId: target.id,
     sourceTitle: targetTitle,
     recipe: {
@@ -1003,19 +1050,17 @@ test('applies a saved transformation to another dataset with explicitly matched 
         {
           key: 'calculated:1',
           name: 'Line total',
-          operator: 'multiply',
-          left: { kind: 'field', fieldId: units.id },
-          right: { kind: 'field', fieldId: cost.id },
+          expression: expression(units.id, cost.id, discount.id),
         },
       ],
       filter: { fieldId: units.id, operator: 'atLeast', value: '3' },
       sort: { column: 'calculated:1', direction: 'desc' },
     },
   });
-  expect(copied.source.sourceFields).toHaveLength(2);
+  expect(copied.source.sourceFields).toHaveLength(3);
   expect(copied.source.sourceFields).toEqual(
     expect.arrayContaining(
-      [cost, units].map(({ id, name, type }) => ({ id, name, type })),
+      [cost, discount, units].map(({ id, name, type }) => ({ id, name, type })),
     ),
   );
 });

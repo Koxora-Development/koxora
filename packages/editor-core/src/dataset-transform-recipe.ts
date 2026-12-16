@@ -8,6 +8,11 @@ import {
   type DatasetCalculationOperand,
   type DatasetTransformRecipe,
 } from './dataset-transform';
+import {
+  MAX_DATASET_EXPRESSION_TOKENS,
+  type DatasetExpressionToken,
+} from './dataset-transform-expression';
+import { DelimitedDataError, parseDatasetCellInput } from './delimited-data';
 
 const arithmeticOperators = ['add', 'subtract', 'multiply', 'divide'] as const;
 const filterOperators = [
@@ -97,9 +102,55 @@ function readLegacyCalculation(
     : null;
 }
 
+function readExpression(
+  value: Json | undefined,
+  calculated: ReadonlySet<string>,
+): DatasetExpressionToken[] | null {
+  if (
+    !Array.isArray(value) ||
+    !value.length ||
+    value.length > MAX_DATASET_EXPRESSION_TOKENS
+  )
+    return null;
+
+  let stackSize = 0;
+  const expression: DatasetExpressionToken[] = [];
+  for (const token of value) {
+    const stored = readObject(token, ['kind', 'operator']);
+    if (stored?.kind === 'operator') {
+      const operator =
+        stored.operator === 'negate'
+          ? 'negate'
+          : arithmeticOperators.find((op) => op === stored.operator);
+      const arity = operator === 'negate' ? 1 : 2;
+      if (!operator || stackSize < arity) return null;
+      stackSize += 1 - arity;
+      expression.push({ kind: 'operator', operator });
+    } else {
+      const operand = readOperand(token, calculated);
+      if (!operand) return null;
+      if (operand.kind === 'constant') {
+        try {
+          parseDatasetCellInput(
+            { type: 'number', nullable: false },
+            operand.value,
+          );
+        } catch (error) {
+          if (!(error instanceof DelimitedDataError)) throw error;
+          return null;
+        }
+      }
+      stackSize++;
+      expression.push(operand);
+    }
+  }
+  return stackSize === 1 ? expression : null;
+}
+
 function readCalculations(
   value: Json | undefined,
   calculated: Set<string>,
+  version: 2 | 3,
 ): DatasetCalculatedColumn[] | null {
   if (
     !Array.isArray(value) ||
@@ -109,24 +160,33 @@ function readCalculations(
     return null;
   const calculations: DatasetCalculatedColumn[] = [];
   for (const column of value) {
-    const stored = readObject(column, [
-      'key',
-      'name',
-      'operator',
-      'left',
-      'right',
-    ]);
+    const expressionColumn =
+      version === 3 ? readObject(column, ['key', 'name', 'expression']) : null;
+    const stored =
+      expressionColumn ??
+      readObject(column, ['key', 'name', 'operator', 'left', 'right']);
     if (!stored) return null;
     const { key, name } = stored;
     if (!isDatasetCalculationKey(key) || calculated.has(key) || !isName(name))
       return null;
-    const operator = arithmeticOperators.find((op) => op === stored.operator);
-    const left = readOperand(stored.left, calculated);
-    const right = readOperand(stored.right, calculated);
-    if (!operator || !left || !right) return null;
-    calculations.push({ key, name, operator, left, right });
+    if (expressionColumn) {
+      const expression = readExpression(
+        expressionColumn.expression,
+        calculated,
+      );
+      if (!expression) return null;
+      calculations.push({ key, name, expression });
+    } else {
+      const operator = arithmeticOperators.find((op) => op === stored.operator);
+      const left = readOperand(stored.left, calculated);
+      const right = readOperand(stored.right, calculated);
+      if (!operator || !left || !right) return null;
+      calculations.push({ key, name, operator, left, right });
+    }
     calculated.add(key);
   }
+  if (version === 3 && !calculations.some((column) => 'expression' in column))
+    return null;
   return calculations;
 }
 
@@ -194,7 +254,7 @@ export function readDatasetTransformRecipe(
   const { format, version, sourceDatasetId } = dataset.source;
   if (
     format !== 'derived' ||
-    (version !== 1 && version !== 2) ||
+    (version !== 1 && version !== 2 && version !== 3) ||
     !isId(sourceDatasetId) ||
     sourceDatasetId === dataset.id
   )
@@ -211,8 +271,12 @@ export function readDatasetTransformRecipe(
 
   const recipe: DatasetTransformRecipe = {};
   const calculated = new Set<string>();
-  if (version === 2) {
-    const calculations = readCalculations(stored.calculations, calculated);
+  if (version !== 1) {
+    const calculations = readCalculations(
+      stored.calculations,
+      calculated,
+      version,
+    );
     if (!calculations) return null;
     recipe.calculations = calculations;
   } else if (Object.hasOwn(stored, 'calculation')) {

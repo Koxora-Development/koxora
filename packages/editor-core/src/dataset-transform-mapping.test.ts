@@ -297,6 +297,89 @@ describe('dataset transformation source mapping', () => {
     expect(reused.rows.map((row) => row[reused.fields[0].id])).toEqual([5, 3]);
   });
 
+  it('remaps expression references after reopening an archive without the original source', async () => {
+    const source = dataset(
+      [
+        ['Units', 'number'],
+        ['Price', 'number'],
+        ['Unused', 'string'],
+      ],
+      [[3, 5, 'West']],
+    );
+    const [units, price] = source.fields;
+    const recipe = {
+      calculations: [
+        {
+          key: 'calculated:1',
+          name: 'Adjusted units',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: units.id },
+          right: { kind: 'constant', value: '2' },
+        },
+        {
+          key: 'calculated:2',
+          name: 'Total',
+          expression: [
+            { kind: 'field', fieldId: 'calculated:1' },
+            { kind: 'field', fieldId: price.id },
+            { kind: 'operator', operator: 'multiply' },
+            { kind: 'constant', value: '1,5' },
+            { kind: 'operator', operator: 'add' },
+          ],
+        },
+      ],
+    } as const;
+    const result = createDerivedDataset(source, recipe, options);
+    const project = createProject('Book', makeId, '2026-12-14T08:00:00.000Z');
+    const archived = synchronizeIndexes({ ...project, datasets: [result] });
+    const [reopened] = (await importProject(await exportProject(archived)))
+      .datasets;
+    const saved = readDatasetTransformRecipe(reopened);
+    expect(saved).toEqual({ sourceDatasetId: source.id, recipe });
+    const descriptions = readDatasetTransformSourceFields(
+      saved!.recipe,
+      reopened,
+    );
+    expect(descriptions).toEqual([units, price].map(fieldDescription));
+
+    const target = dataset(
+      [
+        ['Branch', 'string'],
+        ['Unit price', 'number'],
+        ['Quantity', 'number'],
+      ],
+      [['South', 4, 9]],
+    );
+    const [, newPrice, newUnits] = target.fields;
+    const remapped = remapDatasetTransformRecipe(
+      saved!.recipe,
+      descriptions!,
+      target,
+      {
+        [units.id]: newUnits.id,
+        [price.id]: newPrice.id,
+      },
+    );
+    const [binary, expression] = recipe.calculations;
+    expect(remapped).toEqual({
+      calculations: [
+        { ...binary, left: { kind: 'field', fieldId: newUnits.id } },
+        {
+          ...expression,
+          expression: [
+            expression.expression[0],
+            { kind: 'field', fieldId: newPrice.id },
+            ...expression.expression.slice(2),
+          ],
+        },
+      ],
+    });
+    expect(describeDatasetTransform(target, remapped!, '').rows).toEqual([
+      ['South', 4, 9, 18, 73.5],
+    ]);
+    expect(saved!.recipe).toEqual(recipe);
+  });
+
   it('retains the original position of a referenced column with a duplicate name', () => {
     const source = dataset(
       [
