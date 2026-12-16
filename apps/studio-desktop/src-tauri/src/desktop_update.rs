@@ -130,7 +130,7 @@ fn supported_direct_bundle(_app: &AppHandle, bundle: Option<BundleType>) -> bool
         #[cfg(target_os = "macos")]
         Some(BundleType::App) => app_bundle(),
         #[cfg(target_os = "windows")]
-        Some(BundleType::Nsis) => true,
+        Some(BundleType::Msi | BundleType::Nsis) => true,
         _ => false,
     }
 }
@@ -196,14 +196,21 @@ pub(super) async fn desktop_update_check(
         .updater_builder()
         .timeout(CHECK_TIMEOUT)
         .configure_client(|client| client.https_only(true));
-    // Let NSIS relaunch Koxora without forwarding a document from the original invocation.
     #[cfg(target_os = "windows")]
-    let builder = builder
-        .restart_after_install(false)
-        .clear_installer_args()
-        .installer_args(["/R", "/ARGS"])
-        // The plugin exits after launch succeeds. Preserve the active window if launch fails.
-        .on_before_exit(|| {});
+    let builder = {
+        // Let the installer relaunch Koxora without forwarding the original document arguments.
+        let installer_args: &[&str] = if bundle_type() == Some(BundleType::Msi) {
+            &["AUTOLAUNCHAPP=True"]
+        } else {
+            &["/R", "/ARGS"]
+        };
+        builder
+            .restart_after_install(false)
+            .clear_installer_args()
+            .installer_args(installer_args.iter().copied())
+            // The plugin exits after launch succeeds. Preserve the active window if launch fails.
+            .on_before_exit(|| {})
+    };
     let updater = builder.build().map_err(|_| "check_failed")?;
     let Some(mut update) = updater.check().await.map_err(|_| "check_failed")? else {
         return Ok(None);
@@ -239,7 +246,7 @@ pub(super) async fn desktop_update_install(
         .download_and_install(|_, _| {}, || {})
         .await
         .map_err(|_| "install_failed")?;
-    // The Windows updater exits once it starts the NSIS installer.
+    // The Windows updater exits once it starts the installer.
     *state = UpdateState::Restarting;
     #[cfg(not(target_os = "windows"))]
     restart_without_arguments(&app);

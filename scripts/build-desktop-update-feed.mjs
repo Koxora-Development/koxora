@@ -1,5 +1,12 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  createReadStream,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+} from 'node:fs';
 import { basename } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -10,7 +17,10 @@ const options = {
   appimage: { type: 'string' },
   nsis: { type: 'string' },
   mac: { type: 'string' },
+  msi: { type: 'string' },
 };
+const compoundFileMagic = Buffer.from('d0cf11e0a1b11ae1', 'hex');
+const msiDatabaseClass = Buffer.from('84100c0000000000c000000000000046', 'hex');
 
 // Match SemVer 2.0.0, including the Rust semver parser's u64 numeric bounds.
 const semver =
@@ -36,6 +46,38 @@ function requireFile(path, maxSize = Infinity) {
   const info = statSync(path, { throwIfNoEntry: false });
   if (!info?.isFile() || info.size === 0 || info.size > maxSize) {
     throw new Error(`Missing or invalid file ${path}`);
+  }
+}
+
+function isMsi(path) {
+  const file = openSync(path, 'r');
+  try {
+    const header = Buffer.alloc(512);
+    if (
+      readSync(file, header, 0, header.length, 0) !== header.length ||
+      !header.subarray(0, compoundFileMagic.length).equals(compoundFileMagic) ||
+      header.readUInt16LE(28) !== 0xfffe
+    ) {
+      return false;
+    }
+    const version = header.readUInt16LE(26);
+    const sectorShift = header.readUInt16LE(30);
+    if (
+      (version !== 3 || sectorShift !== 9) &&
+      (version !== 4 || sectorShift !== 12)
+    ) {
+      return false;
+    }
+    // The first directory sector starts with the root storage entry. Its CLSID identifies the database.
+    const offset = (header.readUInt32LE(48) + 1) * 2 ** sectorShift;
+    const root = Buffer.alloc(128);
+    return (
+      readSync(file, root, 0, root.length, offset) === root.length &&
+      root[66] === 5 &&
+      root.subarray(80, 96).equals(msiDatabaseClass)
+    );
+  } finally {
+    closeSync(file);
   }
 }
 
@@ -155,6 +197,9 @@ async function platformEntry(path, suffix, baseUrl, version, publicKey) {
     throw new Error(`Expected a ${suffix} artifact, received ${path}`);
   }
   requireFile(path);
+  if (suffix === '.msi' && !isMsi(path)) {
+    throw new Error(`Expected a Windows Installer database in ${path}`);
+  }
   return {
     url: new URL(encodeURIComponent(name), baseUrl).href,
     signature: await verifySignature(path, name, version, publicKey),
@@ -163,10 +208,17 @@ async function platformEntry(path, suffix, baseUrl, version, publicKey) {
 
 try {
   const { values } = parseArgs({ options });
-  for (const name of Object.keys(options)) {
+  for (const name of [
+    'version',
+    'base-url',
+    'public-key',
+    'appimage',
+    'nsis',
+    'mac',
+  ]) {
     if (!values[name]) throw new Error(`Missing required option --${name}`);
   }
-  const { version, appimage, nsis, mac } = values;
+  const { version, appimage, nsis, mac, msi } = values;
   const parts = semver.exec(version);
   if (
     !parts ||
@@ -203,6 +255,15 @@ try {
     'darwin-aarch64-app': macEntry,
     'darwin-x86_64-app': macEntry,
   };
+  if (msi !== undefined) {
+    platforms['windows-x86_64-msi'] = await platformEntry(
+      msi,
+      '.msi',
+      baseUrl,
+      version,
+      publicKey,
+    );
+  }
 
   console.log(JSON.stringify({ version, platforms }, null, 2));
 } catch (error) {

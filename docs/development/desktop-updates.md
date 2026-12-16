@@ -1,6 +1,6 @@
 # Desktop updates
 
-Koxora's release artifacts have two update paths. Windows NSIS, macOS and Linux AppImage builds use the signed desktop updater. Debian installations use APT. The web edition receives updates through normal web deployment and service-worker activation. This implements the desktop side of SITE-006 and uses the artifact signing and verification contracts in SITE-004 and OPS-002.
+Koxora's release artifacts have two update paths. Windows NSIS and MSI, macOS and Linux AppImage builds use the signed desktop updater. Debian installations use APT. The web edition receives updates through normal web deployment and service-worker activation. This implements the desktop side of SITE-006 and uses the artifact signing and verification contracts in SITE-004 and OPS-002.
 
 In a desktop build configured with a release feed, open **Settings → Updates** to check manually or enable checking when Studio starts. Starting Studio with the default preference leaves the update feed untouched. Install and restart is an explicit action. Studio saves pending project changes before it installs the update.
 
@@ -30,7 +30,8 @@ Provide `TAURI_SIGNING_PRIVATE_KEY` and its password to the release builder thro
 | Platform                      | Tauri target and bundles                       | Update payload                     |
 | ----------------------------- | ---------------------------------------------- | ---------------------------------- |
 | Linux x86_64                  | `x86_64-unknown-linux-gnu` with `deb,appimage` | `.AppImage` and `.sig`             |
-| Windows x86_64                | `x86_64-pc-windows-msvc` with `nsis`           | NSIS `.exe` and `.sig`             |
+| Windows x86_64 (EXE)          | `x86_64-pc-windows-msvc` with `nsis`           | NSIS `.exe` and `.sig`             |
+| Windows x86_64 (MSI)          | `x86_64-pc-windows-msvc` with `msi`            | MSI `.msi` and `.sig`              |
 | macOS Intel and Apple Silicon | `universal-apple-darwin` with `app,dmg`        | Universal `.app.tar.gz` and `.sig` |
 
 Use the signed payloads produced by Tauri to stage the manifest. Keep the filenames from the signed build and use the same public key as the release overlay. Verify both architectures in the macOS app before using its universal archive for both manifest entries.
@@ -42,10 +43,11 @@ node scripts/build-desktop-update-feed.mjs \
   --public-key path/to/koxora.pub \
   --appimage path/to/Koxora.AppImage \
   --nsis path/to/Koxora-setup.exe \
+  --msi path/to/Koxora.msi \
   --mac path/to/Koxora.app.tar.gz > latest.json
 ```
 
-Publish the payloads before switching the HTTPS manifest to the new version. The updater verifies payload signatures and the signed release version before installation. It only uses the feed compiled into the desktop build. Signing keys, public release hosting and release activation are operator steps.
+Publish the payloads before switching the HTTPS manifest to the new version. The updater verifies payload signatures and the signed release version before installation. It only uses the feed compiled into the desktop build. The [release workflow](release-process.md) builds the signed payloads, verifies the feed and activates a stable release after approval. Windows updates keep the installed package type.
 
 ## Prepare a signed APT repository
 
@@ -71,6 +73,6 @@ After adding the source, users receive newer Koxora packages through their usual
 
 ## Rehearse a signed update
 
-Run the [Signed desktop update rehearsal](../../.github/workflows/desktop-update-rehearsal.yml) on disposable GitHub runners. It builds versions 0.1.1 and 0.1.2 with temporary signing keys and an HTTPS update feed bound to the runner. It checks that the installed app rejects a modified payload, downloads the signed update, restarts on the new version and reopens the edited project. The Linux job also installs the first DEB by package name and upgrades it through a temporary GPG-signed APT repository in clean Ubuntu and Debian containers.
+Run the [Signed desktop update rehearsal](../../.github/workflows/desktop-update-rehearsal.yml) on disposable GitHub runners. It builds versions 0.1.1 and 0.1.2 with temporary signing keys and an HTTPS update feed bound to the runner. It checks that the installed app rejects a modified payload, downloads the signed update, restarts on the new version and reopens the edited project. The Windows jobs test the EXE and MSI separately. The MSI job verifies Open With registration and checks that installation and removal preserve the existing default handler. The Linux job also installs the first DEB by package name and upgrades it through a temporary GPG-signed APT repository in clean Ubuntu and Debian containers.
 
 The test packages embed the runner's loopback endpoint. They stay on the runner for the duration of the test.

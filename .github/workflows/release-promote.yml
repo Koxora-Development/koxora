@@ -1,0 +1,79 @@
+name: Publish approved release
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_tag:
+        description: Draft candidate tag shown in the candidate workflow summary
+        required: true
+        type: string
+      candidate_id:
+        description: Numeric GitHub Release ID of the approved candidate
+        required: true
+        type: string
+      manifest_sha256:
+        description: SHA-256 of candidate.json reviewed for this release
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+jobs:
+  guard:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require a protected production review gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_ID: ${{ inputs.candidate_id }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          APPROVED_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$CANDIDATE_TAG" =~ ^candidate-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-[0-9]+$ ]]
+          [[ "$APPROVED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          environment="repos/$GITHUB_REPOSITORY/environments/release-production"
+          protection=$(gh api "$environment")
+          jq -e 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length > 0))' \
+            <<< "$protection" >/dev/null
+          if jq -e '.deployment_branch_policy.protected_branches == true' <<< "$protection" >/dev/null; then
+            gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.protected' | grep -Fxq true
+          else
+            jq -e '.deployment_branch_policy.custom_branch_policies == true' <<< "$protection" >/dev/null
+            gh api "$environment/deployment-branch-policies" | \
+              jq -e '.branch_policies | length == 1 and all(.[]; .name == "main" and .type == "branch")' >/dev/null
+          fi
+  publish:
+    needs: guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release-production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+      - name: Verify the approved bytes and promote the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_ID: ${{ inputs.candidate_id }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          APPROVED_SHA256: ${{ inputs.manifest_sha256 }}
+          KOXORA_PUBLISH_ENABLED: ${{ vars.KOXORA_PUBLISH_ENABLED }}
+          KOXORA_PROD_HOST: ${{ vars.KOXORA_PROD_HOST }}
+          KOXORA_PROD_ROOT: ${{ vars.KOXORA_PROD_ROOT }}
+          KOXORA_UPDATE_URL: ${{ vars.KOXORA_UPDATE_URL }}
+          KOXORA_APT_INDEX_URL: ${{ vars.KOXORA_APT_INDEX_URL }}
+          KOXORA_STUDIO_URL: ${{ vars.KOXORA_STUDIO_URL }}
+          KOXORA_RELEASE_NOTES_URL: ${{ vars.KOXORA_RELEASE_NOTES_URL }}
+          KOXORA_PROD_SSH_KEY: ${{ secrets.KOXORA_PROD_SSH_KEY }}
+          KOXORA_PROD_KNOWN_HOSTS: ${{ secrets.KOXORA_PROD_KNOWN_HOSTS }}
+        run: bash scripts/release/publish-approved.sh

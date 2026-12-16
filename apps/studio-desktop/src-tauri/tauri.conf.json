@@ -35,7 +35,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage", "nsis", "dmg"],
+    "targets": ["deb", "appimage", "nsis", "msi", "dmg"],
     "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"],
     "fileAssociations": [
       {
@@ -58,11 +58,6 @@
           "/usr/share/icons/hicolor/scalable/mimetypes/application-x-koxora.svg": "icons/project-file.svg"
         },
         "desktopTemplate": "integration/koxora.desktop.hbs"
-      }
-    },
-    "windows": {
-      "nsis": {
-        "installerHooks": "integration/windows-associations.nsh"
       }
     }
   }

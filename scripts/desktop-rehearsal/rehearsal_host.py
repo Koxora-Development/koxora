@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager
+import ctypes
 from functools import partial
 import hashlib
 from http.client import HTTPConnection, HTTPException
@@ -24,6 +25,12 @@ from urllib.parse import urlsplit
 
 APP_IDENTIFIER = "app.koxora.studio"
 SYSTEM_KEYCHAIN = "/Library/Keychains/System.keychain"
+MSI_UPGRADE_CODE = "{F590B635-D3F6-5763-AD20-2CD11E4705FF}"
+MSI_ASSOCIATION = {
+    "KOXORA_REHEARSAL_EXTENSION_KEY": r"HKLM:\Software\Classes\.koxora",
+    "KOXORA_REHEARSAL_MSI_CLASS": r"HKLM:\Software\Classes\Koxora.Project.MSI",
+    "KOXORA_REHEARSAL_DEFAULT_HANDLER": "Koxora.Rehearsal.ExistingHandler",
+}
 
 
 def _process_exit(process: subprocess.Popen) -> None:
@@ -154,6 +161,117 @@ def _uninstall_windows(directory: Path, log: BinaryIO) -> None:
         )
 
 
+def _msi_product_codes() -> list[str]:
+    # Enumerate only Koxora's WiX upgrade family. Win32_Product can repair unrelated programs.
+    product_code = ctypes.create_unicode_buffer(39)
+    codes = []
+    while True:
+        result = ctypes.windll.msi.MsiEnumRelatedProductsW(MSI_UPGRADE_CODE, 0, len(codes), product_code)
+        if result == 259:  # ERROR_NO_MORE_ITEMS
+            return codes
+        if result:
+            raise ctypes.WinError(result)
+        codes.append(product_code.value)
+
+
+def _check_msi_association(log: BinaryIO, executable: Path | None = None) -> None:
+    _powershell(
+        r"""
+        $extension = Get-Item -LiteralPath $env:KOXORA_REHEARSAL_EXTENSION_KEY
+        if ($extension.GetValue('') -ne $env:KOXORA_REHEARSAL_DEFAULT_HANDLER) {
+            throw 'The MSI changed the existing .koxora default extension handler'
+        }
+        $openWithPath = Join-Path $env:KOXORA_REHEARSAL_EXTENSION_KEY 'OpenWithProgids'
+        $openWith = Get-Item -LiteralPath $openWithPath -ErrorAction SilentlyContinue
+        $registered = $openWith -and ($openWith.GetValueNames() -contains 'Koxora.Project.MSI')
+        if ($env:KOXORA_REHEARSAL_EXE) {
+            if (!$registered) { throw 'The MSI Open With registration is missing' }
+            $commandPath = Join-Path $env:KOXORA_REHEARSAL_MSI_CLASS 'shell\open\command'
+            $command = (Get-Item -LiteralPath $commandPath).GetValue('')
+            if ($command -ne ('"' + $env:KOXORA_REHEARSAL_EXE + '" "%1"')) {
+                throw 'The MSI Open With command does not open the project in the rehearsal installation'
+            }
+        } elseif ($registered -or (Test-Path -LiteralPath $env:KOXORA_REHEARSAL_MSI_CLASS)) {
+            throw 'MSI Open With entries remain after uninstall'
+        }
+        """,
+        {**MSI_ASSOCIATION, "KOXORA_REHEARSAL_EXE": str(executable) if executable else ""},
+        log,
+    )
+
+
+def _uninstall_msi(log: BinaryIO) -> None:
+    # A major upgrade replaces A's ProductCode. Uninstall the registered product, even if B failed.
+    for product_code in _msi_product_codes():
+        result = subprocess.run(
+            ["msiexec.exe", "/x", product_code, "/qn", "/norestart"],
+            stdout=log, stderr=subprocess.STDOUT, timeout=180,
+        )
+        if result.returncode not in (0, 1605, 1614, 3010):
+            result.check_returncode()
+    if _msi_product_codes():
+        raise RuntimeError("The rehearsal MSI is still registered after uninstall")
+    _check_msi_association(log)
+
+
+def _install_msi(cleanup: ExitStack, package: Path, installed: Path, log: BinaryIO) -> None:
+    if _msi_product_codes():
+        raise RuntimeError("MSI rehearsal requires a fresh runner without an existing Koxora MSI")
+    _powershell(
+        r"""
+        if ((Test-Path -LiteralPath $env:KOXORA_REHEARSAL_EXTENSION_KEY) -or
+            (Test-Path -LiteralPath $env:KOXORA_REHEARSAL_MSI_CLASS)) {
+            throw 'MSI rehearsal requires a fresh runner without previous machine-wide .koxora associations'
+        }
+        """,
+        MSI_ASSOCIATION, log,
+    )
+    cleanup.callback(
+        _powershell,
+        'if (Test-Path -LiteralPath $env:KOXORA_REHEARSAL_EXTENSION_KEY) '
+        '{ Remove-Item -LiteralPath $env:KOXORA_REHEARSAL_EXTENSION_KEY -Recurse -Force }',
+        MSI_ASSOCIATION, log,
+    )
+    _powershell(
+        'New-Item -Path $env:KOXORA_REHEARSAL_EXTENSION_KEY '
+        '-Value $env:KOXORA_REHEARSAL_DEFAULT_HANDLER | Out-Null',
+        MSI_ASSOCIATION, log,
+    )
+    cleanup.callback(_uninstall_msi, log)
+    command = subprocess.list2cmdline([
+        "msiexec.exe", "/i", str(package), "/qn", "/norestart",
+        "/L*v", str(installed.parent / "msi-install.log"),
+    ])
+    subprocess.run(
+        f'{command} INSTALLDIR="{installed}"',
+        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180,
+    )
+
+
+def _check_msi_installation(directory: Path, log: BinaryIO) -> str:
+    codes = _msi_product_codes()
+    if len(codes) != 1:
+        raise RuntimeError(f"Expected one registered Koxora MSI, found {len(codes)}")
+    product_code, = codes
+    uninstall_key = rf"HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{product_code}"
+    _powershell(
+        r"""
+        $location = Get-ItemPropertyValue -LiteralPath $env:KOXORA_REHEARSAL_MSI_UNINSTALL_KEY -Name InstallLocation
+        if ($location.TrimEnd('\') -ne $env:KOXORA_REHEARSAL_INSTALL_DIR) {
+            throw 'The MSI is not installed per machine in the rehearsal directory'
+        }
+        """,
+        {
+            "KOXORA_REHEARSAL_MSI_UNINSTALL_KEY": uninstall_key,
+            "KOXORA_REHEARSAL_INSTALL_DIR": str(directory),
+        },
+        log,
+    )
+    _check_msi_association(log, directory / "koxora-desktop.exe")
+    print(f"Verified machine-wide MSI {product_code} at the rehearsal path with Open With registration", flush=True)
+    return product_code
+
+
 def _windows_diagnostics(process: subprocess.Popen, debug_port: int, browser_log: Path, log: BinaryIO) -> None:
     log.write(f"Windows rehearsal launcher {process.pid} exit status: {process.poll()}\n".encode())
     try:
@@ -184,6 +302,7 @@ def _windows_diagnostics(process: subprocess.Popen, debug_port: int, browser_log
 
 def _start_windows(
     cleanup: ExitStack, package: Path, ca_cert: Path, directory: Path, log: BinaryIO,
+    *, msi: bool = False,
 ) -> Callable[[], None]:
     fingerprint = _fingerprint(ca_cert)
     # User-root imports can require a confirmation dialog on hosted Windows runners.
@@ -230,24 +349,28 @@ def _start_windows(
         '{ Remove-Item -LiteralPath $env:KOXORA_REHEARSAL_INSTALL_KEY -Recurse -Force }',
         values, log,
     )
-    cleanup.callback(_uninstall_windows, installed, log)
-    subprocess.run(
-        _nsis_command(package, ["/S", "/NS"], f"/D={installed}"),
-        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180,
-    )
+    if msi:
+        _install_msi(cleanup, package, installed, log)
+    else:
+        cleanup.callback(_uninstall_windows, installed, log)
+        subprocess.run(
+            _nsis_command(package, ["/S", "/NS"], f"/D={installed}"),
+            stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180,
+        )
     if not executable.is_file():
-        raise RuntimeError(f"NSIS did not install Koxora at {executable}")
+        installer = "MSI" if msi else "NSIS"
+        raise RuntimeError(f"{installer} did not install Koxora at {executable}")
     with socket.socket() as port_probe:
         port_probe.bind(("127.0.0.1", 0))
         debug_port = port_probe.getsockname()[1]
     browser_log = directory / "webview2.log"
-    # The test driver reports to a separate loopback origin. The native updater
-    # continues to verify HTTPS, the signed version and the installer as usual.
     browser_arguments = (
         f'--enable-logging --log-file="{browser_log}" '
-        f"--remote-debugging-address=127.0.0.1 --remote-debugging-port={debug_port} "
-        "--disable-features=LocalNetworkAccessChecks"
+        f"--remote-debugging-address=127.0.0.1 --remote-debugging-port={debug_port}"
     )
+    if not msi:
+        # The test driver reports to a separate loopback origin. MSI builds embed this override.
+        browser_arguments += " --disable-features=LocalNetworkAccessChecks"
     process = subprocess.Popen(
         [executable], cwd=installed,
         env={**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": browser_arguments},
@@ -359,7 +482,7 @@ def _start_macos(cleanup: ExitStack, package: Path, ca_cert: Path, directory: Pa
 @contextmanager
 def run_installed(platform: str, package: Path, ca_cert: Path, directory: Path) -> Iterator[None]:
     """Start version A and leave the installed Koxora free to restart into B."""
-    expected_platforms = {"linux": "linux", "windows": "win32", "macos": "darwin"}
+    expected_platforms = {"linux": "linux", "windows": "win32", "windows-msi": "win32", "macos": "darwin"}
     if expected_platforms.get(platform) != sys.platform:
         raise RuntimeError(f"Cannot rehearse {platform} on {sys.platform}")
     if platform != "linux" and os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
@@ -372,11 +495,21 @@ def run_installed(platform: str, package: Path, ca_cert: Path, directory: Path) 
     if any(directory.iterdir()):
         raise RuntimeError(f"Expected a fresh rehearsal host directory: {directory}")
 
-    starters = {"linux": _start_linux, "windows": _start_windows, "macos": _start_macos}
+    starters = {
+        "linux": _start_linux,
+        "windows": _start_windows,
+        "windows-msi": partial(_start_windows, msi=True),
+        "macos": _start_macos,
+    }
     with (directory / "native.log").open("wb") as log, ExitStack() as cleanup:
         diagnose = starters[platform](cleanup, package, ca_cert, directory, log)
         try:
+            if platform == "windows-msi":
+                install_directory = directory / "installed"
+                old_product = _check_msi_installation(install_directory, log)
             yield
+            if platform == "windows-msi" and _check_msi_installation(install_directory, log) == old_product:
+                raise RuntimeError("The MSI upgrade did not replace the original ProductCode")
         except Exception:
             if diagnose is not None:
                 diagnose()

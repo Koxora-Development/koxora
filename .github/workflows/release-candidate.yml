@@ -1,0 +1,405 @@
+name: Prepare release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Full commit SHA of the candidate on main
+        required: true
+        type: string
+      version:
+        description: Stable version recorded in the source, without the v prefix
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  GH_REPO: ${{ github.repository }}
+concurrency:
+  group: release-candidate-${{ inputs.version }}
+  cancel-in-progress: false
+jobs:
+  source:
+    name: Verify the release source
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - name: Require the protected main workflow
+        env:
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || "$REF_PROTECTED" != true ]]; then
+            echo 'Run this workflow from protected main.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+      - name: Verify the exact commit and version
+        id: resolve
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse --verify "${SOURCE_COMMIT}^{commit}")" = "$SOURCE_COMMIT"
+          git merge-base --is-ancestor "$SOURCE_COMMIT" origin/main
+          git checkout --detach "$SOURCE_COMMIT"
+          node scripts/release/prepare-candidate.mjs verify-version "$VERSION"
+          printf 'commit=%s\nversion=%s\n' "$SOURCE_COMMIT" "$VERSION" >> "$GITHUB_OUTPUT"
+
+  draft:
+    name: Open a GitHub draft with the release notes
+    needs: source
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.open.outputs.tag }}
+      id: ${{ steps.open.outputs.id }}
+    env:
+      SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
+      VERSION: ${{ needs.source.outputs.version }}
+    steps:
+      - name: Generate the release notes and open the draft
+        id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repository="repos/$GITHUB_REPOSITORY"
+          release_tag="v$VERSION"
+          candidate_tag="candidate-$VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          # An HTTP 404 is expected on the first release. Other API failures stop staging.
+          previous=()
+          if previous_tag="$(gh api "$repository/releases/latest" --jq '.tag_name' 2> "$RUNNER_TEMP/latest-release-error")"; then
+            [[ "$previous_tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            previous=(-f "previous_tag_name=$previous_tag")
+          elif ! grep -Fq 'HTTP 404' "$RUNNER_TEMP/latest-release-error"; then
+            cat "$RUNNER_TEMP/latest-release-error" >&2
+            exit 1
+          fi
+          gh api --method POST "$repository/releases/generate-notes" \
+            -f "tag_name=$release_tag" -f "target_commitish=$SOURCE_COMMIT" \
+            -f 'configuration_file_path=.github/release.yml' "${previous[@]}" > "$RUNNER_TEMP/generated-notes.json"
+          node -e '
+            const data = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            if (typeof data.body !== "string" || !data.body.trim()) throw new Error("Missing release notes");
+            process.stdout.write(data.body);
+          ' "$RUNNER_TEMP/generated-notes.json" > "$RUNNER_TEMP/release-notes.md"
+          gh api --method POST "$repository/releases" \
+            -f "tag_name=$candidate_tag" -f "target_commitish=$SOURCE_COMMIT" \
+            -f "name=Koxora $release_tag candidate $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" \
+            -F "body=@$RUNNER_TEMP/release-notes.md" -F draft=true -F prerelease=true \
+            -f make_latest=false > "$RUNNER_TEMP/draft-release.json"
+          release_id="$(jq -er --arg tag "$candidate_tag" --arg commit "$SOURCE_COMMIT" \
+            'select(.draft and .prerelease and .tag_name == $tag and .target_commitish == $commit) | .id' \
+            "$RUNNER_TEMP/draft-release.json")"
+          gh release upload "$candidate_tag" "$RUNNER_TEMP/release-notes.md"
+          printf 'tag=%s\nid=%s\n' "$candidate_tag" "$release_id" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    name: Sign ${{ matrix.platform }} packages
+    needs: [source, draft]
+    permissions:
+      contents: write
+    environment: release-signing
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+            target: x86_64-unknown-linux-gnu
+            targets: x86_64-unknown-linux-gnu
+            bundles: deb,appimage
+          - os: windows-2022
+            platform: windows
+            target: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
+            bundles: nsis,msi
+          - os: macos-15-intel
+            platform: macos
+            target: universal-apple-darwin
+            targets: x86_64-apple-darwin,aarch64-apple-darwin
+            bundles: app,dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      TARGET: ${{ matrix.target }}
+      BUNDLES: ${{ matrix.bundles }}
+      PLATFORM: ${{ matrix.platform }}
+      NO_STRIP: 'true'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: 1.93.1
+          targets: ${{ matrix.targets }}
+      - name: Install Linux packaging prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - run: pnpm install --frozen-lockfile
+      - name: Configure the signed updater and platform signer
+        shell: bash
+        env:
+          RELEASE_UPDATER_ENDPOINT: ${{ vars.RELEASE_UPDATER_ENDPOINT }}
+          RELEASE_UPDATER_PUBLIC_KEY: ${{ vars.RELEASE_UPDATER_PUBLIC_KEY }}
+          RELEASE_WINDOWS_SIGN_COMMAND: ${{ vars.RELEASE_WINDOWS_SIGN_COMMAND }}
+          RELEASE_APPLE_SIGNING_IDENTITY: ${{ vars.RELEASE_APPLE_SIGNING_IDENTITY }}
+        run: node scripts/release/prepare-candidate.mjs desktop-config "$PLATFORM" "$RUNNER_TEMP/koxora-release.json"
+      - name: Build Linux or Windows packages and sign update payloads
+        if: runner.os != 'macOS'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${TAURI_SIGNING_PRIVATE_KEY:?Configure the Tauri updater signing key}"
+          pnpm --filter @koxora/studio-desktop exec tauri build --config "$RUNNER_TEMP/koxora-release.json" \
+            --target "$TARGET" --bundles "$BUNDLES" --ci -- --locked
+      - name: Sign, notarize and verify the Universal app and DMG
+        if: runner.os == 'macOS'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ vars.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ vars.APPLE_API_ISSUER }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+        run: |
+          set -euo pipefail
+          : "${TAURI_SIGNING_PRIVATE_KEY:?Configure the Tauri updater signing key}"
+          : "${APPLE_CERTIFICATE:?Configure the Apple Developer ID certificate}"
+          : "${APPLE_CERTIFICATE_PASSWORD:?Configure the Apple certificate password}"
+          : "${APPLE_API_KEY:?Configure the Apple notarization key ID}"
+          : "${APPLE_API_ISSUER:?Configure the Apple notarization issuer}"
+          : "${APPLE_API_KEY_CONTENT:?Configure the Apple notarization private key}"
+          umask 077
+          key_directory="$(mktemp -d "$RUNNER_TEMP/notary-XXXXXX")"
+          export APPLE_API_KEY_PATH="$key_directory/notary.p8"
+          trap 'rm -rf -- "$key_directory"' EXIT
+          printf '%s\n' "$APPLE_API_KEY_CONTENT" > "$APPLE_API_KEY_PATH"
+          unset APPLE_API_KEY_CONTENT
+          pnpm --filter @koxora/studio-desktop exec tauri build --config "$RUNNER_TEMP/koxora-release.json" \
+            --target "$TARGET" --bundles "$BUNDLES" --ci -- --locked
+          bundle="apps/studio-desktop/src-tauri/target/$TARGET/release/bundle"
+          app="$bundle/macos/Koxora.app"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          lipo "$app/Contents/MacOS/$executable" -verify_arch arm64 x86_64
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          dmgs=("$bundle"/dmg/*.dmg)
+          [[ ${#dmgs[@]} -eq 1 && -f "${dmgs[0]}" ]]
+          codesign --verify --strict "${dmgs[0]}"
+          xcrun notarytool submit "${dmgs[0]}" --key "$APPLE_API_KEY_PATH" \
+            --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "${dmgs[0]}"
+          xcrun stapler validate "${dmgs[0]}"
+      - name: Verify Authenticode and timestamps
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundle = "apps/studio-desktop/src-tauri/target/$env:TARGET/release/bundle"
+          foreach ($pattern in @("$bundle/nsis/*.exe", "$bundle/msi/*.msi")) {
+            $files = @(Get-ChildItem -Path $pattern -File)
+            if ($files.Count -ne 1) { throw "Expected one installer for $pattern" }
+            $signature = Get-AuthenticodeSignature -LiteralPath $files[0].FullName
+            if ($signature.Status -ne 'Valid' -or $null -eq $signature.TimeStamperCertificate) {
+              throw "Expected a valid, timestamped Authenticode signature for $($files[0].Name)"
+            }
+          }
+      - name: Collect only release packages and detached signatures
+        shell: bash
+        run: |
+          node scripts/release/prepare-candidate.mjs collect-native "$PLATFORM" \
+            "apps/studio-desktop/src-tauri/target/$TARGET/release/bundle" "$RUNNER_TEMP/native-release"
+      - name: Upload signed packages to the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
+        run: gh release upload "$CANDIDATE_TAG" "$RUNNER_TEMP/native-release/"*
+
+  web:
+    name: Verify and build Studio web
+    needs: [source, draft]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build
+      - name: Archive the Studio web build
+        run: |
+          set -euo pipefail
+          test -s apps/studio-web/dist/index.html
+          test -s apps/studio-web/dist/sw.js
+          tar -C apps/studio-web/dist -czf "$RUNNER_TEMP/studio-web.tar.gz" .
+      - name: Upload the Studio web build to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
+        run: gh release upload "$CANDIDATE_TAG" "$RUNNER_TEMP/studio-web.tar.gz"
+
+  metadata:
+    name: Verify updater signatures and sign the APT snapshot
+    needs: [source, draft, desktop]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    environment: release-signing
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      STAGING: ${{ github.workspace }}/verified-release
+      CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+      - name: Download the signed updater payloads and DEB from the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$STAGING"
+          gh release download "$CANDIDATE_TAG" --dir "$STAGING" \
+            --pattern '*.AppImage' --pattern '*.exe' --pattern '*.msi' --pattern '*.app.tar.gz' \
+            --pattern '*.sig' --pattern '*.deb'
+      - name: Verify payloads with the updater public key
+        env:
+          RELEASE_UPDATER_PUBLIC_KEY: ${{ vars.RELEASE_UPDATER_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          : "${RELEASE_UPDATER_PUBLIC_KEY:?Configure the Tauri updater public key}"
+          node -e 'process.stdout.write(process.env.RELEASE_UPDATER_PUBLIC_KEY.trim())' > "$RUNNER_TEMP/koxora-updater.pub"
+          appimages=("$STAGING"/*.AppImage)
+          nsis=("$STAGING"/*.exe)
+          msi=("$STAGING"/*.msi)
+          mac=("$STAGING"/*.app.tar.gz)
+          node scripts/build-desktop-update-feed.mjs \
+            --version "$VERSION" \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/" \
+            --public-key "$RUNNER_TEMP/koxora-updater.pub" \
+            --appimage "${appimages[@]}" --nsis "${nsis[@]}" \
+            --msi "${msi[@]}" --mac "${mac[@]}" > "$STAGING/latest.json"
+      - name: Install Debian signing prerequisites
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y dpkg-dev gnupg
+      - name: Verify DEB metadata and sign the APT snapshot
+        env:
+          RELEASE_APT_GPG_PRIVATE_KEY_BASE64: ${{ secrets.RELEASE_APT_GPG_PRIVATE_KEY_BASE64 }}
+          RELEASE_APT_GPG_FINGERPRINT: ${{ vars.RELEASE_APT_GPG_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          : "${RELEASE_APT_GPG_PRIVATE_KEY_BASE64:?Configure the archive signing subkey}"
+          : "${RELEASE_APT_GPG_FINGERPRINT:?Configure the archive key fingerprint}"
+          debs=("$STAGING"/*.deb)
+          [[ ${#debs[@]} -eq 1 && -f "${debs[0]}" ]]
+          test "$(dpkg-deb --field "${debs[0]}" Version)" = "$VERSION"
+          gpg_home="$(mktemp -d "$RUNNER_TEMP/apt-gpg-XXXXXX")"
+          trap 'gpgconf --homedir "$gpg_home" --kill gpg-agent || true; rm -rf -- "$gpg_home"' EXIT
+          printf '%s' "$RELEASE_APT_GPG_PRIVATE_KEY_BASE64" | base64 --decode |
+            gpg --batch --homedir "$gpg_home" --import
+          apt_snapshot="$RUNNER_TEMP/apt-release"
+          python3 scripts/build-apt-repository.py --output "$apt_snapshot" \
+            --gpg-home "$gpg_home" --signing-key "$RELEASE_APT_GPG_FINGERPRINT" "${debs[0]}"
+          gpgv --keyring "$apt_snapshot/koxora-archive-keyring.gpg" "$apt_snapshot/dists/stable/InRelease"
+          tar -C "$apt_snapshot" -czf "$STAGING/apt-repository.tar.gz" .
+      - name: Upload verified update metadata to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$CANDIDATE_TAG" "$STAGING/latest.json" "$STAGING/apt-repository.tar.gz"
+
+  finalize:
+    name: Record and verify the complete candidate
+    needs: [source, draft, web, metadata]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
+      VERSION: ${{ needs.source.outputs.version }}
+      STAGING: ${{ github.workspace }}/candidate-release
+      CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
+      RELEASE_ID: ${{ needs.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+      - name: Verify the draft and record its approval digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repository="repos/$GITHUB_REPOSITORY"
+          release_tag="v$VERSION"
+          gh api "$repository/releases/$RELEASE_ID" > "$RUNNER_TEMP/draft-release.json"
+          jq -e --arg tag "$CANDIDATE_TAG" --arg commit "$SOURCE_COMMIT" \
+            '.draft and .prerelease and .tag_name == $tag and .target_commitish == $commit' \
+            "$RUNNER_TEMP/draft-release.json"
+          mkdir "$STAGING"
+          gh release download "$CANDIDATE_TAG" --dir "$STAGING" --pattern '*'
+          node -e '
+            const fs = require("node:fs");
+            const draft = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (draft.body !== fs.readFileSync(process.argv[2], "utf8")) {
+              throw new Error("The draft body and staged release notes differ");
+            }
+          ' "$RUNNER_TEMP/draft-release.json" "$STAGING/release-notes.md"
+          manifest_digest="$(node scripts/release/prepare-candidate.mjs manifest \
+            "$STAGING" "$VERSION" "$SOURCE_COMMIT" "$CANDIDATE_TAG" "$RELEASE_ID")"
+          gh release upload "$CANDIDATE_TAG" "$STAGING/candidate.json"
+          manifest_size="$(wc -c < "$STAGING/candidate.json")"
+          gh api "$repository/releases/$RELEASE_ID/assets?per_page=100" |
+            jq -e --slurpfile candidate "$STAGING/candidate.json" \
+              --arg digest "$manifest_digest" --argjson size "$manifest_size" '
+                (map(select(.state == "uploaded") | {name, size, digest}) | sort_by(.name)) ==
+                ($candidate[0].assets | map({name, size, digest: ("sha256:" + .sha256)})
+                  + [{name: "candidate.json", size: $size, digest: ("sha256:" + $digest)}] | sort_by(.name))
+              '
+          draft_url="$(jq -er .html_url "$RUNNER_TEMP/draft-release.json")"
+          {
+            printf '## Koxora %s candidate\n\n' "$release_tag"
+            printf -- '- Draft: [%s](%s)\n' "$CANDIDATE_TAG" "$draft_url"
+            printf -- '- Draft release ID: `%s`\n' "$RELEASE_ID"
+            printf -- '- Source commit: `%s`\n' "$SOURCE_COMMIT"
+            printf -- '- Candidate manifest SHA-256: `%s`\n' "$manifest_digest"
+          } >> "$GITHUB_STEP_SUMMARY"

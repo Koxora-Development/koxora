@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <Property Id="KOXORA_NSIS_INSTALLED" Secure="yes">
+      <RegistrySearch Id="KoxoraNsisUninstaller" Root="HKCU"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Koxora"
+                      Name="UninstallString" Type="raw" />
+    </Property>
+    <Condition Message="!(loc.KoxoraUninstallNsis)">Installed OR NOT KOXORA_NSIS_INSTALLED</Condition>
+
+    <Property Id="KOXORA_NSIS_INSTALLDIR">
+      <RegistrySearch Id="KoxoraNsisDirectory" Root="HKCU" Key="Software\koxora\Koxora" Type="raw" />
+    </Property>
+    <!-- Tauri's WiX template can reuse an old NSIS path even after the EXE has
+         been uninstalled. Keep the first per-machine MSI in Program Files. -->
+    <SetProperty Id="INSTALLDIR" Action="KoxoraIgnoreOldNsisDirectory"
+                 Value="[ProgramFiles64Folder]Koxora" After="AppSearch">
+      NOT Installed AND NOT WIX_UPGRADE_DETECTED AND KOXORA_NSIS_INSTALLDIR AND (INSTALLDIR = KOXORA_NSIS_INSTALLDIR)
+    </SetProperty>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="KoxoraOpenWith" Guid="*" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\Classes\.koxora\OpenWithProgids"
+                       Name="Koxora.Project.MSI" Type="string" Value="" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Koxora.Project.MSI"
+                       Type="string" Value="!(loc.KoxoraProjectType)" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Koxora.Project.MSI\DefaultIcon"
+                       Type="string" Value="&quot;[#Path]&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Koxora.Project.MSI\shell\open\command"
+                       Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

@@ -1,6 +1,7 @@
 """Exercise the Koxora APT repository with disposable packages and a test key."""
 
 import filecmp
+from hashlib import sha256
 import os
 from pathlib import Path
 import shutil
@@ -151,6 +152,29 @@ class AptRepository(unittest.TestCase):
             update = subprocess.run([APT_GET, "update"], env=apt_env, text=True, capture_output=True)
             self.assertNotEqual(update.returncode, 0, update.stdout + update.stderr)
             self.assertRegex(update.stderr, r"(?i)BADSIG|bad signature|signature verification failed")
+
+    def test_apt_fetches_the_staged_package_indexes_by_hash(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            repository = root / "repository"
+            package = self.package(root, "koxora", "0.1.0")
+            result = self.stage(repository, package)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            distribution = repository / "dists/stable"
+            release = (distribution / "Release").read_text(encoding="utf-8").splitlines()
+            self.assertIn("Acquire-By-Hash: yes", release)
+            for name in ("Packages", "Packages.gz"):
+                path = distribution / "main/binary-amd64" / name
+                content = path.read_bytes()
+                digest = sha256(content).hexdigest()
+                self.assertIn(f" {digest} {len(content)} main/binary-amd64/{name}", release)
+                self.assertEqual((path.parent / "by-hash/SHA256" / digest).read_bytes(), content)
+                path.unlink()
+
+            apt_env = self.apt_environment(root, repository)
+            candidate = subprocess.check_output([APT_CACHE, "policy", "koxora"], env=apt_env, text=True)
+            self.assertIn("Candidate: 0.1.0\n", candidate)
 
     def test_rejects_foreign_or_duplicate_packages_and_existing_output(self):
         with tempfile.TemporaryDirectory() as scratch:

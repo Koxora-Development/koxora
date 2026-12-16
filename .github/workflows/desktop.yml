@@ -20,7 +20,7 @@ jobs:
             bundles: deb,appimage
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            bundles: nsis
+            bundles: nsis,msi
           - os: macos-15
             target: aarch64-apple-darwin
           - os: macos-15-intel
