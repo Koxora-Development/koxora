@@ -45,6 +45,7 @@ const normalize = (value: string) =>
 export function BrowseElements({
   locale,
   tools,
+  categories,
   initialQuery,
   active,
   writable,
@@ -54,6 +55,7 @@ export function BrowseElements({
 }: {
   locale: string;
   tools: readonly LibraryElement[];
+  categories: readonly LibraryCategory[];
   initialQuery: string;
   active: string;
   writable: boolean;
@@ -69,8 +71,7 @@ export function BrowseElements({
   const grid = useRef<HTMLUListElement>(null);
   const resultsScroll = useRef<HTMLDivElement>(null);
   const search = normalize(query.trim());
-  const library =
-    fullCatalog && category !== 'all' ? libraryElementKinds[category] : null;
+  const library = category === 'all' ? null : libraryElementKinds[category];
   const matches = tools.filter(
     (kind) =>
       (!library || library.includes(kind)) &&
@@ -83,19 +84,6 @@ export function BrowseElements({
     setLimit(48);
     if (resultsScroll.current) resultsScroll.current.scrollTop = 0;
   }
-  const searchField = (
-    <label className="element-browser-search">
-      {t('palette.search')}
-      <input
-        type="search"
-        value={query}
-        onChange={(event) => {
-          setQuery(event.currentTarget.value);
-          resetResults();
-        }}
-      />
-    </label>
-  );
   const results = (
     <>
       {!matches.length && (
@@ -159,36 +147,39 @@ export function BrowseElements({
           {t('palette.browseDescription')}
         </p>
       )}
-      {fullCatalog ? (
-        <div className="element-browser-filters">
-          {searchField}
-          <label className="element-browser-search">
-            {t('palette.fullCatalogLibrary')}
-            <select
-              value={category}
-              onChange={(event) => {
-                setCategory(
-                  event.currentTarget.value as LibraryCategory | 'all',
-                );
-                resetResults();
-              }}
-            >
-              <option value="all">{t('palette.allLibraries')}</option>
-              {libraryCategories
-                .filter((id) =>
-                  tools.some((kind) => libraryElementKinds[id].includes(kind)),
-                )
-                .map((id) => (
-                  <option value={id} key={id}>
-                    {t(`palette.category.${id}`)}
-                  </option>
-                ))}
-            </select>
-          </label>
-        </div>
-      ) : (
-        searchField
-      )}
+      <div className="element-browser-filters">
+        <label className="element-browser-search">
+          {t('palette.search')}
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.currentTarget.value);
+              resetResults();
+            }}
+          />
+        </label>
+        <label className="element-browser-search">
+          {t(fullCatalog ? 'palette.fullCatalogLibrary' : 'palette.category')}
+          <select
+            value={category}
+            disabled={!categories.length}
+            onChange={(event) => {
+              setCategory(event.currentTarget.value as LibraryCategory | 'all');
+              resetResults();
+            }}
+          >
+            <option value="all">
+              {t(fullCatalog ? 'palette.allLibraries' : 'palette.category.all')}
+            </option>
+            {categories.map((id) => (
+              <option value={id} key={id}>
+                {t(`palette.category.${id}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <p role="status" className="category-selection-description">
         {t('palette.results', { count: matches.length })}
       </p>

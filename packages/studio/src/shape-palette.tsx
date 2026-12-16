@@ -606,6 +606,7 @@ export function ShapePalette({
           tools={
             browser === 'catalog' ? catalogTools : filtered(categories, '')
           }
+          categories={browser === 'catalog' ? libraryCategories : categories}
           initialQuery={browser === 'catalog' ? '' : query}
           fullCatalog={browser === 'catalog'}
           active={tool}

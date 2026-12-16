@@ -311,6 +311,9 @@ test('category selection updates live, combines libraries and restores remembere
     name: 'Element library',
     exact: true,
   });
+  await expect(
+    empty.getByRole('combobox', { name: 'Element category', exact: true }),
+  ).toBeDisabled();
   await expect(empty.locator('[data-library-kind]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await chooseCategories(page, ['basic', 'symbols']);
@@ -321,9 +324,21 @@ test('category selection updates live, combines libraries and restores remembere
     name: 'Element library',
     exact: true,
   });
+  const category = browser.getByRole('combobox', {
+    name: 'Element category',
+    exact: true,
+  });
+  await expect(category.getByRole('option')).toHaveText([
+    'All elements',
+    'Basic shapes',
+    'Symbols',
+  ]);
+  await category.selectOption('basic');
   await browser
     .getByRole('searchbox', { name: 'Search elements', exact: true })
     .fill('cloud');
+  await expect(browser.getByRole('status')).toHaveText('0 elements');
+  await category.selectOption('symbols');
   await browser.getByRole('button', { name: 'Cloud', exact: true }).click();
   await expect(browser).toHaveCount(0);
   await expect(

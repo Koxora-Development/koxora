@@ -500,7 +500,14 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .office-property-form .label-position-field > label {
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  flex-flow: row wrap;
+}
+.office-property-form .label-position-field select {
+  flex: 1 1 calc(90px * var(--ui-scale, 1));
+  height: auto;
+  padding: calc(2px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
+  line-height: 1.25;
 }
 .office-property-form .rich-toolbar {
   padding: calc(3px * var(--ui-scale, 1));
