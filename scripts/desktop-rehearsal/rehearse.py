@@ -61,6 +61,13 @@ def prepare_frontend(scratch, origin):
 
 def prepare_certificates(scratch):
     ca = scratch / "ca.cer"
+    ca_config = scratch / "ca.cnf"
+    ca_config.write_text(
+        "[req]\nprompt=no\ndistinguished_name=subject\nx509_extensions=ca\n"
+        "[subject]\nCN=Koxora Desktop Rehearsal CA\n"
+        "[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n",
+        encoding="utf-8",
+    )
     extensions = scratch / "server.ext"
     extensions.write_text(
         "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
@@ -69,8 +76,7 @@ def prepare_certificates(scratch):
     )
     commands = [
         ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-sha256",
-         "-subj", "/CN=Koxora Desktop Rehearsal CA", "-addext", "basicConstraints=critical,CA:TRUE",
-         "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-keyout", "ca.key", "-out", ca],
+         "-config", ca_config, "-keyout", "ca.key", "-out", ca],
         ["req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=127.0.0.1",
          "-keyout", "server.key", "-out", "server.csr"],
         ["x509", "-req", "-in", "server.csr", "-CA", ca, "-CAkey", "ca.key", "-CAcreateserial",
