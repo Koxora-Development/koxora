@@ -395,7 +395,8 @@
 .editor-color[data-text-color='none'] {
   caret-color: var(--ink);
 }
-.ProseMirror ::selection {
+.ProseMirror ::selection,
+.ProseMirror .rich-inactive-selection {
   background: #3559b8;
   color: #fff;
 }
