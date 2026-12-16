@@ -21,7 +21,7 @@ services/realtime ------> CRDT persistence / awareness / authorization
 infra/ -----------------> CI / observability / releases / deployment
 ```
 
-The website can reuse UI/i18n resources; the editor core does not depend on it. Paths are conceptual and do not represent created packages.
+The website can reuse Studio UI and localization resources through pinned copies. The paths in this diagram describe conceptual modules across the Studio and website repositories.
 
 ## 3. Technology status
 

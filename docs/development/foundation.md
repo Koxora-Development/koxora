@@ -42,7 +42,7 @@ Use Rust 1.93.1 (pinned by `rust-toolchain.toml` in `src-tauri`). Install Rust v
 
 - Ubuntu/Debian: `build-essential curl wget file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf`; a desktop display is required for interactive startup.
 - Windows: Visual Studio Build Tools with C++ desktop tools and a supported Windows SDK, Rust MSVC toolchain, and WebView2 Runtime. Use a native Windows terminal.
-- macOS: Xcode command-line tools, Rust, and platform SDKs. Add `x86_64-apple-darwin` with rustup for an Intel build on an Apple Silicon host.
+- macOS requires Xcode command-line tools, Rust, and platform SDKs. Install both Rust targets for the universal DMG with `rustup target add --toolchain 1.93.1 aarch64-apple-darwin x86_64-apple-darwin`.
 
 From the repository root:
 
@@ -57,8 +57,7 @@ The debug build disables installer bundling. For an explicit release target:
 ```sh
 pnpm --filter @koxora/studio-desktop exec tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage --ci -- --locked
 pnpm --filter @koxora/studio-desktop exec tauri build --target x86_64-pc-windows-msvc --bundles nsis --ci -- --locked
-pnpm --filter @koxora/studio-desktop exec tauri build --target aarch64-apple-darwin --bundles dmg --ci -- --locked
-pnpm --filter @koxora/studio-desktop exec tauri build --target x86_64-apple-darwin --bundles dmg --ci -- --locked
+pnpm --filter @koxora/studio-desktop exec tauri build --target universal-apple-darwin --bundles dmg --ci -- --locked
 ```
 
 Run each on its supported native host, not as Linux cross-compilation instructions. Bundles are written under `apps/studio-desktop/src-tauri/target/<target>/release/bundle/` (without `<target>` when the flag is omitted). They are development artifacts: unsigned/not notarized, with no updater, store publishing, or release upload. Windows ARM64 is not configured. Desktop grants no native command/plugin permissions. Future native adapters must add narrowly scoped capabilities with tests and review.
@@ -94,7 +93,7 @@ There are no native domain unit tests yet: the native entry point only starts th
 
 ## CI
 
-Quality CI runs the combined checks and npm audit on Linux, Windows and macOS. Chromium, Firefox, WebKit and mobile smoke tests run on Ubuntu. Desktop CI independently builds Linux x86_64 DEB/AppImage, Windows x86_64 NSIS, macOS ARM64 DMG and macOS x86_64 DMG, runs Rust format/lint/tests, and uploads unsigned artifacts. Rust license/advisory/source checks run separately. Workflow configuration alone is not proof of a successful Actions run. No branch protection or repository settings are changed.
+Quality CI runs the combined checks and npm audit on Linux, Windows and macOS. Chromium, Firefox, WebKit and mobile smoke tests run on Ubuntu. Desktop CI runs Rust format, Clippy and tests on Linux x86_64, Windows x86_64, macOS Apple Silicon and macOS Intel. It uploads unsigned Linux DEB/AppImage and Windows NSIS bundles and packages one universal DMG for both macOS architectures. The `unsigned-desktop-universal-apple-darwin` artifact contains only the DMG. Rust license, advisory and source checks run separately. Workflow configuration alone is not proof of a successful Actions run. No branch protection or repository settings are changed.
 
 ## Verification and known limitations
 

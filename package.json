@@ -12,11 +12,6 @@
     "dev": "pnpm --filter @koxora/studio-web dev",
     "build": "pnpm --filter @koxora/studio-web build",
     "preview": "pnpm --filter @koxora/studio-web preview",
-    "website:dev": "pnpm --filter @koxora/website dev",
-    "website:build": "pnpm --filter @koxora/website build",
-    "website:preview": "pnpm --filter @koxora/website preview",
-    "website:nginx": "node apps/website/scripts/check-nginx.mjs",
-    "website:container": "node apps/website/scripts/check-container.mjs",
     "desktop:dev": "pnpm --filter @koxora/studio-desktop dev",
     "desktop:build": "pnpm --filter @koxora/studio-desktop build",
     "typecheck": "tsc --noEmit",
@@ -25,15 +20,10 @@
     "format:check": "prettier --check .",
     "test": "vitest run && node --test scripts/build-desktop-update-feed.test.mjs",
     "test:e2e": "playwright test",
-    "test:website": "playwright test --config playwright.website.config.ts",
     "capture:studio": "playwright test --config playwright.assets.config.ts",
-    "capture:website": "pnpm --filter @koxora/website screenshots",
     "check:docs": "node scripts/check-docs.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm check:docs && pnpm check:licenses",
-    "contact:contract": "node packages/contact/scripts/emit-contract.mjs",
-    "website:apache": "node apps/website/scripts/check-apache.mjs",
-    "website:aliases": "node apps/website/scripts/check-apache-aliases.mjs"
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm check:docs && pnpm check:licenses"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

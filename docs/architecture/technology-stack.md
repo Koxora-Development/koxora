@@ -22,6 +22,8 @@
 
 ## Proposed layout
 
+This planning layout describes the product as a whole. Website implementation lives in the separate private repository. [Website repository](https://github.com/Koxora-Development/koxora-website)
+
 ```text
 apps/studio-web/           # Browser/PWA core
 apps/studio-desktop/       # Desktop shell

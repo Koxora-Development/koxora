@@ -41,9 +41,7 @@ Unsigned CI packages require manual native GUI acceptance on the target OS, incl
 
 ## Visual comparison
 
-The supplied website artwork is the reference below. Application screenshots are captured from the production browser build with synthetic projects; they are not native OS-dialog screenshots.
-
-![Official website reference supplied by the Product Owner](reference/website-brand.svg)
+The application screenshots below come from the production browser build and use synthetic projects. The website repository records the original artwork supplied by the Product Owner. [Website artwork reference](https://github.com/Koxora-Development/koxora-website/blob/main/docs/design/reference/website-brand.svg)
 
 | Dashboard                                                        | Workspace                                           |
 | ---------------------------------------------------------------- | --------------------------------------------------- |

@@ -31,28 +31,6 @@ Studio pins the MIT-licensed `jspdf` 4.2.1 and `svg2pdf.js` 2.9.0. It loads the 
 
 The published DOMPurify 3.5.1 archive offers Apache-2.0 as an alternative to MPL-2.0. The pako 2.2.0 archive contains its port under MIT and upstream compression source under Zlib. The checker accepts these two manifest expressions for those named packages. Keep their published notices with redistributed dependencies.
 
-## Website W2.2 runtime addition
-
-The contact endpoint is PHP under the host's existing PHP-FPM ([ADR 0019](../adr/0019-contact-delivery.md)), so its dependencies are resolved by Composer and are recorded in `apps/contact-php/composer.lock`. They face the same licence policy as the JavaScript ones: `pnpm check:licenses` now reads that lock file as well, and a package with a licence outside the allowlist, or with none declared, fails the check exactly as a JavaScript package would. All 41 entries, runtime and development, are MIT.
-
-`symfony/mailer` follows the [Symfony 7.4 LTS series](https://symfony.com/releases/7.4). The contact endpoint pins the published Mailer component patch in its Composer manifest. SMTP delivery uses the library's STARTTLS, authentication and message handling.
-
-The December 2026 security update pins Mailer 7.4.27 and locks Mime to the same patch. Composer changed only those two package records. PHP 8.4 syntax checks and the 95 contact endpoint tests passed against the updated lockfile. [Mailer source](https://github.com/symfony/mailer/tree/v7.4.27) · [Mime source](https://github.com/symfony/mime/tree/v7.4.27)
-
-**Symfony Mailer rather than PHPMailer.** PHPMailer is the obvious first candidate — one package, no dependencies of its own — but it is distributed under LGPL-2.1-only, and this project's allowlist is permissive licences only. Admitting it would mean admitting a copyleft licence to the whole repository's dependency policy for one SMTP client. Symfony Mailer is MIT, as is every one of the fourteen packages it brings, so it costs a larger tree and no change of policy. The check that decides this was verified by adding a fictional LGPL-2.1 package to the lock file and confirming the licence check refuses it.
-
-**7.4.19 rather than 7.3.x.** The first resolution landed on 7.3.10, and `composer audit` reported CVE-2026-45068 against it: argument injection in the `SendmailTransport` through a recipient address beginning with a dash, which affects everything below 7.4.12 in that line. It does not apply to this endpoint — the transport is constructed in code as an `EsmtpTransport` and `Transport::fromDsn` appears nowhere, so no setting can select a sendmail transport at all, and a test asserts that — but shipping a dependency with an open advisory is not a position to defend, and `composer audit` is a continuous integration gate. 7.4.19 clears it.
-
-**`symfony/mime` 7.4.22, and why the transitive dependency is pinned too.** On 28 October 2026 `composer audit` reported CVE-2026-45070 against it: email header injection through non-token characters in MIME parameter names, affecting everything below 7.4.22 in that line. That is the same class of defect the endpoint's own validation exists to prevent, in the library that writes the headers, so it was taken seriously rather than reasoned away. It is very unlikely to be reachable here — the endpoint composes a plain text message with a subject, a `From`, a `To` and a `Reply-To`, sets no MIME parameter of its own, and refuses any field containing a character that could end a header before the library ever sees it — but a header-injection advisory in the mail library of a contact form is not something to ship open. The upgrade is a patch release with no API change; the suite passed unchanged.
-
-`phpunit/phpunit` **11.5.57** is the development dependency. 11.5.48 was pinned first and `composer audit` reported CVE-2026-24765 against it, unsafe deserialization in PHPT coverage handling, fixed in 11.5.50.
-
-The transport is configured to require TLS rather than prefer it, to verify the certificate and refuse a self-signed one, and to accept TLS 1.2 or later. No credential is in the repository: every setting comes from the environment or from a settings file outside every document root, and the endpoint refuses to deliver without each one.
-
-**The version constraints are exact**, which `composer validate` warns about. That is deliberate and matches how this repository pins its JavaScript dependencies: a reviewed release is a known set of bytes, and an upgrade is a change somebody looked at.
-
-No external fonts, stock artwork or canvas dependencies are introduced. The Product Owner supplied and explicitly requested the official Koxora website logo and branding for the Phase 2.1 UX revision. The exact SVG is used by the shared UI and as the source for generated native icons; provenance is recorded in the [UX revision](../design/phase-2.1-ux.md). This supersedes the provisional application mark for this PR.
-
 ## Rust and automation
 
 The desktop uses a committed Cargo lockfile and a pinned Rust toolchain. CI runs `cargo deny --locked check licenses advisories sources` using cargo-deny 0.20.2. Its license allowlist includes permissive licenses, Unicode data licenses and MPL-2.0 for native ecosystem dependencies; private application metadata is excluded. Review failures, source notices and advisories before changing exceptions. Cargo advisories need access to the RustSec GitHub advisory database. Dependency advisories can change independently of a commit.

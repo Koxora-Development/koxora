@@ -23,10 +23,13 @@ jobs:
             bundles: nsis
           - os: macos-15
             target: aarch64-apple-darwin
-            bundles: dmg
           - os: macos-15-intel
             target: x86_64-apple-darwin
-            bundles: dmg
+            rust_targets: x86_64-apple-darwin,aarch64-apple-darwin
+            bundle_target: universal-apple-darwin
+            # Keep the app available for the architecture check before uploading the DMG.
+            bundles: app,dmg
+            artifact_files: dmg/*.dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -43,7 +46,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
           toolchain: 1.93.1
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust_targets || matrix.target }}
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
@@ -55,9 +58,24 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 -m unittest discover -s tests/native -v
       - name: Build unsigned native bundle
-        run: pnpm --filter @koxora/studio-desktop exec tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --ci -- --locked
+        if: matrix.bundles
+        run: pnpm --filter @koxora/studio-desktop exec tauri build --target ${{ matrix.bundle_target || matrix.target }} --bundles ${{ matrix.bundles }} --ci -- --locked
         env:
           NO_STRIP: 'true'
+      - name: Build the desktop frontend for native checks
+        if: ${{ !matrix.bundles }}
+        run: pnpm --filter @koxora/studio-web build
+        env:
+          KOXORA_DESKTOP: '1'
+      - name: Verify both Universal app architectures
+        if: matrix.bundle_target == 'universal-apple-darwin'
+        run: |
+          set -euo pipefail
+          app=apps/studio-desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/Koxora.app
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          binary="$app/Contents/MacOS/$executable"
+          lipo "$binary" -verify_arch arm64 x86_64
+          lipo -archs "$binary"
       - run: cargo clippy --locked --target ${{ matrix.target }} -- -D warnings
         working-directory: apps/studio-desktop/src-tauri
       - run: cargo test --locked --target ${{ matrix.target }}
@@ -74,9 +92,10 @@ jobs:
           mkdir -p apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/integration
           cp apps/studio-desktop/src-tauri/integration/appimage-integration.py apps/studio-desktop/src-tauri/integration/koxora.xml apps/studio-desktop/src-tauri/icons/icon.png apps/studio-desktop/src-tauri/icons/project-file.svg apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/integration/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.bundles
         with:
-          name: unsigned-desktop-${{ matrix.target }}
-          path: apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/
+          name: unsigned-desktop-${{ matrix.bundle_target || matrix.target }}
+          path: apps/studio-desktop/src-tauri/target/${{ matrix.bundle_target || matrix.target }}/release/bundle/${{ matrix.artifact_files || '' }}
           if-no-files-found: error
           retention-days: 7
   rust-supply-chain:

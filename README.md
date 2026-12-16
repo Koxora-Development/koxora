@@ -20,15 +20,9 @@ pnpm exec playwright install --with-deps chromium firefox webkit
 pnpm test:e2e
 ```
 
-The public marketing website is a separate application in `apps/website` and is built and tested on its own:
+Studio builds and tests use this public repository. The marketing website, its contact service and its deployment tools are maintained together in a private repository. [Public website](https://koxora.app) · [Website repository](https://github.com/Koxora-Development/koxora-website)
 
-```sh
-pnpm website:build
-pnpm website:preview
-pnpm test:website
-```
-
-It renders static English and German pages, shares the brand and localization contract with the studio, and is deployed independently of it. See the [W1 implementation notes](docs/platform/website-w1.md), the [delivery ADR](docs/adr/0017-public-website-delivery.md) and the [deployment guide](docs/development/website-deployment.md). Nothing is published without a separate Product Owner decision.
+Run `pnpm capture:studio` to generate Studio screenshots and their dimension manifest for the website. The files are written to `out/studio-screenshots/`. Set `KOXORA_STUDIO_SCREENSHOT_DIR` to use another directory.
 
 Project behavior, the supported file profile, manual acceptance, and current limitations are in the [project storage guide](docs/development/project-storage.md). The [storage ADR](docs/adr/0013-project-storage.md) records the versioned ZIP `.koxora` container and local persistence boundaries.
 
