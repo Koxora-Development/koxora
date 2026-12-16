@@ -441,6 +441,57 @@ test('name and point pickers provide connection access without canvas pointing',
   });
 });
 
+test('text boxes keep a typed font size when canvas editing closes directly', async ({
+  page,
+}) => {
+  await fixture(page);
+  await chooseTool(page, 'Text');
+  await canvas(page).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', {
+    name: 'Edit text on canvas',
+    exact: true,
+  });
+  const editor = dialog.getByRole('textbox', {
+    name: 'Label / text',
+    exact: true,
+  });
+  const size = dialog.getByLabel('Text size', { exact: true });
+  await editor.fill('');
+  await expect(size).toHaveValue('16');
+  await size.press('ControlOrMeta+a');
+  await size.pressSequentially('3');
+  await expect(size).toHaveValue('3');
+  await size.pressSequentially('2');
+  await size.press('Enter');
+  await expect(editor).toBeFocused();
+  await editor.pressSequentially('Text sample');
+
+  const node = page.locator('[data-node-id]').last();
+  const id = await node.getAttribute('data-node-id');
+  const label = node.locator('.scene-rich-label span').first();
+  await expect(label).toHaveCSS('font-size', '32px');
+  await editor.press('ControlOrMeta+a');
+  await size.fill('28');
+  await expect(label).toHaveCSS('font-size', '28px');
+  await size.press('ControlOrMeta+Enter');
+  await expect(dialog).toHaveCount(0);
+
+  await node.dblclick();
+  await expect(size).toHaveValue('28');
+  await editor.press('ControlOrMeta+a');
+  await size.fill('24');
+  await click(page, -350, 260);
+  await expect(dialog).toHaveCount(0);
+  await expect(label).toHaveCSS('font-size', '24px');
+  const { nodes } = (await exported(page)).documents[0].pages[0];
+  const saved = nodes.find((item) => item.id === id)!;
+  expect(readRichText(saved)?.paragraphs[0].runs[0]).toMatchObject({
+    text: 'Text sample',
+    style: { fontSize: 24 },
+  });
+});
+
 test('whole-label typography renders on shapes, text, free lines and connectors and the shortcut reference stays usable', async ({
   page,
 }) => {

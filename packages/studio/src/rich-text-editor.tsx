@@ -265,6 +265,7 @@ export function RichTextEditor({
       ...(!plainText(value) ? value.paragraphs[0]?.runs[0]?.style : {}),
     }),
     [notice, setNotice] = useState<MessageKey | null>(null);
+  const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   function format(
     key: keyof TextStyle,
     value: TextStyle[keyof TextStyle],
@@ -619,11 +620,31 @@ export function RichTextEditor({
           step="any"
           aria-label={t('diagram.fontSize')}
           placeholder={t('format.mixed')}
-          key={current.fontSize ?? 'mixed'}
-          defaultValue={current.fontSize ?? ''}
-          onBlur={(e) => {
-            const n = e.target.valueAsNumber;
-            if (n >= 8 && n <= 96) format('fontSize', n, false);
+          value={fontSizeDraft ?? current.fontSize ?? ''}
+          onChange={(event) => {
+            const {
+              value,
+              valueAsNumber: size,
+              validity,
+            } = event.currentTarget;
+            setFontSizeDraft(value);
+            // Clicking outside can close the editor before the input blurs.
+            if (value !== '' && validity.valid && size !== current.fontSize)
+              format('fontSize', size, false);
+          }}
+          onBlur={() => setFontSizeDraft(null)}
+          onKeyDown={(event) => {
+            if (
+              event.key !== 'Enter' ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.altKey ||
+              event.shiftKey
+            )
+              return;
+            event.preventDefault();
+            event.stopPropagation();
+            view.current?.focus();
           }}
         />
       </label>
