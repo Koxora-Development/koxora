@@ -129,15 +129,18 @@ assert_installed() {
 }
 
 use_repository initial
-for attempt in 1 2 3; do
-  if apt-get -o APT::Update::Error-Mode=any -o Acquire::http::No-Cache=true update; then
+apt_fetch=(apt-get -o Acquire::http::No-Cache=true -o Acquire::https::No-Cache=true)
+# A distribution mirror can rotate a package between refreshing its index and downloading it.
+for attempt in 1 2 3 4; do
+  if "${apt_fetch[@]}" -o APT::Update::Error-Mode=any update &&
+    "${apt_fetch[@]}" --download-only install --yes koxora; then
     break
   fi
-  if [[ $attempt == 3 ]]; then
-    printf 'Could not refresh the distribution and Koxora package indexes\n' >&2
+  if [[ $attempt == 4 ]]; then
+    printf 'Could not refresh the signed indexes and download Koxora and its dependencies\n' >&2
     exit 1
   fi
-  sleep 2
+  sleep "$((attempt * 5))"
 done
 apt-get install --yes koxora
 assert_installed "$version_a" "/rehearsal/initial/$archive_a"
