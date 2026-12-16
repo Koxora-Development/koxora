@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 // Asset generation, not a test suite: it drives the real studio to capture the
 // screenshots the public website shows. Run it on demand with
-// `pnpm exec playwright test --config playwright.assets.config.ts`.
+// `pnpm capture:studio`. The output can be imported into the website repository.
 export default defineConfig({
   testDir: './tests/assets',
   outputDir: './node_modules/.cache/koxora/asset-results',
