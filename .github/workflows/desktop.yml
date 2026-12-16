@@ -27,7 +27,8 @@ jobs:
             target: x86_64-apple-darwin
             rust_targets: x86_64-apple-darwin,aarch64-apple-darwin
             bundle_target: universal-apple-darwin
-            bundles: dmg
+            # Keep the app available for the architecture check before uploading the DMG.
+            bundles: app,dmg
             artifact_files: dmg/*.dmg
     runs-on: ${{ matrix.os }}
     steps:
