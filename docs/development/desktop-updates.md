@@ -68,3 +68,9 @@ sudo apt install koxora
 ```
 
 After adding the source, users receive newer Koxora packages through their usual `apt upgrade` workflow. APT verifies repository metadata and package digests. The desktop application's installer command is reserved for its direct-update package types.
+
+## Rehearse a signed update
+
+Run the [Signed desktop update rehearsal](../../.github/workflows/desktop-update-rehearsal.yml) on disposable GitHub runners. It builds versions 0.1.1 and 0.1.2 with temporary signing keys and an HTTPS update feed bound to the runner. It checks that the installed app rejects a modified payload, downloads the signed update, restarts on the new version and reopens the edited project. The Linux job also installs the first DEB by package name and upgrades it through a temporary GPG-signed APT repository in clean Ubuntu and Debian containers.
+
+The test packages embed the runner's loopback endpoint. They stay on the runner for the duration of the test.

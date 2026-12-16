@@ -1,0 +1,64 @@
+name: Signed desktop update rehearsal
+on:
+  pull_request:
+    paths:
+      - .github/workflows/desktop-update-rehearsal.yml
+      - scripts/desktop-rehearsal/**
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-update-rehearsal-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+            targets: x86_64-unknown-linux-gnu
+          # Exercise WebView2 startup on the stable Windows 2022 image.
+          - os: windows-2022
+            platform: windows
+            targets: x86_64-pc-windows-msvc
+          - os: macos-15-intel
+            platform: macos
+            targets: x86_64-apple-darwin,aarch64-apple-darwin
+          - os: macos-15
+            platform: macos
+            targets: x86_64-apple-darwin,aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: 1.93.1
+          targets: ${{ matrix.targets }}
+      - name: Install Linux packaging and display dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf dpkg-dev gnupg xvfb xauth
+      - run: pnpm install --frozen-lockfile
+      - name: Build and verify signed AppImage and APT updates
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a python3 scripts/desktop-rehearsal/rehearse.py linux
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+      - name: Build and verify signed NSIS updates
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python scripts/desktop-rehearsal/rehearse.py windows
+      - name: Build and verify signed Universal app updates
+        if: runner.os == 'macOS'
+        run: python3 scripts/desktop-rehearsal/rehearse.py macos
