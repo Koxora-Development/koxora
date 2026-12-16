@@ -16,6 +16,7 @@ import {
   MAX_DATASET_TRANSFORM_COLUMNS,
   type DatasetTransformRecipe,
 } from './dataset-transform';
+import { MAX_DATASET_EXPRESSION_TOKENS } from './dataset-transform-expression';
 import { readDatasetTransformRecipe } from './dataset-transform-recipe';
 
 const makeId = () => crypto.randomUUID();
@@ -58,6 +59,22 @@ const dependentCalculation = {
   left: { kind: 'field', fieldId: DATASET_CALCULATED_KEY },
   right: { kind: 'constant', value: '0,5' },
 } as const;
+const expressionCalculation = {
+  key: 'calculated:2',
+  name: 'Expression total',
+  expression: [
+    { kind: 'field', fieldId: DATASET_CALCULATED_KEY },
+    { kind: 'constant', value: '1,5' },
+    { kind: 'operator', operator: 'negate' },
+    { kind: 'operator', operator: 'add' },
+  ],
+} as const;
+
+function savedExpression(expression: Json): Json {
+  return {
+    calculations: [calculation, { ...expressionCalculation, expression }],
+  };
+}
 
 function savedRecipe(version: Json, recipe: Json): Dataset {
   return {
@@ -125,8 +142,31 @@ describe('saved dataset transformation recipes', () => {
       describeDatasetTransform(source, decoded!.recipe, 'Count').rows,
     ).toEqual([[7, 1]]);
     decoded!.recipe.calculations![0].name = 'New draft';
-    decoded!.recipe.calculations![1].right = { kind: 'constant', value: '1' };
+    const adjusted = decoded!.recipe.calculations![1];
+    if ('expression' in adjusted)
+      throw new Error('Expected binary calculation');
+    adjusted.right = { kind: 'constant', value: '1' };
     decoded!.recipe.filter!.value = '8';
+    expect(dataset.source.recipe).toEqual(recipe);
+  });
+
+  it('reopens version three with mixed calculations and typed expression tokens', async () => {
+    const recipe = {
+      calculations: [calculation, expressionCalculation],
+      filter: { fieldId: expressionCalculation.key, operator: 'present' },
+    } as const;
+    const dataset = await reopenDerived(recipe);
+    const decoded = readDatasetTransformRecipe(dataset);
+    expect(dataset.source.version).toBe(3);
+    expect(decoded).toEqual({ sourceDatasetId: source.id, recipe });
+    expect(describeDatasetTransform(source, decoded!.recipe, '').rows).toEqual([
+      [3, 7.5, 6],
+    ]);
+    const column = decoded!.recipe.calculations![1];
+    if (!('expression' in column)) throw new Error('Expected expression');
+    const reference = column.expression[0];
+    if (reference.kind !== 'field') throw new Error('Expected field reference');
+    reference.fieldId = makeId();
     expect(dataset.source.recipe).toEqual(recipe);
   });
 
@@ -148,7 +188,7 @@ describe('saved dataset transformation recipes', () => {
   });
 
   it.each<[string, Json, Json]>([
-    ['future version', 3, { filter: { fieldId, operator: 'missing' } }],
+    ['future version', 4, savedExpression([{ kind: 'field', fieldId }])],
     ['string version', '1', { filter: { fieldId, operator: 'missing' } }],
     ['invalid recipe object', 1, []],
     ['no operations', 1, {}],
@@ -160,6 +200,79 @@ describe('saved dataset transformation recipes', () => {
       { calculations: [calculation], calculation: legacyColumn },
     ],
     ['v2 without a list', 2, { filter: { fieldId, operator: 'missing' } }],
+    ['v2 expression', 2, savedExpression([{ kind: 'field', fieldId }])],
+    ['v3 binary-only calculations', 3, { calculations: [calculation] }],
+    ['empty expression', 3, savedExpression([])],
+    ['unarrayed expression', 3, savedExpression('1 + 1')],
+    [
+      'unbounded expression',
+      3,
+      savedExpression(
+        Array.from({ length: MAX_DATASET_EXPRESSION_TOKENS + 1 }, () => ({
+          kind: 'field',
+          fieldId,
+        })),
+      ),
+    ],
+    [
+      'constant with an invalid number',
+      3,
+      savedExpression([{ kind: 'constant', value: '1,2,3' }]),
+    ],
+    [
+      'expression tokens with extra keys',
+      3,
+      savedExpression([{ kind: 'field', fieldId, value: '1' }]),
+    ],
+    [
+      'expression with unbound field',
+      3,
+      savedExpression([{ kind: 'field', fieldId: 'calculated:3' }]),
+    ],
+    [
+      'expression with its own field',
+      3,
+      savedExpression([{ kind: 'field', fieldId: expressionCalculation.key }]),
+    ],
+    [
+      'unknown expression operator',
+      3,
+      savedExpression([
+        { kind: 'field', fieldId },
+        { kind: 'field', fieldId },
+        { kind: 'operator', operator: 'evaluate' },
+      ]),
+    ],
+    [
+      'expression with binary stack underflow',
+      3,
+      savedExpression([
+        { kind: 'field', fieldId },
+        { kind: 'operator', operator: 'divide' },
+      ]),
+    ],
+    [
+      'expression with unary stack underflow',
+      3,
+      savedExpression([{ kind: 'operator', operator: 'negate' }]),
+    ],
+    [
+      'expression with two results',
+      3,
+      savedExpression([
+        { kind: 'field', fieldId },
+        { kind: 'constant', value: '1' },
+      ]),
+    ],
+    [
+      'calculation mixing binary operands and expression',
+      3,
+      {
+        calculations: [
+          { ...calculation, expression: [{ kind: 'field', fieldId }] },
+        ],
+      },
+    ],
     ['empty list', 2, { calculations: [] }],
     [
       'unbounded list',

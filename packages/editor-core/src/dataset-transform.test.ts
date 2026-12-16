@@ -10,6 +10,10 @@ import {
   type Json,
 } from '@koxora/project';
 import {
+  MAX_DATASET_EXPRESSION_TOKENS,
+  type DatasetExpressionOperator,
+} from './dataset-transform-expression';
+import {
   createDerivedDataset,
   DATASET_AGGREGATE_KEY,
   DATASET_CALCULATED_KEY,
@@ -1029,7 +1033,7 @@ describe('ordered dataset calculations', () => {
 
   it('preserves ordered version 2 recipe metadata and snapshots across archives', async () => {
     const source = dataset([['Value', 'number']], [[10], [4]]);
-    const calculations: DatasetCalculatedColumn[] = [
+    const calculations = [
       {
         key: DATASET_CALCULATED_KEY,
         name: ' First ',
@@ -1044,7 +1048,7 @@ describe('ordered dataset calculations', () => {
         left: field(DATASET_CALCULATED_KEY),
         right: constant('2'),
       },
-    ];
+    ] satisfies DatasetCalculatedColumn[];
     const sort = { column: calculations[1].key, direction: 'asc' } as const;
     const result = createDerivedDataset(
       source,
@@ -1096,5 +1100,224 @@ describe('ordered dataset calculations', () => {
     expect(replay.rows).toEqual(
       result.rows.map((row) => result.fields.map(({ id }) => row[id])),
     );
+  });
+});
+
+describe('dataset expressions', () => {
+  const field = (fieldId: string) => ({ kind: 'field', fieldId }) as const;
+  const constant = (value: string) => ({ kind: 'constant', value }) as const;
+  const operator = (value: DatasetExpressionOperator) =>
+    ({ kind: 'operator', operator: value }) as const;
+
+  it('evaluates a compound expression before dependent columns and sorting', () => {
+    const source = dataset(
+      [
+        ['Quantity', 'number'],
+        ['Price', 'number'],
+        ['Discount', 'number'],
+      ],
+      [
+        [2, 8, 0.25],
+        [3, 5, 0.5],
+        [4, 8, null],
+      ],
+    );
+    const [quantity, price, discount] = source.fields;
+    const total = {
+      key: 'calculated:1',
+      name: 'Total',
+      expression: [
+        field(quantity.id),
+        field(price.id),
+        operator('multiply'),
+        constant('1'),
+        field(discount.id),
+        operator('subtract'),
+        operator('multiply'),
+      ],
+    };
+    const due = {
+      key: 'calculated:2',
+      name: 'Due',
+      expression: [field(total.key), constant('0,5'), operator('add')],
+    };
+    const result = describeDatasetTransform(
+      source,
+      {
+        calculations: [total, due],
+        sort: { column: due.key, direction: 'asc' },
+      },
+      '',
+    );
+    expect(result.rows).toEqual([
+      [3, 5, 0.5, 7.5, 8],
+      [2, 8, 0.25, 12, 12.5],
+      [4, 8, null, null, null],
+    ]);
+    expect(result.columns.slice(-2).map(({ nullable }) => nullable)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it('counts multiple zero divisors once per row and keeps missing values and positive zero', () => {
+    const source = dataset(
+      [
+        ['Amount', 'number'],
+        ['Divisor', 'number'],
+      ],
+      [
+        [6, 0],
+        [null, 0],
+        [0, 2],
+        [6, 2],
+      ],
+    );
+    const division = [
+      field(source.fields[0].id),
+      field(source.fields[1].id),
+      operator('divide'),
+    ];
+    const result = describeDatasetTransform(
+      source,
+      {
+        calculations: [
+          {
+            key: 'calculated:1',
+            name: 'Difference',
+            expression: [
+              ...division,
+              ...division,
+              operator('add'),
+              operator('negate'),
+            ],
+          },
+        ],
+      },
+      '',
+    );
+    expect(result.zeroDivisions).toBe(1);
+    expect(result.rows.map((row) => row.at(-1))).toEqual([null, null, 0, -6]);
+  });
+
+  it('rejects malformed, oversized, out-of-range and unavailable expression inputs', () => {
+    const source = dataset(
+      [
+        ['Value', 'number'],
+        ['Text', 'string'],
+      ],
+      [[1, '2']],
+    );
+    const name = 'Formula';
+    const key = 'calculated:1';
+    const cases = [
+      { expression: [], error: 'expressionSyntax' },
+      {
+        expression: [constant('1'), operator('multiply')],
+        error: 'expressionSyntax',
+      },
+      { expression: [constant('1'), constant('2')], error: 'expressionSyntax' },
+      { expression: [field('calculated:2')], error: 'expressionColumn' },
+      { expression: [field(key)], error: 'expressionColumn' },
+      { expression: [field(source.fields[1].id)], error: 'expressionColumn' },
+      { expression: [constant('Infinity')], error: 'constantValue' },
+      {
+        expression: [
+          constant('9007199254740991'),
+          constant('1'),
+          operator('add'),
+        ],
+        error: 'number',
+      },
+      {
+        expression: [
+          constant('1e-300'),
+          constant('1e-300'),
+          operator('multiply'),
+        ],
+        error: 'number',
+      },
+      {
+        expression: Array.from(
+          { length: MAX_DATASET_EXPRESSION_TOKENS + 1 },
+          () => constant('1'),
+        ),
+        error: 'expressionLimit',
+      },
+    ] as const;
+    for (const { expression, error } of cases) {
+      expect(() =>
+        describeDatasetTransform(
+          source,
+          { calculations: [{ key, name, expression }] },
+          '',
+        ),
+      ).toThrow(new DatasetTransformError(error));
+    }
+  });
+
+  it('bounds total expression work within the ordinary row and column limits', () => {
+    const source = dataset([['Value', 'number']], [[1]]);
+    source.rows = Array.from({ length: 5_000 }, () => source.rows[0]);
+    const expression = [
+      constant('1'),
+      ...Array.from(
+        { length: Math.floor((MAX_DATASET_EXPRESSION_TOKENS - 1) / 2) },
+        () => [constant('1'), operator('add')],
+      ).flat(),
+    ];
+    const first = { key: 'calculated:1', name: 'First', expression };
+    const second = { key: 'calculated:2', name: 'Second', expression };
+    expect(() =>
+      describeDatasetTransform(source, { calculations: [first, second] }, ''),
+    ).toThrow(new DatasetTransformError('expressionLimit'));
+  });
+
+  it('stores mixed calculations as a replayable version 3 snapshot', async () => {
+    const source = dataset([['Value', 'number']], [[10]]);
+    const first = {
+      key: 'calculated:1',
+      name: 'First',
+      operator: 'add',
+      left: field(source.fields[0].id),
+      right: constant('1'),
+    } as const;
+    const expression = [
+      field(first.key),
+      constant('0,5'),
+      operator('multiply'),
+    ];
+    const second = { key: 'calculated:2', name: ' Second ', expression };
+    const result = createDerivedDataset(
+      source,
+      { calculations: [first, second] },
+      options,
+    );
+    expect(result.source.version).toBe(3);
+    expression[0] = field(source.fields[0].id);
+    expect(result.source.recipe).toEqual({
+      calculations: [
+        first,
+        {
+          key: second.key,
+          name: 'Second',
+          expression: [field(first.key), constant('0,5'), operator('multiply')],
+        },
+      ],
+    });
+    const project = createProject(
+      'Example',
+      makeId,
+      '2026-12-13T08:00:00.000Z',
+    );
+    const saved = synchronizeIndexes({
+      ...project,
+      datasets: [source, result],
+    });
+    const imported = await importProject(await exportProject(saved));
+    const recipe = imported.datasets[1].source.recipe as DatasetTransformRecipe;
+    expect(
+      describeDatasetTransform(imported.datasets[0], recipe, '').rows,
+    ).toEqual([[10, 11, 5.5]]);
   });
 });

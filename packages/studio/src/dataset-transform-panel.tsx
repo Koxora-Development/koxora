@@ -1,4 +1,5 @@
 import {
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -9,13 +10,18 @@ import {
   createDerivedDataset,
   DATASET_AGGREGATE_KEY,
   datasetCalculations,
+  datasetExpressionFieldReference,
   datasetFilterOperators,
+  DatasetExpressionError,
   DatasetTransformError,
   describeDatasetTransform,
+  formatDatasetExpression,
   MAX_DATASET_TRANSFORM_COLUMNS,
+  parseDatasetExpression,
   type DatasetArithmeticOperator,
   type DatasetCalculatedColumn,
   type DatasetCalculationOperand,
+  type DatasetExpressionField,
   type DatasetTransformRecipe,
 } from '@koxora/editor-core';
 import { translate, type MessageKey } from '@koxora/i18n';
@@ -23,12 +29,25 @@ import type { Dataset } from '@koxora/project';
 
 type Preview = ReturnType<typeof describeDatasetTransform>;
 type Option = { value: string; label: string; disabled?: boolean };
-type Column = { id: string; name: string; position: number };
+type Column = DatasetExpressionField;
+type FormulaDraft = Extract<
+  DatasetCalculatedColumn,
+  { expression: unknown }
+> & {
+  formulaInput?: {
+    text: string;
+    fields: readonly Column[];
+    issue: MessageKey | null;
+  };
+};
+type CalculationDraft =
+  | Extract<DatasetCalculatedColumn, { operator: DatasetArithmeticOperator }>
+  | FormulaDraft;
 type TransformDraft = Pick<
   DatasetTransformRecipe,
   'filter' | 'group' | 'sort'
 > & {
-  calculations: readonly DatasetCalculatedColumn[];
+  calculations: readonly CalculationDraft[];
 };
 const aggregations = ['count', 'sum', 'mean'] as const;
 const arithmeticOperators: readonly DatasetArithmeticOperator[] = [
@@ -44,6 +63,47 @@ const calculationKeys = Array.from(
   (_, index) => `calculated:${index + 1}`,
 );
 const directions = ['asc', 'desc'] as const;
+
+function missingOperands(
+  left: DatasetCalculationOperand,
+  right: DatasetCalculationOperand,
+) {
+  return (
+    (left.kind === 'field' && !left.fieldId) ||
+    (right.kind === 'field' && !right.fieldId)
+  );
+}
+
+function calculationIssue(
+  calculations: readonly CalculationDraft[],
+): MessageKey | null {
+  for (const calculation of calculations) {
+    if ('expression' in calculation) {
+      if (calculation.formulaInput?.issue)
+        return calculation.formulaInput.issue;
+      if (!calculation.expression.length)
+        return 'data.transform.error.expressionSyntax';
+    } else if (missingOperands(calculation.left, calculation.right)) {
+      return 'data.transform.error.operand';
+    }
+  }
+  return null;
+}
+
+function matchingFields(
+  previous: readonly Column[],
+  current: readonly Column[],
+) {
+  return (
+    previous.length === current.length &&
+    previous.every(
+      ({ id, name, position }, index) =>
+        id === current[index].id &&
+        name === current[index].name &&
+        position === current[index].position,
+    )
+  );
+}
 
 function columnOptions(
   columns: readonly Column[],
@@ -147,6 +207,111 @@ function CalculationOperandEditor({
   );
 }
 
+function CalculationFormulaEditor({
+  calculation,
+  fields,
+  fieldOptions,
+  label,
+  help,
+  insertionLabel,
+  none,
+  onChange,
+}: {
+  calculation: FormulaDraft;
+  fields: readonly Column[];
+  fieldOptions: readonly Option[];
+  label: string;
+  help: string;
+  insertionLabel: string;
+  none: Option;
+  onChange: (calculation: FormulaDraft) => void;
+}) {
+  const { key, name, expression, formulaInput } = calculation;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const nextCaret = useRef<number | null>(null);
+  const inputId = useId();
+  const helpId = `${inputId}-help`;
+  const text =
+    formulaInput && matchingFields(formulaInput.fields, fields)
+      ? formulaInput.text
+      : expression.length
+        ? formatDatasetExpression(expression, fields)
+        : '';
+  const missingReference = expression.some(
+    (token) =>
+      token.kind === 'field' && !fields.some(({ id }) => id === token.fieldId),
+  );
+
+  useLayoutEffect(() => {
+    if (nextCaret.current === null) return;
+    inputRef.current?.focus();
+    inputRef.current?.setSelectionRange(nextCaret.current, nextCaret.current);
+    nextCaret.current = null;
+  });
+
+  function changeFormula(input: string) {
+    try {
+      onChange({
+        key,
+        name,
+        expression: parseDatasetExpression(input, fields),
+        formulaInput: { text: input, fields, issue: null },
+      });
+    } catch (error) {
+      const issue =
+        error instanceof DatasetExpressionError
+          ? (`data.transform.error.${error.code}` as const)
+          : 'data.error.project';
+      onChange({
+        key,
+        name,
+        expression: [],
+        formulaInput: { text: input, fields, issue },
+      });
+    }
+  }
+
+  function insertReference(id: string) {
+    const field = fields.find((column) => column.id === id);
+    if (!field) return;
+    const reference = datasetExpressionFieldReference(field, fields);
+    const start = inputRef.current?.selectionStart ?? text.length;
+    const end = inputRef.current?.selectionEnd ?? start;
+    nextCaret.current = start + reference.length;
+    changeFormula(text.slice(0, start) + reference + text.slice(end));
+  }
+
+  return (
+    <>
+      <div className="project-data-field">
+        <label htmlFor={inputId}>{label}</label>
+        <input
+          id={inputId}
+          type="text"
+          ref={inputRef}
+          value={text}
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-describedby={helpId}
+          aria-invalid={Boolean(formulaInput?.issue || missingReference)}
+          onChange={(event) => changeFormula(event.currentTarget.value)}
+        />
+        <span id={helpId} className="project-data-meta">
+          {help}
+        </span>
+      </div>
+      {fieldOptions.length > 0 && (
+        <TransformSelect
+          label={insertionLabel}
+          value=""
+          options={[{ ...none, disabled: true }, ...fieldOptions]}
+          onChange={insertReference}
+        />
+      )}
+    </>
+  );
+}
+
 export function DatasetTransformPanel({
   locale,
   source,
@@ -206,18 +371,24 @@ export function DatasetTransformPanel({
         ? { fieldId: filter.fieldId, operator: filter.operator }
         : filter);
     return {
-      ...(calculations.length > 0 && { calculations }),
+      ...(calculations.length > 0 && {
+        calculations: calculations.map((calculation) =>
+          'expression' in calculation
+            ? {
+                key: calculation.key,
+                name: calculation.name,
+                expression: calculation.expression,
+              }
+            : calculation,
+        ),
+      }),
       ...(activeFilter && { filter: activeFilter }),
       ...(group && { group }),
       ...(sort && { sort }),
     };
   }, [calculations, filter, group, sort]);
   const configured = !!(calculations.length || filter || group || sort);
-  const needsOperand = calculations.some(
-    ({ left, right }) =>
-      (left.kind === 'field' && !left.fieldId) ||
-      (right.kind === 'field' && !right.fieldId),
-  );
+  const draftIssue = calculationIssue(calculations);
   const calculatedName = t('data.transform.calculatedName');
   const sourceFields = source.fields
     .map(({ id, name, type }, index) => ({
@@ -258,7 +429,7 @@ export function DatasetTransformPanel({
     previewIssue?: MessageKey;
   }>(() => {
     if (!configured || stale) return {};
-    if (needsOperand) return { previewIssue: 'data.transform.error.operand' };
+    if (draftIssue) return { previewIssue: draftIssue };
     try {
       return {
         preview: describeDatasetTransform(source, recipe, aggregateName),
@@ -271,7 +442,7 @@ export function DatasetTransformPanel({
             : 'data.error.project',
       };
     }
-  }, [source, recipe, aggregateName, stale, configured, needsOperand]);
+  }, [source, recipe, aggregateName, stale, configured, draftIssue]);
 
   const problem = stale
     ? 'data.transform.error.stale'
@@ -325,12 +496,54 @@ export function DatasetTransformPanel({
     });
   }
 
-  function updateCalculation(calculation: DatasetCalculatedColumn) {
+  function updateCalculation(calculation: CalculationDraft) {
     changeRecipe({
       calculations: calculations.map((current) =>
         current.key === calculation.key ? calculation : current,
       ),
     });
+  }
+
+  function changeCalculationOperation(
+    calculation: CalculationDraft,
+    value: string,
+  ) {
+    const { key, name } = calculation;
+    if (value === 'expression') {
+      if ('expression' in calculation) return;
+      const { left, right, operator } = calculation;
+      updateCalculation({
+        key,
+        name,
+        expression: missingOperands(left, right)
+          ? []
+          : [left, right, { kind: 'operator', operator }],
+      });
+      return;
+    }
+    const operator = arithmeticOperators.find((option) => option === value);
+    if (!operator) return;
+    if ('expression' in calculation) {
+      const [left, right, operation] = calculation.expression;
+      if (
+        calculation.expression.length === 3 &&
+        left.kind !== 'operator' &&
+        right.kind !== 'operator' &&
+        operation.kind === 'operator'
+      ) {
+        updateCalculation({ key, name, operator, left, right });
+      } else {
+        updateCalculation({
+          key,
+          name,
+          operator,
+          left: missingOperand,
+          right: constantOperand,
+        });
+      }
+    } else {
+      updateCalculation({ ...calculation, operator });
+    }
   }
 
   function removeCalculation(key: string) {
@@ -344,11 +557,15 @@ export function DatasetTransformPanel({
     changeRecipe({
       calculations: calculations
         .filter((calculation) => calculation.key !== key)
-        .map((calculation) => ({
-          ...calculation,
-          left: clearOperand(calculation.left),
-          right: clearOperand(calculation.right),
-        })),
+        .map((calculation) =>
+          'expression' in calculation
+            ? calculation
+            : {
+                ...calculation,
+                left: clearOperand(calculation.left),
+                right: clearOperand(calculation.right),
+              },
+        ),
       filter: filter?.fieldId === key ? undefined : filter,
       group:
         nextGroup && measureRemoved
@@ -403,13 +620,12 @@ export function DatasetTransformPanel({
           />
         </label>
         {calculations.map((calculation, index) => {
-          const operandOptions = [
-            ...columnOptions(
-              [...sourceNumericFields, ...calculatedFields.slice(0, index)],
-              numbered,
-            ),
-            constant,
+          const eligibleFields = [
+            ...sourceNumericFields,
+            ...calculatedFields.slice(0, index),
           ];
+          const fieldOptions = columnOptions(eligibleFields, numbered);
+          const operandOptions = [...fieldOptions, constant];
           return (
             <fieldset
               key={calculation.key}
@@ -437,40 +653,61 @@ export function DatasetTransformPanel({
                   }
                 />
               </label>
-              <CalculationOperandEditor
-                label={t('data.transform.firstOperand')}
-                valueLabel={t('data.transform.firstConstantValue')}
-                operand={calculation.left}
-                options={operandOptions}
-                none={none}
-                unavailableLabel={unavailableLabel}
-                onChange={(left) => updateCalculation({ ...calculation, left })}
-              />
+              {'operator' in calculation && (
+                <CalculationOperandEditor
+                  label={t('data.transform.firstOperand')}
+                  valueLabel={t('data.transform.firstConstantValue')}
+                  operand={calculation.left}
+                  options={operandOptions}
+                  none={none}
+                  unavailableLabel={unavailableLabel}
+                  onChange={(left) =>
+                    updateCalculation({ ...calculation, left })
+                  }
+                />
+              )}
               <TransformSelect
                 label={t('data.transform.arithmeticOperation')}
-                value={calculation.operator}
-                options={arithmeticOperators.map((value) => ({
-                  value,
-                  label: t(`data.transform.arithmetic.${value}`),
-                }))}
-                onChange={(value) => {
-                  const operator = arithmeticOperators.find(
-                    (option) => option === value,
-                  );
-                  if (operator) updateCalculation({ ...calculation, operator });
-                }}
-              />
-              <CalculationOperandEditor
-                label={t('data.transform.secondOperand')}
-                valueLabel={t('data.transform.secondConstantValue')}
-                operand={calculation.right}
-                options={operandOptions}
-                none={none}
-                unavailableLabel={unavailableLabel}
-                onChange={(right) =>
-                  updateCalculation({ ...calculation, right })
+                value={
+                  'operator' in calculation
+                    ? calculation.operator
+                    : 'expression'
+                }
+                options={[
+                  ...arithmeticOperators.map((value) => ({
+                    value,
+                    label: t(`data.transform.arithmetic.${value}`),
+                  })),
+                  { value: 'expression', label: t('data.transform.formula') },
+                ]}
+                onChange={(value) =>
+                  changeCalculationOperation(calculation, value)
                 }
               />
+              {'expression' in calculation ? (
+                <CalculationFormulaEditor
+                  calculation={calculation}
+                  fields={eligibleFields}
+                  fieldOptions={fieldOptions}
+                  label={t('data.transform.formula')}
+                  help={t('data.transform.formulaHelp')}
+                  insertionLabel={t('data.transform.insertFormulaColumn')}
+                  none={none}
+                  onChange={updateCalculation}
+                />
+              ) : (
+                <CalculationOperandEditor
+                  label={t('data.transform.secondOperand')}
+                  valueLabel={t('data.transform.secondConstantValue')}
+                  operand={calculation.right}
+                  options={operandOptions}
+                  none={none}
+                  unavailableLabel={unavailableLabel}
+                  onChange={(right) =>
+                    updateCalculation({ ...calculation, right })
+                  }
+                />
+              )}
               <div className="project-data-cell-actions">
                 <button
                   type="button"
