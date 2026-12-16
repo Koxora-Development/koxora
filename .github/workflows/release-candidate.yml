@@ -170,6 +170,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          RELEASE_WINDOWS_SIGNING_CREDENTIAL: ${{ runner.os == 'Windows' && secrets.RELEASE_WINDOWS_SIGNING_CREDENTIAL || '' }}
         run: |
           set -euo pipefail
           : "${TAURI_SIGNING_PRIVATE_KEY:?Configure the Tauri updater signing key}"
@@ -386,6 +387,8 @@ jobs:
           ' "$RUNNER_TEMP/draft-release.json" "$STAGING/release-notes.md"
           manifest_digest="$(node scripts/release/prepare-candidate.mjs manifest \
             "$STAGING" "$VERSION" "$SOURCE_COMMIT" "$CANDIDATE_TAG" "$RELEASE_ID")"
+          node scripts/release/verify-candidate.mjs verify \
+            "$STAGING" "$manifest_digest" "$CANDIDATE_TAG" "$RELEASE_ID" >/dev/null
           gh release upload "$CANDIDATE_TAG" "$STAGING/candidate.json"
           manifest_size="$(wc -c < "$STAGING/candidate.json")"
           gh api "$repository/releases/$RELEASE_ID/assets?per_page=100" |
