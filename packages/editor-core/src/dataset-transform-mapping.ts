@@ -30,11 +30,20 @@ function mapRecipeFields(
       right: mapOperand(calculation.right),
     };
   if (calculations)
-    mapped.calculations = calculations.map((column) => ({
-      ...column,
-      left: mapOperand(column.left),
-      right: mapOperand(column.right),
-    }));
+    mapped.calculations = calculations.map((column) =>
+      'expression' in column
+        ? {
+            ...column,
+            expression: column.expression.map((token) =>
+              token.kind === 'operator' ? { ...token } : mapOperand(token),
+            ),
+          }
+        : {
+            ...column,
+            left: mapOperand(column.left),
+            right: mapOperand(column.right),
+          },
+    );
   if (filter)
     mapped.filter = { ...filter, fieldId: mapFieldId(filter.fieldId) };
   if (group) {
