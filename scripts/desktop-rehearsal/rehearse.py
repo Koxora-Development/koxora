@@ -126,7 +126,8 @@ def build_versions(scratch, platform, origin):
         overlay = {
             "version": version,
             "app": {"security": {"csp": csp}},
-            "build": {"beforeBuildCommand": None, "frontendDist": dist.as_posix()},
+            # Tauri can parse a Windows drive-qualified string as a URL. A list embeds the assets.
+            "build": {"beforeBuildCommand": None, "frontendDist": [dist.as_posix()]},
             "bundle": {"createUpdaterArtifacts": True},
             "plugins": {
                 "updater": {"pubkey": public_key, "endpoints": [f"{origin}/latest.json"]},
