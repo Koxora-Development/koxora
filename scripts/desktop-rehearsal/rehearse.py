@@ -1,6 +1,7 @@
 """Build and exercise two signed Koxora versions on one disposable test host."""
 
 import argparse
+from collections import Counter
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 import shutil
 import ssl
 import subprocess
+import sys
 import tempfile
 from threading import Condition, Thread
 from urllib.parse import quote
@@ -173,10 +175,12 @@ class RehearsalHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_OPTIONS(self):
+        self.server.observe_request("OPTIONS", self.path)
         self.respond(204)
 
     def do_GET(self):
         server = self.server
+        server.observe_request("GET", self.path)
         phase = server.phase
         if self.path == "/phase":
             self.respond(200, phase.encode())
@@ -202,6 +206,7 @@ class RehearsalHandler(BaseHTTPRequestHandler):
             self.respond(404)
 
     def do_POST(self):
+        self.server.observe_request("POST", self.path)
         if self.path != "/evidence":
             self.respond(404)
             return
@@ -226,6 +231,7 @@ class RehearsalServer(ThreadingHTTPServer):
         self.cold_checks = 0
         self.downloads = {"corrupt": 0, "valid": 0}
         self.events = []
+        self.requests = Counter()
         self.package_path = ""
 
     def stage(self, platform, payload, signature, context):
@@ -238,7 +244,20 @@ class RehearsalServer(ThreadingHTTPServer):
         }
         self.manifest = json.dumps({"version": VERSION_B, "platforms": dict.fromkeys(targets, package)}).encode()
         self.payload = payload
-        self.socket = context.wrap_socket(self.socket, server_side=True)
+        # Each request thread completes its handshake independently of speculative WebView connections.
+        self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
+
+    def observe_request(self, method, path):
+        if path in ("/phase", "/latest.json", "/evidence", self.package_path):
+            with self.condition:
+                self.requests[f"{method} {path}"] += 1
+
+    def handle_error(self, request, address):
+        error = sys.exception()
+        if isinstance(error, ssl.SSLError):
+            print(f"Rehearsal HTTPS connection failed: {error.reason}", flush=True)
+        else:
+            super().handle_error(request, address)
 
     def record(self, data):
         event, version = data["event"], data["version"]
@@ -268,7 +287,7 @@ class RehearsalServer(ThreadingHTTPServer):
                 timeout=420,
             )
             if not complete or self.events[-1]["event"] != "updated":
-                raise RuntimeError(f"Desktop updater rehearsal failed: {self.events}")
+                raise RuntimeError(f"Desktop updater rehearsal failed: {self.events}. HTTP requests: {dict(self.requests)}")
 
 
 @contextmanager

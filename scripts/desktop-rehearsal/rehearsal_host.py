@@ -1,20 +1,25 @@
 """Install the first rehearsal package and scope all native host changes."""
 
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, closing, contextmanager
+from functools import partial
 import hashlib
+from http.client import HTTPConnection, HTTPException
+import json
 import os
 from pathlib import Path
 import plistlib
 import re
 import shutil
 import signal
+import socket
 import ssl
 import stat
 import subprocess
 import sys
 import time
 from typing import BinaryIO
+from urllib.parse import urlsplit
 
 
 APP_IDENTIFIER = "app.koxora.studio"
@@ -149,7 +154,37 @@ def _uninstall_windows(directory: Path, log: BinaryIO) -> None:
         )
 
 
-def _start_windows(cleanup: ExitStack, package: Path, ca_cert: Path, directory: Path, log: BinaryIO) -> None:
+def _windows_diagnostics(process: subprocess.Popen, debug_port: int, browser_log: Path, log: BinaryIO) -> None:
+    log.write(f"Windows rehearsal launcher {process.pid} exit status: {process.poll()}\n".encode())
+    try:
+        with closing(HTTPConnection("127.0.0.1", debug_port, timeout=4)) as connection:
+            connection.request("GET", "/json/list")
+            response = connection.getresponse()
+            if response.status != 200:
+                raise ValueError(f"Debugger returned HTTP {response.status}")
+            targets = json.loads(response.read(64 * 1024))
+        if not isinstance(targets, list):
+            raise ValueError("Debugger did not return a target list")
+        for target in targets:
+            if not isinstance(target, dict):
+                continue
+            url = urlsplit(target.get("url", ""))
+            origin = f"{url.scheme}://{url.hostname or ''}"
+            log.write(f"WebView2 target: {target.get('type')} {origin}\n".encode())
+    except (HTTPException, OSError, ValueError, TypeError) as error:
+        log.write(f"WebView2 debugger did not return targets: {error}\n".encode())
+    try:
+        with browser_log.open("rb") as output:
+            output.seek(max(0, browser_log.stat().st_size - 8192))
+            log.write(b"WebView2 log tail:\n" + output.read())
+    except OSError as error:
+        log.write(f"WebView2 log unavailable: {error}\n".encode())
+    log.flush()
+
+
+def _start_windows(
+    cleanup: ExitStack, package: Path, ca_cert: Path, directory: Path, log: BinaryIO,
+) -> Callable[[], None]:
     fingerprint = _fingerprint(ca_cert)
     # User-root imports can require a confirmation dialog on hosted Windows runners.
     root_certificate = rf"Cert:\LocalMachine\Root\{fingerprint}"
@@ -200,7 +235,26 @@ def _start_windows(cleanup: ExitStack, package: Path, ca_cert: Path, directory: 
         _nsis_command(package, ["/S", "/NS"], f"/D={installed}"),
         stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180,
     )
-    process = subprocess.Popen([executable], stdout=log, stderr=subprocess.STDOUT)
+    if not executable.is_file():
+        raise RuntimeError(f"NSIS did not install Koxora at {executable}")
+    with socket.socket() as port_probe:
+        port_probe.bind(("127.0.0.1", 0))
+        debug_port = port_probe.getsockname()[1]
+    browser_log = directory / "webview2.log"
+    # The test driver reports to a separate loopback origin. The native updater
+    # continues to verify HTTPS, the signed version and the installer as usual.
+    browser_arguments = (
+        f'--enable-logging --log-file="{browser_log}" '
+        f"--remote-debugging-address=127.0.0.1 --remote-debugging-port={debug_port} "
+        "--disable-features=LocalNetworkAccessChecks"
+    )
+    process = subprocess.Popen(
+        [executable], cwd=installed,
+        env={**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": browser_arguments},
+        stdout=log, stderr=subprocess.STDOUT,
+    )
+    log.write(f"Windows rehearsal launched {executable} as PID {process.pid}\n".encode())
+    log.flush()
     cleanup.callback(_process_exit, process)
     cleanup.callback(
         _powershell,
@@ -208,6 +262,7 @@ def _start_windows(cleanup: ExitStack, package: Path, ca_cert: Path, directory: 
         '| Stop-Process -Force',
         {"KOXORA_REHEARSAL_EXE": str(executable)}, log,
     )
+    return partial(_windows_diagnostics, process, debug_port, browser_log, log)
 
 
 def _mac_certificate_installed(fingerprint: str) -> bool:
@@ -319,5 +374,10 @@ def run_installed(platform: str, package: Path, ca_cert: Path, directory: Path) 
 
     starters = {"linux": _start_linux, "windows": _start_windows, "macos": _start_macos}
     with (directory / "native.log").open("wb") as log, ExitStack() as cleanup:
-        starters[platform](cleanup, package, ca_cert, directory, log)
-        yield
+        diagnose = starters[platform](cleanup, package, ca_cert, directory, log)
+        try:
+            yield
+        except Exception:
+            if diagnose is not None:
+                diagnose()
+            raise
