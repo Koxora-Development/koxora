@@ -25,6 +25,9 @@ import {
   validLinkTarget,
   isDrawing,
   isShapeKind,
+  shapeRegistry,
+  supportsDeviceStyle,
+  supportsLabelPosition,
   LINE_KEY,
   jsonObject,
   layerStates,
@@ -54,6 +57,8 @@ import { PORT_ANCHORS } from './connection-ports';
 import { ToolOptions } from './tool-options';
 import { parsePortAnchor, portAnchorId, portAnchorLabel } from './port-anchor';
 export type DiagramTool = 'select' | 'pan' | 'freehand' | ShapeKind;
+const labelPositions = ['above', 'center', 'below'] as const;
+const deviceStyles = ['color', 'outline'] as const;
 interface Props {
   paletteRef: Ref<ShapePaletteHandle>;
   focusCanvas: () => void;
@@ -505,6 +510,10 @@ export function ElementDialog({
   const node = page.nodes.find((n) => n.id === id),
     edge = page.connections.find((e) => e.id === id);
   const chart = node?.kind === DATA_CHART_KIND;
+  const devicePaint =
+    node && supportsDeviceStyle(node.kind)
+      ? shapeRegistry[node.kind].paint
+      : undefined;
   const [tab, setTab] = useState(
     node && ['container', 'table'].includes(node.kind) ? 'text' : 'format',
   );
@@ -541,6 +550,7 @@ export function ElementDialog({
       node ? undefined : CONNECTION_KEY,
     ),
   );
+  const noFill = appearance.fill.toLowerCase() === 'none';
   const [options, setOptions] = useLiveValue(
     edge ? readConnection(edge) : DEFAULT_CONNECTION,
   );
@@ -770,6 +780,33 @@ export function ElementDialog({
                   publish({ type: 'richText', id, value }, 'body-text');
                 }}
               />
+              {node && supportsLabelPosition(node.kind) && (
+                <div className="element-fields label-position-field">
+                  <label>
+                    {t('text.labelPosition')}
+                    <select
+                      value={appearance.labelPosition}
+                      onChange={(event) => {
+                        const position = labelPositions.find(
+                          (option) => option === event.currentTarget.value,
+                        );
+                        if (position)
+                          publish({
+                            type: 'format',
+                            ids: [id],
+                            patch: { labelPosition: position },
+                          });
+                      }}
+                    >
+                      {labelPositions.map((position) => (
+                        <option key={position} value={position}>
+                          {t(`text.labelPosition.${position}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
             </fieldset>
           )}
         </div>
@@ -813,6 +850,34 @@ export function ElementDialog({
           >
             <summary>{t('text.advanced')}</summary>
             <div className="element-fields">
+              {devicePaint && (
+                <label>
+                  {t('diagram.deviceStyle')}
+                  <select
+                    value={noFill ? 'outline' : appearance.deviceStyle}
+                    onChange={(event) => {
+                      const deviceStyle = deviceStyles.find(
+                        (option) => option === event.currentTarget.value,
+                      );
+                      if (!deviceStyle) return;
+                      publish({
+                        type: 'format',
+                        ids: [id],
+                        patch:
+                          deviceStyle === 'color' && noFill
+                            ? { deviceStyle, fill: devicePaint.appearance.fill }
+                            : { deviceStyle },
+                      });
+                    }}
+                  >
+                    {deviceStyles.map((style) => (
+                      <option key={style} value={style}>
+                        {t(`diagram.deviceStyle.${style}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {geometry &&
                 (['x', 'y', 'width', 'height', 'rotation'] as const).map(
                   (key) => (

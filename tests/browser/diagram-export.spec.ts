@@ -220,22 +220,38 @@ async function exportImage(
   return readFileSync((await download.path())!);
 }
 
-test('isometric devices keep their colored facets through editing and export', async ({
+test('device libraries keep color and outline variants through editing and export', async ({
   page,
 }) => {
+  test.slow();
   const messages = messagesFor('en');
-  const kinds = ['isometric-server', 'isometric-rack'];
+  const devices = [
+    {
+      kind: 'isometric-server',
+      category: 'isometric-devices',
+      isometric: true,
+    },
+    { kind: 'isometric-rack', category: 'isometric-devices', isometric: true },
+    {
+      kind: 'isometric-switch',
+      category: 'isometric-devices',
+      isometric: true,
+    },
+    { kind: 'tabler-network', category: 'tabler-devices', isometric: false },
+  ];
   const paintedPaths = (element: Locator) =>
-    element
-      .locator('[data-shape-paint] path[fill]:not([fill="none"])')
-      .evaluateAll((paths) =>
-        paths.map((path) => ({
-          d: path.getAttribute('d'),
-          fill: path.getAttribute('fill'),
-        })),
-      );
+    element.locator('[data-shape-paint] path[fill]').evaluateAll((paths) =>
+      paths.map((path) => ({
+        d: path.getAttribute('d'),
+        fill: path.getAttribute('fill'),
+      })),
+    );
   const filledColors = async (element: Locator) => [
-    ...new Set((await paintedPaths(element)).map(({ fill }) => fill)),
+    ...new Set(
+      (await paintedPaths(element))
+        .map(({ fill }) => fill)
+        .filter((fill) => fill !== 'none'),
+    ),
   ];
   await page.setViewportSize({ width: 1440, height: 900 });
   await openProject(
@@ -250,7 +266,7 @@ test('isometric devices keep their colored facets through editing and export', a
     exact: true,
   });
   const ids: string[] = [];
-  for (const [index, kind] of kinds.entries()) {
+  for (const [index, { kind, category, isometric }] of devices.entries()) {
     await activateOfficeMenu(
       page,
       messages['office.menu.insert'],
@@ -261,27 +277,32 @@ test('isometric devices keep their colored facets through editing and export', a
         name: messages['palette.fullCatalogLibrary'],
         exact: true,
       })
-      .selectOption('devices');
+      .selectOption(category);
     const option = catalog.getByRole('button', {
       name: messages[`shape.${kind}`],
       exact: true,
     });
     await expect(option).toBeVisible();
-    expect((await filledColors(option)).length).toBeGreaterThanOrEqual(3);
+    if (isometric)
+      expect((await filledColors(option)).length).toBeGreaterThanOrEqual(3);
     await option.click();
     await expect(catalog).toHaveCount(0);
     const bounds = (await canvas.boundingBox())!;
     await canvas.click({
-      position: { x: (bounds.width * (index + 1)) / 3, y: bounds.height / 2 },
+      position: {
+        x: (bounds.width * (index + 1)) / (devices.length + 1),
+        y: bounds.height / 2,
+      },
     });
     await expect(nodes).toHaveCount(index + 1);
     const inserted = nodes.last();
     await expect(inserted.locator(':scope > path.scene-node')).toBeVisible();
-    expect((await filledColors(inserted)).length).toBeGreaterThanOrEqual(3);
+    if (isometric)
+      expect((await filledColors(inserted)).length).toBeGreaterThanOrEqual(3);
     ids.push((await inserted.getAttribute('data-node-id'))!);
   }
 
-  const [server, rack] = ids.map((nodeId) =>
+  const [server, rack, networkSwitch, tabler] = ids.map((nodeId) =>
     canvas.locator(`[data-node-id="${nodeId}"]`),
   );
   if (!(await page.locator('.objects-panel').isVisible()))
@@ -317,10 +338,34 @@ test('isometric devices keep their colored facets through editing and export', a
     'transform',
     /scale\(-1 1\)/,
   );
+  const mode = properties.getByRole('combobox', {
+    name: messages['diagram.deviceStyle'],
+    exact: true,
+  });
+  await expect(mode).toHaveValue('color');
+  await mode.selectOption('outline');
+  await expect.poll(() => filledColors(server)).toEqual([]);
+  await expect(
+    server
+      .locator(
+        '[data-shape-paint] path[fill="none"][stroke]:not([stroke="none"])',
+      )
+      .first(),
+  ).toBeVisible();
+  await mode.selectOption('color');
+  await expect.poll(() => filledColors(server)).toContain(fill);
+  await expect(nodes).toHaveCount(devices.length);
+  await mode.selectOption('outline');
+  await expect.poll(() => filledColors(server)).toEqual([]);
+
   const facets = [
     ...(await paintedPaths(server)),
     ...(await paintedPaths(rack)),
+    ...(await paintedPaths(networkSwitch)),
   ];
+  const tablerIconPath = await tabler
+    .locator(':scope > path.scene-node')
+    .getAttribute('d');
 
   const dialog = await openImageDialog(page, messages);
   const source = (await exportImage(page, dialog, messages, 'svg')).toString(
@@ -334,6 +379,9 @@ test('isometric devices keep their colored facets through editing and export', a
     }));
   }, source);
   expect(exportedPaths).toEqual(expect.arrayContaining(facets));
+  expect(exportedPaths).toContainEqual(
+    expect.objectContaining({ d: tablerIconPath }),
+  );
 
   await expect(page.locator('.save-status')).toHaveText(
     messages['project.saved'],
@@ -348,9 +396,210 @@ test('isometric devices keep their colored facets through editing and export', a
     new Uint8Array(readFileSync((await archive.path())!)),
   );
   const saved = reopened.documents[0].pages[0].nodes;
-  expect(saved.map(({ kind }) => kind)).toEqual(kinds);
+  expect(saved.map(({ kind }) => kind)).toEqual(
+    devices.map(({ kind }) => kind),
+  );
   expect(saved[0].geometry.flipX).toBe(true);
   expect(resolveAppearance(saved[0]).fill).toBe(fill);
+  expect(resolveAppearance(saved[0]).deviceStyle).toBe('outline');
+});
+
+test('symbol labels can be moved outside, edited, saved and exported upright', async ({
+  page,
+}) => {
+  test.slow();
+  const messages = messagesFor('en');
+  const label = 'Uplink A2';
+  const title = 'Symbol label placement';
+  const nodeId = id();
+  const project = createProject(title, id, now);
+  const [workbook] = project.documents;
+  const [model] = workbook.pages;
+  const commands: EditCommand[] = [
+    {
+      type: 'insert',
+      kind: 'isometric-server',
+      id: nodeId,
+      layerId: model.layers[0].id,
+      position: { x: -90, y: -70 },
+      geometry: { x: -90, y: -70, width: 180, height: 140, rotation: 37 },
+    },
+    {
+      type: 'richText',
+      id: nodeId,
+      value: {
+        version: 1,
+        paragraphs: [
+          {
+            align: 'center',
+            runs: [{ text: label, style: { fontSize: 32, fontWeight: 700 } }],
+          },
+          {
+            align: 'center',
+            runs: [{ text: 'Server room', style: { fontStyle: 'italic' } }],
+          },
+        ],
+      },
+    },
+  ];
+  const fixture = commands.reduce(
+    (current, command) =>
+      applyEdit(current, workbook.id, model.id, command, now),
+    project,
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openProject(page, messages, fixture);
+  const node = page.locator(`.interactive-canvas [data-node-id="${nodeId}"]`);
+  const shape = node.locator(':scope > .scene-node');
+  const external = node.locator('[data-external-label]');
+  const externalBody = external.locator('[data-text-region="body"]');
+  const run = externalBody.getByText(label, { exact: true });
+
+  if (!(await page.locator('.objects-panel').isVisible()))
+    await page
+      .getByRole('button', { name: messages['format.objects'], exact: true })
+      .click();
+  await page
+    .getByLabel(messages['diagram.target'], { exact: true })
+    .selectOption(nodeId);
+  const properties = page.getByRole('region', {
+    name: messages['diagram.properties'],
+    exact: true,
+  });
+  await properties
+    .getByRole('tab', { name: messages['office.property.text'], exact: true })
+    .click();
+  const position = properties.getByRole('combobox', {
+    name: messages['text.labelPosition'],
+    exact: true,
+  });
+  await expect(position).toHaveValue('center');
+  await expect(node.locator('[data-text-region="body"]')).toContainText(label);
+  await expect(external).toHaveCount(0);
+
+  await position.selectOption('above');
+  await expect(run).toHaveCSS('font-size', '32px');
+  await expect
+    .poll(async () => {
+      const body = await shape.boundingBox();
+      const box = await externalBody.boundingBox();
+      return !!body && !!box && box.y + box.height < body.y;
+    })
+    .toBe(true);
+
+  await properties
+    .getByRole('tab', { name: messages['office.property.format'], exact: true })
+    .click();
+  await properties
+    .getByRole('button', {
+      name: messages['transform.rotateRight'],
+      exact: true,
+    })
+    .click();
+  await properties
+    .getByRole('button', {
+      name: messages['transform.flipHorizontal'],
+      exact: true,
+    })
+    .click();
+  await expect(node).toHaveAttribute('transform', /rotate\(127 /);
+  await expect(shape).toHaveAttribute('transform', /scale\(-1 1\)/);
+  await properties
+    .getByRole('tab', { name: messages['office.property.text'], exact: true })
+    .click();
+  await position.selectOption('below');
+  const labelIsBelow = async () => {
+    const body = await shape.boundingBox();
+    const box = await externalBody.boundingBox();
+    return !!body && !!box && box.y > body.y + body.height;
+  };
+  await expect.poll(labelIsBelow).toBe(true);
+  const matrix = await externalBody.evaluate((element) => {
+    const transform = (element as SVGGraphicsElement).getScreenCTM()!;
+    return { a: transform.a, b: transform.b, c: transform.c, d: transform.d };
+  });
+  expect(matrix.a).toBeGreaterThan(0);
+  expect(matrix.d).toBeGreaterThan(0);
+  expect(matrix.b).toBeCloseTo(0);
+  expect(matrix.c).toBeCloseTo(0);
+
+  await page
+    .getByRole('button', { name: messages['editing.undo'], exact: true })
+    .click();
+  await expect(external).toHaveAttribute('data-external-label', 'above');
+  await page
+    .getByRole('button', { name: messages['editing.redo'], exact: true })
+    .click();
+  await expect(external).toHaveAttribute('data-external-label', 'below');
+
+  await run.dblclick();
+  const textDialog = page.getByRole('dialog', {
+    name: messages['rich.inlineTitle'],
+    exact: true,
+  });
+  await expect(
+    textDialog.getByRole('textbox', {
+      name: messages['diagram.label'],
+      exact: true,
+    }),
+  ).toContainText(label);
+  await textDialog
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+
+  const dialog = await openImageDialog(page, messages);
+  const source = (await exportImage(page, dialog, messages, 'svg')).toString(
+    'utf8',
+  );
+  const frame = await page.evaluate(
+    ({ source, label }) => {
+      const svg = document.importNode(
+        new DOMParser().parseFromString(source, 'image/svg+xml')
+          .documentElement,
+        true,
+      );
+      Object.assign(svg.style, {
+        position: 'fixed',
+        top: '0',
+        left: '0',
+        visibility: 'hidden',
+      });
+      document.body.append(svg);
+      try {
+        const bounds = svg.getBoundingClientRect();
+        const text = [...svg.querySelectorAll('text')].find(
+          (element) => element.textContent === label,
+        )!;
+        const lastLine = [...svg.querySelectorAll('text')].find(
+          (element) => element.textContent === 'Server room',
+        )!;
+        const path = svg.querySelector('path[stroke-width="2"]')!;
+        return {
+          framed:
+            text.getBoundingClientRect().top > bounds.top &&
+            lastLine.getBoundingClientRect().bottom < bounds.bottom,
+          below:
+            text.getBoundingClientRect().top >
+            path.getBoundingClientRect().bottom,
+          weight: text.getAttribute('font-weight'),
+        };
+      } finally {
+        svg.remove();
+      }
+    },
+    { source, label },
+  );
+  expect(frame).toEqual({ framed: true, below: true, weight: '700' });
+
+  await expect(page.locator('.save-status')).toHaveText(
+    messages['project.saved'],
+  );
+  await page.reload();
+  await page
+    .getByRole('button', { name: messages['project.open'], exact: true })
+    .click();
+  await expect(run).toHaveCSS('font-size', '32px');
+  await expect.poll(labelIsBelow).toBe(true);
 });
 
 test('SVG exports the full active page with styled text and keeps the native project intact', async ({
