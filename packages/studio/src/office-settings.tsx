@@ -19,6 +19,8 @@ export function OfficeSettings({
   onTheme,
   storage,
   integration,
+  updates,
+  initialCategory,
   blocked,
   busy,
   onClose,
@@ -34,19 +36,25 @@ export function OfficeSettings({
   onTheme: (theme: Theme) => void;
   storage?: ReactNode;
   integration?: ReactNode;
+  updates?: ReactNode;
+  initialCategory: 'general' | 'updates';
   blocked: boolean;
   busy: boolean;
   onClose: () => void;
 }) {
   const t = (key: MessageKey) => translate(locale, key);
-  const [category, setCategory] = useState('general');
+  const [category, setCategory] = useState<string>(initialCategory);
   const scaleHelpId = useId();
   const accessibilityHelpId = useId();
   const percentages = new Intl.NumberFormat(locale, {
     style: 'percent',
     maximumFractionDigits: 0,
   });
-  const categories = ['general', ...(storage ? ['storage', 'files'] : [])];
+  const categories = [
+    'general',
+    ...(storage ? ['storage', 'files'] : []),
+    ...(updates ? ['updates'] : []),
+  ];
   return (
     <Dialog
       className="office-settings-dialog"
@@ -65,7 +73,9 @@ export function OfficeSettings({
               type="button"
               key={key}
               aria-current={category === key ? 'page' : undefined}
-              disabled={busy || (blocked && key !== 'general')}
+              disabled={
+                busy || (blocked && (key === 'storage' || key === 'files'))
+              }
               onClick={() => setCategory(key)}
             >
               {t(`office.settings.${key}` as MessageKey)}
@@ -152,6 +162,14 @@ export function OfficeSettings({
           >
             {integration}
           </section>
+          {updates && (
+            <section
+              hidden={category !== 'updates'}
+              aria-label={t('office.settings.updates')}
+            >
+              {updates}
+            </section>
+          )}
         </div>
       </div>
       <div className="dialog-actions">

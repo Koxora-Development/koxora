@@ -112,6 +112,15 @@
   background: var(--accent-soft);
   border-color: var(--line);
 }
+.office-tool-button.office-update-button {
+  width: auto;
+  gap: calc(4px * var(--ui-scale, 1));
+  padding-inline: calc(6px * var(--ui-scale, 1));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: calc(11px * var(--ui-scale, 1));
+  white-space: nowrap;
+}
 .office-toolbar-divider {
   height: calc(19px * var(--ui-scale, 1));
   border-inline-start: calc(1px * var(--ui-scale, 1)) solid var(--line);

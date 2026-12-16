@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 serde_json = "1.0.157"
 tauri-plugin-single-instance = "=2.5.5"
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

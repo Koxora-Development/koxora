@@ -21,6 +21,7 @@ describe('local guest preferences', () => {
         theme: 'light',
         guiScale: 100,
         accessibility: false,
+        checkForUpdatesOnStartup: false,
       });
     }
     expect(
@@ -34,6 +35,7 @@ describe('local guest preferences', () => {
       theme: 'light',
       guiScale: 100,
       accessibility: false,
+      checkForUpdatesOnStartup: false,
     });
   });
   it('round-trips explicit preferences without touching document or unrelated data', () => {
@@ -50,6 +52,7 @@ describe('local guest preferences', () => {
         theme: 'dark',
         guiScale: 175,
         accessibility: true,
+        checkForUpdatesOnStartup: false,
       }),
     ).toBe(true);
     expect(readPreferences(adapter)).toEqual({
@@ -57,6 +60,7 @@ describe('local guest preferences', () => {
       theme: 'dark',
       guiScale: 175,
       accessibility: true,
+      checkForUpdatesOnStartup: false,
     });
     expect(storage.get('project')).toBe('User-authored content');
     expect(storage.size).toBe(2);
@@ -70,7 +74,13 @@ describe('local guest preferences', () => {
             throw new Error('quota');
           },
         },
-        { locale: 'de', theme: 'dark', guiScale: 175, accessibility: false },
+        {
+          locale: 'de',
+          theme: 'dark',
+          guiScale: 175,
+          accessibility: false,
+          checkForUpdatesOnStartup: false,
+        },
       ),
     ).toBe(false);
   });
@@ -92,6 +102,7 @@ describe('interface scale compatibility', () => {
       theme: 'dark',
       guiScale: 100,
       accessibility: false,
+      checkForUpdatesOnStartup: false,
     });
     expect(keys).toEqual(['koxora.preferences.v1']);
   });
@@ -124,6 +135,7 @@ describe('interface scale compatibility', () => {
         theme: 'dark',
         guiScale: 100,
         accessibility: false,
+        checkForUpdatesOnStartup: false,
       });
     }
   });
@@ -137,6 +149,7 @@ describe('interface scale compatibility', () => {
         theme: 'dark' as const,
         guiScale,
         accessibility: false,
+        checkForUpdatesOnStartup: false,
       };
       expect(
         writePreferences(
@@ -167,6 +180,7 @@ it('preserves opt-in system preferences and negotiates registered languages in o
     theme: 'system',
     guiScale: 100,
     accessibility: false,
+    checkForUpdatesOnStartup: false,
   });
   expect(systemLocale(['fr-FR', 'de-DE', 'en-US'])).toBe('de');
   expect(systemLocale(['en-GB', 'de-DE'])).toBe('en');
@@ -201,6 +215,7 @@ describe('optional enhanced accessibility', () => {
         theme: 'dark',
         guiScale: 200,
         accessibility: false,
+        checkForUpdatesOnStartup: false,
       });
     }
   });
@@ -219,6 +234,7 @@ describe('optional enhanced accessibility', () => {
         theme: 'system' as const,
         guiScale: 200 as const,
         accessibility,
+        checkForUpdatesOnStartup: false,
       };
       expect(writePreferences(storage, preferences)).toBe(true);
       expect(readPreferences(storage)).toEqual(preferences);
@@ -226,4 +242,22 @@ describe('optional enhanced accessibility', () => {
       expect(records.size).toBe(2);
     }
   });
+});
+
+it('checks for desktop updates at startup only after an explicit boolean opt-in', () => {
+  for (const checkForUpdatesOnStartup of [
+    undefined,
+    'true',
+    null,
+    1,
+    false,
+    true,
+  ]) {
+    const raw = JSON.stringify({ locale: 'de', checkForUpdatesOnStartup });
+    const preferences = readPreferences({ getItem: () => raw });
+    expect(preferences.locale).toBe('de');
+    expect(preferences.checkForUpdatesOnStartup).toBe(
+      checkForUpdatesOnStartup === true,
+    );
+  }
 });

@@ -84,3 +84,7 @@ The subsequent advisory scan detected [RUSTSEC-2026-0594](https://rustsec.org/ad
 ## PR #84 targeted serde_json security patch
 
 The desktop advisory gate detected three RustSec advisories in `serde_json` 1.0.154. The manifest now requires 1.0.157 or a compatible later release. The lockfile resolves 1.0.157 with the same dependency graph. The official registry and published archive confirm the lockfile checksum, Rust 1.71 minimum, and identical MIT and Apache-2.0 license files. [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649) · [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) · [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659)
+
+## Desktop updater
+
+The official Tauri updater is pinned to 2.14.1 under MIT or Apache-2.0. The native TLS feature uses the platform trust stack and the existing Linux OpenSSL prerequisite. Cargo's license, advisory and source gates cover the locked updater graph under the current policy. The [desktop update guide](desktop-updates.md) documents artifact verification and release configuration. [Tauri updater source](https://github.com/tauri-apps/plugins-workspace/tree/updater-v2.14.1/plugins/updater)

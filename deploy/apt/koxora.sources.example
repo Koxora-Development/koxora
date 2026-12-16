@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://packages.koxora.example/apt
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /etc/apt/keyrings/koxora-archive-keyring.gpg

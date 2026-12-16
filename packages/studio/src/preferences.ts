@@ -19,6 +19,7 @@ export interface Preferences {
   theme: Theme;
   guiScale: GuiScale;
   accessibility: boolean;
+  checkForUpdatesOnStartup: boolean;
 }
 export const preferenceKey = 'koxora.preferences.v1';
 export interface PreferenceStorage {
@@ -43,12 +44,19 @@ export function readPreferences(
               : 'light',
         guiScale: resolveGuiScale(data.guiScale),
         accessibility: data.accessibility === true,
+        checkForUpdatesOnStartup: data.checkForUpdatesOnStartup === true,
       };
     }
   } catch {
     /* Unavailable or corrupt storage must not prevent guest startup. */
   }
-  return { locale: 'en', theme: 'light', guiScale: 100, accessibility: false };
+  return {
+    locale: 'en',
+    theme: 'light',
+    guiScale: 100,
+    accessibility: false,
+    checkForUpdatesOnStartup: false,
+  };
 }
 export function writePreferences(
   storage: Pick<PreferenceStorage, 'setItem'>,

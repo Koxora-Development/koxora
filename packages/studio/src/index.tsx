@@ -136,11 +136,15 @@ export function Studio() {
           theme={preferences.theme}
           guiScale={preferences.guiScale}
           accessibility={preferences.accessibility}
+          checkForUpdatesOnStartup={preferences.checkForUpdatesOnStartup}
           onGuiScale={(guiScale) =>
             updatePreferences({ ...preferences, guiScale })
           }
           onAccessibility={(accessibility) =>
             updatePreferences({ ...preferences, accessibility })
+          }
+          onCheckForUpdatesOnStartup={(checkForUpdatesOnStartup) =>
+            updatePreferences({ ...preferences, checkForUpdatesOnStartup })
           }
           onLocale={(locale) => updatePreferences({ ...preferences, locale })}
           onTheme={(theme) => updatePreferences({ ...preferences, theme })}

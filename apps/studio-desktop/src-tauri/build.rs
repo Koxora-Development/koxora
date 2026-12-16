@@ -19,6 +19,9 @@ fn main() {
             "diagram_export",
             "studio_print",
             "open_external_url",
+            "desktop_update_status",
+            "desktop_update_check",
+            "desktop_update_install",
         ]),
     ))
     .expect("failed to build desktop permissions");
