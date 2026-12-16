@@ -151,7 +151,8 @@ def _uninstall_windows(directory: Path, log: BinaryIO) -> None:
 
 def _start_windows(cleanup: ExitStack, package: Path, ca_cert: Path, directory: Path, log: BinaryIO) -> None:
     fingerprint = _fingerprint(ca_cert)
-    root_certificate = rf"Cert:\CurrentUser\Root\{fingerprint}"
+    # User-root imports can require a confirmation dialog on hosted Windows runners.
+    root_certificate = rf"Cert:\LocalMachine\Root\{fingerprint}"
     manufacturer_key = r"HKCU:\Software\koxora\Koxora"
     uninstall_key = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Koxora"
     values = {
@@ -180,7 +181,7 @@ def _start_windows(cleanup: ExitStack, package: Path, ca_cert: Path, directory: 
     )
     _powershell(
         'Import-Certificate -FilePath $env:KOXORA_REHEARSAL_CERT '
-        r'-CertStoreLocation Cert:\CurrentUser\Root | Out-Null; '
+        r'-CertStoreLocation Cert:\LocalMachine\Root | Out-Null; '
         'if (!(Test-Path -LiteralPath $env:KOXORA_REHEARSAL_CERT_STORE)) { throw "CA import failed" }',
         values, log,
     )

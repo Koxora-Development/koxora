@@ -36,6 +36,11 @@ cleanup() {
 trap cleanup EXIT
 mkdir -m 700 -- "$key_home"
 mkdir -- "$sources"
+mkdir -m 700 -- "$scratch/docker"
+# Empty registry entries also keep Docker from autodetecting a host credential helper.
+printf '%s\n' '{"auths":{"https://index.docker.io/v1/":{},"public.ecr.aws":{}}}' \
+  > "$scratch/docker/config.json"
+docker_client=(docker --config "$scratch/docker")
 gpg --homedir "$key_home" --batch --pinentry-mode loopback --passphrase '' \
   --quick-generate-key 'Koxora APT rehearsal <test@example.invalid>' ed25519 sign 0
 fingerprint=$(gpg --homedir "$key_home" --batch --with-colons --list-keys | awk -F: '$1 == "fpr" && !seen { print $10; seen = 1 }')
@@ -57,10 +62,23 @@ with open(sys.argv[1], "r+b") as package:
     package.write(bytes([original[0] ^ 1]))
 PY
 
+prepare_image() {
+  local image=$1
+  if [[ $("${docker_client[@]}" image inspect --format '{{.Os}}/{{.Architecture}}' "$image" 2>/dev/null) == linux/amd64 ]]; then
+    return 0
+  fi
+  "${docker_client[@]}" pull --platform linux/amd64 "$image"
+}
+
 rehearse_in() {
   local image=$1
+  if ! prepare_image "$image"; then
+    image="public.ecr.aws/docker/library/$image"
+    printf 'Trying the public ECR mirror %s\n' "$image" >&2
+    prepare_image "$image" || return 1
+  fi
   printf 'Testing the signed APT source in %s\n' "$image"
-  docker run --rm -i --platform linux/amd64 \
+  "${docker_client[@]}" run --rm -i --pull=never --platform linux/amd64 \
     --mount "type=bind,source=$sources,target=/rehearsal,readonly" \
     "$image" bash -s -- "$version_a" "$version_b" "$archive_b" <<'BASH'
 set -euo pipefail
