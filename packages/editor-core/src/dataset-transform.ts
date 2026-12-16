@@ -5,6 +5,7 @@ import {
   type Field,
   type Json,
 } from '@koxora/project';
+import { getDatasetTransformSourceFields } from './dataset-transform-mapping';
 import { DelimitedDataError, parseDatasetCellInput } from './delimited-data';
 
 export const DATASET_AGGREGATE_KEY = 'aggregate';
@@ -553,6 +554,7 @@ export function createDerivedDataset(
     options.aggregateName,
   );
   if (!result.rows.length) throw new DatasetTransformError('empty');
+  const sourceFields = getDatasetTransformSourceFields(recipe, source);
   const id = options.makeId();
   const fields: Field[] = result.columns.map(({ name, type, nullable }) => ({
     id: options.makeId(),
@@ -585,6 +587,7 @@ export function createDerivedDataset(
       sourceDatasetId: source.id,
       sourceTitle: source.title,
       recipe: recipeMetadata(recipe),
+      ...(sourceFields?.length && { sourceFields: [...sourceFields] }),
     },
     extensions: {},
   };

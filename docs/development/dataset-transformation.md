@@ -26,7 +26,13 @@ The saved result records the ordered calculations, operands and other operations
 
 Select a result under **Saved datasets** and choose **Rerun transformation…**. Studio opens its recipe with the current rows of the original saved dataset. Update that source with a compatible file refresh to reuse the recipe with new rows. Review the preview and choose **Save as dataset** to create another snapshot with its own name. The original source and previous results keep their identities and chart bindings. [Local dataset refresh](ods-and-dataset-refresh.md)
 
-The recipe refers to the source dataset and field IDs in the project. If the source was removed, the previous result can still be viewed and exported. A newly imported dataset has its own field IDs and needs a new transformation.
+The recipe refers to the source dataset and field IDs in the project. If the source was removed, the previous result can still be viewed and exported.
+
+## Apply a recipe to another dataset
+
+Import or create a dataset with the new rows. Select the previous result in **Saved datasets** and choose **Apply to another dataset…**. Select the target and review the mapping of columns referenced by the recipe. Studio suggests a matching name and type when the names identify a single column. For a renamed or ambiguous column, choose a distinct target column of the same type. Repeated source names include their original column positions. Column order and extra columns can differ.
+
+Choose **Preview transformation** to inspect or edit the mapped recipe. **Save as dataset** creates a new result whose recipe refers to the new source. Results saved with column metadata can be used after removing their original source. Older results with source-column references can be applied to another dataset while their original source is present.
 
 This continues Phase 3 and advances DATA-010, DATA-011 and DATA-016. [Feature catalog](../product/feature-catalog.md)
 
@@ -36,4 +42,5 @@ This continues Phase 3 and advances DATA-010, DATA-011 and DATA-016. [Feature ca
 - Try a missing-value filter and compare it with a match on empty text. Sum a group that contains only blank numeric cells.
 - Multiply quantity by unit price. Add a second calculation that divides the first result by a decimal constant. Filter, group or sort on the result, and check the preview when a divisor is zero or an operand is missing.
 - Reopen the project and update the source dataset. Rerun a saved recipe and verify that the new snapshot uses the current source rows and the earlier snapshot retains its values.
+- Import a second dataset with a renamed numeric column and a matching column. Apply the saved recipe to it, confirm the suggested match and map the renamed column manually. Check the preview and the new result’s source.
 - Cancel a preview with zero matches. Save another result and verify the source rows and existing charts. Undo and redo the save. Reopen an exported `.koxora` project offline and inspect both datasets.

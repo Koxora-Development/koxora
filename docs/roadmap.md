@@ -51,6 +51,7 @@ The 2026-11-13 Product Owner assignment requested continued development in the e
 | PR #88: dataset transformation | Accepted and merged on 2026-12-13 (`76d2b80`). [Filter rows, group values and sort the result](development/dataset-transformation.md) before saving a separate dataset. Advances DATA-010 and DATA-016. |
 | Phase 3: calculated dataset columns | [Calculate numeric values from columns and constants](development/dataset-transformation.md#calculated-column) before filtering, grouping and sorting. Advances DATA-011. |
 | Phase 3: chained calculations and reusable recipes | [Combine calculations in order and rerun a saved transformation](development/dataset-transformation.md#rerun-a-saved-transformation) against the current source rows. Advances DATA-011 and DATA-016. |
+| Phase 3: transformations for another source | [Match recipe columns to a different dataset](development/dataset-transformation.md#apply-a-recipe-to-another-dataset) and save a new result. Advances DATA-010, DATA-011 and DATA-016. |
 | Further Phase 3 data and export | Legacy XLS, other visualization types, further data-source workflows and richer HTML interactions, followed by the planned animation/video experiments. |
 | Phase 4: visualization breadth | Further network/IT families and their ports/metadata/templates, plus the other diagram families in the preserved table above. See [network and IT planning](planning/network-it-diagrams.md). |
 

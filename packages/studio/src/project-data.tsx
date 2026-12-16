@@ -14,6 +14,7 @@ import {
   createTabularDataset,
   DelimitedDataError,
   describeTabular,
+  getDatasetTransformSourceFields,
   JsonDataError,
   MAX_DELIMITED_BYTES,
   MAX_JSON_DATA_BYTES,
@@ -25,9 +26,11 @@ import {
   openXlsx,
   parseDelimited,
   readDatasetTransformRecipe,
+  readDatasetTransformSourceFields,
   XlsxDataError,
   type DatasetCellEdit,
   type DatasetTransformRecipe,
+  type DatasetTransformSourceField,
   type Delimiter,
   type EditableType,
   type JsonDatasetTable,
@@ -38,6 +41,7 @@ import type { Dataset, Field, Json } from '@koxora/project';
 import { Dialog } from '@koxora/ui';
 import { DatasetCellEditor } from './dataset-cell-editor';
 import { DatasetTransformPanel } from './dataset-transform-panel';
+import { DatasetTransformSourcePanel } from './dataset-transform-source-panel';
 import './project-data.css';
 
 const typeOptions = ['string', 'number', 'boolean', 'date'] as const;
@@ -73,8 +77,34 @@ type DataMode =
   | {
       kind: 'transform';
       target: Dataset;
-      rerun?: { snapshot: Dataset; recipe: DatasetTransformRecipe };
+      rerun?: {
+        snapshot: Dataset;
+        recipe: DatasetTransformRecipe;
+        mapping?: { original?: Dataset };
+      };
+    }
+  | {
+      kind: 'mapRecipe';
+      snapshot: Dataset;
+      original?: Dataset;
+      sourceId: string;
+      recipe: DatasetTransformRecipe;
+      fields: readonly DatasetTransformSourceField[];
     };
+
+function recipeTargetDatasets(
+  datasets: readonly Dataset[],
+  snapshotId: string,
+  sourceId: string,
+): Dataset[] {
+  return datasets.filter(
+    ({ id, fields, rows }) =>
+      id !== snapshotId &&
+      id !== sourceId &&
+      fields.length > 0 &&
+      rows.length > 0,
+  );
+}
 
 function importIssue(
   error: unknown,
@@ -473,6 +503,7 @@ export function ProjectData({
     | 'refresh'
     | 'transform'
     | 'rerun'
+    | 'apply-recipe'
     | 'file'
     | 'export'
     | 'dataset'
@@ -484,6 +515,7 @@ export function ProjectData({
   const refreshButton = useRef<HTMLButtonElement>(null);
   const transformButton = useRef<HTMLButtonElement>(null);
   const rerunButton = useRef<HTMLButtonElement>(null);
+  const applyRecipeButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
   const exportConfirmButton = useRef<HTMLButtonElement>(null);
   const datasetSelect = useRef<HTMLSelectElement>(null);
@@ -503,6 +535,8 @@ export function ProjectData({
       transformButton.current?.focus();
     else if (nextFocus.current === 'rerun')
       (rerunButton.current ?? savedTab.current)?.focus();
+    else if (nextFocus.current === 'apply-recipe')
+      (applyRecipeButton.current ?? savedTab.current)?.focus();
     else if (nextFocus.current === 'file') chooseFileButton.current?.focus();
     else if (nextFocus.current === 'export') exportButton.current?.focus();
     else if (nextFocus.current === 'dataset') datasetSelect.current?.focus();
@@ -524,6 +558,13 @@ export function ProjectData({
   const rerunSource = savedTransform
     ? datasets.find(({ id }) => id === savedTransform.sourceDatasetId)
     : undefined;
+  const mappingFields = useMemo(() => {
+    if (!selected || !savedTransform) return null;
+    const { recipe } = savedTransform;
+    return rerunSource
+      ? getDatasetTransformSourceFields(recipe, rerunSource)
+      : readDatasetTransformSourceFields(recipe, selected);
+  }, [selected, savedTransform, rerunSource]);
   const rerunIssue = !savedTransform
     ? 'data.transform.recipeUnavailable'
     : !rerunSource
@@ -838,8 +879,13 @@ export function ProjectData({
     if (refreshing) {
       nextFocus.current = 'refresh';
       switchMode({ kind: 'saved' });
-    } else if (mode.kind === 'transform') {
-      nextFocus.current = mode.rerun ? 'rerun' : 'transform';
+    } else if (mode.kind === 'mapRecipe' || mode.kind === 'transform') {
+      nextFocus.current =
+        mode.kind === 'mapRecipe' || mode.rerun?.mapping
+          ? 'apply-recipe'
+          : mode.rerun
+            ? 'rerun'
+            : 'transform';
       switchMode({ kind: 'saved' });
     } else if (exporting && initialMode !== 'export') {
       nextFocus.current = 'export';
@@ -875,9 +921,42 @@ export function ProjectData({
     </label>
   );
 
+  if (mode.kind === 'mapRecipe') {
+    const { snapshot, original, sourceId, fields, recipe } = mode;
+    const candidates = recipeTargetDatasets(datasets, snapshot.id, sourceId);
+    const stale =
+      !datasets.includes(snapshot) ||
+      (original !== undefined && !datasets.includes(original));
+    return (
+      <Dialog
+        title={t('data.transform.applyToDataset')}
+        onCancel={close}
+        className="project-data-dialog"
+      >
+        <DatasetTransformSourcePanel
+          locale={locale}
+          candidates={candidates}
+          sourceFields={fields}
+          recipe={recipe}
+          stale={stale}
+          onCancel={close}
+          onPreview={(target, mappedRecipe) => {
+            if (stale || !candidates.includes(target)) return;
+            switchMode({
+              kind: 'transform',
+              target,
+              rerun: { snapshot, recipe: mappedRecipe, mapping: { original } },
+            });
+          }}
+        />
+      </Dialog>
+    );
+  }
+
   if (mode.kind === 'transform') {
     const { target, rerun } = mode;
     const expectedDatasets = rerun ? [target, rerun.snapshot] : [target];
+    if (rerun?.mapping?.original) expectedDatasets.push(rerun.mapping.original);
     const stale = expectedDatasets.some(
       (dataset) => !datasets.includes(dataset),
     );
@@ -1403,6 +1482,32 @@ export function ProjectData({
                       {t('data.transform.rerun')}
                     </button>
                   )}
+                  {savedTransform &&
+                    mappingFields &&
+                    recipeTargetDatasets(
+                      datasets,
+                      selected.id,
+                      savedTransform.sourceDatasetId,
+                    ).length > 0 && (
+                      <button
+                        type="button"
+                        className="button"
+                        ref={applyRecipeButton}
+                        disabled={savedActionsDisabled}
+                        onClick={() =>
+                          switchMode({
+                            kind: 'mapRecipe',
+                            snapshot: selected,
+                            original: rerunSource,
+                            sourceId: savedTransform.sourceDatasetId,
+                            recipe: savedTransform.recipe,
+                            fields: mappingFields,
+                          })
+                        }
+                      >
+                        {t('data.transform.applyToDataset')}
+                      </button>
+                    )}
                   <button
                     type="button"
                     className="button"

@@ -327,6 +327,7 @@ describe('dataset transforms', () => {
       sourceDatasetId: source.id,
       sourceTitle: source.title,
       recipe,
+      sourceFields: [{ id: name.id, name: name.name, type: name.type }],
     });
     expect(canRefreshDataset(result)).toBe(false);
     expect(datasetFilterOperators(metadata.type)).toEqual([]);
@@ -1059,6 +1060,9 @@ describe('ordered dataset calculations', () => {
         calculations: [{ ...calculations[0], name: 'First' }, calculations[1]],
         sort,
       },
+      sourceFields: [
+        { id: source.fields[0].id, name: 'Value', type: 'number' },
+      ],
     });
     const empty = createDerivedDataset(source, { calculations: [] }, options);
     expect(empty.source.version).toBe(1);
