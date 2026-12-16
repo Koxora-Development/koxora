@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { shapeKinds, shapeRegistry, isDrawing } from '@koxora/editor-core';
 import { Dialog } from '@koxora/ui';
+import { ShapePaintGlyph } from './shape-paint-glyph';
 import {
   libraryCategories,
   libraryElementKinds,
@@ -10,6 +11,10 @@ import {
 } from './library-preferences';
 
 function ElementGlyph({ kind }: { kind: LibraryElement }) {
+  if (kind !== 'freehand') {
+    const definition = shapeRegistry[kind];
+    if (definition.paint) return <ShapePaintGlyph definition={definition} />;
+  }
   const path =
     kind === 'freehand'
       ? 'M 3 25 Q 7 5 13 16 T 29 6'

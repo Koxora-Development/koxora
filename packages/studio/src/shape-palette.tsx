@@ -28,6 +28,7 @@ import {
   type LibraryElement,
 } from './library-preferences';
 import { BrowseElements, ShapeCategories } from './shape-categories';
+import { ShapePaintGlyph } from './shape-paint-glyph';
 
 let sessionSelection: LibraryCategory[] | null = null;
 let sessionRemember = true;
@@ -510,6 +511,9 @@ export function ShapePalette({
           >
             {tools.map((item) => {
               const name = t(toolKey(item));
+              const definition = isShapeKind(item)
+                ? shapeRegistry[item]
+                : undefined;
               const path = isShapeKind(item)
                 ? isDrawing(item)
                   ? 'M 3 16 H 29'
@@ -533,17 +537,25 @@ export function ShapePalette({
                   }
                   onClick={() => activate(item)}
                 >
-                  <svg viewBox="0 0 32 32" aria-hidden="true">
-                    <path
-                      d={path}
-                      transform={
-                        isShapeKind(item) && !isDrawing(item) && item !== 'text'
-                          ? 'translate(3 5)'
-                          : undefined
-                      }
-                    />
-                    {item === 'arrow' && <path d={'M 22 10 L 29 16 L 22 22'} />}
-                  </svg>
+                  {definition?.paint ? (
+                    <ShapePaintGlyph definition={definition} />
+                  ) : (
+                    <svg viewBox="0 0 32 32" aria-hidden="true">
+                      <path
+                        d={path}
+                        transform={
+                          isShapeKind(item) &&
+                          !isDrawing(item) &&
+                          item !== 'text'
+                            ? 'translate(3 5)'
+                            : undefined
+                        }
+                      />
+                      {item === 'arrow' && (
+                        <path d={'M 22 10 L 29 16 L 22 22'} />
+                      )}
+                    </svg>
+                  )}
                   <span>{name}</span>
                 </button>
               );

@@ -66,6 +66,8 @@ export const libraryElementKinds: Readonly<
     'phone',
     'server',
     'server-rack',
+    'isometric-server',
+    'isometric-rack',
     'blade-server',
     'workstation',
     'printer',
