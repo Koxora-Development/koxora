@@ -23,7 +23,7 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run",
+    "test": "vitest run && node --test scripts/build-desktop-update-feed.test.mjs",
     "test:e2e": "playwright test",
     "test:website": "playwright test --config playwright.website.config.ts",
     "capture:studio": "playwright test --config playwright.assets.config.ts",

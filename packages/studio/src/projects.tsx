@@ -7,6 +7,8 @@ import { StorageSettings } from './storage-settings';
 import { OfficeMenubar, type OfficeMenuItem } from './office-menu';
 import { OfficeSettings } from './office-settings';
 import { AppImageIntegration } from './appimage-integration';
+import { DesktopUpdateSettings } from './desktop-update-settings';
+import { useDesktopUpdates } from './desktop-updates';
 import type { GuiScale, Theme } from './preferences';
 import { NativeOpen } from './native-open';
 import { NavigationContext } from './navigation-context';
@@ -119,7 +121,9 @@ export function Projects({
   theme,
   guiScale,
   accessibility,
+  checkForUpdatesOnStartup,
   onAccessibility,
+  onCheckForUpdatesOnStartup,
   onGuiScale,
   onLocale,
   onTheme,
@@ -129,7 +133,9 @@ export function Projects({
   theme: Theme;
   guiScale: GuiScale;
   accessibility: boolean;
+  checkForUpdatesOnStartup: boolean;
   onAccessibility: (enabled: boolean) => void;
+  onCheckForUpdatesOnStartup: (enabled: boolean) => void;
   onGuiScale: (scale: GuiScale) => void;
   onLocale: (locale: string) => void;
   onTheme: (theme: Theme) => void;
@@ -179,8 +185,17 @@ export function Projects({
   const dropRunning = useRef(false);
   const [dropFailed, setDropFailed] = useState(false);
   const [dropCopy, setDropCopy] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsCategory, setSettingsCategory] = useState<
+    'general' | 'updates' | null
+  >(null);
+  const settingsOpen = settingsCategory !== null;
   const [settingsBusy, setSettingsBusy] = useState(false);
+  const updates = useDesktopUpdates(native?.invoke, checkForUpdatesOnStartup);
+  const updateVersion =
+    'version' in updates.state ? updates.state.version : null;
+  const updateInstalling =
+    updates.state.phase === 'installing' ||
+    updates.state.phase === 'restarting';
   const [dataTarget, setDataTarget] = useState<{
     projectId: string;
     loadVersion: number;
@@ -1687,7 +1702,10 @@ export function Projects({
           shortcut: 'Ctrl+P',
         },
         { label: '', separator: true },
-        { label: t('office.settings'), action: () => setSettingsOpen(true) },
+        {
+          label: t('office.settings'),
+          action: () => setSettingsCategory('general'),
+        },
       ],
     },
     {
@@ -2089,11 +2107,26 @@ export function Projects({
                 ? t(dirty ? 'project.unsaved' : 'project.saved')
                 : t('status.local')}
         </p>
+        <span className="sr-only" aria-live="polite">
+          {updateVersion && t('updates.available', { version: updateVersion })}
+        </span>
+        {updateVersion && (
+          <button
+            type="button"
+            className="office-tool-button office-update-button"
+            aria-haspopup="dialog"
+            title={t('updates.available', { version: updateVersion })}
+            onClick={() => setSettingsCategory('updates')}
+          >
+            <Icon name="refresh" />
+            <span>{t('updates.notice')}</span>
+          </button>
+        )}
         <button
           className="office-tool-button"
           aria-label={t('office.settings')}
           title={t('office.settings')}
-          onClick={() => setSettingsOpen(true)}
+          onClick={() => setSettingsCategory('general')}
         >
           <Icon name="settings" />
         </button>
@@ -2682,8 +2715,9 @@ export function Projects({
           onClose={() => setChartEditor(null)}
         />
       )}
-      {settingsOpen && (
+      {settingsCategory && (
         <OfficeSettings
+          initialCategory={settingsCategory}
           localePreference={localePreference}
           locale={locale}
           theme={theme}
@@ -2694,8 +2728,22 @@ export function Projects({
           onLocale={onLocale}
           onTheme={onTheme}
           blocked={propertyDraft}
-          busy={settingsBusy}
-          onClose={() => setSettingsOpen(false)}
+          busy={settingsBusy || updateInstalling}
+          onClose={() => setSettingsCategory(null)}
+          updates={
+            updates.status ? (
+              <DesktopUpdateSettings
+                locale={locale}
+                status={updates.status}
+                state={updates.state}
+                checkForUpdatesOnStartup={checkForUpdatesOnStartup}
+                onCheckForUpdatesOnStartup={onCheckForUpdatesOnStartup}
+                installBlocked={busy || propertyDraft}
+                onCheck={() => void updates.check()}
+                onInstall={() => void updates.install(preserveAndRun)}
+              />
+            ) : undefined
+          }
           storage={
             native ? (
               <StorageSettings

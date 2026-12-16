@@ -1,0 +1,70 @@
+# Desktop updates
+
+Koxora's release artifacts have two update paths. Windows NSIS, macOS and Linux AppImage builds use the signed desktop updater. Debian installations use APT. The web edition receives updates through normal web deployment and service-worker activation. This implements the desktop side of SITE-006 and uses the artifact signing and verification contracts in SITE-004 and OPS-002.
+
+In a desktop build configured with a release feed, open **Settings → Updates** to check manually or enable checking when Studio starts. Starting Studio with the default preference leaves the update feed untouched. Install and restart is an explicit action. Studio saves pending project changes before it installs the update.
+
+Existing direct-update packages start receiving updates after one manual installation of a release with a configured updater. Existing Debian users can add the APT source and upgrade their installed `koxora` package.
+
+## Prepare signed desktop update artifacts
+
+Configure the updater in a release-only Tauri overlay. Supply the public key from the release signing key pair and use the controlled HTTPS manifest endpoint. The checked-in configuration has an empty key and endpoint list for development builds.
+
+```json
+{
+  "bundle": {
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "RELEASE_SIGNING_PUBLIC_KEY",
+      "endpoints": ["https://downloads.example.invalid/desktop/latest.json"],
+      "requireSignedVersion": true
+    }
+  }
+}
+```
+
+Provide `TAURI_SIGNING_PRIVATE_KEY` and its password to the release builder through the deployment secret store. The desktop binary embeds the public key only. Build each platform on its supported host with the overlay passed to Tauri through `--config`. Use the version recorded by the signed release artifact.
+
+| Platform                      | Tauri target and bundles                       | Update payload                     |
+| ----------------------------- | ---------------------------------------------- | ---------------------------------- |
+| Linux x86_64                  | `x86_64-unknown-linux-gnu` with `deb,appimage` | `.AppImage` and `.sig`             |
+| Windows x86_64                | `x86_64-pc-windows-msvc` with `nsis`           | NSIS `.exe` and `.sig`             |
+| macOS Intel and Apple Silicon | `universal-apple-darwin` with `app,dmg`        | Universal `.app.tar.gz` and `.sig` |
+
+Use the signed payloads produced by Tauri to stage the manifest. Keep the filenames from the signed build and use the same public key as the release overlay. Verify both architectures in the macOS app before using its universal archive for both manifest entries.
+
+```sh
+node scripts/build-desktop-update-feed.mjs \
+  --version 0.2.0 \
+  --base-url https://downloads.example.invalid/desktop/v0.2.0/ \
+  --public-key path/to/koxora.pub \
+  --appimage path/to/Koxora.AppImage \
+  --nsis path/to/Koxora-setup.exe \
+  --mac path/to/Koxora.app.tar.gz > latest.json
+```
+
+Publish the payloads before switching the HTTPS manifest to the new version. The updater verifies payload signatures and the signed release version before installation. It only uses the feed compiled into the desktop build. Signing keys, public release hosting and release activation are operator steps.
+
+## Prepare a signed APT repository
+
+The Linux CI build produces the `koxora` amd64 Debian package. On a Debian-family staging system with Python 3, `dpkg-dev` and GnuPG, provide the packages and the fingerprint of an existing archive signing key.
+
+```sh
+python3 scripts/build-apt-repository.py \
+  --output /path/to/new-apt-staging-directory \
+  --signing-key FULL_GPG_FINGERPRINT \
+  path/to/Koxora_0.2.0_amd64.deb
+```
+
+The staged output contains the package pool, signed `dists/stable/InRelease` metadata and the public `koxora-archive-keyring.gpg`. Publish each complete repository tree as a unit over HTTPS and retain the packages referenced by previously published metadata. Use a deb822 source like [the example](../../deploy/apt/koxora.sources.example) and scope trust to the Koxora archive key. Verify its fingerprint from the release operator before installing it.
+
+```sh
+sudo install -Dm644 koxora-archive-keyring.gpg /etc/apt/keyrings/koxora-archive-keyring.gpg
+sudo install -Dm644 koxora.sources /etc/apt/sources.list.d/koxora.sources
+sudo apt update
+sudo apt install koxora
+```
+
+After adding the source, users receive newer Koxora packages through their usual `apt upgrade` workflow. APT verifies repository metadata and package digests. The desktop application's installer command is reserved for its direct-update package types.

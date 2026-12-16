@@ -1,6 +1,6 @@
 {
   "identifier": "projects",
-  "description": "Local project snapshots, export of projects, datasets, and diagrams, printing, and validated external links for the main studio window only.",
+  "description": "Project storage, exports, printing, validated external links, and signed desktop updates for the main Studio window.",
   "windows": ["main"],
   "permissions": [
     "allow-project-list",
@@ -20,6 +20,9 @@
     "allow-storage-change",
     "allow-project-open-next",
     "allow-project-open-ack",
-    "allow-project-open-choose"
+    "allow-project-open-choose",
+    "allow-desktop-update-status",
+    "allow-desktop-update-check",
+    "allow-desktop-update-install"
   ]
 }

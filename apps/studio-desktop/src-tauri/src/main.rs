@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod desktop_update;
 mod dialog_directory;
 mod export;
 mod integration;
@@ -302,6 +303,7 @@ fn main() {
     );
     tauri::Builder::default()
         .manage(requests)
+        .manage(desktop_update::DesktopUpdates::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             app.state::<opening::Requests>().arguments(
                 args.into_iter().skip(1).map(Into::into),
@@ -310,6 +312,7 @@ fn main() {
             focus(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 window.state::<opening::Requests>().enqueue(paths.clone());
@@ -333,7 +336,10 @@ fn main() {
             dataset_export,
             diagram_export,
             studio_print,
-            open_external_url
+            open_external_url,
+            desktop_update::desktop_update_status,
+            desktop_update::desktop_update_check,
+            desktop_update::desktop_update_install
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the desktop shell")
