@@ -1,5 +1,6 @@
 """Exercise the Koxora APT repository with disposable packages and a test key."""
 
+import filecmp
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 STAGING_SCRIPT = ROOT / "scripts/build-apt-repository.py"
+BUILT_DEB_DIR = os.environ.get("KOXORA_APT_TEST_DEB_DIR")
 APT_GET = shutil.which("apt-get", path=os.defpath)
 APT_CACHE = shutil.which("apt-cache", path=os.defpath)
 HAS_TOOLS = APT_GET and APT_CACHE and all(
@@ -66,41 +68,69 @@ class AptRepository(unittest.TestCase):
             capture_output=True,
         )
 
+    def apt_environment(self, root, repository, status=""):
+        root.chmod(0o755)
+        sources = root / "etc/apt/sources.list.d"
+        sources.mkdir(parents=True)
+        (sources.parent / "apt.conf.d").mkdir()
+        (sources.parent / "preferences.d").mkdir()
+        (sources / "koxora.sources").write_text(
+            f"Types: deb\nURIs: {repository.as_uri()}\nSuites: stable\nComponents: main\n"
+            f"Architectures: amd64\nSigned-By: {repository / 'koxora-archive-keyring.gpg'}\n",
+            encoding="utf-8",
+        )
+        state = root / "var/lib/apt"
+        (state / "lists/partial").mkdir(parents=True)
+        (state / "status").write_text(status, encoding="utf-8")
+        (root / "var/cache/apt/archives/partial").mkdir(parents=True)
+        configuration = root / "apt.conf"
+        configuration.write_text(
+            f'Dir "{root}";\nDir::State::status "status";\nAPT::Architecture "amd64";\n',
+            encoding="utf-8",
+        )
+        apt_env = {**os.environ, "APT_CONFIG": str(configuration), "LC_ALL": "C"}
+        update = subprocess.run([APT_GET, "update"], env=apt_env, text=True, capture_output=True)
+        self.assertEqual(update.returncode, 0, update.stdout + update.stderr)
+        return apt_env
+
+    @unittest.skipUnless(BUILT_DEB_DIR, "No desktop bundle was supplied")
+    def test_apt_offers_the_packaged_deb_for_a_fresh_install(self):
+        packages = list(Path(BUILT_DEB_DIR).glob("*.deb"))
+        self.assertEqual(len(packages), 1, "Expected one built Koxora DEB")
+        package = packages[0]
+        version = subprocess.check_output(["dpkg-deb", "--field", package, "Version"], text=True).strip()
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            repository = root / "repository"
+            result = self.stage(repository, package)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            apt_env = self.apt_environment(root, repository)
+            candidate = subprocess.check_output([APT_CACHE, "policy", "koxora"], env=apt_env, text=True)
+            self.assertIn("Installed: (none)", candidate)
+            self.assertIn(f"Candidate: {version}\n", candidate)
+            download = subprocess.run(
+                [APT_GET, "download", "koxora"], cwd=root, env=apt_env, text=True, capture_output=True,
+            )
+            self.assertEqual(download.returncode, 0, download.stdout + download.stderr)
+            downloaded = list(root.glob("koxora_*.deb"))
+            self.assertEqual(len(downloaded), 1, download.stdout + download.stderr)
+            self.assertTrue(filecmp.cmp(downloaded[0], package, shallow=False))
+
     def test_apt_trusts_the_staged_repository_and_finds_an_upgrade(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
-            root.chmod(0o755)
             repository = root / "repository"
             old = self.package(root, "koxora", "0.1.0")
             new = self.package(root, "koxora", "0.2.0")
             result = self.stage(repository, old, new)
             self.assertEqual(result.returncode, 0, result.stderr)
 
-            sources = root / "etc/apt/sources.list.d"
-            sources.mkdir(parents=True)
-            (sources.parent / "apt.conf.d").mkdir()
-            (sources.parent / "preferences.d").mkdir()
-            (sources / "koxora.sources").write_text(
-                f"Types: deb\nURIs: {repository.as_uri()}\nSuites: stable\nComponents: main\n"
-                f"Architectures: amd64\nSigned-By: {repository / 'koxora-archive-keyring.gpg'}\n",
-                encoding="utf-8",
-            )
-            state = root / "var/lib/apt"
-            (state / "lists/partial").mkdir(parents=True)
-            (state / "status").write_text(
+            apt_env = self.apt_environment(
+                root, repository,
                 "Package: koxora\nStatus: install ok installed\nVersion: 0.1.0\nArchitecture: amd64\n"
                 "Maintainer: Koxora APT Test <apt-test@example.invalid>\nDescription: Test fixture\n",
-                encoding="utf-8",
             )
-            (root / "var/cache/apt/archives/partial").mkdir(parents=True)
-            configuration = root / "apt.conf"
-            configuration.write_text(
-                f'Dir "{root}";\nDir::State::status "status";\nAPT::Architecture "amd64";\n',
-                encoding="utf-8",
-            )
-            apt_env = {**os.environ, "APT_CONFIG": str(configuration), "LC_ALL": "C"}
-            update = subprocess.run([APT_GET, "update"], env=apt_env, text=True, capture_output=True)
-            self.assertEqual(update.returncode, 0, update.stdout + update.stderr)
             candidate = subprocess.check_output([APT_CACHE, "policy", "koxora"], env=apt_env, text=True)
             self.assertIn("Installed: 0.1.0", candidate)
             self.assertIn("Candidate: 0.2.0", candidate)
@@ -115,8 +145,9 @@ class AptRepository(unittest.TestCase):
             # APT refuses an index whose signature no longer matches the metadata.
             release = repository / "dists/stable/InRelease"
             release.write_bytes(release.read_bytes().replace(b"Origin: Koxora", b"Origin: Altered"))
-            shutil.rmtree(state / "lists")
-            (state / "lists/partial").mkdir(parents=True)
+            lists = root / "var/lib/apt/lists"
+            shutil.rmtree(lists)
+            (lists / "partial").mkdir(parents=True)
             update = subprocess.run([APT_GET, "update"], env=apt_env, text=True, capture_output=True)
             self.assertNotEqual(update.returncode, 0, update.stdout + update.stderr)
             self.assertRegex(update.stderr, r"(?i)BADSIG|bad signature|signature verification failed")

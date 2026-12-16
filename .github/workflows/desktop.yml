@@ -62,6 +62,11 @@ jobs:
         working-directory: apps/studio-desktop/src-tauri
       - run: cargo test --locked --target ${{ matrix.target }}
         working-directory: apps/studio-desktop/src-tauri
+      - name: Verify the built DEB through a signed APT source
+        if: runner.os == 'Linux'
+        env:
+          KOXORA_APT_TEST_DEB_DIR: apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb
+        run: python3 -m unittest discover -s tests/native -p test_apt_repository.py -k fresh_install -v
       - name: Include optional AppImage integration helper
         if: runner.os == 'Linux'
         shell: bash

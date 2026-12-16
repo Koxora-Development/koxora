@@ -29,6 +29,7 @@ enum UpdateState {
 #[serde(rename_all = "lowercase")]
 enum Mode {
     Direct,
+    #[cfg(target_os = "linux")]
     Apt,
     Unconfigured,
 }
