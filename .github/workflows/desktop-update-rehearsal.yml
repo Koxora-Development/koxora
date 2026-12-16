@@ -19,7 +19,8 @@ jobs:
           - os: ubuntu-24.04
             platform: linux
             targets: x86_64-unknown-linux-gnu
-          - os: windows-latest
+          # Exercise WebView2 startup on the stable Windows 2022 image.
+          - os: windows-2022
             platform: windows
             targets: x86_64-pc-windows-msvc
           - os: macos-15-intel
