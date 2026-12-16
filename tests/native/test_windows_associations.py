@@ -75,7 +75,8 @@ class WindowsAssociations(unittest.TestCase):
         self.assertEqual(open_with.get("Name"), "Koxora.Project.MSI")
         self.assertEqual(open_with.get("Value"), "")
         self.assertEqual(open_with.get("KeyPath"), "yes")
-        self.assertEqual(values[MSI_PROGID + r"\shell\open\command"].get("Value"), '"[#Path]" "%1"')
+        self.assertEqual(values[MSI_PROGID + r"\DefaultIcon"].get("Value"), '"[INSTALLDIR]koxora-desktop.exe",0')
+        self.assertEqual(values[MSI_PROGID + r"\shell\open\command"].get("Value"), '"[INSTALLDIR]koxora-desktop.exe" "%1"')
 
     def test_msi_requires_switching_from_nsis_after_uninstall(self):
         wix = ElementTree.parse(INTEGRATION / "windows-associations.wxs")
