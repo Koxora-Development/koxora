@@ -12,11 +12,11 @@ Initial topics: license/open-core boundaries, canvas engine, schema/commands, lo
 
 - [0016: Interactive editing and bounded command history](0016-interactive-editing-history.md) — Phase 2.4 implementation, pending Product Owner acceptance.
 
-- [0017: Static multilingual delivery for the public website](0017-public-website-delivery.md) — Website W1 implementation, pending Product Owner acceptance.
+- [0017: Static multilingual delivery for the public website](https://github.com/Koxora-Development/koxora-website/blob/main/docs/adr/0017-public-website-delivery.md) — Website W1 implementation, pending Product Owner acceptance.
 
 - [0018: Workbook pages and structured rich text](0018-workbook-rich-text.md) — Studio Phase 2.5, accepted by the Product Owner and merged in PR #39 on 2026-10-28.
 
-- [0019: Contact delivery through the existing Apache and PHP-FPM](0019-contact-delivery.md) — Website W2.2 implementation, accepted by the Product Owner on 2026-10-25; merge, SMTP settings and activation pending.
+- Website W2.2 contact delivery, accepted by the Product Owner on 2026-10-25. [ADR 0019](https://github.com/Koxora-Development/koxora-website/blob/main/docs/adr/0019-contact-delivery.md)
 
 ### Numbering, so this does not happen again
 

@@ -2,7 +2,7 @@
 
 **Status: implemented on the website, specified for the studio, 2026-10-25.** The Product Owner asked for one recognizable appearance switch and one recognizable language switch across Koxora, identical in look and in behaviour. This document is the contract. Website W1 implements it in `apps/website`; Studio 2.5 implements the same contract in its own branch under [Issue #19](https://github.com/Koxora-Development/koxora/issues/19). Nothing here is a studio change: it is what the studio change has to match.
 
-Related: [W1 implementation notes](../platform/website-w1.md), [internationalization](../product/internationalization.md), [Issue #21](https://github.com/Koxora-Development/koxora/issues/21).
+Related: [W1 implementation notes](https://github.com/Koxora-Development/koxora-website/blob/main/docs/platform/website-w1.md), [internationalization](../product/internationalization.md), [Issue #21](https://github.com/Koxora-Development/koxora/issues/21).
 
 ## 1. One source for the artwork, two renderers
 
@@ -18,7 +18,7 @@ import {
 } from '@koxora/ui/control-icons';
 ```
 
-`packages/ui/src/control-icons.ts` has no React import and no asset import, so both a build-time renderer and a React component can read it. Each surface draws its own element from the same path data on the same 24-unit grid, with the same stroke width, caps and joins. Copying a path string into a component instead is the one thing that breaks this contract silently.
+`packages/ui/src/control-icons.ts` is the canonical source for the renderer-independent artwork. The website imports a pinned copy in its own repository. Each surface draws its own element from the same path data on the same 24-unit grid, with the same stroke width, caps and joins.
 
 The website repeats the metrics as CSS custom properties in `apps/website/src/styles/tokens.css`, and `apps/website/src/components/controls.test.ts` fails if the two ever disagree.
 
