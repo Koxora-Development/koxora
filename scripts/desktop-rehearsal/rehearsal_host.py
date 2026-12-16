@@ -217,16 +217,24 @@ def _mac_certificate_installed(fingerprint: str) -> bool:
     return fingerprint in certificates
 
 
-def _remove_mac_certificate(ca_cert: Path, fingerprint: str, log: BinaryIO) -> None:
+def _remove_mac_certificate(fingerprint: str, log: BinaryIO) -> None:
+    if not _mac_certificate_installed(fingerprint):
+        return
+    delete = ["sudo", "-n", "security", "delete-certificate"]
+    certificate = ["-Z", fingerprint, SYSTEM_KEYCHAIN]
+    try:
+        subprocess.run(
+            [*delete, "-t", *certificate],
+            stdout=log, stderr=subprocess.STDOUT, check=True, timeout=10,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        if _mac_certificate_installed(fingerprint):
+            subprocess.run(
+                [*delete, *certificate],
+                stdout=log, stderr=subprocess.STDOUT, check=True, timeout=30,
+            )
     if _mac_certificate_installed(fingerprint):
-        subprocess.run(
-            ["sudo", "-n", "security", "remove-trusted-cert", "-d", ca_cert],
-            stdout=log, stderr=subprocess.STDOUT, timeout=30,
-        )
-        subprocess.run(
-            ["sudo", "-n", "security", "delete-certificate", "-Z", fingerprint, SYSTEM_KEYCHAIN],
-            stdout=log, stderr=subprocess.STDOUT, check=True, timeout=30,
-        )
+        raise RuntimeError("The rehearsal CA was not removed from the system keychain")
 
 
 def _stop_mac_app(executable: Path) -> None:
@@ -252,7 +260,7 @@ def _start_macos(cleanup: ExitStack, package: Path, ca_cert: Path, directory: Pa
     fingerprint = _fingerprint(ca_cert)
     if _mac_certificate_installed(fingerprint):
         raise RuntimeError("Rehearsal requires a fresh certificate")
-    cleanup.callback(_remove_mac_certificate, ca_cert, fingerprint, log)
+    cleanup.callback(_remove_mac_certificate, fingerprint, log)
     subprocess.run(
         ["sudo", "-n", "security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", SYSTEM_KEYCHAIN, ca_cert],
         stdout=log, stderr=subprocess.STDOUT, check=True, timeout=30,

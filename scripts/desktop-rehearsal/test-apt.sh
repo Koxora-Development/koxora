@@ -110,13 +110,16 @@ refresh_koxora_source() {
 }
 
 assert_installed() {
-  local expected=$1 archive=$2 status expected_binary installed_binary
+  local expected=$1 archive=$2 status extracted expected_binary installed_binary
   status=$(dpkg-query -W -f='${db:Status-Status} ${Version}' koxora)
   if [[ $status != "installed $expected" || ! -x $binary ]]; then
     printf 'Expected installed Koxora %s with an executable, got %s\n' "$expected" "$status" >&2
     exit 1
   fi
-  expected_binary=$(dpkg-deb --fsys-tarfile "$archive" | tar -xOf - "./${binary#/}" | sha256sum)
+  extracted=$(mktemp -d)
+  dpkg-deb --extract "$archive" "$extracted"
+  expected_binary=$(sha256sum < "$extracted$binary")
+  rm -rf -- "$extracted"
   installed_binary=$(sha256sum < "$binary")
   if [[ $installed_binary != "$expected_binary" ]]; then
     printf 'Installed executable differs from the Koxora %s DEB\n' "$expected" >&2
