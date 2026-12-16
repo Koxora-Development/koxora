@@ -62,6 +62,7 @@ import {
   readAppearance,
   resolveAppearance,
   shapeRegistry,
+  supportsDeviceStyle,
   supportsLabelPosition,
   type Appearance,
   type ShapeKind,
@@ -302,7 +303,12 @@ function updateAppearance(
   const extension = jsonObject(item.extensions[key]);
   const changes = Object.fromEntries(
     (Object.keys(current) as (keyof Appearance)[])
-      .filter((k) => desired[k] !== current[k])
+      .filter(
+        (k) =>
+          desired[k] !== current[k] &&
+          (k !== 'deviceStyle' ||
+            (typeof item.kind === 'string' && supportsDeviceStyle(item.kind))),
+      )
       .map((k) => [k, desired[k]]),
   );
   if (!Object.keys(changes).length) return extension;
@@ -597,11 +603,18 @@ export function applyEdit(
         (typeof item.kind !== 'string' || !supportsLabelPosition(item.kind))
       )
         delete patch.labelPosition;
+      if (
+        Object.hasOwn(patch, 'deviceStyle') &&
+        (typeof item.kind !== 'string' || !supportsDeviceStyle(item.kind))
+      )
+        delete patch.deviceStyle;
       const changedKeys = Object.keys(patch);
       if (!changedKeys.length) return item;
       const desired = { ...old, ...patch };
       style(desired);
-      const rich = changedKeys.some((key) => key !== 'labelPosition')
+      const rich = changedKeys.some(
+        (key) => key !== 'labelPosition' && key !== 'deviceStyle',
+      )
         ? readRichText(item)
         : undefined;
       const regions = 'kind' in item ? readTextRegions(item as Node) : null;

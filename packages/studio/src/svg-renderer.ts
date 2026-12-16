@@ -29,6 +29,7 @@ import {
   swimlaneHeaderBox,
   sceneDisplayText,
   isShapeKind,
+  supportsDeviceStyle,
   wrapLabelLines as textLines,
   type SceneNode,
   type SceneConnection,
@@ -369,8 +370,12 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     : shapeRegistry.rectangle;
   const paint = definition.paint;
   const reflection = `translate(${g.flipX === true ? g.width : 0} ${g.flipY === true ? g.height : 0}) scale(${g.flipX === true ? -1 : 1} ${g.flipY === true ? -1 : 1})`;
+  const outline =
+    node.style.deviceStyle === 'outline' && supportsDeviceStyle(node.kind);
   const fill =
-    node.kind === 'text' || node.kind === 'freehand' ? 'none' : node.style.fill;
+    outline || node.kind === 'text' || node.kind === 'freehand'
+      ? 'none'
+      : node.style.fill;
   const transparent = fill.toLowerCase() === 'none';
   const laneHeader = isSwimlane(node.kind)
     ? mirroredTextBox(node, swimlaneHeaderBox(node.kind, g.width, g.height))
@@ -383,6 +388,10 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
       : fill;
   const s = {
     ...node.style,
+    stroke:
+      outline && node.style.stroke === paint?.appearance.stroke
+        ? 'var(--ink)'
+        : node.style.stroke,
     opacity: paint ? 1 : node.style.opacity,
     textColor: textColor(node.style.textColor, labelBackground),
   };

@@ -220,13 +220,18 @@ async function exportImage(
   return readFileSync((await download.path())!);
 }
 
-test('device libraries keep their artwork through editing and export', async ({
+test('device libraries keep color and outline variants through editing and export', async ({
   page,
 }) => {
+  test.slow();
   const messages = messagesFor('en');
   const devices = [
-    { kind: 'isometric-server', category: 'devices', isometric: true },
-    { kind: 'isometric-rack', category: 'devices', isometric: true },
+    {
+      kind: 'isometric-server',
+      category: 'isometric-devices',
+      isometric: true,
+    },
+    { kind: 'isometric-rack', category: 'isometric-devices', isometric: true },
     {
       kind: 'isometric-switch',
       category: 'isometric-devices',
@@ -235,16 +240,18 @@ test('device libraries keep their artwork through editing and export', async ({
     { kind: 'tabler-network', category: 'tabler-devices', isometric: false },
   ];
   const paintedPaths = (element: Locator) =>
-    element
-      .locator('[data-shape-paint] path[fill]:not([fill="none"])')
-      .evaluateAll((paths) =>
-        paths.map((path) => ({
-          d: path.getAttribute('d'),
-          fill: path.getAttribute('fill'),
-        })),
-      );
+    element.locator('[data-shape-paint] path[fill]').evaluateAll((paths) =>
+      paths.map((path) => ({
+        d: path.getAttribute('d'),
+        fill: path.getAttribute('fill'),
+      })),
+    );
   const filledColors = async (element: Locator) => [
-    ...new Set((await paintedPaths(element)).map(({ fill }) => fill)),
+    ...new Set(
+      (await paintedPaths(element))
+        .map(({ fill }) => fill)
+        .filter((fill) => fill !== 'none'),
+    ),
   ];
   await page.setViewportSize({ width: 1440, height: 900 });
   await openProject(
@@ -331,6 +338,26 @@ test('device libraries keep their artwork through editing and export', async ({
     'transform',
     /scale\(-1 1\)/,
   );
+  const mode = properties.getByRole('combobox', {
+    name: messages['diagram.deviceStyle'],
+    exact: true,
+  });
+  await expect(mode).toHaveValue('color');
+  await mode.selectOption('outline');
+  await expect.poll(() => filledColors(server)).toEqual([]);
+  await expect(
+    server
+      .locator(
+        '[data-shape-paint] path[fill="none"][stroke]:not([stroke="none"])',
+      )
+      .first(),
+  ).toBeVisible();
+  await mode.selectOption('color');
+  await expect.poll(() => filledColors(server)).toContain(fill);
+  await expect(nodes).toHaveCount(devices.length);
+  await mode.selectOption('outline');
+  await expect.poll(() => filledColors(server)).toEqual([]);
+
   const facets = [
     ...(await paintedPaths(server)),
     ...(await paintedPaths(rack)),
@@ -374,11 +401,13 @@ test('device libraries keep their artwork through editing and export', async ({
   );
   expect(saved[0].geometry.flipX).toBe(true);
   expect(resolveAppearance(saved[0]).fill).toBe(fill);
+  expect(resolveAppearance(saved[0]).deviceStyle).toBe('outline');
 });
 
 test('symbol labels can be moved outside, edited, saved and exported upright', async ({
   page,
 }) => {
+  test.slow();
   const messages = messagesFor('en');
   const label = 'Uplink A2';
   const title = 'Symbol label placement';

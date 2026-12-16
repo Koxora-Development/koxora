@@ -184,6 +184,7 @@ export const FONT_FAMILIES = {
   liberation: '"Liberation Sans", Arial, Helvetica, sans-serif',
 } as const;
 export type LabelPosition = 'above' | 'center' | 'below';
+export type DeviceStyle = 'color' | 'outline';
 
 export interface Appearance {
   fill: string;
@@ -198,6 +199,7 @@ export interface Appearance {
   textDecoration: 'none' | 'underline';
   align: 'left' | 'center' | 'right';
   labelPosition: LabelPosition;
+  deviceStyle: DeviceStyle;
   cornerRadius: number;
 }
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -213,6 +215,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   textDecoration: 'none',
   align: 'center',
   labelPosition: 'center',
+  deviceStyle: 'color',
   cornerRadius: 16,
 };
 export const jsonObject = (v: Json | undefined): Record<string, Json> =>
@@ -231,6 +234,9 @@ export function supportsLabelPosition(kind: string): boolean {
     !isSwimlaneKind(kind) &&
     !['text', 'line', 'arrow', 'container', 'table', 'junction'].includes(kind)
   );
+}
+export function supportsDeviceStyle(kind: string): kind is IsometricDeviceKind {
+  return Object.hasOwn(isometricDeviceArtwork, kind);
 }
 const number = (
   v: Json | undefined,
@@ -277,6 +283,8 @@ export function readAppearance(
       properties.labelPosition === 'below'
         ? properties.labelPosition
         : d.labelPosition,
+    deviceStyle:
+      properties.deviceStyle === 'outline' ? 'outline' : d.deviceStyle,
     cornerRadius: number(properties.cornerRadius, d.cornerRadius, 0, 128),
   };
 }
@@ -406,7 +414,8 @@ export interface ShapePaint {
   layers: (
     width: number,
     height: number,
-    colors: Pick<Appearance, 'fill' | 'stroke'>,
+    colors: Pick<Appearance, 'fill' | 'stroke'> &
+      Partial<Pick<Appearance, 'deviceStyle'>>,
   ) => readonly ShapePaintLayer[];
 }
 export interface ShapeDefinition {
@@ -646,7 +655,17 @@ function paintedDevice({
   label,
   paint,
 }: IsometricDevice): ShapeDefinition {
-  return { ...deviceSymbol(outline, '', label, width, height), paint };
+  return {
+    ...deviceSymbol(outline, '', label, width, height),
+    paint: {
+      appearance: paint.appearance,
+      layers: (width, height, { fill, stroke, deviceStyle }) =>
+        paint.layers(width, height, {
+          fill: deviceStyle === 'outline' ? 'none' : fill,
+          stroke,
+        }),
+    },
+  };
 }
 const deviceBox = [
   [0, 0],

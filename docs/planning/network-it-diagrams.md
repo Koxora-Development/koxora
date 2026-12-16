@@ -21,7 +21,7 @@ Each symbol supports a readable editable label, normal selection, sizing, rotati
 
 The **Isometric devices** library includes 12 original symbols for IT diagrams. It covers servers and open racks, switches, routers, access points, patch panels, firewalls, NAS and storage arrays, uninterruptible power supplies, monitors and laptops. Find them in the element browser by their English or German name.
 
-The visible sides and details are vector paths. Change **Fill** to recolor the panels and frame. A transparent fill renders the wireframe in the selected line color. The same default colors appear in the library preview and on the canvas.
+Each isometric symbol has one library entry. In its **Format** properties, set **Device style** to **Color** or **Outline** for that instance. Change **Fill** to recolor the panels and frame. Switching to Outline retains that fill for the next switch to Color. The same default colors appear in the library preview and on the canvas.
 
 The **Tabler device icons** library includes 53 outline symbols for equipment, networks, topologies and peripherals. The built-in paths come from [Tabler Icons v3.59.0](https://github.com/tabler/tabler-icons/tree/v3.59.0) under the MIT license. The pinned paths and [license notice](../../apps/studio-web/public/licenses/tabler-icons.txt) ship with Studio for offline use. The line color and optional background fill use Studio's shape styling.
 

@@ -129,6 +129,8 @@ The existing element/connection `style` dictionary and shared style properties a
 
 Symbol labels can use the optional appearance property `labelPosition` with `above`, `center` or `below`. Missing or unrecognized values render as `center`. Older readers render the centered label and preserve the optional property. The label remains part of its node with the existing rich-text and style data.
 
+Isometric symbols can use the optional appearance property `deviceStyle` with `color` or `outline`. Missing or unrecognized values use the existing fill-driven rendering. Outline suppresses the colored surfaces while preserving the node kind, contour and stored fill. Older readers preserve the optional property and use the stored colors.
+
 ## Phase 2.5 workbook and rich text
 
 [ADR 0018](../adr/0018-workbook-rich-text.md) retains the existing document/page arrays, UUIDs and per-page views. Navigator page/document order is array order. No ZIP or core-schema migration is required.
