@@ -7,12 +7,50 @@ import {
   type ConnectionAnchor,
   type SwimlaneKind,
 } from '@koxora/project';
-import { isometricRack, isometricServer } from './isometric-devices';
+import {
+  isometricAccessPoint,
+  isometricFirewall,
+  isometricLaptop,
+  isometricMonitor,
+  isometricNas,
+  isometricPatchPanel,
+  isometricRack,
+  isometricRouter,
+  isometricServer,
+  isometricStorageArray,
+  isometricSwitch,
+  isometricUps,
+  type IsometricDevice,
+} from './isometric-devices';
+import { tablerDeviceIcons } from './tabler-device-icons';
 import type { Bounds, Point } from './viewport';
 
 export const ELEMENT_KEY = 'org.koxora.element';
 export const CONNECTION_KEY = 'org.koxora.connection';
 export const MAX_TEXT = 4096;
+const isometricDeviceArtwork = {
+  'isometric-server': isometricServer,
+  'isometric-rack': isometricRack,
+  'isometric-switch': isometricSwitch,
+  'isometric-router': isometricRouter,
+  'isometric-access-point': isometricAccessPoint,
+  'isometric-patch-panel': isometricPatchPanel,
+  'isometric-firewall': isometricFirewall,
+  'isometric-nas': isometricNas,
+  'isometric-storage-array': isometricStorageArray,
+  'isometric-ups': isometricUps,
+  'isometric-monitor': isometricMonitor,
+  'isometric-laptop': isometricLaptop,
+};
+type IsometricDeviceKind = keyof typeof isometricDeviceArtwork;
+type TablerDeviceIcon = keyof typeof tablerDeviceIcons;
+type TablerDeviceKind = `tabler-${TablerDeviceIcon}`;
+export const isometricDeviceKinds = Object.keys(
+  isometricDeviceArtwork,
+) as readonly IsometricDeviceKind[];
+export const tablerDeviceKinds = Object.keys(tablerDeviceIcons).map(
+  (slug) => `tabler-${slug as TablerDeviceIcon}` as const,
+);
 export const shapeKinds = [
   'rectangle',
   'rounded-rectangle',
@@ -72,14 +110,12 @@ export const shapeKinds = [
   'laptop',
   'phone',
   'server',
-  'isometric-server',
   'network-switch',
   'router',
   'wireless-router',
   'access-point',
   'firewall',
   'server-rack',
-  'isometric-rack',
   'blade-server',
   'workstation',
   'printer',
@@ -117,6 +153,8 @@ export const shapeKinds = [
   'junction',
   'swimlane-horizontal',
   'swimlane-vertical',
+  ...isometricDeviceKinds,
+  ...tablerDeviceKinds,
 ] as const;
 export type ShapeKind = (typeof shapeKinds)[number];
 export type Geometry = Node['geometry'];
@@ -145,6 +183,8 @@ export const FONT_FAMILIES = {
   dejavu: '"DejaVu Sans", Verdana, sans-serif',
   liberation: '"Liberation Sans", Arial, Helvetica, sans-serif',
 } as const;
+export type LabelPosition = 'above' | 'center' | 'below';
+
 export interface Appearance {
   fill: string;
   stroke: string;
@@ -157,6 +197,7 @@ export interface Appearance {
   fontStyle: 'normal' | 'italic';
   textDecoration: 'none' | 'underline';
   align: 'left' | 'center' | 'right';
+  labelPosition: LabelPosition;
   cornerRadius: number;
 }
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -171,6 +212,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   fontStyle: 'normal',
   textDecoration: 'none',
   align: 'center',
+  labelPosition: 'center',
   cornerRadius: 16,
 };
 export const jsonObject = (v: Json | undefined): Record<string, Json> =>
@@ -182,6 +224,13 @@ export function editableExtension(v: Json | undefined): boolean {
 }
 export function isShapeKind(kind: string): kind is ShapeKind {
   return shapeKinds.includes(kind as ShapeKind);
+}
+export function supportsLabelPosition(kind: string): boolean {
+  return (
+    isShapeKind(kind) &&
+    !isSwimlaneKind(kind) &&
+    !['text', 'line', 'arrow', 'container', 'table', 'junction'].includes(kind)
+  );
 }
 const number = (
   v: Json | undefined,
@@ -223,6 +272,11 @@ export function readAppearance(
       ['left', 'center', 'right'].includes(properties.align)
         ? (properties.align as Appearance['align'])
         : d.align,
+    labelPosition:
+      properties.labelPosition === 'above' ||
+      properties.labelPosition === 'below'
+        ? properties.labelPosition
+        : d.labelPosition,
     cornerRadius: number(properties.cornerRadius, d.cornerRadius, 0, 128),
   };
 }
@@ -347,7 +401,8 @@ export interface ShapePaintLayer {
   stroke?: string;
 }
 export interface ShapePaint {
-  appearance: Pick<Appearance, 'fill' | 'stroke'>;
+  appearance: Pick<Appearance, 'fill' | 'stroke'> &
+    Partial<Pick<Appearance, 'strokeWidth'>>;
   layers: (
     width: number,
     height: number,
@@ -590,7 +645,7 @@ function paintedDevice({
   outline,
   label,
   paint,
-}: typeof isometricServer | typeof isometricRack): ShapeDefinition {
+}: IsometricDevice): ShapeDefinition {
   return { ...deviceSymbol(outline, '', label, width, height), paint };
 }
 const deviceBox = [
@@ -625,10 +680,47 @@ const deviceShield = [
   [0.1, 0.65],
 ] as const;
 
+function tablerDevice({
+  path,
+  width,
+  height,
+}: (typeof tablerDeviceIcons)[TablerDeviceIcon]): ShapeDefinition {
+  const definition = deviceSymbol(
+    deviceBox,
+    '',
+    [0.1, 0.3, 0.8, 0.4],
+    width,
+    height,
+  );
+  return {
+    ...definition,
+    path: (width, height) => iconPath(path, width, height),
+    paint: {
+      appearance: { fill: 'none', stroke: '#2563eb', strokeWidth: 4 },
+      layers: (width, height, { fill }) =>
+        fill.toLowerCase() === 'none'
+          ? []
+          : [{ d: definition.path(width, height, 0), fill }],
+    },
+  };
+}
+const isometricDeviceDefinitions = Object.fromEntries(
+  isometricDeviceKinds.map((kind) => [
+    kind,
+    paintedDevice(isometricDeviceArtwork[kind]),
+  ]),
+) as Record<IsometricDeviceKind, ShapeDefinition>;
+const tablerDeviceDefinitions = Object.fromEntries(
+  Object.entries(tablerDeviceIcons).map(([slug, artwork]) => [
+    `tabler-${slug}`,
+    tablerDevice(artwork),
+  ]),
+) as Record<TablerDeviceKind, ShapeDefinition>;
+
 /** Trusted built-in registry; imported kind strings never load code. */
 export const shapeRegistry: Readonly<Record<ShapeKind, ShapeDefinition>> = {
-  'isometric-server': paintedDevice(isometricServer),
-  'isometric-rack': paintedDevice(isometricRack),
+  ...isometricDeviceDefinitions,
+  ...tablerDeviceDefinitions,
   'network-switch': deviceSymbol(
     deviceBox,
     'M .07 .12 H .93 V .24 H .07 Z M .08 .76 H .23 V .9 H .08 Z M .28 .76 H .43 V .9 H .28 Z M .48 .76 H .63 V .9 H .48 Z M .68 .76 H .83 V .9 H .68 Z M .9 .77 V .9',

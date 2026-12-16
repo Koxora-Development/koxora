@@ -25,6 +25,7 @@ import {
   validLinkTarget,
   isDrawing,
   isShapeKind,
+  supportsLabelPosition,
   LINE_KEY,
   jsonObject,
   layerStates,
@@ -54,6 +55,7 @@ import { PORT_ANCHORS } from './connection-ports';
 import { ToolOptions } from './tool-options';
 import { parsePortAnchor, portAnchorId, portAnchorLabel } from './port-anchor';
 export type DiagramTool = 'select' | 'pan' | 'freehand' | ShapeKind;
+const labelPositions = ['above', 'center', 'below'] as const;
 interface Props {
   paletteRef: Ref<ShapePaletteHandle>;
   focusCanvas: () => void;
@@ -770,6 +772,33 @@ export function ElementDialog({
                   publish({ type: 'richText', id, value }, 'body-text');
                 }}
               />
+              {node && supportsLabelPosition(node.kind) && (
+                <div className="element-fields label-position-field">
+                  <label>
+                    {t('text.labelPosition')}
+                    <select
+                      value={appearance.labelPosition}
+                      onChange={(event) => {
+                        const position = labelPositions.find(
+                          (option) => option === event.currentTarget.value,
+                        );
+                        if (position)
+                          publish({
+                            type: 'format',
+                            ids: [id],
+                            patch: { labelPosition: position },
+                          });
+                      }}
+                    >
+                      {labelPositions.map((position) => (
+                        <option key={position} value={position}>
+                          {t(`text.labelPosition.${position}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
             </fieldset>
           )}
         </div>

@@ -29,6 +29,7 @@ import {
   swimlaneHeaderBox,
   sceneDisplayText,
   isShapeKind,
+  wrapLabelLines as textLines,
   type SceneNode,
   type SceneConnection,
   visibleBounds,
@@ -346,26 +347,6 @@ function svg(
     element.setAttribute(key, String(value));
   return element;
 }
-function textLines(label: string, width: number, fontSize: number): string[] {
-  const length = Math.max(1, Math.floor(width / (fontSize * 0.62)));
-  const lines: string[] = [];
-  for (const line of label.split('\n')) {
-    let chars = Array.from(line);
-    while (chars.length > length && lines.length < 63) {
-      // Prefer a word boundary. Only a word longer than the available line
-      // may be split; ordinary phrases must never end in partial words.
-      let boundary = -1;
-      for (let i = 1; i <= length; i++) if (/\s/u.test(chars[i])) boundary = i;
-      const end = boundary > 0 ? boundary : length;
-      lines.push(chars.slice(0, end).join('').trimEnd());
-      chars = chars.slice(end);
-      while (chars.length && /\s/u.test(chars[0])) chars.shift();
-    }
-    lines.push(chars.join(''));
-    if (lines.length >= 64) break;
-  }
-  return lines;
-}
 function renderNode(node: SceneNode, locale: string): SVGElement {
   if (isDrawing(node.kind)) {
     const [a, b] = lineEndpoints(node.geometry);
@@ -394,7 +375,12 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
   const laneHeader = isSwimlane(node.kind)
     ? mirroredTextBox(node, swimlaneHeaderBox(node.kind, g.width, g.height))
     : null;
-  const labelBackground = laneHeader ? headerTintedFill(fill) : fill;
+  const externalLabel = node.externalLabelBox;
+  const labelBackground = externalLabel
+    ? 'none'
+    : laneHeader
+      ? headerTintedFill(fill)
+      : fill;
   const s = {
     ...node.style,
     opacity: paint ? 1 : node.style.opacity,
@@ -575,8 +561,9 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
       textColor('auto', s.fill),
     );
   }
-  const labelBox =
-    node.kind === 'freehand'
+  const labelBox = externalLabel
+    ? { ...externalLabel, x: externalLabel.x - g.x, y: externalLabel.y - g.y }
+    : node.kind === 'freehand'
       ? freehandTextBox(g)
       : mirroredTextBox(
           node,
@@ -588,6 +575,14 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
           },
         );
   if (!labelBox) return group;
+  const labelGroup = externalLabel
+    ? svg('g', {
+        'data-external-label': node.style.labelPosition,
+        transform: `rotate(${-g.rotation} ${g.width / 2} ${g.height / 2})`,
+      })
+    : group;
+  if (externalLabel) group.append(labelGroup);
+  const above = node.style.labelPosition === 'above';
   if (node.richText) {
     const rich = renderRich(
       node.richText,
@@ -598,9 +593,10 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
       labelBox.height,
       true,
       textColor('auto', labelBackground),
+      externalLabel ? (above ? 'safe end' : 'start') : 'safe center',
     );
     rich.setAttribute('data-text-region', 'body');
-    group.append(rich);
+    labelGroup.append(rich);
     return group;
   }
   const lines = textLines(node.label, Math.max(1, labelBox.width), s.fontSize);
@@ -621,7 +617,10 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
   clip.append(
     svg(
       'rect',
-      node.kind === 'container' || node.kind === 'freehand' || laneHeader
+      externalLabel ||
+        node.kind === 'container' ||
+        node.kind === 'freehand' ||
+        laneHeader
         ? {
             x: labelBox.x,
             y: labelBox.y,
@@ -631,7 +630,7 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
         : { x: 0, y: 0, width: g.width, height: g.height },
     ),
   );
-  group.append(clip);
+  labelGroup.append(clip);
   const label = svg('text', {
     'clip-path': `url(#${clipId})`,
     'data-text-region': 'body',
@@ -650,19 +649,21 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     opacity: s.opacity,
   });
   label.style.pointerEvents = 'auto';
+  const lineHeight = s.fontSize * 1.25;
+  const blockHeight = shown.length * lineHeight;
+  const top = externalLabel
+    ? labelBox.y + (above ? labelBox.height - blockHeight : 0)
+    : labelBox.y + (labelBox.height - blockHeight) / 2;
   shown.forEach((line, i) => {
     const span = svg('tspan', {
       x,
-      y:
-        labelBox.y +
-        labelBox.height / 2 +
-        (i - (shown.length - 1) / 2) * s.fontSize * 1.25,
+      y: top + (i + 0.5) * lineHeight,
       'dominant-baseline': 'central',
     });
     span.textContent = line;
     label.append(span);
   });
-  group.append(label);
+  labelGroup.append(label);
   return group;
 }
 function renderPlainRegion(
@@ -930,6 +931,7 @@ function renderRich(
   height: number,
   center = true,
   automatic = textColor('auto'),
+  verticalAlign = center ? 'safe center' : 'start',
 ): SVGElement {
   const foreign = svg('foreignObject', {
     x,
@@ -950,7 +952,7 @@ function renderRich(
     height: '100%',
     display: 'flex',
     flexDirection: 'column',
-    justifyContent: center ? 'safe center' : 'start',
+    justifyContent: verticalAlign,
     overflow: 'hidden',
     overflowWrap: 'break-word',
     wordBreak: 'normal',

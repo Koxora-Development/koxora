@@ -1,4 +1,8 @@
-import type { ShapeKind } from '@koxora/editor-core';
+import {
+  isometricDeviceKinds,
+  tablerDeviceKinds,
+  type ShapeKind,
+} from '@koxora/editor-core';
 
 export type LibraryElement = ShapeKind | 'freehand';
 export const libraryCategories = [
@@ -14,6 +18,8 @@ export const libraryCategories = [
   'buildings',
   'communication',
   'devices',
+  'isometric-devices',
+  'tabler-devices',
   'network',
   'storage',
   'security',
@@ -22,6 +28,8 @@ export type LibraryCategory = (typeof libraryCategories)[number];
 export const libraryElementKinds: Readonly<
   Record<LibraryCategory, readonly string[]>
 > = {
+  'isometric-devices': isometricDeviceKinds,
+  'tabler-devices': tablerDeviceKinds,
   polygons: ['kite', 'heptagon', 'nonagon', 'decagon'],
   stars: ['star-4', 'star-5', 'star-6', 'star-8', 'star-12'],
   network: [

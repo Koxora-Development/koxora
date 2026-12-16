@@ -495,6 +495,13 @@
 .office-property-form .label-editor > legend {
   display: none;
 }
+.label-editor > .label-position-field {
+  margin-block-start: var(--panel-gap);
+  grid-template-columns: minmax(0, 1fr);
+}
+.office-property-form .label-position-field > label {
+  grid-template-columns: auto minmax(0, 1fr);
+}
 .office-property-form .rich-toolbar {
   padding: calc(3px * var(--ui-scale, 1));
   gap: calc(3px * var(--ui-scale, 1));

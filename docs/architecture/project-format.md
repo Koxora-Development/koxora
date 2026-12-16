@@ -127,6 +127,8 @@ Line/Arrow interactions also create existing semantic connections with `org.koxo
 
 The existing element/connection `style` dictionary and shared style properties accept additive `fontFamily` tokens `sans`/`serif`/`mono`, `fontWeight` 400/700, `fontStyle` `normal`/`italic`, and `textDecoration` `none`/`underline`. Defaults are sans/400/normal/none. Fonts resolve only to trusted local fallback stacks; arbitrary imported CSS is never rendered. Size 8–96, text color, alignment and multiline text remain supported. These fields style the whole label, without a rich-text run model. Older readers preserve additive properties; unknown values survive unrelated edits. ZIP and schema remain 1.0.0. See ADR 0016 for history and inheritance behavior.
 
+Symbol labels can use the optional appearance property `labelPosition` with `above`, `center` or `below`. Missing or unrecognized values render as `center`. Older readers render the centered label and preserve the optional property. The label remains part of its node with the existing rich-text and style data.
+
 ## Phase 2.5 workbook and rich text
 
 [ADR 0018](../adr/0018-workbook-rich-text.md) retains the existing document/page arrays, UUIDs and per-page views. Navigator page/document order is array order. No ZIP or core-schema migration is required.

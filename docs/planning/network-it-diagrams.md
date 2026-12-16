@@ -17,11 +17,15 @@ Start with vendor-neutral symbols that remain recognizable at small sizes and in
 
 Each symbol supports a readable editable label, normal selection, sizing, rotation, mirroring, styling, connections and undo/redo. Labels retain readable glyphs when mirrored. A diagram may mix devices with ordinary shapes and text; choosing a network category does not replace existing content. Vendor-specific artwork is a later optional library with verified licensing and attribution, not a prerequisite for core use.
 
-## Isometric equipment symbols
+## Shipped equipment libraries
 
-The **Devices** library includes two original isometric symbols for general IT diagrams. **Isometric server** shows drive bays, vent slits and status lights. **Isometric rack** shows an open cabinet with shelves and mounting rails. Find them in the element browser by their English or German name.
+The **Isometric devices** library includes 12 original symbols for IT diagrams. It covers servers and open racks, switches, routers, access points, patch panels, firewalls, NAS and storage arrays, uninterruptible power supplies, monitors and laptops. Find them in the element browser by their English or German name.
 
-The visible sides and details are vector paths. Change **Fill** to recolor the panels and frame. A transparent fill in a project renders the wireframe in the selected line color. Both shapes use the shared node geometry, document format and export renderer. The same default colors appear in the library preview and on the canvas.
+The visible sides and details are vector paths. Change **Fill** to recolor the panels and frame. A transparent fill renders the wireframe in the selected line color. The same default colors appear in the library preview and on the canvas.
+
+The **Tabler device icons** library includes 53 outline symbols for equipment, networks, topologies and peripherals. The built-in paths come from [Tabler Icons v3.59.0](https://github.com/tabler/tabler-icons/tree/v3.59.0) under the MIT license. The pinned paths and [license notice](../../apps/studio-web/public/licenses/tabler-icons.txt) ship with Studio for offline use. The line color and optional background fill use Studio's shape styling.
+
+In the symbol's **Text** properties, choose **Above**, **Center** or **Below** for its label. Above and below use the page orientation even when the symbol is rotated or mirrored. Label formatting, position and connection anchors are retained on save. Diagram exports frame the visible external labels.
 
 ## Proposed delivery sequence
 

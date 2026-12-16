@@ -30,6 +30,7 @@ import {
   MAX_TEXT,
   appearanceResolver,
   CONNECTION_KEY,
+  supportsLabelPosition,
   type Appearance,
   type Geometry,
 } from './shapes';
@@ -45,6 +46,10 @@ export interface SceneNode {
   id: string;
   kind: string;
   bounds: Bounds;
+  /** Painted content outside the symbol contour, in page coordinates. */
+  externalLabelBox?: Bounds;
+  /** Union of the contour and external label used for framing and culling. */
+  visualBounds?: Bounds;
   geometry: Geometry;
   label: string;
   richText?: RichText;
@@ -134,25 +139,22 @@ export function buildScene(
       )
         return [];
       const style = appearance(node);
+      const richText = readRichText(node);
+      const label =
+        typeof node.content.text === 'string'
+          ? node.content.text.slice(0, MAX_TEXT)
+          : null;
       const chart =
         node.kind === DATA_CHART_KIND ? buildDataChart(node, datasets) : null;
       return [
         {
           id: node.id,
-          richText: readRichText(node),
+          richText,
           kind: node.kind,
           strokePoints:
             node.kind === 'freehand' ? readFreehand(node) : undefined,
           geometry: g,
-          bounds: nodeBounds(
-            g,
-            node.kind,
-            typeof node.content.text === 'string'
-              ? node.content.text.slice(0, MAX_TEXT)
-              : '',
-            style,
-            readRichText(node),
-          ),
+          ...nodeVisuals(g, node.kind, label ?? '', style, richText),
           startArrow:
             isDrawing(node.kind) &&
             jsonObject(node.extensions[LINE_KEY]).version === 1 &&
@@ -163,10 +165,7 @@ export function buildScene(
             typeof jsonObject(node.extensions[LINE_KEY]).endArrow === 'boolean'
               ? jsonObject(node.extensions[LINE_KEY]).endArrow === true
               : node.kind === 'arrow'),
-          label:
-            typeof node.content.text === 'string'
-              ? node.content.text.slice(0, MAX_TEXT)
-              : node.kind.slice(0, 120),
+          label: label ?? node.kind.slice(0, 120),
           textRegions: readTextRegions(node) ?? undefined,
           ...(chart ? { chart } : {}),
           style,
@@ -243,7 +242,7 @@ export function buildScene(
     nodes,
     connections,
     bounds: unionBounds([
-      ...nodes.map((n) => n.bounds),
+      ...nodes.map((n) => n.visualBounds ?? n.bounds),
       ...connections.map((c) => c.bounds),
     ]),
   };
@@ -251,7 +250,9 @@ export function buildScene(
 export function visibleScene(scene: Scene, viewport: Bounds): Scene {
   return {
     ...scene,
-    nodes: scene.nodes.filter((n) => intersects(n.bounds, viewport)),
+    nodes: scene.nodes.filter((n) =>
+      intersects(n.visualBounds ?? n.bounds, viewport),
+    ),
     connections: scene.connections.filter((c) =>
       intersects(c.bounds, viewport),
     ),
@@ -303,7 +304,7 @@ export function transformScene(
       ? {
           ...n,
           geometry: geometries[n.id],
-          bounds: nodeBounds(
+          ...nodeVisuals(
             geometries[n.id],
             n.kind,
             n.label,
@@ -356,6 +357,89 @@ export function transformScene(
     };
   });
   return { nodes, connections, bounds: scene.bounds };
+}
+
+function nodeVisuals(
+  g: Geometry,
+  kind: string,
+  label: string,
+  style: Appearance,
+  richText?: RichText,
+): Pick<SceneNode, 'bounds' | 'externalLabelBox' | 'visualBounds'> {
+  const bounds = nodeBounds(g, kind, label, style, richText);
+  if (
+    style.labelPosition === 'center' ||
+    !supportsLabelPosition(kind) ||
+    !label.trim()
+  )
+    return { bounds };
+
+  const paragraphs = richText?.paragraphs.map(({ runs }) => ({
+    text: runs.map((run) => run.text).join(''),
+    fontSize: runs.reduce(
+      (largest, run) => Math.max(largest, run.style.fontSize ?? style.fontSize),
+      style.fontSize,
+    ),
+  }));
+  const largestFont =
+    paragraphs?.reduce(
+      (largest, paragraph) => Math.max(largest, paragraph.fontSize),
+      style.fontSize,
+    ) ?? style.fontSize;
+  const width = Math.min(480, Math.max(120, largestFont * 4, bounds.width));
+  // Rich text uses browser font metrics. Budget a full em per character and
+  // account for the largest run in each paragraph.
+  const textHeight = paragraphs
+    ? paragraphs.reduce(
+        (sum, { text, fontSize }) =>
+          sum +
+          wrapLabelLines(text, width, fontSize / 0.62).length * fontSize * 1.25,
+        0,
+      )
+    : wrapLabelLines(label, width, style.fontSize).length *
+      style.fontSize *
+      1.25;
+  const height = Math.min(768, textHeight + 2);
+  const gap = 8;
+  const externalLabelBox = {
+    x: bounds.x + (bounds.width - width) / 2,
+    y:
+      style.labelPosition === 'above'
+        ? bounds.y - gap - height
+        : bounds.y + bounds.height + gap,
+    width,
+    height,
+  };
+  return {
+    bounds,
+    externalLabelBox,
+    visualBounds: unionBounds([bounds, externalLabelBox])!,
+  };
+}
+
+/** Match plain SVG label wrapping when reserving space outside a symbol. */
+export function wrapLabelLines(
+  label: string,
+  width: number,
+  fontSize: number,
+): string[] {
+  const length = Math.max(1, Math.floor(width / (fontSize * 0.62)));
+  const lines: string[] = [];
+  for (const line of label.split('\n')) {
+    let chars = Array.from(line);
+    while (chars.length > length && lines.length < 63) {
+      // Only a word longer than the line may be split.
+      let boundary = -1;
+      for (let i = 1; i <= length; i++) if (/\s/u.test(chars[i])) boundary = i;
+      const end = boundary > 0 ? boundary : length;
+      lines.push(chars.slice(0, end).join('').trimEnd());
+      chars = chars.slice(end);
+      while (chars.length && /\s/u.test(chars[0])) chars.shift();
+    }
+    lines.push(chars.join(''));
+    if (lines.length >= 64) break;
+  }
+  return lines;
 }
 
 function nodeBounds(

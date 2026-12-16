@@ -594,7 +594,15 @@ export function Canvas({
         }
       }
     } else {
-      const node = pickNode(scene, point, 6 / state.current.camera.zoom);
+      let node = pickNode(scene, point, 6 / state.current.camera.zoom);
+      const labelNode = id
+        ? scene.nodes.find(
+            (entry) =>
+              entry.id === id && entry.editable && entry.externalLabelBox,
+          )
+        : undefined;
+      if (labelNode && (!node || labelNode.paintOrder > node.paintOrder))
+        node = labelNode;
       const edge =
         id && scene.connections.find((e) => e.id === id && e.editable);
       if (edge && (!node || edge.paintOrder > node.paintOrder))
@@ -1095,7 +1103,7 @@ export function Canvas({
         if (!item) return false;
         interaction.current.select(item.editable ? [id] : []);
         highlighted.current = id;
-        const b = item.bounds;
+        const b = ('visualBounds' in item && item.visualBounds) || item.bounds;
         change(
           fitBounds(
             {
@@ -2028,13 +2036,19 @@ export function Canvas({
       interaction.current.link(null);
     };
     const doubleClick = (event: MouseEvent) => {
-      if ((event.target as Element).closest('[data-direct-table]')) return;
+      const target = event.target as Element;
+      if (target.closest('[data-direct-table]')) return;
       if (interaction.current.tool === 'select')
         interaction.current.act(
           world(local(event)),
-          (event.target as Element)
+          target
             .closest('[data-connection-id]')
-            ?.getAttribute('data-connection-id') ?? undefined,
+            ?.getAttribute('data-connection-id') ??
+            target
+              .closest('[data-external-label]')
+              ?.closest('[data-node-id]')
+              ?.getAttribute('data-node-id') ??
+            undefined,
         );
     };
     const portClick = (event: MouseEvent) => {

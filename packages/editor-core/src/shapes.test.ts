@@ -737,8 +737,9 @@ it('resolves shared style chains once per scene', () => {
   expect(reads).toBeLessThanOrEqual(1000);
 });
 
-it('keeps the expanded IT and arrow contours selectable through rotation/reflection and visible labels within their bodies', () => {
-  for (const kind of shapeKinds.slice(58)) {
+it.each(shapeKinds.slice(58))(
+  'keeps the %s contour selectable through transforms and its label within the body',
+  (kind) => {
     const definition = shapeRegistry[kind];
     const geometry = {
       x: -120,
@@ -794,5 +795,5 @@ it('keeps the expanded IT and arrow contours selectable through rotation/reflect
           ),
           `${kind} label`,
         ).toBe(true);
-  }
-});
+  },
+);

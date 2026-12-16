@@ -62,6 +62,7 @@ import {
   readAppearance,
   resolveAppearance,
   shapeRegistry,
+  supportsLabelPosition,
   type Appearance,
   type ShapeKind,
 } from './shapes';
@@ -591,10 +592,18 @@ export function applyEdit(
         delete patch.stroke;
         delete patch.strokeWidth;
       }
-      if (!Object.keys(patch).length) return item;
+      if (
+        Object.hasOwn(patch, 'labelPosition') &&
+        (typeof item.kind !== 'string' || !supportsLabelPosition(item.kind))
+      )
+        delete patch.labelPosition;
+      const changedKeys = Object.keys(patch);
+      if (!changedKeys.length) return item;
       const desired = { ...old, ...patch };
       style(desired);
-      const rich = readRichText(item);
+      const rich = changedKeys.some((key) => key !== 'labelPosition')
+        ? readRichText(item)
+        : undefined;
       const regions = 'kind' in item ? readTextRegions(item as Node) : null;
       if (regions?.type === 'container' && regions.titleRichText)
         regions.titleRichText = formatRichText(regions.titleRichText, patch);

@@ -14,7 +14,7 @@ export default defineConfig({
             manifest: false,
             workbox: {
               clientsClaim: true,
-              globPatterns: ['**/*.{js,css,html,svg}'],
+              globPatterns: ['**/*.{js,css,html,svg}', 'licenses/*.txt'],
               navigateFallbackDenylist: [/^\/api\//],
             },
           }),
