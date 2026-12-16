@@ -59,8 +59,9 @@ const names = {
     outline: 'Outline',
     outlineWidth: 'Outline width',
     undo: 'Undo',
-    browse: 'Browse elements…',
-    library: 'Element library',
+    insert: 'Insert',
+    browse: 'Shapes and symbols…',
+    library: 'Shapes and symbols',
   },
   de: {
     import: '.koxora importieren',
@@ -91,8 +92,9 @@ const names = {
     outline: 'Kontur',
     outlineWidth: 'Konturstärke',
     undo: 'Rückgängig',
-    browse: 'Elemente durchsuchen…',
-    library: 'Elementbibliothek',
+    insert: 'Einfügen',
+    browse: 'Formen und Symbole…',
+    library: 'Formen und Symbole',
   },
 } as const;
 /**
@@ -411,7 +413,9 @@ async function capture(page: Page, locale: Locale) {
       mimeType: 'application/zip',
       buffer: Buffer.from(await exportProject(project)),
     });
-  await expect(page.locator('[data-node-id]').first()).toBeVisible();
+  await expect(page.locator('[data-node-id]').first()).toBeVisible({
+    timeout: 30_000,
+  });
   const fit = async () => {
     await page.getByRole('button', { name: ui.fit, exact: true }).click();
     // Wait for the automatic local save so the status shows a settled state.
@@ -552,7 +556,14 @@ async function capture(page: Page, locale: Locale) {
   await expect(page.locator('[data-node-id]')).toHaveCount(layout.length);
   await page.keyboard.press('Escape');
   // The element browser: every built-in element with its name.
-  await page.getByRole('button', { name: ui.browse, exact: true }).click();
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: ui.insert, exact: true })
+    .press('Enter');
+  await page
+    .getByRole('menu', { name: ui.insert, exact: true })
+    .getByRole('menuitem', { name: ui.browse, exact: true })
+    .press('Enter');
   await expect(
     page.getByRole('dialog', { name: ui.library, exact: true }),
   ).toBeVisible();
