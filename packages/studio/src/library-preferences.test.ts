@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shapeKinds } from '@koxora/editor-core';
+import { isometricDeviceKinds, shapeKinds } from '@koxora/editor-core';
 import {
   libraryCategories,
   libraryElementKinds,
@@ -123,4 +123,13 @@ it('categorizes shapes without duplicating tools from the connection gallery', (
     }
   }
   expect(categorised).toEqual(supported);
+});
+
+it('lists each isometric device only in the isometric device category', () => {
+  for (const kind of isometricDeviceKinds) {
+    const categories = libraryCategories.filter((category) =>
+      libraryElementKinds[category].includes(kind),
+    );
+    expect(categories, kind).toEqual(['isometric-devices']);
+  }
 });
