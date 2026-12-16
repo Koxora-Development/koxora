@@ -23,6 +23,7 @@ import {
   applyConnectionPreset,
 } from './connection-presets';
 import { connectionMarkerGeometry } from './connection-marker';
+import { ShapePaintGlyph } from './shape-paint-glyph';
 import './connection-palette.css';
 function Marker({
   kind,
@@ -269,6 +270,8 @@ export function ConnectionPalette({
     tool: currentPreset ? t(`line.${currentPreset.id}`) : t('line.options'),
   });
   const batchHasActive = batch.some((preset) => preset.id === activeId);
+  const definition =
+    tool && isShapeKind(tool) ? shapeRegistry[tool] : undefined;
   const actions = (
     <>
       {activate && (
@@ -351,22 +354,23 @@ export function ConnectionPalette({
             title={t(`shape.${tool}`)}
             onClick={() => activate(tool)}
           >
-            <svg viewBox="0 0 32 32" aria-hidden="true">
-              <path
-                d={
-                  tool === 'text'
-                    ? 'M 6 6 H 26 M 16 6 V 27 M 11 27 H 21'
-                    : isShapeKind(tool)
-                      ? shapeRegistry[tool].path(26, 22, 5)
-                      : 'M 3 25 Q 7 5 13 16 T 29 6'
-                }
-                transform={
-                  isShapeKind(tool) && tool !== 'text'
-                    ? 'translate(3 5)'
-                    : undefined
-                }
-              />
-            </svg>
+            {definition?.paint ? (
+              <ShapePaintGlyph definition={definition} />
+            ) : (
+              <svg viewBox="0 0 32 32" aria-hidden="true">
+                <path
+                  d={
+                    tool === 'text'
+                      ? 'M 6 6 H 26 M 16 6 V 27 M 11 27 H 21'
+                      : (definition?.path(26, 22, 5) ??
+                        'M 3 25 Q 7 5 13 16 T 29 6')
+                  }
+                  transform={
+                    definition && tool !== 'text' ? 'translate(3 5)' : undefined
+                  }
+                />
+              </svg>
+            )}
           </button>
         )}
     </>

@@ -17,6 +17,12 @@ Start with vendor-neutral symbols that remain recognizable at small sizes and in
 
 Each symbol supports a readable editable label, normal selection, sizing, rotation, mirroring, styling, connections and undo/redo. Labels retain readable glyphs when mirrored. A diagram may mix devices with ordinary shapes and text; choosing a network category does not replace existing content. Vendor-specific artwork is a later optional library with verified licensing and attribution, not a prerequisite for core use.
 
+## Isometric equipment symbols
+
+The **Devices** library includes two original isometric symbols for general IT diagrams. **Isometric server** shows drive bays, vent slits and status lights. **Isometric rack** shows an open cabinet with shelves and mounting rails. Find them in the element browser by their English or German name.
+
+The visible sides and details are vector paths. Change **Fill** to recolor the panels and frame. A transparent fill in a project renders the wireframe in the selected line color. Both shapes use the shared node geometry, document format and export renderer. The same default colors appear in the library preview and on the canvas.
+
 ## Proposed delivery sequence
 
 | Step | Scope | Acceptance before advancing |

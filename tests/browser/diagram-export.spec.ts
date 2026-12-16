@@ -5,6 +5,7 @@ import {
   applyWorkbook,
   DEFAULT_CONNECTION,
   readRichText,
+  resolveAppearance,
   selectPage,
   type EditCommand,
 } from '../../packages/editor-core/src/index';
@@ -218,6 +219,139 @@ async function exportImage(
   expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${extension}$`));
   return readFileSync((await download.path())!);
 }
+
+test('isometric devices keep their colored facets through editing and export', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  const kinds = ['isometric-server', 'isometric-rack'];
+  const paintedPaths = (element: Locator) =>
+    element
+      .locator('[data-shape-paint] path[fill]:not([fill="none"])')
+      .evaluateAll((paths) =>
+        paths.map((path) => ({
+          d: path.getAttribute('d'),
+          fill: path.getAttribute('fill'),
+        })),
+      );
+  const filledColors = async (element: Locator) => [
+    ...new Set((await paintedPaths(element)).map(({ fill }) => fill)),
+  ];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openProject(
+    page,
+    messages,
+    createProject('Isometric devices', id, now),
+  );
+  const canvas = page.locator('.interactive-canvas');
+  const nodes = canvas.locator('[data-node-id]');
+  const catalog = page.getByRole('dialog', {
+    name: messages['palette.fullCatalogTitle'],
+    exact: true,
+  });
+  const ids: string[] = [];
+  for (const [index, kind] of kinds.entries()) {
+    await activateOfficeMenu(
+      page,
+      messages['office.menu.insert'],
+      messages['office.menu.insertShapes'],
+    );
+    await catalog
+      .getByRole('combobox', {
+        name: messages['palette.fullCatalogLibrary'],
+        exact: true,
+      })
+      .selectOption('devices');
+    const option = catalog.getByRole('button', {
+      name: messages[`shape.${kind}`],
+      exact: true,
+    });
+    await expect(option).toBeVisible();
+    expect((await filledColors(option)).length).toBeGreaterThanOrEqual(3);
+    await option.click();
+    await expect(catalog).toHaveCount(0);
+    const bounds = (await canvas.boundingBox())!;
+    await canvas.click({
+      position: { x: (bounds.width * (index + 1)) / 3, y: bounds.height / 2 },
+    });
+    await expect(nodes).toHaveCount(index + 1);
+    const inserted = nodes.last();
+    await expect(inserted.locator(':scope > path.scene-node')).toBeVisible();
+    expect((await filledColors(inserted)).length).toBeGreaterThanOrEqual(3);
+    ids.push((await inserted.getAttribute('data-node-id'))!);
+  }
+
+  const [server, rack] = ids.map((nodeId) =>
+    canvas.locator(`[data-node-id="${nodeId}"]`),
+  );
+  if (!(await page.locator('.objects-panel').isVisible()))
+    await page
+      .getByRole('button', { name: messages['format.objects'], exact: true })
+      .click();
+  await page
+    .getByLabel(messages['diagram.target'], { exact: true })
+    .selectOption(ids[0]);
+  const properties = page.getByRole('region', {
+    name: messages['diagram.properties'],
+    exact: true,
+  });
+  await properties
+    .getByRole('tab', { name: messages['office.property.format'], exact: true })
+    .click();
+  const fill = '#547d69';
+  await properties
+    .getByLabel(messages['diagram.fill'], { exact: true })
+    .fill(fill);
+  await expect.poll(() => filledColors(server)).toContain(fill);
+  await properties
+    .getByRole('button', {
+      name: messages['transform.flipHorizontal'],
+      exact: true,
+    })
+    .click();
+  await expect(server.locator(':scope > path.scene-node')).toHaveAttribute(
+    'transform',
+    /scale\(-1 1\)/,
+  );
+  await expect(server.locator('[data-shape-paint]')).toHaveAttribute(
+    'transform',
+    /scale\(-1 1\)/,
+  );
+  const facets = [
+    ...(await paintedPaths(server)),
+    ...(await paintedPaths(rack)),
+  ];
+
+  const dialog = await openImageDialog(page, messages);
+  const source = (await exportImage(page, dialog, messages, 'svg')).toString(
+    'utf8',
+  );
+  const exportedPaths = await page.evaluate((source) => {
+    const image = new DOMParser().parseFromString(source, 'image/svg+xml');
+    return [...image.querySelectorAll('path[fill]')].map((path) => ({
+      d: path.getAttribute('d'),
+      fill: path.getAttribute('fill'),
+    }));
+  }, source);
+  expect(exportedPaths).toEqual(expect.arrayContaining(facets));
+
+  await expect(page.locator('.save-status')).toHaveText(
+    messages['project.saved'],
+  );
+  const [archive] = await Promise.all([
+    page.waitForEvent('download'),
+    page
+      .getByRole('button', { name: messages['export.saveAs'], exact: true })
+      .click(),
+  ]);
+  const reopened = await importProject(
+    new Uint8Array(readFileSync((await archive.path())!)),
+  );
+  const saved = reopened.documents[0].pages[0].nodes;
+  expect(saved.map(({ kind }) => kind)).toEqual(kinds);
+  expect(saved[0].geometry.flipX).toBe(true);
+  expect(resolveAppearance(saved[0]).fill).toBe(fill);
+});
 
 test('SVG exports the full active page with styled text and keeps the native project intact', async ({
   page,

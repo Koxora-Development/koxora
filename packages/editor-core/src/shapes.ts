@@ -7,6 +7,7 @@ import {
   type ConnectionAnchor,
   type SwimlaneKind,
 } from '@koxora/project';
+import { isometricRack, isometricServer } from './isometric-devices';
 import type { Bounds, Point } from './viewport';
 
 export const ELEMENT_KEY = 'org.koxora.element';
@@ -71,12 +72,14 @@ export const shapeKinds = [
   'laptop',
   'phone',
   'server',
+  'isometric-server',
   'network-switch',
   'router',
   'wireless-router',
   'access-point',
   'firewall',
   'server-rack',
+  'isometric-rack',
   'blade-server',
   'workstation',
   'printer',
@@ -223,7 +226,11 @@ export function readAppearance(
     cornerRadius: number(properties.cornerRadius, d.cornerRadius, 0, 128),
   };
 }
-type StyledElement = { styleId?: string; extensions: Record<string, Json> };
+type StyledElement = {
+  kind?: string;
+  styleId?: string;
+  extensions: Record<string, Json>;
+};
 /** Cache inherited known properties once per scene, bounded independently of optional unknown style data. */
 export function appearanceResolver(styles: Style[] = []) {
   const byId = new Map(styles.map((s) => [s.id, s]));
@@ -251,7 +258,12 @@ export function appearanceResolver(styles: Style[] = []) {
       cache.set(s.id, properties);
     }
     const extension = jsonObject(item.extensions[key]);
+    const shapeDefaults =
+      key === ELEMENT_KEY && item.kind && isShapeKind(item.kind)
+        ? shapeRegistry[item.kind].paint?.appearance
+        : undefined;
     return readAppearance({
+      ...shapeDefaults,
       ...properties,
       ...(extension.version === 1 ? known(jsonObject(extension.style)) : {}),
     });
@@ -329,9 +341,23 @@ export function geometryBounds(g: Geometry, padding = 0): Bounds {
     height: height + padding * 2,
   };
 }
+export interface ShapePaintLayer {
+  d: string;
+  fill: string;
+  stroke?: string;
+}
+export interface ShapePaint {
+  appearance: Pick<Appearance, 'fill' | 'stroke'>;
+  layers: (
+    width: number,
+    height: number,
+    colors: Pick<Appearance, 'fill' | 'stroke'>,
+  ) => readonly ShapePaintLayer[];
+}
 export interface ShapeDefinition {
   labelBox?: (width: number, height: number) => Bounds;
   rayBoundary?: (toward: Point, width: number, height: number) => Point;
+  paint?: ShapePaint;
   width: number;
   height: number;
   container?: boolean;
@@ -548,7 +574,8 @@ function deviceSymbol(
     height,
     contains: contour.contains,
     rayBoundary: contour.rayBoundary,
-    path: (w, h, r) => contour.path(w, h, r) + ' ' + iconPath(details, w, h),
+    path: (w, h, r) =>
+      contour.path(w, h, r) + (details ? ' ' + iconPath(details, w, h) : ''),
     labelBox: (w, h) => ({
       x: label[0] * w,
       y: label[1] * h,
@@ -556,6 +583,15 @@ function deviceSymbol(
       height: label[3] * h,
     }),
   };
+}
+function paintedDevice({
+  width,
+  height,
+  outline,
+  label,
+  paint,
+}: typeof isometricServer | typeof isometricRack): ShapeDefinition {
+  return { ...deviceSymbol(outline, '', label, width, height), paint };
 }
 const deviceBox = [
   [0, 0],
@@ -591,6 +627,8 @@ const deviceShield = [
 
 /** Trusted built-in registry; imported kind strings never load code. */
 export const shapeRegistry: Readonly<Record<ShapeKind, ShapeDefinition>> = {
+  'isometric-server': paintedDevice(isometricServer),
+  'isometric-rack': paintedDevice(isometricRack),
   'network-switch': deviceSymbol(
     deviceBox,
     'M .07 .12 H .93 V .24 H .07 Z M .08 .76 H .23 V .9 H .08 Z M .28 .76 H .43 V .9 H .28 Z M .48 .76 H .63 V .9 H .48 Z M .68 .76 H .83 V .9 H .68 Z M .9 .77 V .9',

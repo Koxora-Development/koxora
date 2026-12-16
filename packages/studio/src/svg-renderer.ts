@@ -383,26 +383,51 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     return group;
   }
   const g = node.geometry;
+  const definition = isShapeKind(node.kind)
+    ? shapeRegistry[node.kind]
+    : shapeRegistry.rectangle;
+  const paint = definition.paint;
+  const reflection = `translate(${g.flipX === true ? g.width : 0} ${g.flipY === true ? g.height : 0}) scale(${g.flipX === true ? -1 : 1} ${g.flipY === true ? -1 : 1})`;
   const fill =
     node.kind === 'text' || node.kind === 'freehand' ? 'none' : node.style.fill;
+  const transparent = fill.toLowerCase() === 'none';
   const laneHeader = isSwimlane(node.kind)
     ? mirroredTextBox(node, swimlaneHeaderBox(node.kind, g.width, g.height))
     : null;
   const labelBackground = laneHeader ? headerTintedFill(fill) : fill;
   const s = {
     ...node.style,
+    opacity: paint ? 1 : node.style.opacity,
     textColor: textColor(node.style.textColor, labelBackground),
   };
   const group = svg('g', {
     'data-node-id': node.id,
     transform: `translate(${g.x} ${g.y}) rotate(${g.rotation} ${g.width / 2} ${g.height / 2})`,
+    ...(paint ? { opacity: node.style.opacity } : {}),
   });
   const title = svg('title');
   title.textContent = sceneDisplayText(node);
   group.append(title);
-  const definition = isShapeKind(node.kind)
-    ? shapeRegistry[node.kind]
-    : shapeRegistry.rectangle;
+  if (paint) {
+    const artwork = svg('g', {
+      'data-shape-paint': '',
+      transform: reflection,
+      'aria-hidden': 'true',
+      'pointer-events': transparent ? 'visiblePainted' : 'none',
+      'stroke-width': s.strokeWidth,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    });
+    for (const layer of paint.layers(g.width, g.height, s))
+      artwork.append(
+        svg('path', {
+          d: layer.d,
+          fill: layer.fill,
+          stroke: layer.stroke ?? 'none',
+        }),
+      );
+    group.append(artwork);
+  }
   const path = svg('path', {
     d: node.strokePoints
       ? freehandPath(node.strokePoints, g)
@@ -411,9 +436,9 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
         : definition.path(g.width, g.height, s.cornerRadius),
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
-    transform: `translate(${g.flipX === true ? g.width : 0} ${g.flipY === true ? g.height : 0}) scale(${g.flipX === true ? -1 : 1} ${g.flipY === true ? -1 : 1})`,
+    transform: reflection,
     class: 'scene-node',
-    fill,
+    fill: paint ? 'none' : fill,
     ...(laneHeader ? { 'pointer-events': 'all' } : {}),
     stroke:
       node.kind === 'text' || node.textRegions?.type === 'table'
@@ -422,6 +447,7 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     'stroke-width': s.strokeWidth,
     opacity: s.opacity,
   });
+  if (paint && !transparent) path.style.pointerEvents = 'visible';
   group.append(path);
   if (node.chart) {
     path.style.pointerEvents = 'all';
@@ -491,7 +517,7 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     group.append(
       svg('path', {
         d: lines.join(' '),
-        transform: `translate(${g.flipX === true ? g.width : 0} ${g.flipY === true ? g.height : 0}) scale(${g.flipX === true ? -1 : 1} ${g.flipY === true ? -1 : 1})`,
+        transform: reflection,
         class: 'scene-table-grid',
         fill: 'none',
         stroke: s.stroke,

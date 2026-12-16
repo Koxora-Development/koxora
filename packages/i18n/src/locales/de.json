@@ -1159,6 +1159,8 @@
   "shape.laptop": "Laptop",
   "shape.phone": "Smartphone",
   "shape.server": "Server",
+  "shape.isometric-server": "Isometrischer Server",
+  "shape.isometric-rack": "Isometrisches Rack",
   "palette.category.polygons": "Vielecke",
   "palette.category.stars": "Sterne",
   "palette.category.block-arrows": "Blockpfeile",
