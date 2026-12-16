@@ -441,6 +441,95 @@ test('name and point pickers provide connection access without canvas pointing',
   });
 });
 
+test('text boxes keep a typed font size when canvas editing closes directly', async ({
+  page,
+}) => {
+  await fixture(page);
+  await chooseTool(page, 'Text');
+  await canvas(page).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', {
+    name: 'Edit text on canvas',
+    exact: true,
+  });
+  const editor = dialog.getByRole('textbox', {
+    name: 'Label / text',
+    exact: true,
+  });
+  const size = dialog.getByLabel('Text size', { exact: true });
+  await editor.fill('');
+  await expect(size).toHaveValue('16');
+  await size.press('ControlOrMeta+a');
+  await size.pressSequentially('3');
+  await expect(size).toHaveValue('3');
+  await size.pressSequentially('2');
+  await size.press('Enter');
+  await expect(editor).toBeFocused();
+  await editor.pressSequentially('Text sample');
+
+  const node = page.locator('[data-node-id]').last();
+  const id = await node.getAttribute('data-node-id');
+  const label = node.locator('.scene-rich-label');
+  await expect(label.locator('span').first()).toHaveCSS('font-size', '32px');
+
+  const bounds = await editor.evaluate((element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const text = walker.nextNode();
+    if (text?.textContent !== 'Text sample') throw new Error('Missing text');
+    const range = document.createRange();
+    range.setStart(text, 5);
+    range.setEnd(text, 11);
+    const rect = range.getBoundingClientRect();
+    return { left: rect.left, right: rect.right, y: rect.y + rect.height / 2 };
+  });
+  await page.mouse.move(bounds.left + 0.5, bounds.y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.right - 0.5, bounds.y, { steps: 8 });
+  await page.mouse.up();
+  const selection = () => page.evaluate(() => getSelection()?.toString());
+  await expect.poll(selection).toBe('sample');
+
+  const highlighted = editor.locator('.rich-inactive-selection');
+  await size.click();
+  await expect(size).toBeFocused();
+  await expect(highlighted).toHaveText('sample');
+  await size.fill('28');
+  const sample = label.getByText('sample', { exact: true });
+  await expect(sample).toHaveCSS('font-size', '28px');
+  await expect(label.locator('span').first()).toHaveCSS('font-size', '32px');
+
+  await dialog.locator('.font-picker summary').click();
+  const search = dialog.getByRole('searchbox', { name: 'Search fonts' });
+  await expect(search).toBeFocused();
+  await expect(highlighted).toHaveText('sample');
+  await search.fill('Georgia');
+  await dialog.getByRole('button', { name: 'Georgia', exact: true }).click();
+  await expect(editor).toBeFocused();
+  await expect(highlighted).toHaveCount(0);
+  await expect.poll(selection).toBe('sample');
+  await expect(sample).toHaveCSS('font-family', /^Georgia,/);
+
+  await editor.press('ControlOrMeta+a');
+  await size.fill('28');
+  await expect(label.locator('span').first()).toHaveCSS('font-size', '28px');
+  await size.press('ControlOrMeta+Enter');
+  await expect(dialog).toHaveCount(0);
+
+  await node.dblclick();
+  await expect(size).toHaveValue('28');
+  await editor.press('ControlOrMeta+a');
+  await size.fill('24');
+  await click(page, -350, 260);
+  await expect(dialog).toHaveCount(0);
+  await expect(label.locator('span').first()).toHaveCSS('font-size', '24px');
+  const { nodes } = (await exported(page)).documents[0].pages[0];
+  const saved = nodes.find((item) => item.id === id)!;
+  expect(readRichText(saved)?.paragraphs[0].runs).toMatchObject([
+    { text: 'Text ', style: { fontSize: 24 } },
+    { text: 'sample', style: { fontSize: 24, fontFamily: 'georgia' } },
+  ]);
+});
+
 test('whole-label typography renders on shapes, text, free lines and connectors and the shortcut reference stays usable', async ({
   page,
 }) => {

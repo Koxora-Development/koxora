@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DOMParser } from 'prosemirror-model';
 import { EditorState, Plugin, TextSelection } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { history, undo, redo } from 'prosemirror-history';
 import { baseKeymap, splitBlock } from 'prosemirror-commands';
 import { keymap } from 'prosemirror-keymap';
@@ -244,6 +244,7 @@ export function RichTextEditor({
     preview = useRef(onPreview);
   const limit = useRef(maxLength);
   const localAcknowledgements = useRef<string[]>([]);
+  const toolbarFocused = useRef(false);
   useEffect(() => {
     limit.current = maxLength;
   }, [maxLength]);
@@ -265,6 +266,13 @@ export function RichTextEditor({
       ...(!plainText(value) ? value.paragraphs[0]?.runs[0]?.style : {}),
     }),
     [notice, setNotice] = useState<MessageKey | null>(null);
+  const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
+  function showToolbarSelection(focused: boolean) {
+    if (toolbarFocused.current === focused) return;
+    toolbarFocused.current = focused;
+    const editor = view.current;
+    if (editor) editor.updateState(editor.state);
+  }
   function format(
     key: keyof TextStyle,
     value: TextStyle[keyof TextStyle],
@@ -364,6 +372,14 @@ export function RichTextEditor({
     });
     const editor = new EditorView(host.current!, {
       state,
+      decorations(state) {
+        const { from, to, empty } = state.selection;
+        // The toolbar can own browser focus while this range remains selected in the editor.
+        if (!toolbarFocused.current || empty) return null;
+        return DecorationSet.create(state.doc, [
+          Decoration.inline(from, to, { class: 'rich-inactive-selection' }),
+        ]);
+      },
       clipboardTextParser: parsePlainTextClipboard,
       clipboardTextSerializer: (slice) =>
         slice.content.textBetween(0, slice.content.size, '\n'),
@@ -604,6 +620,11 @@ export function RichTextEditor({
       className="rich-toolbar"
       role="group"
       aria-label={t('text.formatting')}
+      onFocus={() => showToolbarSelection(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget))
+          showToolbarSelection(false);
+      }}
     >
       <FontPicker
         locale={locale}
@@ -619,11 +640,31 @@ export function RichTextEditor({
           step="any"
           aria-label={t('diagram.fontSize')}
           placeholder={t('format.mixed')}
-          key={current.fontSize ?? 'mixed'}
-          defaultValue={current.fontSize ?? ''}
-          onBlur={(e) => {
-            const n = e.target.valueAsNumber;
-            if (n >= 8 && n <= 96) format('fontSize', n, false);
+          value={fontSizeDraft ?? current.fontSize ?? ''}
+          onChange={(event) => {
+            const {
+              value,
+              valueAsNumber: size,
+              validity,
+            } = event.currentTarget;
+            setFontSizeDraft(value);
+            // Clicking outside can close the editor before the input blurs.
+            if (value !== '' && validity.valid && size !== current.fontSize)
+              format('fontSize', size, false);
+          }}
+          onBlur={() => setFontSizeDraft(null)}
+          onKeyDown={(event) => {
+            if (
+              event.key !== 'Enter' ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.altKey ||
+              event.shiftKey
+            )
+              return;
+            event.preventDefault();
+            event.stopPropagation();
+            view.current?.focus();
           }}
         />
       </label>
