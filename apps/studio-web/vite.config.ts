@@ -1,8 +1,24 @@
+import { spawnSync } from 'node:child_process';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+// Release jobs can check out an earlier commit than the one running the workflow.
+const revision = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], {
+  cwd: import.meta.dirname,
+  encoding: 'utf8',
+}).stdout?.trim();
+const repository = 'https://github.com/Koxora-Development/koxora';
+const sourceUrl =
+  revision && /^[a-f0-9]{40}$/.test(revision)
+    ? `${repository}/tree/${revision}`
+    : repository;
+
 export default defineConfig({
+  define: {
+    'import.meta.env.KOXORA_SOURCE_URL': JSON.stringify(sourceUrl),
+  },
   plugins: [
     react(),
     tailwindcss(),

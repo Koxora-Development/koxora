@@ -415,7 +415,7 @@ export interface ShapePaint {
     width: number,
     height: number,
     colors: Pick<Appearance, 'fill' | 'stroke'> &
-      Partial<Pick<Appearance, 'deviceStyle'>>,
+      Partial<Pick<Appearance, 'deviceStyle' | 'strokeWidth'>>,
   ) => readonly ShapePaintLayer[];
 }
 export interface ShapeDefinition {
@@ -691,6 +691,28 @@ const deviceOval = Array.from(
       0.5 + Math.sin((i * Math.PI) / 24) * 0.5,
     ] as const,
 );
+const routerBody = deviceSymbol(
+  deviceOval,
+  '',
+  [0.32, 0.35, 0.36, 0.3],
+  176,
+  144,
+);
+
+// Keep the heads separate from the oval so their winding cannot cut holes in it.
+function routerArrows(width: number, height: number) {
+  const length = Math.min(width, height) * 0.2;
+  const head = length * 0.35;
+  const arrow = (point: (back: number, across: number) => string) =>
+    `M ${point(length, 0)} L ${point(head, 0)} M ${point(head, -head)} L ${point(0, 0)} L ${point(head, head)} Z`;
+  return [
+    arrow((back, across) => `${width * 0.3 - back} ${height / 2 + across}`),
+    arrow((back, across) => `${width * 0.7 + back} ${height / 2 + across}`),
+    arrow((back, across) => `${width / 2 + across} ${height * 0.27 - back}`),
+    arrow((back, across) => `${width / 2 + across} ${height * 0.73 + back}`),
+  ].join(' ');
+}
+
 const deviceShield = [
   [0.05, 0],
   [0.95, 0],
@@ -744,13 +766,20 @@ export const shapeRegistry: Readonly<Record<ShapeKind, ShapeDefinition>> = {
     deviceBox,
     'M .07 .12 H .93 V .24 H .07 Z M .08 .76 H .23 V .9 H .08 Z M .28 .76 H .43 V .9 H .28 Z M .48 .76 H .63 V .9 H .48 Z M .68 .76 H .83 V .9 H .68 Z M .9 .77 V .9',
   ),
-  router: deviceSymbol(
-    deviceOval,
-    'M .12 .5 H .3 M .24 .43 L .3 .5 L .24 .57 M .88 .5 H .7 M .76 .43 L .7 .5 L .76 .57 M .5 .08 V .27 M .44 .21 L .5 .27 L .56 .21 M .5 .92 V .73 M .44 .79 L .5 .73 L .56 .79',
-    [0.32, 0.35, 0.36, 0.3],
-    176,
-    144,
-  ),
+  router: {
+    ...routerBody,
+    paint: {
+      appearance: DEFAULT_APPEARANCE,
+      layers: (width, height, { fill, stroke, strokeWidth }) => [
+        { d: routerBody.path(width, height, 0), fill },
+        {
+          d: routerArrows(width, height),
+          fill: strokeWidth === 0 ? 'none' : stroke,
+          stroke,
+        },
+      ],
+    },
+  },
   'wireless-router': deviceSymbol(
     deviceChamfer,
     'M .1 .68 H .9 M .13 .82 H .23 M .3 .82 H .4 M .47 .82 H .57 M .28 .26 Q .5 .02 .72 .26 M .37 .31 Q .5 .17 .63 .31 M .46 .35 Q .5 .31 .54 .35',

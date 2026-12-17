@@ -452,7 +452,8 @@
   padding: 0;
 }
 .office-property-form .element-fields > label,
-.office-property-scroll .batch-fields > label {
+.office-property-scroll .batch-fields > label,
+.office-property-surface .shape-fill-field > label {
   display: grid;
   grid-template-columns: calc(86px * var(--ui-scale, 1)) minmax(0, 1fr);
   align-items: center;
@@ -673,6 +674,22 @@
 }
 .office-submenu-panel {
   z-index: 101;
+}
+.studio-dialog.license-dialog {
+  width: min(calc(640px * var(--ui-scale, 1)), calc(100vw - 24px));
+  overflow-wrap: anywhere;
+}
+.license-dialog pre {
+  margin: 12px 0;
+  padding: 12px;
+  max-height: 48dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 0.95em;
+  line-height: 1.5;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
 }
 .studio-dialog.office-settings-dialog {
   width: min(

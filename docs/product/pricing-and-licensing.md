@@ -1,6 +1,14 @@
 # Licensing, monetization, and business model
 
-**Status: business/legal proposal, not an approved price or license decision.** The product direction is an open-source project with a free local-first core. Commercial rules must be compatible with the eventual license.
+## Studio source license
+
+The Product Owner chose the [Mozilla Public License 2.0 (MPL-2.0)](../../LICENSE) for Koxora Studio's first-party source code, including the browser editor, desktop app and shared packages. This decision covers the code in this repository. Koxora branding, logos and the separately maintained marketing website are outside its scope. Third-party code and assets retain their own terms.
+
+The MPL applies copyleft at the file level. Distributors of desktop binaries or compiled browser bundles must make the covered source files, including changes, available to recipients under the MPL and tell them how to obtain that source. This keeps changes to Studio files open while allowing independent plugins and services in separate files to use their own terms. See the [Mozilla FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/).
+
+## Proposed business model
+
+Studio has a free local-first core. Pricing, service licenses and commercial boundaries remain open.
 
 | Component | Goal | Candidate revenue |
 | --- | --- | --- |
@@ -21,4 +29,4 @@
 
 ## Before publication
 
-Evaluate MIT, Apache 2.0, GPL, AGPL, or other suitable options against copyleft/SaaS effects, contributions, branding, and commercial plans. Check direct/transitive libraries, imported assets/fonts, renderers, and plugin compatibility. Add LICENSE only after an explicit decision. See [O-001, O-006, and O-008](../decisions.md).
+Check direct and transitive libraries, imported assets and fonts, renderers, plugin compatibility and branding rights. Verify that recipients can obtain the source matching each distributed build. See [K-010, O-001, O-006, and O-008](../decisions.md).
