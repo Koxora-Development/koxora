@@ -395,10 +395,23 @@
   overflow-wrap: anywhere;
   max-width: 100%;
 }
+.ribbon-repeat {
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--ui-scale, 1));
+  min-height: calc(26px * var(--ui-scale, 1));
+  font-size: calc(10px * var(--ui-scale, 1));
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ribbon-repeat input {
+  flex-shrink: 0;
+  margin: 0;
+}
 .ribbon-search {
   display: flex;
-  flex: 1 1 80px;
-  min-width: 80px;
+  flex: 1 1 calc(156px * var(--ui-scale, 1));
+  min-width: 0;
   max-width: calc(170px * var(--ui-scale, 1));
 }
 .ribbon-search input {

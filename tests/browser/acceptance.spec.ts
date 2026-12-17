@@ -189,9 +189,9 @@ test('visible explicit ports attach through move, resize, undo, save and offline
   const ids = await fixture(page);
   for (const name of ['Connect', 'Edit', 'Cancel tool · Esc'])
     await expect(button(page, name)).toHaveCount(0);
-  await expect(
-    page.getByLabel('Repeat insertion', { exact: true }),
-  ).toHaveCount(0);
+  const repeat = page.getByLabel('Repeat insertion', { exact: true });
+  await expect(repeat).toBeVisible();
+  await expect(repeat).not.toBeChecked();
   await chooseTool(page, 'Line');
   await expect
     .poll(() =>
@@ -458,6 +458,9 @@ test('text boxes keep a typed font size when canvas editing closes directly', as
   });
   const size = dialog.getByLabel('Text size', { exact: true });
   await editor.fill('');
+  await expect(
+    dialog.getByRole('combobox', { name: 'Label position', exact: true }),
+  ).toHaveCount(0);
   await expect(size).toHaveValue('16');
   await size.press('ControlOrMeta+a');
   await size.pressSequentially('3');

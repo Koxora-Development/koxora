@@ -115,7 +115,15 @@ test('menubar toggles its current menu and uses one keyboard tab stop', async ({
       .getByRole('button', { name: 'New project', exact: true }),
   ).toBeFocused();
   await file.click();
-  await fileMenu
+  await expect(
+    fileMenu.getByRole('menuitem', { name: 'Settings…', exact: true }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(fileMenu).toHaveCount(0);
+  const edit = bar.getByRole('menuitem', { name: 'Edit', exact: true });
+  await edit.click();
+  await page
+    .getByRole('menu', { name: 'Edit', exact: true })
     .getByRole('menuitem', { name: 'Settings…', exact: true })
     .click();
   await page
@@ -129,7 +137,7 @@ test('menubar toggles its current menu and uses one keyboard tab stop', async ({
   await expect(
     page
       .getByRole('menubar')
-      .getByRole('menuitem', { name: 'Datei', exact: true }),
+      .getByRole('menuitem', { name: 'Bearbeiten', exact: true }),
   ).toBeFocused();
 });
 

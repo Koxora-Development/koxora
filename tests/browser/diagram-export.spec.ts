@@ -645,9 +645,33 @@ test('symbol labels can be moved outside, edited, saved and exported upright', a
       exact: true,
     }),
   ).toContainText(label);
+  const inlinePosition = textDialog.getByRole('combobox', {
+    name: messages['text.labelPosition'],
+    exact: true,
+  });
+  await expect(inlinePosition).toHaveValue('below');
+  await inlinePosition.selectOption('center');
+  await expect(external).toHaveCount(0);
+  await inlinePosition.selectOption('above');
+  await expect(external).toHaveAttribute('data-external-label', 'above');
+  await expect(run).toHaveCSS('font-size', '32px');
   await textDialog
     .getByRole('button', { name: messages['office.close'], exact: true })
     .click();
+  await properties
+    .getByRole('tab', { name: messages['office.property.text'], exact: true })
+    .click();
+  await expect(position).toHaveValue('above');
+  await page
+    .getByRole('button', { name: messages['editing.undo'], exact: true })
+    .click();
+  await expect(external).toHaveCount(0);
+  await expect(node.locator('[data-text-region="body"]')).toContainText(label);
+  await page
+    .getByRole('button', { name: messages['editing.undo'], exact: true })
+    .click();
+  await expect(external).toHaveAttribute('data-external-label', 'below');
+  await expect.poll(labelIsBelow).toBe(true);
 
   const dialog = await openImageDialog(page, messages);
   const source = (await exportImage(page, dialog, messages, 'svg')).toString(

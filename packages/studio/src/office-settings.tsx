@@ -1,6 +1,9 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Dialog } from '@koxora/ui';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
+import type { Invoke } from '@koxora/persistence';
+import { AppImageIntegrationPanel } from './appimage-integration';
+import { useAppImageIntegration } from './use-appimage-integration';
 import {
   guiScales,
   resolveGuiScale,
@@ -18,7 +21,7 @@ export function OfficeSettings({
   onLocale,
   onTheme,
   storage,
-  integration,
+  appImageInvoke,
   updates,
   initialCategory,
   blocked,
@@ -35,7 +38,7 @@ export function OfficeSettings({
   onLocale: (locale: string) => void;
   onTheme: (theme: Theme) => void;
   storage?: ReactNode;
-  integration?: ReactNode;
+  appImageInvoke?: Invoke;
   updates?: ReactNode;
   initialCategory: 'general' | 'updates';
   blocked: boolean;
@@ -43,7 +46,8 @@ export function OfficeSettings({
   onClose: () => void;
 }) {
   const t = (key: MessageKey) => translate(locale, key);
-  const [category, setCategory] = useState<string>(initialCategory);
+  const [requestedCategory, setCategory] = useState<string>(initialCategory);
+  const integration = useAppImageIntegration(appImageInvoke);
   const scaleHelpId = useId();
   const accessibilityHelpId = useId();
   const percentages = new Intl.NumberFormat(locale, {
@@ -52,9 +56,13 @@ export function OfficeSettings({
   });
   const categories = [
     'general',
-    ...(storage ? ['storage', 'files'] : []),
+    ...(storage ? ['storage'] : []),
+    ...(integration ? ['files'] : []),
     ...(updates ? ['updates'] : []),
   ];
+  const category = categories.includes(requestedCategory)
+    ? requestedCategory
+    : 'general';
   return (
     <Dialog
       className="office-settings-dialog"
@@ -156,12 +164,17 @@ export function OfficeSettings({
           >
             {storage}
           </section>
-          <section
-            hidden={category !== 'files'}
-            aria-label={t('office.settings.files')}
-          >
-            {integration}
-          </section>
+          {integration && (
+            <section
+              hidden={category !== 'files'}
+              aria-label={t('office.settings.files')}
+            >
+              <AppImageIntegrationPanel
+                locale={locale}
+                integration={integration}
+              />
+            </section>
+          )}
           {updates && (
             <section
               hidden={category !== 'updates'}

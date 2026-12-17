@@ -1,6 +1,25 @@
 .canvas-text-dialog {
   cursor: move;
 }
+.canvas-text-dialog .label-position-field {
+  display: block;
+  min-width: 0;
+}
+.canvas-text-dialog .label-position-field label {
+  flex-flow: row wrap;
+  align-items: center;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  gap: calc(4px * var(--ui-scale, 1));
+  font-size: calc(0.75rem * var(--ui-scale, 1));
+}
+.canvas-text-dialog .label-position-field select {
+  width: auto;
+  max-width: 100%;
+  font-size: inherit;
+  padding: 8px 10px;
+  line-height: 1.25;
+}
 .canvas-text-dialog :is(button, input, select, textarea, label, summary, a),
 .canvas-text-dialog [contenteditable] {
   cursor: auto;
@@ -16,4 +35,63 @@
   margin-bottom: 10px;
   user-select: none;
   touch-action: none;
+}
+.canvas-text-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 26px;
+}
+.canvas-text-dialog > :is(.rich-text-editor, .text-regions-editor) {
+  flex: auto;
+  min-height: 80px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.canvas-text-dialog[data-resized] > .rich-text-editor,
+.canvas-text-dialog[data-resized] > .rich-text-editor > .rich-text-host {
+  display: flex;
+  flex-direction: column;
+}
+.canvas-text-dialog[data-resized] > .rich-text-editor > .rich-text-host {
+  flex: auto;
+  max-height: none;
+  min-height: 114px;
+}
+.canvas-text-dialog[data-resized] :is(.rich-toolbar, .compact-help) {
+  flex-shrink: 0;
+}
+.canvas-text-dialog[data-resized] .ProseMirror {
+  flex: 1 0 auto;
+}
+.canvas-text-dialog .floating-window-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: nwse-resize;
+  touch-action: none;
+  outline-offset: -3px;
+}
+.floating-window-resize::after {
+  content: '';
+  position: absolute;
+  inset: auto 4px 4px auto;
+  width: 14px;
+  height: 14px;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 2px,
+    currentColor 2px 4px
+  );
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.floating-window-resize:is(:hover, :focus-visible) {
+  color: var(--accent);
+}
+:root[data-accessibility='true'] .canvas-text-dialog {
+  padding-bottom: calc(max(44px, 30px * var(--ui-scale, 1)) + 2px);
 }

@@ -747,7 +747,7 @@ test('keyboard menu navigation reveals actions in short windows', async ({
   const menu = page.getByRole('menu', { name: 'Edit', exact: true });
   await expect(menu).toBeVisible();
   await page.keyboard.press('End');
-  const last = menu.getByRole('menuitem', { name: 'Select all', exact: true });
+  const last = menu.getByRole('menuitem', { name: 'Settings…', exact: true });
   await expect(last).toBeFocused();
   expect(
     await last.evaluate((el) => {

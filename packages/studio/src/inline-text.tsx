@@ -16,6 +16,7 @@ import {
 } from '@koxora/editor-core';
 import type { Connection, Node, Style } from '@koxora/project';
 import { RichTextEditor } from './rich-text-editor';
+import { LabelPositionField } from './label-position-field';
 import { TableTextEditor } from './text-regions-editor';
 import { useFloatingWindow } from './floating-window';
 import './floating-window.css';
@@ -135,9 +136,14 @@ export function InlineText({
       document.removeEventListener('focusin', outsideFocus);
     };
   }, []);
+  const publish = (command: EditCommand) => {
+    const accepted = onApply(command);
+    failure.current = !accepted;
+    setFailed(!accepted);
+  };
   const change = (next: RichText) => {
     setValue(next);
-    const accepted = onApply(
+    publish(
       groupEdit(
         region
           ? { type: 'regionText', id: item.id, target: region, value: next }
@@ -145,8 +151,6 @@ export function InlineText({
         historyGroup,
       ),
     );
-    failure.current = !accepted;
-    setFailed(!accepted);
   };
   return (
     <dialog
@@ -222,11 +226,9 @@ export function InlineText({
               style: resolveAppearance(item, styles),
               textRegions,
             };
-            const accepted = onApply(
+            publish(
               field ? groupEdit(command, `${historyGroup}:${field}`) : command,
             );
-            failure.current = !accepted;
-            setFailed(!accepted);
           }}
         />
       ) : (
@@ -238,6 +240,15 @@ export function InlineText({
           autoFocus
           label={label}
           maxLength={maxLength}
+          toolbarExtra={
+            <LabelPositionField
+              item={item}
+              styles={styles}
+              locale={locale}
+              onApply={publish}
+              disabled={failed}
+            />
+          }
         />
       )}
       {failed && (
@@ -245,6 +256,13 @@ export function InlineText({
           {t('diagram.error.invalid')}
         </p>
       )}
+      <button
+        type="button"
+        className="floating-window-resize"
+        aria-label={t('window.resize')}
+        title={t('window.resizeHelp')}
+        onKeyDown={moveWindow.onKeyDown}
+      />
     </dialog>
   );
 }

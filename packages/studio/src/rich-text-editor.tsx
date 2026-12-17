@@ -1,5 +1,12 @@
 import { InfoDisclosure } from './info-disclosure';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { DOMParser } from 'prosemirror-model';
 import { EditorState, Plugin, TextSelection } from 'prosemirror-state';
@@ -222,6 +229,7 @@ export function RichTextEditor({
   label,
   maxLength = 4096,
   toolbarContainer,
+  toolbarExtra,
   embedded = false,
   focusRequest,
 }: {
@@ -234,6 +242,7 @@ export function RichTextEditor({
   label?: string;
   maxLength?: number;
   toolbarContainer?: HTMLElement | null;
+  toolbarExtra?: ReactNode;
   embedded?: boolean;
   focusRequest?: { key: number; selection: 'all' | 'end' };
 }) {
@@ -734,6 +743,7 @@ export function RichTextEditor({
           ))}
         </select>
       </label>
+      {toolbarExtra}
       <button
         type="button"
         className="button compact"

@@ -25,7 +25,7 @@ Each isometric symbol has one library entry. In its **Format** properties, set *
 
 The **Tabler device icons** library includes 53 outline symbols for equipment, networks, topologies and peripherals. The built-in paths come from [Tabler Icons v3.59.0](https://github.com/tabler/tabler-icons/tree/v3.59.0) under the MIT license. The pinned paths and [license notice](../../apps/studio-web/public/licenses/tabler-icons.txt) ship with Studio for offline use. The line color and optional background fill use Studio's shape styling.
 
-In the symbol's **Text** properties, choose **Above**, **Center** or **Below** for its label. Above and below use the page orientation even when the symbol is rotated or mirrored. Label formatting, position and connection anchors are retained on save. Diagram exports frame the visible external labels.
+Double-click a symbol or its label to open the text window. Choose **Above**, **Center** or **Below** under **Label position** there or in the symbol's **Text** properties. Above and below use the page orientation even when the symbol is rotated or mirrored. Label formatting, position and connection anchors are retained on save. Diagram exports frame the visible external labels.
 
 ## Embedded images and symbol libraries
 

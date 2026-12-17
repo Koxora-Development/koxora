@@ -24,7 +24,11 @@ export function KeyboardShortcuts({
     ),
   })).filter((g) => g.entries.length);
   return (
-    <Dialog title={t('canvas.help')} onCancel={onClose}>
+    <Dialog
+      title={t('canvas.help')}
+      className="shortcut-dialog"
+      onCancel={onClose}
+    >
       <div className="shortcut-guide">
         <p>{t('canvas.helpBody')}</p>
         <label className="field-label">
@@ -51,7 +55,9 @@ export function KeyboardShortcuts({
           </section>
         ))}
         {!groups.length && <p role="status">{t('shortcuts.empty')}</p>}
-        <button className="button" onClick={onClose}>
+      </div>
+      <div className="dialog-actions">
+        <button type="button" className="button" onClick={onClose}>
           {t('shortcuts.close')}
         </button>
       </div>

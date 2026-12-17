@@ -12,7 +12,7 @@ The number of visible shapes follows the actual space available for the strip. M
 
 Line, Arrow and Junction appear in Connections rather than being duplicated in Shapes or its browser. The Drawing shape category retains Freehand. Existing stored line/arrow nodes and menu insertion remain supported.
 
-Connection insertion settings live in an on-demand Connection options popup beside the tool actions. Repeat insertion, routing, endpoint symbols, layer selection and connection by name remain available there without a permanent extra canvas row or explanatory sentence. The popup is constrained to the visible viewport, supports keyboard entry and Escape, and closes on an outside pointer action.
+The **Repeat insertion** checkbox beside the Shapes and Connections tabs applies to both. It stays visible with Select and Navigate active. The Connection options popup provides routing, endpoint symbols, layer selection and connection by name. The popup is constrained to the visible viewport, supports keyboard entry and Escape, and closes on an outside pointer action.
 
 Connection previews need enough width and height to distinguish routing, dashed/dotted strokes and endpoint symbols. A compact strip must retain readable previews and localized accessible names. Keyboard and touch users must be able to select the same presets as mouse users; preview detail must not depend on hover.
 
