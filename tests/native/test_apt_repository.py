@@ -33,17 +33,22 @@ class AptRepository(unittest.TestCase):
             subprocess.run, ["gpgconf", "--homedir", cls.gpg_home, "--kill", "gpg-agent"],
             check=True,
         )
-        gpg = ["gpg", "--homedir", cls.gpg_home, "--batch"]
+        cls.fingerprint = cls.generate_key(cls.gpg_home)
+
+    @staticmethod
+    def generate_key(gpg_home, *, passphrase="", usage="sign"):
+        gpg = ["gpg", "--homedir", gpg_home, "--batch"]
         subprocess.run(
             [
-                *gpg, "--pinentry-mode", "loopback", "--passphrase", "", "--quick-generate-key",
-                "Koxora APT Test <apt-test@example.invalid>", "ed25519", "sign", "0",
+                *gpg, "--pinentry-mode", "loopback", "--passphrase-fd", "0", "--quick-generate-key",
+                "Koxora APT Test <apt-test@example.invalid>", "ed25519", usage, "0",
             ],
+            input=f"{passphrase}\n".encode(),
             check=True,
             capture_output=True,
         )
         keys = subprocess.check_output([*gpg, "--with-colons", "--list-keys"], text=True)
-        cls.fingerprint = next(line.split(":")[9] for line in keys.splitlines() if line.startswith("fpr:"))
+        return next(line.split(":")[9] for line in keys.splitlines() if line.startswith("fpr:"))
 
     def package(self, root, name, version):
         source = root / f"{name}-{version}"
@@ -59,12 +64,15 @@ class AptRepository(unittest.TestCase):
         self.assertEqual(build.returncode, 0, build.stderr)
         return package
 
-    def stage(self, output, *packages):
+    def stage(self, output, *packages, fingerprint=None, gpg_home=None, passphrase=None):
+        signing_options = [] if passphrase is None else ["--passphrase-stdin"]
         return subprocess.run(
             [
-                sys.executable, STAGING_SCRIPT, "--output", output, "--signing-key", self.fingerprint,
-                "--gpg-home", self.gpg_home, *packages,
+                sys.executable, STAGING_SCRIPT, "--output", output,
+                "--signing-key", fingerprint or self.fingerprint,
+                "--gpg-home", gpg_home or self.gpg_home, *signing_options, *packages,
             ],
+            input=None if passphrase is None else f"{passphrase}\n",
             text=True,
             capture_output=True,
         )
@@ -175,6 +183,60 @@ class AptRepository(unittest.TestCase):
             apt_env = self.apt_environment(root, repository)
             candidate = subprocess.check_output([APT_CACHE, "policy", "koxora"], env=apt_env, text=True)
             self.assertIn("Candidate: 0.1.0\n", candidate)
+
+    def test_apt_signs_with_a_passphrase_protected_archive_subkey(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            archive_home = root / "archive"
+            runner_home = root / "runner"
+            for home in (archive_home, runner_home):
+                home.mkdir(mode=0o700)
+
+            passphrase = "  fixture 'signing passphrase'  "
+            key_input = f"{passphrase}\n".encode()
+            gpg = [
+                "gpg", "--homedir", archive_home, "--batch",
+                "--pinentry-mode", "loopback", "--passphrase-fd", "0",
+            ]
+            try:
+                fingerprint = self.generate_key(archive_home, passphrase=passphrase, usage="cert")
+                subprocess.run(
+                    [*gpg, "--quick-add-key", fingerprint, "ed25519", "sign", "0"],
+                    input=key_input, check=True, capture_output=True,
+                )
+                subkey = subprocess.check_output(
+                    [*gpg, "--export-secret-subkeys", fingerprint], input=key_input,
+                )
+                subprocess.run(
+                    ["gpg", "--homedir", runner_home, "--batch", "--import"],
+                    input=subkey, check=True, capture_output=True,
+                )
+
+                repository = root / "repository"
+                package = self.package(root, "koxora", "0.1.0")
+                stage_options = {"fingerprint": fingerprint, "gpg_home": runner_home}
+                wrong = "fixture-wrong-passphrase"
+                with self.subTest("incorrect passphrase"):
+                    result = self.stage(repository, package, passphrase=wrong, **stage_options)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn(wrong, result.stdout + result.stderr)
+                    self.assertFalse(repository.exists())
+                with self.subTest("multiline input"):
+                    result = self.stage(repository, package, passphrase=f"{passphrase}\nextra", **stage_options)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("requires one nonempty passphrase line", result.stderr)
+                    self.assertNotIn(passphrase, result.stdout + result.stderr)
+                    self.assertFalse(repository.exists())
+
+                result = self.stage(repository, package, passphrase=passphrase, **stage_options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn(passphrase, result.stdout + result.stderr)
+                apt_env = self.apt_environment(root, repository)
+                candidate = subprocess.check_output([APT_CACHE, "policy", "koxora"], env=apt_env, text=True)
+                self.assertIn("Candidate: 0.1.0\n", candidate)
+            finally:
+                for home in (runner_home, archive_home):
+                    subprocess.run(["gpgconf", "--homedir", home, "--kill", "gpg-agent"], check=True)
 
     def test_rejects_foreign_or_duplicate_packages_and_existing_output(self):
         with tempfile.TemporaryDirectory() as scratch:

@@ -62,6 +62,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       - name: Verify the exact commit and version
         id: resolve
         env:
@@ -89,6 +90,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       - name: Report missing and invalid signing settings
         env:
           RELEASE_UPDATER_ENDPOINT: ${{ vars.RELEASE_UPDATER_ENDPOINT }}
@@ -337,11 +339,12 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ needs.source.outputs.commit }}
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       - name: Download the signed updater payloads and DEB from the draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -375,9 +378,12 @@ jobs:
       - name: Verify DEB metadata and sign the APT snapshot
         env:
           RELEASE_APT_GPG_PRIVATE_KEY_BASE64: ${{ secrets.RELEASE_APT_GPG_PRIVATE_KEY_BASE64 }}
+          RELEASE_APT_GPG_PASSPHRASE: ${{ secrets.RELEASE_APT_GPG_PASSPHRASE }}
           RELEASE_APT_GPG_FINGERPRINT: ${{ vars.RELEASE_APT_GPG_FINGERPRINT }}
         run: |
           set -euo pipefail
+          set +x
+          export -n RELEASE_APT_GPG_PRIVATE_KEY_BASE64 RELEASE_APT_GPG_PASSPHRASE
           : "${RELEASE_APT_GPG_PRIVATE_KEY_BASE64:?Configure the archive signing subkey}"
           : "${RELEASE_APT_GPG_FINGERPRINT:?Configure the archive key fingerprint}"
           debs=("$STAGING"/*.deb)
@@ -388,8 +394,14 @@ jobs:
           printf '%s' "$RELEASE_APT_GPG_PRIVATE_KEY_BASE64" | base64 --decode |
             gpg --batch --homedir "$gpg_home" --import
           apt_snapshot="$RUNNER_TEMP/apt-release"
-          python3 scripts/build-apt-repository.py --output "$apt_snapshot" \
-            --gpg-home "$gpg_home" --signing-key "$RELEASE_APT_GPG_FINGERPRINT" "${debs[0]}"
+          sign_arguments=(--output "$apt_snapshot" --gpg-home "$gpg_home"
+            --signing-key "$RELEASE_APT_GPG_FINGERPRINT" "${debs[0]}")
+          if [[ -n "${RELEASE_APT_GPG_PASSPHRASE:-}" ]]; then
+            printf '%s\n' "$RELEASE_APT_GPG_PASSPHRASE" |
+              python3 scripts/build-apt-repository.py --passphrase-stdin "${sign_arguments[@]}"
+          else
+            python3 scripts/build-apt-repository.py "${sign_arguments[@]}"
+          fi
           gpgv --keyring "$apt_snapshot/koxora-archive-keyring.gpg" "$apt_snapshot/dists/stable/InRelease"
           tar -C "$apt_snapshot" -czf "$STAGING/apt-repository.tar.gz" .
       - name: Upload verified update metadata to the draft
@@ -417,6 +429,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       - name: Verify the draft and record its approval digest
         env:
           GH_TOKEN: ${{ github.token }}

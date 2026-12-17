@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 
 
 def stage_package(package: Path, pool: Path) -> None:
@@ -78,6 +79,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True, help="New repository directory")
     parser.add_argument("--signing-key", required=True, help="Full fingerprint of an existing GPG signing key")
     parser.add_argument("--gpg-home", type=Path, help="Optional existing GPG home directory")
+    parser.add_argument("--passphrase-stdin", action="store_true", help="Read the GPG signing passphrase from standard input")
     parser.add_argument("packages", type=Path, nargs="+", help="Koxora amd64 DEB files")
     args = parser.parse_args()
     if not re.fullmatch(r"(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})", args.signing_key):
@@ -86,6 +88,16 @@ def main() -> None:
     gpg = ["gpg", "--batch"]
     if args.gpg_home is not None:
         gpg.extend(["--homedir", args.gpg_home])
+    signing_options = []
+    passphrase = None
+    if args.passphrase_stdin:
+        supplied = sys.stdin.buffer.read()
+        line_ending = b"\r\n" if supplied.endswith(b"\r\n") else b"\n"
+        supplied = supplied.removesuffix(line_ending)
+        if not supplied or any(character in supplied for character in (b"\r", b"\n", b"\0")):
+            parser.error("--passphrase-stdin requires one nonempty passphrase line")
+        signing_options = ["--pinentry-mode", "loopback", "--passphrase-fd", "0"]
+        passphrase = supplied + b"\n"
 
     try:
         args.output.mkdir()
@@ -100,9 +112,10 @@ def main() -> None:
         release = write_indexes(args.output)
         subprocess.run(
             [
-                *gpg, "--local-user", args.signing_key, "--digest-algo", "SHA256",
+                *gpg, *signing_options, "--local-user", args.signing_key, "--digest-algo", "SHA256",
                 "--output", release.with_name("InRelease"), "--clearsign", release,
             ],
+            input=passphrase,
             check=True,
         )
         public_key = subprocess.check_output([*gpg, "--no-armor", "--export", args.signing_key])

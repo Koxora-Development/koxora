@@ -24,12 +24,15 @@ Protect `main` and restrict both environments to it. Add a single deployment bra
 | `release-signing` | `RELEASE_APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_ISSUER` | Developer ID identity and notarization key identifiers |
 | `release-signing` | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_CONTENT` | Developer ID certificate and password, and notarization private key |
 | `release-signing` | `RELEASE_APT_GPG_FINGERPRINT`, `RELEASE_APT_GPG_PRIVATE_KEY_BASE64` | Archive key fingerprint and base64 secret signing key export |
+| `release-signing` | `RELEASE_APT_GPG_PASSPHRASE` | Optional secret containing the single-line passphrase for a protected archive signing key export |
 | `release-production` | `KOXORA_PROD_HOST`, `KOXORA_PROD_ROOT` | Restricted SSH account in `user@host` form and its dedicated absolute release root |
 | `release-production` | `KOXORA_PROD_SSH_KEY`, `KOXORA_PROD_KNOWN_HOSTS` | Secret SSH key and pinned known-hosts entry for that account |
 | `release-production` | `KOXORA_UPDATE_URL`, `KOXORA_APT_INDEX_URL`, `KOXORA_STUDIO_URL`, `KOXORA_RELEASE_NOTES_URL` | Exact public HTTPS URLs used to check the activated feed, APT `InRelease`, Studio index and changelog |
 | `release-production` | `KOXORA_PUBLISH_ENABLED=yes` | Enables publication after hosting and reviewer protections are ready |
 
 Set `RELEASE_UPDATER_ENDPOINT` and `KOXORA_UPDATE_URL` to the same public HTTPS feed URL. Point each static web route at the corresponding path under the release root's `current` symlink. This layout uses a dedicated Linux release directory with a writable SSH account and a read-only web server. Configure cache revalidation for the mutable entry points and serve the catalog as `application/json`.
+
+Generate the Tauri updater key pair on a trusted machine with `pnpm --filter @koxora/studio-desktop exec tauri signer generate --write-keys /secure/path/koxora-updater.key`. Keep a secure backup of the private key and its password. Put the contents of the private key file and its password in the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets. Put the contents of the matching public key file in the `RELEASE_UPDATER_PUBLIC_KEY` variable. For APT, keep the archive primary key offline and provide the workflow with the exported signing subkey and the archive primary fingerprint. GitHub sends the optional APT passphrase to GPG over standard input.
 
 | Route | File or directory under `current` |
 | --- | --- |
