@@ -4,13 +4,15 @@ The first column and line charts merged in [PR #69](https://github.com/Koxora-De
 
 ## Create and edit a chart
 
-1. Import a dataset through **Data → Import dataset…**. Open **Data → Create chart…** or **Insert → Chart…**, choose a saved dataset and select **Insert chart**. If you need a dataset, choose **Open project data** from the chooser.
-2. The chooser shows the suggested type and title. Studio selects the starting fields and uses the Studio palette. A text or boolean category suggests a column chart. A date or number category suggests a line chart. A dataset with just one numeric column and no category suggests a histogram.
-3. Double-click the chart on the canvas or choose **Edit chart…** from its selection menu. Change the dataset, category column, separate numeric value column, type, title or **Studio**, **Ocean** or **Warm** palette and choose **Apply**. Move and resize the chart using the ordinary canvas tools.
+1. Import a dataset through **Data → Import dataset…**. Open **Data → Create chart…** or **Insert → Chart…** and choose a saved dataset. If no suitable dataset is available, choose **Open project data**.
+2. Review the suggested chart in the live preview. Studio suggests a column chart for a text or boolean category, a line chart for a date or number category, and a histogram for a single numeric column without a category.
+3. Keep the suggestion or select a compatible **Chart type** and choose the columns to plot. Enter a **Chart title** or leave it blank to follow the suggested title. Choose the **Studio**, **Ocean** or **Warm** palette. The preview updates as you make changes.
+4. Choose **Insert chart** to add the previewed chart to the canvas. **Cancel** discards the draft without changing the project.
+5. To revise a chart, double-click it on the canvas or choose **Edit chart…** from its selection menu. Change the settings and choose **Apply**. Move and resize the chart using the ordinary canvas tools.
 
 ## Area and pie charts
 
-To switch to **Area chart** or **Pie chart**, use **Edit chart…** on the canvas.
+Choose **Area chart** or **Pie chart** during insertion or in **Edit chart…**. Both need a category column and a separate numeric value column.
 
 Every chart uses the first 100 input rows and reports the displayed count for longer datasets. Column, line and area charts follow source order. Empty category values have no label, and missing numeric values leave gaps. Area charts fill each continuous segment down to the zero baseline.
 
@@ -23,7 +25,7 @@ Each chart refers to its dataset fields by ID. Confirmed changes to saved datase
 - Choose **Scatter plot** to compare distinct numeric X and Y columns. Each full pair from the first 100 source rows adds one point with numeric spacing on both axes. Rows missing a value in either column are omitted. A chart with no complete pairs displays a message.
 - Choose **Histogram** to count values from one numeric column. Studio uses the first 100 source rows and omits missing samples. It chooses up to ten equally spaced bins based on the sample count and numeric range, using one bin if all values are equal. A value on an internal boundary counts in the higher bin. The final bin includes the maximum.
 
-When a dataset has two or more numeric columns, **Insert → Chart…** offers a choice of chart type and lets you pick numeric columns for the scatter plot or histogram. To change an existing chart or create a histogram from a dataset with categories and one numeric column, open **Edit chart…**. Cell edits and [file refreshes](ods-and-dataset-refresh.md#replace-rows-in-a-saved-dataset) update the chart while keeping its bindings.
+**Histogram** is available during insertion and editing for any dataset with at least one numeric column. **Scatter plot** needs two numeric columns. Cell edits and [file refreshes](ods-and-dataset-refresh.md#replace-rows-in-a-saved-dataset) update the chart while keeping its bindings.
 
 Hover a point to see its X and Y values, or a histogram bar to see its interval and count.
 
@@ -39,6 +41,7 @@ Both projections read the first 100 source rows. The chart reports omitted rows 
 ## Acceptance scenarios
 
 - Open the chart chooser in an empty project and use it to open Project data. Import datasets with text, dates and numeric values, then choose one in Insert → Chart…. Check the starting title and type, then double-click to change the fields, title, type and palette.
+- With two text columns and one numeric column, preview a histogram and cancel. Check that the project contains no chart. Reopen the chooser, select a pie chart and switch the category column. Verify the updated labels, percentages and suggested title. Set a custom title and palette, insert the chart and compare the saved settings with the preview.
 - Check category order with an unsorted dataset and a missing value. Use more than 100 rows and verify the display count and the source-order limit.
 - Change a line chart to an area chart. Check the zero baseline and each gap. Change it to a pie and check grouped categories, percentages and **Other**. Try a dataset with a negative value or with only zero and missing values and check the feedback.
 - Edit a saved numeric cell and confirm that its bound chart updates. Check the matching value and chart after Undo and Redo.
