@@ -30,6 +30,10 @@ class WindowsAssociations(unittest.TestCase):
 
         overlay = windows_bundle()
         self.assertEqual(overlay["fileAssociations"], [])
+        self.assertEqual(overlay["resources"]["icons/project-file.ico"], "project-file.ico")
+        document_icon = (TAURI / "icons/project-file.ico").read_bytes()
+        self.assertEqual(document_icon[:4], b"\x00\x00\x01\x00")
+        self.assertNotEqual(document_icon, (TAURI / "icons/icon.ico").read_bytes())
         self.assertEqual(overlay["windows"]["nsis"], {
             "installMode": "currentUser",
             "installerHooks": "integration/windows-associations.nsh",
@@ -52,6 +56,9 @@ class WindowsAssociations(unittest.TestCase):
         self.assertIn(EXTENSION_KEY + r"\OpenWithProgids", install)
         self.assertNotIn(f'"{EXTENSION_KEY}"', install)
         self.assertNotIn("UserChoice", text)
+        default_icon = next(line for line in install.splitlines() if r"\DefaultIcon" in line)
+        self.assertIn(r'Software\Classes\${KOXORA_PROJECT_PROGID}\DefaultIcon', default_icon)
+        self.assertIn(r'$\"$INSTDIR\project-file.ico$\",0', default_icon)
         self.assertIn(r'$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\"', install)
         self.assertIn("ReadRegStr $R0 HKCU", text)
         self.assertIn('${If} $R0 == "${KOXORA_PROJECT_PROGID}"', text)
@@ -75,7 +82,7 @@ class WindowsAssociations(unittest.TestCase):
         self.assertEqual(open_with.get("Name"), "Koxora.Project.MSI")
         self.assertEqual(open_with.get("Value"), "")
         self.assertEqual(open_with.get("KeyPath"), "yes")
-        self.assertEqual(values[MSI_PROGID + r"\DefaultIcon"].get("Value"), '"[INSTALLDIR]koxora-desktop.exe",0')
+        self.assertEqual(values[MSI_PROGID + r"\DefaultIcon"].get("Value"), '"[INSTALLDIR]project-file.ico",0')
         self.assertEqual(values[MSI_PROGID + r"\shell\open\command"].get("Value"), '"[INSTALLDIR]koxora-desktop.exe" "%1"')
 
     def test_msi_requires_switching_from_nsis_after_uninstall(self):
