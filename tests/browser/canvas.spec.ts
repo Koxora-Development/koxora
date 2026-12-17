@@ -262,6 +262,8 @@ test('German controls, focus help and grid styling work in both themes', async (
   page,
 }) => {
   await create(page);
+  const originalViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 480 });
   const help = page
     .getByRole('menubar')
     .getByRole('menuitem', { name: 'Help', exact: true });
@@ -269,11 +271,27 @@ test('German controls, focus help and grid styling work in both themes', async (
   await page
     .getByRole('menuitem', { name: 'Keyboard shortcuts', exact: true })
     .click();
-  await expect(page.getByRole('dialog')).toContainText(
-    'Move, resize and arrange',
-  );
-  await page.keyboard.press('Escape');
+  const reference = page.getByRole('dialog', {
+    name: 'Keyboard shortcuts',
+    exact: true,
+  });
+  await expect(reference).toContainText('Move, resize and arrange');
+  const closeReference = reference.getByRole('button', {
+    name: 'Close reference',
+    exact: true,
+  });
+  await expect(closeReference).toBeInViewport({ ratio: 1 });
+  const closeY = (await closeReference.boundingBox())!.y;
+  expect(
+    await reference.locator('.shortcut-guide').evaluate((guide) => {
+      guide.scrollTop = guide.scrollHeight;
+      return guide.scrollTop;
+    }),
+  ).toBeGreaterThan(0);
+  expect((await closeReference.boundingBox())!.y).toBeCloseTo(closeY, 1);
+  await closeReference.click();
   await expect(help).toBeFocused();
+  await page.setViewportSize(originalViewport);
   await page
     .getByRole('button', { name: /^(Settings…|Einstellungen …)$/ })
     .click();

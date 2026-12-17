@@ -1265,6 +1265,8 @@
   "palette.category.devices": "Devices",
   "window.move": "Move editing window",
   "window.moveHelp": "Drag to move, or focus and use arrow keys. Shift moves faster.",
+  "window.resize": "Resize editing window",
+  "window.resizeHelp": "Drag to resize, or focus and use arrow keys. Shift resizes faster.",
   "regions.rowColumnActions": "Insert and delete rows and columns",
   "regions.row.before": "Insert row above",
   "regions.row.after": "Insert row below",

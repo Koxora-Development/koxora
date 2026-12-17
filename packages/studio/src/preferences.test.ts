@@ -7,18 +7,19 @@ import {
   writePreferences,
 } from './preferences';
 describe('local guest preferences', () => {
-  it('starts in English/light at compact scale with missing, corrupt or blocked storage', () => {
+  it('defaults to English and the system theme with missing, corrupt or blocked storage', () => {
     for (const raw of [
       null,
       '{',
       'null',
       '5',
       '[]',
+      '{}',
       '{"locale":"__proto__","theme":"purple"}',
     ]) {
       expect(readPreferences({ getItem: () => raw })).toEqual({
         locale: 'en',
-        theme: 'light',
+        theme: 'system',
         guiScale: 100,
         accessibility: false,
         checkForUpdatesOnStartup: false,
@@ -32,7 +33,7 @@ describe('local guest preferences', () => {
       }),
     ).toEqual({
       locale: 'en',
-      theme: 'light',
+      theme: 'system',
       guiScale: 100,
       accessibility: false,
       checkForUpdatesOnStartup: false,
@@ -105,6 +106,11 @@ describe('interface scale compatibility', () => {
       checkForUpdatesOnStartup: false,
     });
     expect(keys).toEqual(['koxora.preferences.v1']);
+  });
+  it('preserves an explicitly saved light theme', () => {
+    expect(readPreferences({ getItem: () => '{"theme":"light"}' }).theme).toBe(
+      'light',
+    );
   });
   it('rejects nonnumeric, fractional, nonfinite and out-of-range stored scales', () => {
     for (const value of [

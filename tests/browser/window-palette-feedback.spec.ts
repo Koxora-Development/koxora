@@ -55,7 +55,7 @@ async function start(page: Page, locale: string, scale = 100) {
 }
 
 for (const locale of ['en', 'de']) {
-  test(`text window drags from background while editable text stays selectable ${locale}`, async ({
+  test(`text window moves and resizes while editable text stays selectable ${locale}`, async ({
     page,
   }) => {
     const { t, id } = await start(page, locale);
@@ -88,6 +88,33 @@ for (const locale of ['en', 'de']) {
     await dialog.locator('.floating-window-handle').focus();
     await page.keyboard.press('ArrowRight');
     expect((await dialog.boundingBox())!.x).toBeGreaterThan(moved.x + 8);
+    const resize = dialog.getByRole('button', {
+      name: t['window.resize'],
+      exact: true,
+    });
+    const beforeResize = (await dialog.boundingBox())!;
+    const editorHeight = (await editor.boundingBox())!.height;
+    const corner = (await resize.boundingBox())!;
+    const x = corner.x + corner.width / 2;
+    const y = corner.y + corner.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 54, y + 26, { steps: 4 });
+    await page.mouse.up();
+    const resized = (await dialog.boundingBox())!;
+    expect(resized.x).toBeCloseTo(beforeResize.x, 1);
+    expect(resized.y).toBeCloseTo(beforeResize.y, 1);
+    expect(resized.width).toBeGreaterThan(beforeResize.width + 48);
+    expect(resized.height).toBeGreaterThan(beforeResize.height + 20);
+    expect((await editor.boundingBox())!.height).toBeGreaterThan(editorHeight);
+    await resize.press('Shift+ArrowLeft');
+    expect((await dialog.boundingBox())!.width).toBeCloseTo(
+      resized.width - 40,
+      1,
+    );
+    await expect(editor).toHaveText('Move and select this text');
+    await page.setViewportSize({ width: 390, height: 480 });
+    await expect(resize).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
   });

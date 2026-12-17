@@ -6,7 +6,6 @@ import { WorkbookTabs } from './workbook-tabs';
 import { StorageSettings } from './storage-settings';
 import { OfficeMenubar, type OfficeMenuItem } from './office-menu';
 import { OfficeSettings } from './office-settings';
-import { AppImageIntegration } from './appimage-integration';
 import { DesktopUpdateSettings } from './desktop-update-settings';
 import { useDesktopUpdates } from './desktop-updates';
 import type { GuiScale, Theme } from './preferences';
@@ -1701,16 +1700,10 @@ export function Projects({
           disabled: unavailable || propertyDraft || !workspacePageId,
           shortcut: 'Ctrl+P',
         },
-        { label: '', separator: true },
-        {
-          label: t('office.settings'),
-          action: () => setSettingsCategory('general'),
-        },
       ],
     },
     {
       label: t('office.menu.edit'),
-      disabled: !project,
       items: [
         {
           label: t('editing.undo'),
@@ -1776,6 +1769,11 @@ export function Projects({
               },
             ]
           : []),
+        { label: '', separator: true },
+        {
+          label: t('office.settings'),
+          action: () => setSettingsCategory('general'),
+        },
       ],
     },
     {
@@ -2755,11 +2753,7 @@ export function Projects({
               />
             ) : undefined
           }
-          integration={
-            native ? (
-              <AppImageIntegration locale={locale} invoke={native.invoke} />
-            ) : undefined
-          }
+          appImageInvoke={native?.invoke}
         />
       )}
     </div>

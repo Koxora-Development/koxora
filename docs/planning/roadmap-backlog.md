@@ -91,3 +91,17 @@ Templates are planned for a dedicated overview with search, categories and previ
 ## 10. Requested network and IT follow-up
 
 [Network and IT diagrams](network-it-diagrams.md) proposes a vendor-neutral device palette, then named ports and connection labels, optional technical metadata, logical/physical network organization and local starters. Routers, switches, laptops, clients/PCs, access points and servers are initial candidates, alongside firewalls and storage. Later UML, ER, C4, API/data-flow and deployment work remains part of diagram breadth. This elaborates DIAG-015, EDIT-005/012/015 and the related diagram-family requirements; it creates no new catalog IDs, implementation assignment or release commitment. Live network scanning, monitoring and device configuration are outside this plan.
+
+## 11. Internal element notes and browser session chat
+
+### Element notes in the local editor
+
+Let users add, read, edit and remove a note in the properties of any diagram element, including shapes, connections, tables and charts. Keep notes attached to the element when its label or position changes. Support undo, redo and offline reopening in browser and desktop without an account. This work can precede live collaboration (EDIT-003, CORE-003, CORE-004, CORE-008).
+
+Keep the canvas free of note text and markers. Exclude notes from print, previews and [diagram exports](../architecture/import-export.md), including metadata and embedded SVG or HTML data. Verify this with a distinctive test note. “Internal” describes how notes are displayed. The sharing design needs to specify who can read and edit notes and whether editable `.koxora` copies and templates carry them. Show what a recipient will receive before sharing.
+
+### Chat during simultaneous browser editing
+
+Plan chat for [M6 collaboration](../architecture/collaboration.md) alongside simultaneous editing and presence (COLLAB-001, COLLAB-002). Participants in the same shared browser session can exchange messages while editing. Keep chat separate from saved element notes, element discussions and mentions (COLLAB-004), project history and exports.
+
+Define role and guest access, message retention and reconnect behavior before rollout (COLLAB-005, COLLAB-007, COLLAB-014). Verify that two authorized participants can chat, a revoked participant can no longer send or receive messages, and losing the chat connection leaves local editing usable.

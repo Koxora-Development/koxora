@@ -169,9 +169,19 @@ test('system defaults track the OS while explicit choices persist', async ({
   const page = await context.newPage();
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await page.getByRole('button', { name: 'Settings…', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: 'Edit', exact: true })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Edit', exact: true })
+    .getByRole('menuitem', { name: 'Settings…', exact: true })
+    .click();
+  await expect(page.getByLabel('Appearance', { exact: true })).toHaveValue(
+    'system',
+  );
   await page.getByLabel('Language', { exact: true }).selectOption('system');
-  await page.getByLabel('Darstellung', { exact: true }).selectOption('system');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });

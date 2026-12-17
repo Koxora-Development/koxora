@@ -87,6 +87,9 @@ test('first run chooses storage before project discovery and is remembered offli
     name: 'Einstellungen …',
     exact: true,
   });
+  await expect(
+    settings.getByRole('button', { name: 'Dateien öffnen', exact: true }),
+  ).toHaveCount(0);
   await settings
     .getByRole('button', { name: 'Projektspeicher', exact: true })
     .click();
@@ -106,6 +109,9 @@ test('migration failure preserves session and successful switch resets workspace
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await page.getByRole('button', { name: 'Settings…', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings…', exact: true });
+  await expect(
+    settings.getByRole('button', { name: 'File opening', exact: true }),
+  ).toHaveCount(0);
   await settings
     .getByRole('button', { name: 'Project storage', exact: true })
     .click();
