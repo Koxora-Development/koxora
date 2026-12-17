@@ -10,6 +10,14 @@ on:
         description: Stable version recorded in the source, without the v prefix
         required: true
         type: string
+      profile:
+        description: Desktop packages to build and sign
+        required: true
+        type: choice
+        default: full
+        options:
+          - full
+          - linux
       validate_only:
         description: Check signing settings without creating a draft or building packages
         type: boolean
@@ -31,6 +39,8 @@ jobs:
     outputs:
       commit: ${{ steps.resolve.outputs.commit }}
       version: ${{ steps.resolve.outputs.version }}
+      profile: ${{ steps.resolve.outputs.profile }}
+      desktop_matrix: ${{ steps.resolve.outputs.desktop_matrix }}
     steps:
       - name: Require the protected main workflow
         env:
@@ -68,14 +78,26 @@ jobs:
         env:
           SOURCE_COMMIT: ${{ inputs.source_commit }}
           VERSION: ${{ inputs.version }}
+          PROFILE: ${{ inputs.profile }}
         run: |
           set -euo pipefail
           [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$PROFILE" == full || "$PROFILE" == linux ]]
           test "$(git rev-parse --verify "${SOURCE_COMMIT}^{commit}")" = "$SOURCE_COMMIT"
           git merge-base --is-ancestor "$SOURCE_COMMIT" origin/main
           git checkout --detach "$SOURCE_COMMIT"
           node scripts/release/prepare-candidate.mjs verify-version "$VERSION"
-          printf 'commit=%s\nversion=%s\n' "$SOURCE_COMMIT" "$VERSION" >> "$GITHUB_OUTPUT"
+          desktop_matrix="$(jq -nc --arg profile "$PROFILE" '
+            {include: [
+              {os: "ubuntu-24.04", platform: "linux", target: "x86_64-unknown-linux-gnu",
+               targets: "x86_64-unknown-linux-gnu", bundles: "deb,appimage"},
+              {os: "windows-2022", platform: "windows", target: "x86_64-pc-windows-msvc",
+               targets: "x86_64-pc-windows-msvc", bundles: "nsis,msi"},
+              {os: "macos-15-intel", platform: "macos", target: "universal-apple-darwin",
+               targets: "x86_64-apple-darwin,aarch64-apple-darwin", bundles: "app,dmg"}
+            ] | map(select($profile == "full" or .platform == $profile))}')"
+          printf 'commit=%s\nversion=%s\nprofile=%s\ndesktop_matrix=%s\n' \
+            "$SOURCE_COMMIT" "$VERSION" "$PROFILE" "$desktop_matrix" >> "$GITHUB_OUTPUT"
 
   preflight:
     name: Check release signing settings
@@ -93,6 +115,7 @@ jobs:
           package-manager-cache: false
       - name: Report missing and invalid signing settings
         env:
+          PROFILE: ${{ needs.source.outputs.profile }}
           RELEASE_UPDATER_ENDPOINT: ${{ vars.RELEASE_UPDATER_ENDPOINT }}
           RELEASE_UPDATER_PUBLIC_KEY: ${{ vars.RELEASE_UPDATER_PUBLIC_KEY }}
           RELEASE_WINDOWS_SIGN_COMMAND: ${{ vars.RELEASE_WINDOWS_SIGN_COMMAND }}
@@ -105,7 +128,7 @@ jobs:
           HAS_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
           HAS_APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT != '' }}
           HAS_RELEASE_APT_GPG_PRIVATE_KEY_BASE64: ${{ secrets.RELEASE_APT_GPG_PRIVATE_KEY_BASE64 != '' }}
-        run: node scripts/release/prepare-candidate.mjs verify-signing
+        run: node scripts/release/prepare-candidate.mjs verify-signing "$PROFILE"
 
   draft:
     name: Open a GitHub draft with the release notes
@@ -166,23 +189,7 @@ jobs:
     environment: release-signing
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: linux
-            target: x86_64-unknown-linux-gnu
-            targets: x86_64-unknown-linux-gnu
-            bundles: deb,appimage
-          - os: windows-2022
-            platform: windows
-            target: x86_64-pc-windows-msvc
-            targets: x86_64-pc-windows-msvc
-            bundles: nsis,msi
-          - os: macos-15-intel
-            platform: macos
-            target: universal-apple-darwin
-            targets: x86_64-apple-darwin,aarch64-apple-darwin
-            bundles: app,dmg
+      matrix: ${{ fromJSON(needs.source.outputs.desktop_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
@@ -332,8 +339,11 @@ jobs:
       contents: write
     runs-on: ubuntu-24.04
     environment: release-signing
+    outputs:
+      verified_assets_sha256: ${{ steps.verified_assets.outputs.sha256 }}
     env:
       VERSION: ${{ needs.source.outputs.version }}
+      PROFILE: ${{ needs.source.outputs.profile }}
       STAGING: ${{ github.workspace }}/verified-release
       CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
     steps:
@@ -352,25 +362,29 @@ jobs:
           set -euo pipefail
           mkdir "$STAGING"
           gh release download "$CANDIDATE_TAG" --dir "$STAGING" \
-            --pattern '*.AppImage' --pattern '*.exe' --pattern '*.msi' --pattern '*.app.tar.gz' \
+            --pattern '*.AppImage' --pattern '*.exe' --pattern '*.msi' --pattern '*.dmg' --pattern '*.app.tar.gz' \
             --pattern '*.sig' --pattern '*.deb'
       - name: Verify payloads with the updater public key
         env:
           RELEASE_UPDATER_PUBLIC_KEY: ${{ vars.RELEASE_UPDATER_PUBLIC_KEY }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
           : "${RELEASE_UPDATER_PUBLIC_KEY:?Configure the Tauri updater public key}"
           node -e 'process.stdout.write(process.env.RELEASE_UPDATER_PUBLIC_KEY.trim())' > "$RUNNER_TEMP/koxora-updater.pub"
           appimages=("$STAGING"/*.AppImage)
-          nsis=("$STAGING"/*.exe)
-          msi=("$STAGING"/*.msi)
-          mac=("$STAGING"/*.app.tar.gz)
-          node scripts/build-desktop-update-feed.mjs \
-            --version "$VERSION" \
-            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/" \
-            --public-key "$RUNNER_TEMP/koxora-updater.pub" \
-            --appimage "${appimages[@]}" --nsis "${nsis[@]}" \
-            --msi "${msi[@]}" --mac "${mac[@]}" > "$STAGING/latest.json"
+          [[ ${#appimages[@]} -eq 1 ]]
+          update_options=(--profile "$PROFILE" --version "$VERSION"
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/"
+            --public-key "$RUNNER_TEMP/koxora-updater.pub" --appimage "${appimages[0]}")
+          if [[ "$PROFILE" == full ]]; then
+            nsis=("$STAGING"/*.exe)
+            msi=("$STAGING"/*.msi)
+            mac=("$STAGING"/*.app.tar.gz)
+            [[ ${#nsis[@]} -eq 1 && ${#msi[@]} -eq 1 && ${#mac[@]} -eq 1 ]]
+            update_options+=(--nsis "${nsis[0]}" --msi "${msi[0]}" --mac "${mac[0]}")
+          fi
+          node scripts/build-desktop-update-feed.mjs "${update_options[@]}" > "$STAGING/latest.json"
       - name: Install Debian signing prerequisites
         run: |
           sudo apt-get -o Acquire::Retries=3 update
@@ -402,8 +416,23 @@ jobs:
           else
             python3 scripts/build-apt-repository.py "${sign_arguments[@]}"
           fi
-          gpgv --keyring "$apt_snapshot/koxora-archive-keyring.gpg" "$apt_snapshot/dists/stable/InRelease"
+          keyring="$apt_snapshot/koxora-archive-keyring.gpg"
+          primary_fingerprints="$(gpg --batch --homedir "$gpg_home" --with-colons --show-keys "$keyring" |
+            awk -F: '$1 == "pub" { primary = 1; next } $1 == "sub" { primary = 0 } primary && $1 == "fpr" { print $10; primary = 0 }')"
+          if [[ "$primary_fingerprints" != "${RELEASE_APT_GPG_FINGERPRINT^^}" ]]; then
+            echo 'The exported APT keyring must contain exactly the configured primary key.' >&2
+            exit 1
+          fi
+          gpgv --keyring "$keyring" "$apt_snapshot/dists/stable/InRelease"
           tar -C "$apt_snapshot" -czf "$STAGING/apt-repository.tar.gz" .
+      - name: Record verified native packages and update metadata
+        id: verified_assets
+        working-directory: ${{ env.STAGING }}
+        run: |
+          set -euo pipefail
+          digest="$(find . -maxdepth 1 -type f -print0 | LC_ALL=C sort -z |
+            xargs -0r sha256sum --zero -- | sha256sum)"
+          printf 'sha256=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
       - name: Upload verified update metadata to the draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -418,13 +447,15 @@ jobs:
     env:
       SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
       VERSION: ${{ needs.source.outputs.version }}
+      PROFILE: ${{ needs.source.outputs.profile }}
       STAGING: ${{ github.workspace }}/candidate-release
       CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
       RELEASE_ID: ${{ needs.draft.outputs.id }}
+      VERIFIED_ASSETS_SHA256: ${{ needs.metadata.outputs.verified_assets_sha256 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ needs.source.outputs.commit }}
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -443,6 +474,14 @@ jobs:
             "$RUNNER_TEMP/draft-release.json"
           mkdir "$STAGING"
           gh release download "$CANDIDATE_TAG" --dir "$STAGING" --pattern '*'
+          digest="$(cd "$STAGING" &&
+            find . -maxdepth 1 -type f ! -name release-notes.md ! -name studio-web.tar.gz -print0 |
+              LC_ALL=C sort -z | xargs -0r sha256sum --zero -- | sha256sum)"
+          if [[ ! "$VERIFIED_ASSETS_SHA256" =~ ^[0-9a-f]{64}$ ||
+                "${digest%% *}" != "$VERIFIED_ASSETS_SHA256" ]]; then
+            echo 'The draft native packages or update metadata changed after verification.' >&2
+            exit 1
+          fi
           node -e '
             const fs = require("node:fs");
             const draft = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
@@ -451,7 +490,7 @@ jobs:
             }
           ' "$RUNNER_TEMP/draft-release.json" "$STAGING/release-notes.md"
           manifest_digest="$(node scripts/release/prepare-candidate.mjs manifest \
-            "$STAGING" "$VERSION" "$SOURCE_COMMIT" "$CANDIDATE_TAG" "$RELEASE_ID")"
+            "$STAGING" "$VERSION" "$SOURCE_COMMIT" "$CANDIDATE_TAG" "$RELEASE_ID" "$PROFILE")"
           node scripts/release/verify-candidate.mjs verify \
             "$STAGING" "$manifest_digest" "$CANDIDATE_TAG" "$RELEASE_ID" >/dev/null
           gh release upload "$CANDIDATE_TAG" "$STAGING/candidate.json"
@@ -469,5 +508,6 @@ jobs:
             printf -- '- Draft: [%s](%s)\n' "$CANDIDATE_TAG" "$draft_url"
             printf -- '- Draft release ID: `%s`\n' "$RELEASE_ID"
             printf -- '- Source commit: `%s`\n' "$SOURCE_COMMIT"
+            printf -- '- Desktop package profile: `%s`\n' "$PROFILE"
             printf -- '- Candidate manifest SHA-256: `%s`\n' "$manifest_digest"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -30,6 +30,7 @@ node "$tool_dir/verify-candidate.mjs" verify "$work/assets" "$APPROVED_SHA256" "
 version=$(jq -er .version "$work/approved.json")
 release_tag=$(jq -er .releaseTag "$work/approved.json")
 source_commit=$(jq -er .sourceCommit "$work/approved.json")
+profile=$(jq -er '.profile // "full"' "$work/approved.json")
 [[ $(jq -er .target_commitish "$work/release.json") == "$source_commit" ]]
 git merge-base --is-ancestor "$source_commit" "$GITHUB_SHA"
 if git show-ref --verify --quiet "refs/tags/$release_tag"; then
@@ -44,6 +45,13 @@ if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$work/latest.json" 2> "$
     latest=$(jq -er .tag_name "$work/latest.json")
     [[ $latest =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
     [[ $release_tag != "$latest" && $(printf '%s\n' "$latest" "$release_tag" | sort -V | tail -n 1) == "$release_tag" ]]
+    if [[ $profile == linux ]] &&
+      ! jq -e '.assets | type == "array" and length > 0 and
+        all(.[]; (.name | type == "string") and (.name | test("\\.(exe|msi|dmg)$"; "i") | not))' \
+        "$work/latest.json" >/dev/null; then
+      echo 'The previous release must have a valid Linux-only asset list before publishing another Linux-only release.' >&2
+      exit 1
+    fi
   fi
 elif ! grep -Fq 'HTTP 404' "$work/latest-error"; then
   cat "$work/latest-error" >&2
@@ -61,6 +69,22 @@ tar -xzf "$work/assets/apt-repository.tar.gz" -C "$work/stage/apt" --no-same-own
 tar -xzf "$work/assets/studio-web.tar.gz" -C "$work/stage/studio" --no-same-owner --no-same-permissions
 test -f "$work/stage/apt/dists/stable/InRelease"
 test -f "$work/stage/studio/index.html"
+debs=("$work/assets"/*.deb)
+cmp --silent "${debs[0]}" "$work/stage/apt/pool/main/k/koxora/koxora_${version}_amd64.deb"
+archive_keyring="$work/stage/apt/koxora-archive-keyring.gpg"
+mkdir -m 700 "$work/gpg"
+gpgv --keyring "$archive_keyring" "$work/stage/apt/dists/stable/InRelease"
+# Read the primary fingerprint from the same verified public keyring clients receive.
+apt_fingerprint=$(gpg --no-options --homedir "$work/gpg" --batch --with-colons --show-keys "$archive_keyring" |
+  awk -F: '$1 == "pub" { count++; primary = 1 }
+           $1 == "fpr" && primary { fingerprint = $10; primary = 0 }
+           END { if (count != 1 || fingerprint == "") exit 1; print fingerprint }')
+apt_base_url="${KOXORA_APT_INDEX_URL%dists/stable/InRelease}"
+write_download_catalog() {
+  node "$tool_dir/verify-candidate.mjs" catalog "$work/assets/release-notes.md" "$version" \
+    "$1" "$GITHUB_REPOSITORY" "$2" "$work/approved.json" "$KOXORA_APT_INDEX_URL" "$apt_fingerprint"
+}
+write_download_catalog "$(jq -er .created_at "$work/release.json")" "$work/validated-catalog.json"
 printf '%s\n' "$APPROVED_SHA256" > "$work/stage/.candidate.sha256"
 
 verify_hosted_assets() {
@@ -102,8 +126,7 @@ while IFS=$'\t' read -r name sha256; do
 done < <(jq -r '.assets[] | [.name, .sha256] | @tsv' "$work/approved.json")
 
 published_at=$(jq -er .published_at "$work/public.json")
-node "$tool_dir/verify-candidate.mjs" catalog "$work/assets/release-notes.md" "$version" "$published_at" \
-  "$GITHUB_REPOSITORY" "$work/stage/website/release-notes.json"
+write_download_catalog "$published_at" "$work/stage/website/release-notes.json"
 incoming="$CANDIDATE_TAG-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 [[ $incoming =~ ^candidate-[A-Za-z0-9.-]+$ ]]
 "${ssh_target[@]}" "mkdir -p -- $KOXORA_PROD_ROOT/incoming && mkdir -- $KOXORA_PROD_ROOT/incoming/$incoming"
@@ -111,10 +134,10 @@ tar -cf - -C "$work/stage" . | "${ssh_target[@]}" "tar -xf - --no-same-owner -C 
 previous=$("${ssh_target[@]}" bash -s -- "$KOXORA_PROD_ROOT" activate "$incoming" "$release_tag" < "$tool_dir/static-snapshot.sh")
 
 check_live() {
-  local url=$1 file=$2 expected_media=${3:-} response media
+  local url=$1 file=$2 expected_media=${3:-} redirect=${4:-follow} response media
   local options=(--fail --silent --show-error --proto '=https' --proto-redir '=https'
     --max-time 30 --header 'Cache-Control: no-cache')
-  if [[ -z $expected_media ]]; then options+=(--location); fi
+  if [[ -z $expected_media && $redirect == follow ]]; then options+=(--location); fi
   for attempt in 1 2 3 4; do
     if response=$(curl "${options[@]}" --output "$work/live" --write-out '%{http_code} %{content_type}' "$url") &&
       [[ ${response%% *} == 200 ]] && cmp --silent "$file" "$work/live"; then
@@ -129,6 +152,7 @@ check_live() {
 
 if ! (check_live "$KOXORA_UPDATE_URL" "$work/stage/desktop/latest.json" &&
       check_live "$KOXORA_APT_INDEX_URL" "$work/stage/apt/dists/stable/InRelease" &&
+      check_live "${apt_base_url}koxora-archive-keyring.gpg" "$archive_keyring" '' direct &&
       check_live "$KOXORA_STUDIO_URL" "$work/stage/studio/index.html" &&
       check_live "$KOXORA_RELEASE_NOTES_URL" "$work/stage/website/release-notes.json" application/json); then
   [[ $previous == none || $previous =~ ^releases/v[0-9]+\.[0-9]+\.[0-9]+$ ]]

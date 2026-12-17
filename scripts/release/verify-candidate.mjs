@@ -23,6 +23,8 @@ const PACKAGE_SUFFIXES = [
   '.app.tar.gz',
 ];
 const SIGNED_SUFFIXES = ['.AppImage', '.exe', '.msi', '.app.tar.gz'];
+const DOWNLOAD_SUFFIXES = ['.AppImage', '.deb', '.msi', '.exe', '.dmg'];
+const APT_INDEX = 'dists/stable/InRelease';
 const MAX_CATALOG_BYTES = 128 * 1024;
 
 function assert(condition, message) {
@@ -52,6 +54,12 @@ function validateIdentity(candidate, candidateTag, releaseId) {
       Number(version[2]) <= 255 &&
       Number(version[3]) <= 65_535,
     'Invalid candidate schema or Windows-compatible release version',
+  );
+  assert(
+    candidate.profile === undefined ||
+      candidate.profile === 'full' ||
+      candidate.profile === 'linux',
+    'Invalid candidate platform profile',
   );
   assert(
     COMMIT.test(candidate.sourceCommit),
@@ -136,19 +144,28 @@ export async function verifyCandidate(
   );
   for (const file of REQUIRED_FILES)
     assert(declared.has(file), `Candidate is missing ${file}`);
-  for (const suffix of PACKAGE_SUFFIXES) {
+  const packageSuffixes =
+    candidate.profile === 'linux' ? ['.AppImage', '.deb'] : PACKAGE_SUFFIXES;
+  const packageNames = new Set(REQUIRED_FILES);
+  for (const suffix of packageSuffixes) {
     const matches = [...declared].filter((name) => name.endsWith(suffix));
     assert(
       matches.length === 1,
       `Expected one ${suffix} package in the candidate`,
     );
+    packageNames.add(matches[0]);
     if (SIGNED_SUFFIXES.includes(suffix)) {
       assert(
         declared.has(`${matches[0]}.sig`),
         `Candidate is missing the signature for ${matches[0]}`,
       );
+      packageNames.add(`${matches[0]}.sig`);
     }
   }
+  assert(
+    [...declared].every((name) => packageNames.has(name)),
+    'The release contains assets outside the candidate platform profile',
+  );
   await readCatalogNotes(join(directory, 'release-notes.md'));
   return candidate;
 }
@@ -182,6 +199,7 @@ export async function createCatalog(
   publishedAt,
   repository,
   output,
+  publication,
 ) {
   assert(
     VERSION.test(version) &&
@@ -190,6 +208,9 @@ export async function createCatalog(
     'Invalid publication metadata',
   );
   const notes = await readCatalogNotes(notesPath);
+  const packages = publication
+    ? downloadMetadata(version, publication)
+    : undefined;
   const catalog = {
     schemaVersion: 1,
     releases: [
@@ -199,12 +220,55 @@ export async function createCatalog(
         channel: 'stable',
         notes: { en: notes },
         releaseUrl: `https://github.com/${repository}/releases/tag/v${version}`,
+        ...packages,
       },
     ],
   };
-  await writeFile(output, `${JSON.stringify(catalog, null, 2)}\n`, {
+  const json = `${JSON.stringify(catalog, null, 2)}\n`;
+  assert(
+    Buffer.byteLength(json) <= MAX_CATALOG_BYTES,
+    'The download catalog exceeds the website size limit',
+  );
+  await writeFile(output, json, {
     flag: 'wx',
   });
+}
+
+function downloadMetadata(version, { candidate, aptIndex, fingerprint }) {
+  assert(
+    candidate.version === version,
+    'Download version does not match the candidate',
+  );
+  const downloads = DOWNLOAD_SUFFIXES.flatMap((suffix) =>
+    candidate.assets.filter(({ name }) => name.endsWith(suffix)),
+  );
+  assert(
+    downloads.length > 0 &&
+      downloads.every(
+        ({ name, size, sha256 }) =>
+          ASSET.test(name) &&
+          name.length <= 128 &&
+          Number.isSafeInteger(size) &&
+          size > 0 &&
+          SHA256.test(sha256),
+      ),
+    'Invalid approved download metadata',
+  );
+  const index = URL.parse(aptIndex);
+  assert(
+    index &&
+      index.href === aptIndex &&
+      index.hostname.length <= 253 &&
+      /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*koxora\.app\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*dists\/stable\/InRelease$/.test(
+        aptIndex,
+      ) &&
+      /^(?:[A-F0-9]{40}|[A-F0-9]{64})$/.test(fingerprint),
+    'Expected the signed APT index on koxora.app and its primary key fingerprint',
+  );
+  return {
+    downloads,
+    apt: { baseUrl: aptIndex.slice(0, -APT_INDEX.length), fingerprint },
+  };
 }
 
 async function main(args) {
@@ -220,12 +284,36 @@ async function main(args) {
     process.stdout.write(`${JSON.stringify(candidate)}\n`);
     return;
   }
-  if (command === 'catalog' && values.length === 5) {
-    await createCatalog(...values);
+  if (command === 'catalog' && (values.length === 5 || values.length === 8)) {
+    const [
+      notes,
+      version,
+      publishedAt,
+      repository,
+      output,
+      approved,
+      aptIndex,
+      fingerprint,
+    ] = values;
+    const publication = approved
+      ? {
+          candidate: JSON.parse(await readFile(approved, 'utf8')),
+          aptIndex,
+          fingerprint,
+        }
+      : undefined;
+    await createCatalog(
+      notes,
+      version,
+      publishedAt,
+      repository,
+      output,
+      publication,
+    );
     return;
   }
   throw new Error(
-    'Use verify DIR SHA256 CANDIDATE_TAG RELEASE_ID or catalog NOTES VERSION PUBLISHED_AT REPO OUTPUT',
+    'Use verify DIR SHA256 CANDIDATE_TAG RELEASE_ID or catalog NOTES VERSION PUBLISHED_AT REPO OUTPUT [APPROVED_JSON APT_INDEX_URL FINGERPRINT]',
   );
 }
 

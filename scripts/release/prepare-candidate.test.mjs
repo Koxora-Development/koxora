@@ -25,12 +25,15 @@ const nativeAssets = {
   dmg: ['Koxora.dmg'],
   macos: ['Koxora.app.tar.gz', 'Koxora.app.tar.gz.sig'],
 };
-const expected = [
-  ...Object.values(nativeAssets).flat(),
+const publishedData = [
   'apt-repository.tar.gz',
   'latest.json',
   'release-notes.md',
   'studio-web.tar.gz',
+];
+const expected = [
+  ...Object.values(nativeAssets).flat(),
+  ...publishedData,
 ].sort();
 const commit = 'abcdef1234567890'.repeat(2) + 'abcdef12';
 const signingSettings = {
@@ -63,14 +66,14 @@ async function fixture(t) {
   return folder;
 }
 
-async function staged(t) {
+async function staged(t, names = expected) {
   const folder = await fixture(t);
-  for (const name of expected) await writeFile(join(folder, name), name);
+  for (const name of names) await writeFile(join(folder, name), name);
   return folder;
 }
 
-function manifest(folder, tag = 'candidate-0.1.0-10-2') {
-  return cli(['manifest', folder, '0.1.0', commit, tag, '123']);
+function manifest(folder, tag = 'candidate-0.1.0-10-2', ...profile) {
+  return cli(['manifest', folder, '0.1.0', commit, tag, '123', ...profile]);
 }
 
 test('candidate manifest binds the approved version, source, draft and exact bytes', async (t) => {
@@ -85,6 +88,7 @@ test('candidate manifest binds the approved version, source, draft and exact byt
   const data = JSON.parse(bytes);
   assert.deepEqual(data, {
     schemaVersion: 1,
+    profile: 'full',
     version: '0.1.0',
     sourceCommit: commit,
     candidateTag: 'candidate-0.1.0-10-2',
@@ -97,6 +101,34 @@ test('candidate manifest binds the approved version, source, draft and exact byt
     })),
   });
   assert.notEqual(manifest(folder).status, 0);
+});
+
+test('Linux candidate requires exactly the signed AppImage and DEB alongside the web and update data', async (t) => {
+  const names = [
+    ...nativeAssets.appimage,
+    ...nativeAssets.deb,
+    ...publishedData,
+  ].sort();
+  const folder = await staged(t, names);
+  assert.notEqual(manifest(folder).status, 0);
+  assert.notEqual(manifest(folder, undefined, 'other').status, 0);
+  await writeFile(join(folder, 'Koxora.exe'), 'unexpected package');
+  assert.notEqual(manifest(folder, undefined, 'linux').status, 0);
+  await rm(join(folder, 'Koxora.exe'));
+  await rm(join(folder, 'Koxora.AppImage.sig'));
+  assert.notEqual(manifest(folder, undefined, 'linux').status, 0);
+  await writeFile(join(folder, 'Koxora.AppImage.sig'), 'Koxora.AppImage.sig');
+
+  const result = manifest(folder, undefined, 'linux');
+  assert.equal(result.status, 0, result.stderr);
+  const data = JSON.parse(
+    await readFile(join(folder, 'candidate.json'), 'utf8'),
+  );
+  assert.equal(data.profile, 'linux');
+  assert.deepEqual(
+    data.assets.map(({ name }) => name),
+    names,
+  );
 });
 
 test('candidate manifest rejects incorrect tags, unexpected files, symlinks and other payload signatures', async (t) => {
@@ -254,6 +286,35 @@ test('signing preflight accepts complete settings with the optional credentials 
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /passed the configuration check/);
+});
+
+test('Linux signing preflight requires APT and Tauri settings without Apple or Windows signing', () => {
+  const env = {
+    ...signingSettings,
+    RELEASE_WINDOWS_SIGN_COMMAND: '',
+    RELEASE_APPLE_SIGNING_IDENTITY: '',
+    APPLE_API_KEY: '',
+    APPLE_API_ISSUER: '',
+    HAS_APPLE_CERTIFICATE: 'false',
+    HAS_APPLE_CERTIFICATE_PASSWORD: 'false',
+    HAS_APPLE_API_KEY_CONTENT: 'false',
+  };
+  const result = cli(['verify-signing', 'linux'], root, env);
+  assert.equal(result.status, 0, result.stderr);
+  assert.notEqual(cli(['verify-signing', 'full'], root, env).status, 0);
+  assert.notEqual(cli(['verify-signing', 'other'], root, env).status, 0);
+
+  for (const name of [
+    'HAS_TAURI_SIGNING_PRIVATE_KEY',
+    'HAS_RELEASE_APT_GPG_PRIVATE_KEY_BASE64',
+  ]) {
+    const missing = cli(['verify-signing', 'linux'], root, {
+      ...env,
+      [name]: 'false',
+    });
+    assert.equal(missing.status, 1, missing.stderr);
+    assert.ok(missing.stderr.includes(name.slice(4)), missing.stderr);
+  }
 });
 
 test('release version agrees with the checked-out project and MSI limits', async () => {
