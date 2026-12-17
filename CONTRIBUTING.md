@@ -1,6 +1,8 @@
 # Contributing and development workflow
 
-Koxora uses agent-assisted development: the Product Owner prioritizes and accepts outcomes, agents implement, and reviewers/CI validate. The planning baseline describes a private repository; external contributions depend on an explicit license and publication decision.
+Koxora uses agent-assisted development. The Product Owner prioritizes and accepts outcomes, agents implement, and reviewers and CI validate.
+
+Contribute original Studio source code under the [Mozilla Public License 2.0](LICENSE). For third-party code or assets, document the source and license, preserve required notices, and verify redistribution rights.
 
 ## Workflow
 

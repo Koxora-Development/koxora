@@ -23,7 +23,7 @@ Selecting the first audience and validating demand remains part of release scopi
 
 1. Local-first core functionality without login.
 2. Portable, documented native project format.
-3. Free import/export, including interactive HTML, as product direction; exact licensing and commercial boundaries remain open.
+3. Free import/export, including interactive HTML. The [Studio source license](pricing-and-licensing.md#studio-source-license) covers the editor code. Commercial boundaries remain open.
 4. Optional AI with user-provided keys and local models.
 5. Internationalization as a foundation: English default/fallback, German from inception, independent user selection, localization keys for every interface string, extensibility without logic changes, and separation from document language. See [language contract](internationalization.md).
 6. Quality, accessibility, security, and migration before growth.
@@ -76,4 +76,4 @@ Reference feature IDs; localize the interface; verify permissions; run relevant 
 
 ## 9. Open decisions
 
-Trademark clearance, exact OSS/open-core license, initial canvas engine, v1.0 scope, paid cloud limits, P2P security, market/payment validation, and community moderation rules. Confirmed name/domains, local-first, and language principles are recorded in [K-001 through K-013](../decisions.md); they do not settle these technical, legal, or operating questions.
+Trademark clearance, licensing for optional services, initial canvas engine, v1.0 scope, paid cloud limits, P2P security, market/payment validation, and community moderation rules. Confirmed name/domains, local-first, and language principles are recorded in [K-001 through K-013](../decisions.md); they do not settle these technical, legal, or operating questions.

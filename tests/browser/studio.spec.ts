@@ -1,4 +1,41 @@
 import { expect, test } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+
+test('Help provides the Studio license offline and opens the source on request', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  const help = page.getByRole('menuitem', { name: 'Help', exact: true });
+  await expect(help).toBeVisible();
+  await context.setOffline(true);
+  await help.click();
+  await page.getByRole('menuitem', { name: 'License and source code' }).click();
+  const dialog = page.getByRole('dialog', { name: 'License and source code' });
+  await expect(dialog.locator('pre')).toHaveText(
+    readFileSync('LICENSE', 'utf8'),
+  );
+  expect(context.pages()).toHaveLength(1);
+  await context.setOffline(false);
+  await context.route('https://github.com/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Source</title>' }),
+  );
+  const opened = context.waitForEvent('page');
+  await dialog.getByRole('button', { name: 'Source code on GitHub' }).click();
+  const source = await opened;
+  const repository = 'https://github.com/Koxora-Development/koxora';
+  const commit = spawnSync('git', ['log', '-1', '--format=%H'], {
+    encoding: 'utf8',
+  }).stdout?.trim();
+  await expect(source).toHaveURL(
+    commit ? `${repository}/tree/${commit}` : repository,
+  );
+  await source.close();
+  await page.keyboard.press('Escape');
+  await expect(help).toBeFocused();
+});
+
 test('guest startup defaults to English on a German OS with no backend requests', async ({
   browser,
   baseURL,

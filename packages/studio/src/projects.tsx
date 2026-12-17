@@ -6,6 +6,7 @@ import { WorkbookTabs } from './workbook-tabs';
 import { StorageSettings } from './storage-settings';
 import { OfficeMenubar, type OfficeMenuItem } from './office-menu';
 import { OfficeSettings } from './office-settings';
+import { LicenseDialog } from './license-dialog';
 import { AppImageIntegration } from './appimage-integration';
 import { DesktopUpdateSettings } from './desktop-update-settings';
 import { useDesktopUpdates } from './desktop-updates';
@@ -189,6 +190,7 @@ export function Projects({
     'general' | 'updates' | null
   >(null);
   const settingsOpen = settingsCategory !== null;
+  const [licenseOpen, setLicenseOpen] = useState(false);
   const [settingsBusy, setSettingsBusy] = useState(false);
   const updates = useDesktopUpdates(native?.invoke, checkForUpdatesOnStartup);
   const updateVersion =
@@ -1980,6 +1982,10 @@ export function Projects({
           disabled: !project,
           shortcut: 'F1',
         },
+        {
+          label: t('license.title'),
+          action: () => setLicenseOpen(true),
+        },
       ],
     },
   ];
@@ -2003,6 +2009,9 @@ export function Projects({
       }}
     >
       <OfficeMenubar label={t('office.menu.label')} menus={menus} />
+      {licenseOpen && (
+        <LicenseDialog locale={locale} onClose={() => setLicenseOpen(false)} />
+      )}
       <header
         className={`office-quickbar ${project && view === 'workspace' ? 'workspace-header' : ''}`}
         role="toolbar"

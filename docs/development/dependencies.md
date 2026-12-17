@@ -2,7 +2,7 @@
 
 ## Policy
 
-The project license is still undecided (O-001). Workspace packages are private and `UNLICENSED`, preventing accidental registry publication. This review records dependency compatibility for the foundation; it does not license Koxora or substitute for legal review before distribution.
+Koxora Studio source is licensed under the [Mozilla Public License 2.0](../../LICENSE). The workspace packages use `private: true` and the desktop crate uses `publish = false` to prevent registry publication. Third-party code and assets follow their own licenses. Review each dependency independently of the Studio license.
 
 Use `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high`, and `pnpm check:licenses`. The latter inventories installed JavaScript dependencies including development tools and installed optional packages, fails on unknown/unreviewed license identifiers, and writes `node_modules/.cache/koxora/dependency-licenses.json`. Each native runner checks its installed dependency set. A Linux report is not an inventory of uninstalled macOS/Windows optional binaries. The permissive allowlist includes MIT, MIT-0, Apache-2.0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, CC0-1.0, BlueOak-1.0.0, Python-2.0 and explicitly reviewed dual-license expressions.
 
@@ -41,7 +41,7 @@ The current locked Tauri 2.12.4 Linux GTK stack reaches `proc-macro-error 1.0.4`
 
 GitHub Actions use immutable commit references with version comments. Only necessary package install scripts are enabled. Dependency updates go through review with the audit, license and source checks in place.
 
-Before public desktop distribution, gather licenses/notices for every target artifact, complete the product-license decision, and configure signing/notarization under a separate release assignment.
+Before public distribution, gather licenses and notices for each target artifact and verify the source link in the built app. Desktop signing and notarization require a separate release assignment.
 
 ## Phase 2.1 native Save As additions
 

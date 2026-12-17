@@ -46,7 +46,7 @@ Account, Workspace, Membership, Project, ProjectVersion, Asset, ShareLink, Colla
 
 ## 7. Self-hosting and enterprise
 
-Community servers are proposed through Docker Compose, environment variables/secrets, database, S3/MinIO, WebSockets, optional SMTP, reverse-proxy TLS, migrations, backups/restore, and upgrade guidance. Enterprise candidates include OIDC/SAML/LDAP, auditing, policies, support, and maintenance. The archive expresses a free core/basic-collaboration direction; exact licensing and free/paid boundaries remain O-001/O-006/O-008, not an approved commercial offer. Existing data must not depend on a remote license server for read/export access.
+Community servers are proposed through Docker Compose, environment variables/secrets, database, S3/MinIO, WebSockets, optional SMTP, reverse-proxy TLS, migrations, backups/restore, and upgrade guidance. Enterprise candidates include OIDC/SAML/LDAP, auditing, policies, support, and maintenance. [K-010](../decisions.md) records the Studio source license. Server licensing and free/paid boundaries remain open under O-006 and O-008. Existing data must not depend on a remote license server for read/export access.
 
 ## 8. Internationalization and SEO
 
