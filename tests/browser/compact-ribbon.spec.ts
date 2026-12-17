@@ -107,6 +107,14 @@ for (const locale of ['en', 'de'])
       expect(preview.height).toBeGreaterThanOrEqual(60);
       await preset.click();
       await expect(preset).toHaveAttribute('aria-pressed', 'true');
+      const repeat = ribbon.getByRole('checkbox', {
+        name: messages['editing.repeat'],
+        exact: true,
+      });
+      await reachable(repeat);
+      await repeat.press('Space');
+      await expect(repeat).toBeChecked();
+      await expect(preset).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('.tool-context')).toHaveCount(0);
       const options = ribbon.locator('.tool-options-trigger');
       await expect(page.locator('.tool-options-panel')).toHaveCount(0);
@@ -131,6 +139,7 @@ for (const locale of ['en', 'de'])
         ribbon.locator('.connection-palette [tabindex="0"]'),
       ).toHaveCount(1);
       await shapes.click();
+      await expect(repeat).toBeChecked();
       await expect(search).toHaveValue('rectangle');
       await expect(ribbon.locator('.ribbon-active-label')).toContainText(
         messages['shape.arrow'],

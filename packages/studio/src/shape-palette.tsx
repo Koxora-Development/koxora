@@ -56,6 +56,8 @@ export function ShapePalette({
   tool,
   activate,
   writable,
+  repeat,
+  setRepeat,
   connectionTools,
   connectionActive = false,
 }: {
@@ -65,6 +67,8 @@ export function ShapePalette({
   tool: DiagramTool;
   activate: (tool: DiagramTool) => void;
   writable: boolean;
+  repeat: boolean;
+  setRepeat: (value: boolean) => void;
   connectionTools?: (
     query: string,
     actionsContainer: HTMLDivElement | null,
@@ -370,6 +374,14 @@ export function ShapePalette({
             ))}
           </div>
         )}
+        <label className="ribbon-repeat">
+          <input
+            type="checkbox"
+            checked={repeat}
+            onChange={(event) => setRepeat(event.target.checked)}
+          />
+          {t('editing.repeat')}
+        </label>
         <label className="ribbon-search">
           <span className="sr-only">{t('palette.search')}</span>
           <input

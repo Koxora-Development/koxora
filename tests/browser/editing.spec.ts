@@ -575,8 +575,14 @@ test('palette keyboard navigation, repeat insertion, alignment and localized nar
 }) => {
   await create(page);
   await page.setViewportSize({ width: 1440, height: 1100 });
+  const repeat = page.getByRole('checkbox', {
+    name: 'Repeat insertion',
+    exact: true,
+  });
+  await button(page, 'Navigate').click();
+  await repeat.check();
   await chooseTool(page, 'Rectangle');
-  await page.getByLabel('Repeat insertion', { exact: true }).check();
+  await expect(repeat).toBeChecked();
   await shape(page, 'Rectangle', -220, -60);
   await click(page, 0, 20);
   await click(page, 220, 80);
@@ -587,6 +593,13 @@ test('palette keyboard navigation, repeat insertion, alignment and localized nar
   );
   await canvas(page).focus();
   await page.keyboard.press('Escape');
+  await expect(repeat).toBeChecked();
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await expect(repeat).toBeChecked();
+  await repeat.uncheck();
+  await page.getByRole('tab', { name: 'Shapes', exact: true }).click();
+  await expect(repeat).not.toBeChecked();
+  await canvas(page).focus();
   await page.keyboard.press('Control+a');
   await menu(page, 'Format');
   await page
@@ -654,6 +667,9 @@ test('palette keyboard navigation, repeat insertion, alignment and localized nar
   await preference(page, 'Language', 'de');
   for (const width of [360, 800, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
+    await expect(
+      page.getByLabel('Mehrfach einfügen', { exact: true }),
+    ).toBeInViewport();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

@@ -126,8 +126,11 @@ test('a real flowchart supports labels, styling, arrows, native round trip and o
     await page.locator('.interactive-canvas').focus();
   }
   await chooseTool(page, 'Arrow');
-  await page.locator('[data-connection-options]').click();
   await page.getByLabel('Repeat insertion', { exact: true }).check();
+  await page.locator('[data-connection-options]').click();
+  await expect(
+    page.getByLabel('Repeat insertion', { exact: true }),
+  ).toHaveCount(1);
   await page
     .getByRole('combobox', { name: 'Connection path', exact: true })
     .selectOption('orthogonal');

@@ -84,6 +84,19 @@ for (const locale of ['en', 'de']) {
         window.getSelection()?.toString().replace(/\n$/, ''),
       ),
     ).toBe('Move and select this text');
+    const position = dialog.getByRole('combobox', {
+      name: t['text.labelPosition'],
+      exact: true,
+    });
+    await expect(position).toHaveValue('center');
+    await position.focus();
+    await position.selectOption('below');
+    await expect(editor.locator('.rich-inactive-selection')).toHaveText(
+      'Move and select this text',
+    );
+    await expect(
+      page.locator(`[data-node-id="${id}"] [data-external-label]`),
+    ).toHaveAttribute('data-external-label', 'below');
     expect((await dialog.boundingBox())!.x).toBeCloseTo(moved.x, 1);
     await dialog.locator('.floating-window-handle').focus();
     await page.keyboard.press('ArrowRight');
