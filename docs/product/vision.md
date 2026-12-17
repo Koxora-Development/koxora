@@ -17,7 +17,7 @@ An open universal studio makes ideas, processes, systems, and data accessible as
 7. **Internationalization from inception:** English is the default and fallback; German is supported from the beginning and selectable independently of operating system language. All interface text uses localization keys. Add languages through resources without application-logic changes. Keep interface language separate from document content and prepare Unicode/RTL support.
 8. **Optional AI:** User-provided keys and local models are options, never prerequisites. Never silently transmit document data.
 9. **Optional cloud and collaboration:** Shared editing, roles, guest links, versions, and synchronization extend an independently useful offline editor.
-10. **Open-source direction:** Exact core license, community/enterprise boundaries, and commercial terms remain open.
+10. **Open-source Studio:** First-party browser and desktop source code uses [MPL-2.0](../../LICENSE). Community and enterprise boundaries and commercial terms remain open.
 11. **Extensibility with safety:** Templates, shapes, themes, uploads, and potential plugins need permission and security boundaries before untrusted code runs.
 12. **Agent-assisted development:** The Product Owner decides priorities and manually accepts outcomes; agents and CI handle implementation and technical validation.
 

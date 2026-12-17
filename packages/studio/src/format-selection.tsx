@@ -4,6 +4,7 @@ import {
   rotatedGeometries,
 } from '@koxora/editor-core';
 import { PropertySurface } from './property-surface';
+import { FillField } from './fill-field';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { useState } from 'react';
 import {
@@ -39,19 +40,16 @@ export function FormatSelection({
 }) {
   const t = (key: MessageKey) => translate(locale, key);
   const [failed, setFailed] = useState(false);
-  const items = [...page.nodes, ...page.connections].filter((n) =>
-    ids.includes(n.id),
-  );
+  const nodes = page.nodes.filter((n) => ids.includes(n.id));
+  const items = [
+    ...nodes,
+    ...page.connections.filter((edge) => ids.includes(edge.id)),
+  ];
   const applicable = (key: keyof Appearance) =>
     items.filter(
       (item) =>
-        (!['fill', 'cornerRadius'].includes(key) ||
-          ('kind' in item &&
-            !['text', 'line', 'arrow', 'freehand'].includes(
-              String(item.kind),
-            ))) &&
-        (!['stroke', 'strokeWidth'].includes(key) ||
-          !('kind' in item && item.kind === 'text')),
+        !['stroke', 'strokeWidth'].includes(key) ||
+        !('kind' in item && item.kind === 'text'),
     );
   function values(key: keyof Appearance) {
     return applicable(key).flatMap((item) => {
@@ -118,9 +116,7 @@ export function FormatSelection({
   function change(key: keyof Appearance, value: Appearance[keyof Appearance]) {
     setFailed(!onApply({ type: 'format', ids, patch: { [key]: value } }));
   }
-  const rotations = page.nodes
-    .filter((n) => ids.includes(n.id))
-    .map((n) => n.geometry.rotation);
+  const rotations = nodes.map((n) => n.geometry.rotation);
   const rotation = rotations.every((r) => r === rotations[0])
     ? rotations[0]
     : undefined;
@@ -131,7 +127,7 @@ export function FormatSelection({
       onCancel={onClose}
     >
       <p className="field-help">{t('format.help')}</p>
-      {page.nodes.some((n) => ids.includes(n.id)) && (
+      {nodes.length > 0 && (
         <fieldset className="transform-controls">
           <legend>{t('transform.heading')}</legend>
           <p className="field-help">{t('transform.help')}</p>
@@ -191,7 +187,13 @@ export function FormatSelection({
         </fieldset>
       )}
       <div className="element-fields batch-fields">
-        {(['fill', 'stroke', 'textColor'] as const)
+        <FillField
+          nodes={nodes}
+          styles={styles}
+          locale={locale}
+          onApply={(command) => setFailed(!onApply(command))}
+        />
+        {(['stroke', 'textColor'] as const)
           .filter((k) => applicable(k).length)
           .map((k) => (
             <label key={k}>

@@ -220,6 +220,108 @@ async function exportImage(
   return readFileSync((await download.path())!);
 }
 
+test('a shape without fill keeps its outline through editing, SVG export and reopening', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  const project = createProject('Outline frame', id, now);
+  const document = project.documents[0];
+  const sheet = document.pages[0];
+  const frameId = id();
+  const frame = applyEdit(
+    project,
+    document.id,
+    sheet.id,
+    {
+      type: 'insert',
+      kind: 'rectangle',
+      id: frameId,
+      layerId: sheet.layers[0].id,
+      position: { x: 0, y: 0 },
+      text: 'Frame',
+    },
+    now,
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openProject(
+    page,
+    messages,
+    applyEdit(
+      frame,
+      document.id,
+      sheet.id,
+      {
+        type: 'format',
+        ids: [frameId],
+        patch: {
+          fill: '#e4ac73',
+          stroke: '#13579b',
+          strokeWidth: 3,
+          opacity: 0.6,
+        },
+      },
+      now,
+    ),
+  );
+  const shape = page.locator(`[data-node-id="${frameId}"] .scene-node`);
+  const selectFormat = async () => {
+    if (!(await page.locator('.objects-panel').isVisible()))
+      await page.getByRole('button', { name: 'Objects', exact: true }).click();
+    await page
+      .getByLabel('Diagram element', { exact: true })
+      .selectOption(frameId);
+    const properties = page.getByRole('region', {
+      name: 'Element properties',
+      exact: true,
+    });
+    await properties.getByRole('tab', { name: 'Format', exact: true }).click();
+    return properties;
+  };
+  const format = await selectFormat();
+  const noFill = format.getByRole('button', { name: 'No fill', exact: true });
+  await expect(noFill).toHaveAttribute('aria-pressed', 'false');
+  await noFill.click();
+  await expect(noFill).toHaveAttribute('aria-pressed', 'true');
+  await expect(shape).toHaveAttribute('fill', 'none');
+  await expect(shape).toHaveAttribute('stroke', '#13579b');
+  await expect(shape).toHaveAttribute('stroke-width', '3');
+  await expect(shape).toHaveAttribute('opacity', '0.6');
+  await shape.click({ button: 'right', position: { x: 28, y: 22 } });
+  await expect(page.locator('.interactive-canvas')).toHaveAttribute(
+    'data-selection',
+    JSON.stringify([frameId]),
+  );
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(shape).toHaveAttribute('fill', '#e4ac73');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(shape).toHaveAttribute('fill', 'none');
+  await selectFormat();
+  await noFill.click();
+  await expect(noFill).toHaveAttribute('aria-pressed', 'false');
+  await expect(shape).not.toHaveAttribute('fill', 'none');
+  await noFill.click();
+  const image = await openImageDialog(page, messages);
+  const source = (await exportImage(page, image, messages, 'svg')).toString(
+    'utf8',
+  );
+  const exportedOutline = await page.evaluate((source) => {
+    const svg = new DOMParser().parseFromString(source, 'image/svg+xml');
+    const outline = svg.querySelector('[stroke="#13579b"][stroke-width="3"]');
+    return {
+      fill: outline?.getAttribute('fill'),
+      opacity: outline?.getAttribute('opacity'),
+    };
+  }, source);
+  expect(exportedOutline).toEqual({ fill: 'none', opacity: '0.6' });
+  await expect(page.locator('.save-status')).toHaveText(
+    messages['project.saved'],
+  );
+  await page.reload();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await expect(shape).toHaveAttribute('fill', 'none');
+});
+
 test('device libraries keep color and outline variants through editing and export', async ({
   page,
 }) => {

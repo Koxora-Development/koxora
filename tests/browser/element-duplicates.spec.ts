@@ -178,6 +178,34 @@ for (const { width, height, radius } of [
   });
 }
 
+test('all four router heads are solid over the same unbroken body fill', async ({
+  page,
+}) => {
+  const project = elements(['router'], 176, 144);
+  const router = project.documents[0].pages[0].nodes[0];
+  const fill = '#ffcc66';
+  const stroke = '#135580';
+  router.extensions[ELEMENT_KEY] = { version: 1, style: { fill, stroke } };
+  await open(page, project);
+  const colors = await page.locator('[data-node-id]').evaluate((node) => {
+    // Sample inside each triangle, away from the shaft and the sloped edges.
+    const heads = [
+      new DOMPoint(46, 75),
+      new DOMPoint(130, 75),
+      new DOMPoint(91, 32),
+      new DOMPoint(91, 112),
+    ];
+    const paths = [...node.querySelectorAll('path')];
+    return heads.map((point) =>
+      paths
+        .filter((path) => path.isPointInFill(point))
+        .map((path) => path.getAttribute('fill'))
+        .filter((color) => color && color !== 'none'),
+    );
+  });
+  expect(colors).toEqual(Array(4).fill([fill, stroke]));
+});
+
 test('structured element text names use authoritative regions and plain container content cannot paint its header', async ({
   page,
 }) => {

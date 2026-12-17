@@ -13,6 +13,7 @@ import {
   type Node,
 } from '@koxora/project';
 import { LinkFields } from './element-links';
+import { FillField } from './fill-field';
 import { PropertySurface } from './property-surface';
 import { TextRegionsEditor } from './text-regions-editor';
 import { translate, type MessageKey } from '@koxora/i18n';
@@ -610,7 +611,7 @@ export function ElementDialog({
       endArrow: end,
     });
   }
-  const color = (key: 'fill' | 'stroke' | 'textColor') => (
+  const color = (key: 'stroke' | 'textColor') => (
     <label>
       {t(`diagram.${key}`)}
       <input
@@ -919,9 +920,14 @@ export function ElementDialog({
                 </>
               )}
 
-              {node &&
-                !['freehand', 'text', 'line', 'arrow'].includes(node.kind) &&
-                color('fill')}
+              {node && (
+                <FillField
+                  nodes={[node]}
+                  styles={styles}
+                  locale={locale}
+                  onApply={publish}
+                />
+              )}
               {color('stroke')}
               {number('strokeWidth', 0, 32)}
               {number('opacity', 0, 1, 0.05)}
