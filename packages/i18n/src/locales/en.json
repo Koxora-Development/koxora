@@ -513,6 +513,7 @@
   "diagram.properties": "Element properties",
   "diagram.label": "Label / text",
   "diagram.fill": "Fill",
+  "diagram.noFill": "No fill",
   "diagram.stroke": "Outline",
   "diagram.textColor": "Text color",
   "diagram.strokeWidth": "Outline width",

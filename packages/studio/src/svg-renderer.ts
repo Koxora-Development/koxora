@@ -443,6 +443,8 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     opacity: s.opacity,
   });
   if (paint && !transparent) path.style.pointerEvents = 'visible';
+  if (transparent && !paint && isShapeKind(node.kind) && node.kind !== 'text')
+    path.style.pointerEvents = 'all';
   group.append(path);
   if (node.chart) {
     path.style.pointerEvents = 'all';

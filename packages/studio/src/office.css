@@ -452,7 +452,8 @@
   padding: 0;
 }
 .office-property-form .element-fields > label,
-.office-property-scroll .batch-fields > label {
+.office-property-scroll .batch-fields > label,
+.office-property-surface .shape-fill-field > label {
   display: grid;
   grid-template-columns: calc(86px * var(--ui-scale, 1)) minmax(0, 1fr);
   align-items: center;
