@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { activateOfficeMenu } from '../browser/office-menu-path';
 import { createProject, exportProject } from '../../packages/project/src/index';
 import {
   applyEdit,
@@ -61,6 +62,14 @@ const names = {
     insert: 'Insert',
     browse: 'Shapes and symbols…',
     library: 'Shapes and symbols',
+    file: 'File',
+    print: 'Print…',
+    data: 'Data',
+    projectData: 'Project data…',
+    importFile: 'Dataset file',
+    importDataset: 'Import dataset',
+    chart: 'Chart…',
+    preview: 'Chart preview',
   },
   de: {
     import: '.koxora importieren',
@@ -93,6 +102,14 @@ const names = {
     insert: 'Einfügen',
     browse: 'Formen und Symbole…',
     library: 'Formen und Symbole',
+    file: 'Datei',
+    print: 'Drucken…',
+    data: 'Daten',
+    projectData: 'Projektdaten…',
+    importFile: 'Datensatzdatei',
+    importDataset: 'Datensatz importieren',
+    chart: 'Diagramm…',
+    preview: 'Diagrammvorschau',
   },
 } as const;
 /**
@@ -568,6 +585,43 @@ async function capture(page: Page, locale: Locale) {
   ).toBeVisible();
   await snap(`docs-library-${locale}`);
   await page.keyboard.press('Escape');
+  await activateOfficeMenu(page, ui.file, ui.print);
+  const dialog = page.getByRole('dialog');
+  const sheet = dialog.getByRole('img');
+  await expect(sheet).toBeVisible();
+  await sheet.evaluate((image: HTMLImageElement) => image.decode());
+  await snap(`docs-print-${locale}`);
+  await page.keyboard.press('Escape');
+
+  // Use one small, reproducible dataset for both the import and chart guides.
+  await activateOfficeMenu(page, ui.data, ui.projectData);
+  const csv =
+    locale === 'en'
+      ? 'Month,Orders\nJan,24\nFeb,32\nMar,28\nApr,49\nMay,52\nJun,68'
+      : 'Monat,Bestellungen\nJan,24\nFeb,32\nMärz,28\nApr,49\nMai,52\nJun,68';
+  const name = locale === 'en' ? 'Orders.csv' : 'Bestellungen.csv';
+  writeFileSync(join(directory, name), csv + '\n');
+  await dialog.getByLabel(ui.importFile, { exact: true }).setInputFiles({
+    name,
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv),
+  });
+  const save = dialog.getByRole('button', {
+    name: ui.importDataset,
+    exact: true,
+  });
+  await expect(save).toBeEnabled();
+  await expect(
+    dialog.getByRole('cell', { name: '68', exact: true }),
+  ).toBeVisible();
+  await snap(`docs-data-${locale}`);
+  await save.click();
+  await dialog.getByRole('button', { name: ui.close, exact: true }).click();
+  await activateOfficeMenu(page, ui.insert, ui.chart);
+  await expect(
+    dialog.getByRole('img', { name: ui.preview, exact: true }),
+  ).toBeVisible();
+  await snap(`docs-chart-${locale}`);
 }
 test('capture studio screenshots for the website', async ({ browser }) => {
   test.setTimeout(240000);
