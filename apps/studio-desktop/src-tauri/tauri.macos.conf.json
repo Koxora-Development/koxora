@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "macOS": {
+      "files": {
+        "Resources/project-file.icns": "icons/project-file.icns"
+      },
+      "infoPlist": "integration/macos-document.plist"
+    }
+  }
+}

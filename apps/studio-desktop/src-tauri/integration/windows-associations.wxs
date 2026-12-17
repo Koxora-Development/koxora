@@ -24,9 +24,9 @@
                        Name="Koxora.Project.MSI" Type="string" Value="" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\Koxora.Project.MSI"
                        Type="string" Value="!(loc.KoxoraProjectType)" />
-        <!-- The executable belongs to a separate Tauri feature. Use the resolved directory. -->
+        <!-- Tauri installs the icon resource and executable in the resolved directory. -->
         <RegistryValue Root="HKLM" Key="Software\Classes\Koxora.Project.MSI\DefaultIcon"
-                       Type="string" Value="&quot;[INSTALLDIR]koxora-desktop.exe&quot;,0" />
+                       Type="string" Value="&quot;[INSTALLDIR]project-file.ico&quot;,0" />
         <RegistryValue Root="HKLM" Key="Software\Classes\Koxora.Project.MSI\shell\open\command"
                        Type="string" Value="&quot;[INSTALLDIR]koxora-desktop.exe&quot; &quot;%1&quot;" />
       </Component>
