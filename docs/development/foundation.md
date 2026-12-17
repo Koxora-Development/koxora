@@ -89,11 +89,26 @@ cargo install cargo-deny --version 0.20.2 --locked
 cargo deny --locked check licenses advisories sources
 ```
 
-There are no native domain unit tests yet: the native entry point only starts the shell. Do not treat a zero-test Cargo run as desktop UI verification. Shared behavior is tested through the browser; native UI acceptance still requires running each target on a real desktop.
+Run `python3 -m unittest discover -s tests/native -v` from the repository root for desktop packaging and CI selection tests. Native UI acceptance still requires running each target on a real desktop.
 
 ## CI
 
-Quality CI runs the combined checks and npm audit on Linux, Windows and macOS. Chromium, Firefox, WebKit and mobile smoke tests run on Ubuntu. Desktop CI runs Rust format, Clippy and tests on Linux x86_64, Windows x86_64, macOS Apple Silicon and macOS Intel. It uploads unsigned Linux DEB/AppImage and Windows NSIS bundles and packages one universal DMG for both macOS architectures. The `unsigned-desktop-universal-apple-darwin` artifact contains only the DMG. Rust license, advisory and source checks run separately. Workflow configuration alone is not proof of a successful Actions run. No branch protection or repository settings are changed.
+Quality CI runs the combined checks and npm audit on Linux, Windows and macOS. Chromium, Firefox, WebKit and mobile smoke tests run on Ubuntu.
+
+On pull requests and pushes to `main`, **Desktop foundation** selects unsigned review builds using [the changed files](../../scripts/desktop_ci.py). A PR compares its test merge with the PR base. A push compares the new tip with the previous tip, including all commits in the push. Renames count at both paths.
+
+| Changes                                                                        | Desktop checks and artifacts                                                                     |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Documentation only                                                             | The selection job runs. Quality CI still runs.                                                   |
+| Studio frontend, shared editor or browser tests                                | Linux x86_64 AppImage and integration helper in `unsigned-desktop-x86_64-unknown-linux-gnu`      |
+| Linux desktop entry, MIME or APT packaging                                     | Add the DEB and verify installation through a signed test APT source                             |
+| Windows installer or platform settings                                         | Add Windows x86_64 NSIS and MSI                                                                  |
+| macOS installer or platform settings                                           | Add Apple Silicon and Intel native checks and one Universal DMG with both architectures verified |
+| Shared Rust, Tauri configuration, toolchains, workflows or unrecognized inputs | All of the above native platforms and packages                                                   |
+
+Platform selections combine and always include the Linux AppImage. Every selected runner runs Rust format, Clippy and tests. Linux also runs the native Python suite. Rust license, advisory and source checks run separately for each run with native changes or an AppImage build.
+
+Use **Actions → Desktop foundation → Run workflow** on the desired branch to request the full unsigned matrix. Missing, empty or non-ancestor comparisons also select the full matrix. The separate release candidate workflow continues to build all release packages.
 
 ## Verification and known limitations
 

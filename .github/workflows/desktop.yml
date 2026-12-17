@@ -10,26 +10,28 @@ concurrency:
   group: desktop-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # A PR runs on the test merge. A push may contain several commits.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select native checks and review bundles
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 scripts/desktop_ci.py >> "$GITHUB_OUTPUT"
   native:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            bundles: deb,appimage
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundles: nsis,msi
-          - os: macos-15
-            target: aarch64-apple-darwin
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-            rust_targets: x86_64-apple-darwin,aarch64-apple-darwin
-            bundle_target: universal-apple-darwin
-            # Keep the app available for the architecture check before uploading the DMG.
-            bundles: app,dmg
-            artifact_files: dmg/*.dmg
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -54,7 +56,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: cargo fmt --check
         working-directory: apps/studio-desktop/src-tauri
-      - name: Test optional Linux association integration
+      - name: Test native packaging and integration
         if: runner.os == 'Linux'
         run: python3 -m unittest discover -s tests/native -v
       - name: Build unsigned native bundle
@@ -81,7 +83,7 @@ jobs:
       - run: cargo test --locked --target ${{ matrix.target }}
         working-directory: apps/studio-desktop/src-tauri
       - name: Verify the built DEB through a signed APT source
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && contains(matrix.bundles, 'deb')
         env:
           KOXORA_APT_TEST_DEB_DIR: apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb
         run: python3 -m unittest discover -s tests/native -p test_apt_repository.py -k fresh_install -v
@@ -99,6 +101,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   rust-supply-chain:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
