@@ -219,7 +219,13 @@ test('invalid requests pause queue, cancellation continues, picker import-as-cop
   await page
     .getByRole('button', { name: '.koxora importieren', exact: true })
     .click();
-  await page.getByRole('checkbox').check();
+  await page
+    .getByRole('dialog')
+    .getByRole('checkbox', {
+      name: 'Als neues Projekt importieren (neue Projekt-ID)',
+      exact: true,
+    })
+    .check();
   await page.evaluate(() => {
     (
       window as unknown as { openingTest: { ackFailures: number } }

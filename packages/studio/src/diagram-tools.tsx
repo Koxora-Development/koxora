@@ -28,7 +28,6 @@ import {
   isShapeKind,
   shapeRegistry,
   supportsDeviceStyle,
-  supportsLabelPosition,
   LINE_KEY,
   jsonObject,
   layerStates,
@@ -54,11 +53,11 @@ import {
   applyConnectionPreset,
 } from './connection-presets';
 import { RichTextEditor } from './rich-text-editor';
+import { LabelPositionField } from './label-position-field';
 import { PORT_ANCHORS } from './connection-ports';
 import { ToolOptions } from './tool-options';
 import { parsePortAnchor, portAnchorId, portAnchorLabel } from './port-anchor';
 export type DiagramTool = 'select' | 'pan' | 'freehand' | ShapeKind;
-const labelPositions = ['above', 'center', 'below'] as const;
 const deviceStyles = ['color', 'outline'] as const;
 interface Props {
   paletteRef: Ref<ShapePaletteHandle>;
@@ -104,17 +103,11 @@ export function DiagramTools({
   const [anchor, setAnchor] = useState<Anchor>('auto');
   const layers = layerStates(page.layers);
   const available = page.layers.filter((l) => layers.get(l.id)?.editable);
+  const multipleLayers = page.layers.length > 1;
+  const connectionActive = isDrawing(tool) || tool === 'junction';
   const connectionOptions = (
     <ToolOptions locale={locale}>
-      <label className="checkbox-label">
-        <input
-          type="checkbox"
-          checked={repeat}
-          onChange={(e) => setRepeat(e.target.checked)}
-        />
-        {t('editing.repeat')}
-      </label>
-      {page.layers.length > 1 && (
+      {multipleLayers && (
         <label>
           {t('diagram.layer')}
           <select value={layerId} onChange={(e) => setLayer(e.target.value)}>
@@ -249,7 +242,9 @@ export function DiagramTools({
         tool={tool}
         activate={activate}
         writable={!!available.length}
-        connectionActive={isDrawing(tool) || tool === 'junction'}
+        repeat={repeat}
+        setRepeat={setRepeat}
+        connectionActive={connectionActive}
         connectionTools={(query, actionsContainer) => (
           <ConnectionPalette
             locale={locale}
@@ -296,23 +291,13 @@ export function DiagramTools({
           />
         )}
       />
-      {((isShapeKind(tool) && !isDrawing(tool) && tool !== 'junction') ||
-        tool === 'freehand') && (
+      {(tool === 'freehand' ||
+        (multipleLayers && isShapeKind(tool) && !connectionActive)) && (
         <div
           className="tool-context"
           role="group"
           aria-label={t('diagram.toolOptions')}
         >
-          {tool !== 'freehand' && (
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={repeat}
-                onChange={(e) => setRepeat(e.target.checked)}
-              />
-              {t('editing.repeat')}
-            </label>
-          )}
           {tool === 'freehand' && (
             <>
               <label>
@@ -340,7 +325,7 @@ export function DiagramTools({
               <span className="field-help">{t('freehand.help')}</span>
             </>
           )}
-          {page.layers.length > 1 && (
+          {multipleLayers && (
             <label>
               {t('diagram.layer')}
               <select
@@ -781,32 +766,13 @@ export function ElementDialog({
                   publish({ type: 'richText', id, value }, 'body-text');
                 }}
               />
-              {node && supportsLabelPosition(node.kind) && (
-                <div className="element-fields label-position-field">
-                  <label>
-                    {t('text.labelPosition')}
-                    <select
-                      value={appearance.labelPosition}
-                      onChange={(event) => {
-                        const position = labelPositions.find(
-                          (option) => option === event.currentTarget.value,
-                        );
-                        if (position)
-                          publish({
-                            type: 'format',
-                            ids: [id],
-                            patch: { labelPosition: position },
-                          });
-                      }}
-                    >
-                      {labelPositions.map((position) => (
-                        <option key={position} value={position}>
-                          {t(`text.labelPosition.${position}`)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
+              {node && (
+                <LabelPositionField
+                  item={node}
+                  styles={styles}
+                  locale={locale}
+                  onApply={publish}
+                />
               )}
             </fieldset>
           )}

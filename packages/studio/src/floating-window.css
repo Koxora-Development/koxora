@@ -1,6 +1,25 @@
 .canvas-text-dialog {
   cursor: move;
 }
+.canvas-text-dialog .label-position-field {
+  display: block;
+  min-width: 0;
+}
+.canvas-text-dialog .label-position-field label {
+  flex-flow: row wrap;
+  align-items: center;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  gap: calc(4px * var(--ui-scale, 1));
+  font-size: calc(0.75rem * var(--ui-scale, 1));
+}
+.canvas-text-dialog .label-position-field select {
+  width: auto;
+  max-width: 100%;
+  font-size: inherit;
+  padding: 8px 10px;
+  line-height: 1.25;
+}
 .canvas-text-dialog :is(button, input, select, textarea, label, summary, a),
 .canvas-text-dialog [contenteditable] {
   cursor: auto;
