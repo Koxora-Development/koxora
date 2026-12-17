@@ -23,6 +23,9 @@ jobs:
   guard:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: Require a protected production review gate
         env:

@@ -33,12 +33,27 @@ const expected = [
   'studio-web.tar.gz',
 ].sort();
 const commit = 'abcdef1234567890'.repeat(2) + 'abcdef12';
+const signingSettings = {
+  RELEASE_UPDATER_ENDPOINT:
+    'https://download.example.invalid/desktop/latest.json',
+  RELEASE_UPDATER_PUBLIC_KEY: 'cHVibGljCg==',
+  RELEASE_WINDOWS_SIGN_COMMAND: '{"cmd":"sign.exe","args":["%1"]}',
+  RELEASE_APPLE_SIGNING_IDENTITY: 'Developer ID Application: Example (TEST)',
+  APPLE_API_KEY: 'test-key-id',
+  APPLE_API_ISSUER: 'test-key-issuer',
+  RELEASE_APT_GPG_FINGERPRINT: 'a'.repeat(40),
+  HAS_TAURI_SIGNING_PRIVATE_KEY: 'true',
+  HAS_APPLE_CERTIFICATE: 'true',
+  HAS_APPLE_CERTIFICATE_PASSWORD: 'true',
+  HAS_APPLE_API_KEY_CONTENT: 'true',
+  HAS_RELEASE_APT_GPG_PRIVATE_KEY_BASE64: 'true',
+};
 
 function cli(args, cwd = root, env = {}) {
   return spawnSync(process.execPath, [script, ...args], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, ...env },
+    env: { ...process.env, GITHUB_STEP_SUMMARY: '', ...env },
   });
 }
 
@@ -182,6 +197,63 @@ test('release configuration requires HTTPS and properly configured Windows and m
     cmd: 'sign.exe',
     args: ['%1'],
   });
+});
+
+test('signing preflight reports every missing variable and secret in one run', async (t) => {
+  const folder = await fixture(t);
+  const summary = join(folder, 'summary');
+  const unset = Object.fromEntries(
+    Object.keys(signingSettings).map((name) => [name, '']),
+  );
+  const result = cli(['verify-signing'], folder, {
+    ...unset,
+    HAS_TAURI_SIGNING_PRIVATE_KEY: 'false',
+    GITHUB_STEP_SUMMARY: summary,
+  });
+  assert.equal(result.status, 1, result.stderr);
+  const report = await readFile(summary, 'utf8');
+  for (const name of Object.keys(signingSettings)) {
+    const expected = name.startsWith('HAS_')
+      ? `environment secret ${name.slice(4)}`
+      : `environment variable ${name}`;
+    assert.ok(result.stderr.includes(expected), expected);
+    assert.ok(report.includes(expected), expected);
+  }
+});
+
+test('signing preflight reports malformed public settings without printing their values', async (t) => {
+  const folder = await fixture(t);
+  const summary = join(folder, 'summary');
+  const canary = 'invalid-sign-key';
+  const result = cli(['verify-signing'], folder, {
+    ...signingSettings,
+    RELEASE_UPDATER_ENDPOINT:
+      'http://download.example.invalid/desktop/latest.json',
+    RELEASE_WINDOWS_SIGN_COMMAND: canary,
+    RELEASE_APT_GPG_FINGERPRINT: 'a'.repeat(39),
+    GITHUB_STEP_SUMMARY: summary,
+  });
+  assert.equal(result.status, 1, result.stderr);
+  const report = await readFile(summary, 'utf8');
+  for (const name of [
+    'RELEASE_UPDATER_ENDPOINT',
+    'RELEASE_WINDOWS_SIGN_COMMAND',
+    'RELEASE_APT_GPG_FINGERPRINT',
+  ]) {
+    assert.ok(result.stderr.includes(name), name);
+    assert.ok(report.includes(name), name);
+  }
+  assert.ok(!`${result.stdout}${result.stderr}${report}`.includes(canary));
+});
+
+test('signing preflight accepts complete settings with the optional credentials omitted', () => {
+  const result = cli(['verify-signing'], root, {
+    ...signingSettings,
+    TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '',
+    RELEASE_WINDOWS_SIGNING_CREDENTIAL: '',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /passed the configuration check/);
 });
 
 test('release version agrees with the checked-out project and MSI limits', async () => {

@@ -13,7 +13,7 @@ GitHub hosts the installer and updater payloads under the stable version tag. Th
 
 ## Configure the signing and publication environments
 
-Protect `main` and restrict both environments to it. Configure `release-production` with a required Product Owner reviewer, prevent self-review when a separate operator dispatches the workflow, and disable administrator bypass. Enable GitHub immutable releases to protect published installers and tags. Scope each secret to its environment and keep private signing material out of Git and out of the web server.
+Protect `main` and restrict both environments to it. Add a single deployment branch rule named `main` to `release-signing`. Configure `release-production` with a required Product Owner reviewer, prevent self-review when a separate operator dispatches the workflow, and disable administrator bypass. Enable GitHub immutable releases to protect published installers and tags. Scope each secret to its environment and keep private signing material out of Git and out of the web server.
 
 | Environment | Setting | Purpose |
 | --- | --- | --- |
@@ -39,6 +39,10 @@ Set `RELEASE_UPDATER_ENDPOINT` and `KOXORA_UPDATE_URL` to the same public HTTPS 
 | `https://koxora.app/release-notes.json` | `website/release-notes.json` |
 
 The private website repository supplies the download-page change. Once that code and the catalog route are deployed, each approved stable release updates the changelog automatically. The website deployment and any cloud API deployments have their own release processes.
+
+## Check the signing settings
+
+Select `validate_only` when running **Prepare release candidate** with the candidate commit and version to stop after the signing configuration check. The job summary lists missing variables and secrets and invalid formats for the public settings it can validate. GitHub passes only a presence flag for each secret. Leave `validate_only` unchecked to continue from a passing check to the draft and signed builds. The builds still verify the actual credentials and signatures.
 
 ## Verify and recover
 

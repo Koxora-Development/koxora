@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
+  appendFile,
   copyFile,
   lstat,
   mkdir,
@@ -100,14 +101,107 @@ function desktopEndpoint(value) {
   return url;
 }
 
-async function desktopConfig(platform, output) {
-  const endpoint = desktopEndpoint(process.env.RELEASE_UPDATER_ENDPOINT);
-  const publicKey = process.env.RELEASE_UPDATER_PUBLIC_KEY?.trim();
+function updaterPublicKey(value) {
+  const publicKey = value?.trim();
   if (!publicKey || !/^[A-Za-z0-9+/]+=*$/.test(publicKey)) {
     throw new Error(
       'Configure RELEASE_UPDATER_PUBLIC_KEY with the Tauri updater public key',
     );
   }
+  return publicKey;
+}
+
+function windowsSignCommand(value) {
+  const message =
+    'Configure RELEASE_WINDOWS_SIGN_COMMAND with a Tauri signer and a single %1 file argument';
+  let signer;
+  try {
+    signer = JSON.parse(value ?? 'null');
+  } catch {
+    throw new Error(message);
+  }
+  if (
+    typeof signer?.cmd !== 'string' ||
+    !signer.cmd.trim() ||
+    !Array.isArray(signer.args) ||
+    !signer.args.every((arg) => typeof arg === 'string') ||
+    signer.args.filter((arg) => arg === '%1').length !== 1
+  ) {
+    throw new Error(message);
+  }
+  return { cmd: signer.cmd, args: signer.args };
+}
+
+function appleSigningIdentity(value) {
+  if (
+    !value?.startsWith('Developer ID Application: ') ||
+    !value.endsWith(')')
+  ) {
+    throw new Error(
+      'Configure RELEASE_APPLE_SIGNING_IDENTITY with an Apple Developer ID Application identity',
+    );
+  }
+  return value;
+}
+
+async function verifySigningConfiguration(env) {
+  const variables = {
+    RELEASE_UPDATER_ENDPOINT: desktopEndpoint,
+    RELEASE_UPDATER_PUBLIC_KEY: updaterPublicKey,
+    RELEASE_WINDOWS_SIGN_COMMAND: windowsSignCommand,
+    RELEASE_APPLE_SIGNING_IDENTITY: appleSigningIdentity,
+    APPLE_API_KEY: null,
+    APPLE_API_ISSUER: null,
+    RELEASE_APT_GPG_FINGERPRINT(value) {
+      if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value)) {
+        throw new Error('Provide the full RELEASE_APT_GPG_FINGERPRINT');
+      }
+    },
+  };
+  const requiredSecrets = [
+    'TAURI_SIGNING_PRIVATE_KEY',
+    'APPLE_CERTIFICATE',
+    'APPLE_CERTIFICATE_PASSWORD',
+    'APPLE_API_KEY_CONTENT',
+    'RELEASE_APT_GPG_PRIVATE_KEY_BASE64',
+  ];
+  const problems = [];
+  for (const [name, validate] of Object.entries(variables)) {
+    const value = env[name];
+    if (!value?.trim()) {
+      problems.push(`Add the environment variable ${name}.`);
+      continue;
+    }
+    try {
+      validate?.(value);
+    } catch (error) {
+      problems.push(error.message);
+    }
+  }
+  for (const name of requiredSecrets) {
+    if (env[`HAS_${name}`] !== 'true') {
+      problems.push(`Add the environment secret ${name}.`);
+    }
+  }
+  const success =
+    'The required signing inputs and public settings passed the configuration check.';
+  if (env.GITHUB_STEP_SUMMARY) {
+    const detail = problems.length
+      ? 'Update these settings in `release-signing`.\n\n' +
+        problems.map((problem) => `- ${problem}`).join('\n')
+      : success;
+    await appendFile(
+      env.GITHUB_STEP_SUMMARY,
+      `## Release signing configuration\n\n${detail}\n`,
+    );
+  }
+  if (problems.length) throw new Error(problems.join('\n'));
+  console.log(success);
+}
+
+async function desktopConfig(platform, output) {
+  const endpoint = desktopEndpoint(process.env.RELEASE_UPDATER_ENDPOINT);
+  const publicKey = updaterPublicKey(process.env.RELEASE_UPDATER_PUBLIC_KEY);
   const config = JSON.parse(
     await readFile(`${tauriDirectory}/tauri.conf.json`, 'utf8'),
   );
@@ -130,35 +224,16 @@ async function desktopConfig(platform, output) {
     },
   };
   if (platform === 'windows') {
-    const signer = JSON.parse(
-      process.env.RELEASE_WINDOWS_SIGN_COMMAND || 'null',
-    );
-    if (
-      typeof signer?.cmd !== 'string' ||
-      !signer.cmd.trim() ||
-      !Array.isArray(signer.args) ||
-      !signer.args.every((arg) => typeof arg === 'string') ||
-      signer.args.filter((arg) => arg === '%1').length !== 1
-    ) {
-      throw new Error(
-        'Configure RELEASE_WINDOWS_SIGN_COMMAND with a Tauri signer and a single %1 file argument',
-      );
-    }
     overlay.bundle.windows = {
-      signCommand: { cmd: signer.cmd, args: signer.args },
+      signCommand: windowsSignCommand(process.env.RELEASE_WINDOWS_SIGN_COMMAND),
     };
   }
   if (platform === 'macos') {
-    const identity = process.env.RELEASE_APPLE_SIGNING_IDENTITY;
-    if (
-      !identity?.startsWith('Developer ID Application: ') ||
-      !identity.endsWith(')')
-    ) {
-      throw new Error(
-        'Configure RELEASE_APPLE_SIGNING_IDENTITY with an Apple Developer ID Application identity',
-      );
-    }
-    overlay.bundle.macOS = { signingIdentity: identity };
+    overlay.bundle.macOS = {
+      signingIdentity: appleSigningIdentity(
+        process.env.RELEASE_APPLE_SIGNING_IDENTITY,
+      ),
+    };
   }
   await writeFile(output, `${JSON.stringify(overlay, null, 2)}\n`, {
     flag: 'wx',
@@ -258,6 +333,8 @@ try {
   const [, , command, ...args] = process.argv;
   if (command === 'verify-version' && args.length === 1)
     await verifySourceVersion(...args);
+  else if (command === 'verify-signing' && args.length === 0)
+    await verifySigningConfiguration(process.env);
   else if (
     command === 'desktop-config' &&
     args.length === 2 &&
@@ -274,7 +351,7 @@ try {
     await writeManifest(...args);
   else
     throw new Error(
-      'Expected verify-version, desktop-config, collect-native, or manifest with its arguments',
+      'Expected verify-version, verify-signing, desktop-config, collect-native, or manifest with its arguments',
     );
 } catch (error) {
   console.error(error.message);
