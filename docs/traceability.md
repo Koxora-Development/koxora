@@ -43,7 +43,7 @@ The existing `docs/phase-0-foundation` branch at `201f9fdc9409fa0b5d2cd7c2c9165c
 | Legacy ID | Preserved meaning | Current location or resolution |
 | --- | --- | --- |
 | R-01 | Diagrams, mind maps, data visualization, collaboration | Vision; DIAG-*, DATA-*, COLLAB-* |
-| R-02 | Open-source direction, exact license open | K-010, O-001 |
+| R-02 | Open-source direction, exact license open | K-010 confirms MPL-2.0 for Studio source. O-001 covers branding and compatibility. |
 | R-03 | Product Owner owns goals/approval, not programming | K-011, AGENTS, CONTRIBUTING |
 | R-04 | Feature branches and pull requests | AGENTS, CONTRIBUTING, PR template |
 | R-05 | Phase 0 foundations/templates only | K-013, Phase 0 acceptance |
@@ -64,7 +64,7 @@ The existing `docs/phase-0-foundation` branch at `201f9fdc9409fa0b5d2cd7c2c9165c
 | D-03 | Stack and editor | T-001 through T-010; O-003/O-004; evidence via ADRs |
 | D-04 | Collaboration priority, permissions, conflicts | K-009 confirms optional scope; COLLAB-* and O-005 preserve details |
 | D-05 | Hosting, budget, regions, recovery | O-010; self-hosting/enterprise plan |
-| D-06 | License and public publication | K-010 direction; O-001/O-008 exact terms |
+| D-06 | License and public publication | K-010 confirms MPL-2.0 for Studio source. O-001 and O-008 track branding, compatibility and self-hosting terms. |
 | D-07 | Accounts, data, retention, deletion, responsible people | PLAT-001 through PLAT-006, O-010, cloud/security specifications |
 | D-08 | Email recipients/routing and transactional delivery | O-009 and canonical email plan |
 | D-09 | Language, browsers, accessibility, performance | K-007 and explicit language contract settle language; O-011 retains browser/quality targets |

@@ -15,7 +15,7 @@
 | K-007 | Internationalization from inception: English default/fallback and German support | Confirmed; explicit user clarification | Every interface string uses keys; German selectable independently of OS; new languages use resources without logic changes; all technical work in English |
 | K-008 | Broad diagram/data/import/export vision | Confirmed long-term scope | Incremental delivery; retain all catalog IDs, no fixed dates |
 | K-009 | Optional AI and optional cloud/collaboration | Confirmed product principle | Core features do not depend on cloud/providers |
-| K-010 | Open-source direction | Confirmed | Exact license required before publication |
+| K-010 | Open-source Koxora Studio | Product Owner confirmed MPL-2.0 on 2026-12-17 | [MPL-2.0](../LICENSE) covers first-party Studio source code. See [scope and rationale](product/pricing-and-licensing.md#studio-source-license). |
 | K-011 | Product Owner prioritizes, accepts, and approves; agents implement | Confirmed | PR review, actual checks, manual acceptance |
 | K-012 | Existing self-hosted mailserver is the planned @koxora.app basis | Confirmed in planning source | Koxora mailboxes, DNS, delivery, software, and routes remain unverified |
 | K-013 | Phase 0 is documentation, without application or DNS changes | Confirmed | Separate Phase 1 authorization required |
@@ -40,7 +40,7 @@
 
 | ID | Open decision | Proposal or criteria | Required before |
 | --- | --- | --- | --- |
-| O-001 | OSS license and branding | Compare GPL/AGPL/Apache/MIT against core/plugin/cloud model | Public publication |
+| O-001 | Branding and license compatibility | Verify brand rights and compatibility of bundled components with the Studio license in K-010 | Public distribution |
 | O-002 | Initial release and v1.0 scope | Reliable local-first foundation before breadth; select first audience/journey | Phase 1 scope/release planning |
 | O-003 | First reference canvas behavior and design | Small comparable accessible/efficient prototype | Editor foundation |
 | O-004 | Final IDs, schemas, MIME, format | Proposed .koxora; migrations and golden files | Native format implementation |
