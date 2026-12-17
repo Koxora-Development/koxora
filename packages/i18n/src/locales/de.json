@@ -1269,6 +1269,8 @@
   "palette.category.devices": "Geräte",
   "window.move": "Bearbeitungsfenster verschieben",
   "window.moveHelp": "Zum Verschieben ziehen oder fokussieren und Pfeiltasten verwenden. Umschalt bewegt schneller.",
+  "window.resize": "Größe des Bearbeitungsfensters ändern",
+  "window.resizeHelp": "Zum Ändern der Größe ziehen oder mit den Pfeiltasten anpassen. Mit Umschalt geht es schneller.",
   "regions.rowColumnActions": "Zeilen und Spalten einfügen und löschen",
   "regions.row.before": "Zeile oberhalb einfügen",
   "regions.row.after": "Zeile unterhalb einfügen",

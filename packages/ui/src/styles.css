@@ -1607,10 +1607,21 @@ input[type='checkbox'] {
   cursor: pointer;
   padding-block: 0.5rem;
 }
+.shortcut-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
 .shortcut-guide {
-  max-height: 65vh;
+  min-height: 0;
+  max-height: 65dvh;
   overflow: auto;
   padding: 0.2rem;
+}
+.studio-dialog.shortcut-dialog > .dialog-actions {
+  position: static;
+  flex: none;
+  margin: 0;
+  padding: calc(8px * var(--ui-scale, 1)) 0 0;
 }
 .shortcut-guide h3 {
   margin-block: 1.25rem 0.5rem;

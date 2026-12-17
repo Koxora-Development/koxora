@@ -55,7 +55,7 @@ async function start(page: Page, locale: string, scale = 100) {
 }
 
 for (const locale of ['en', 'de']) {
-  test(`text window drags from background while editable text stays selectable ${locale}`, async ({
+  test(`text window moves and resizes while editable text stays selectable ${locale}`, async ({
     page,
   }) => {
     const { t, id } = await start(page, locale);
@@ -65,15 +65,18 @@ for (const locale of ['en', 'de']) {
     await expect(dialog.locator('.floating-window-handle')).toHaveText(
       new RegExp(t['window.textTitle']),
     );
-    const before = (await dialog.boundingBox())!;
-    const background = (await dialog.locator('.rich-toolbar').boundingBox())!;
-    await page.mouse.move(background.x + 2, background.y + 2);
-    await page.mouse.down();
-    await page.mouse.move(background.x + 2 - 80, background.y + 2 - 30, {
-      steps: 5,
-    });
-    await page.mouse.up();
-    expect((await dialog.boundingBox())!.x).toBeLessThan(before.x - 60);
+    // Cover both the exposed background at the rounded corner and toolbar padding.
+    for (const offset of [1, 5]) {
+      const before = (await dialog.boundingBox())!;
+      const toolbar = (await dialog.locator('.rich-toolbar').boundingBox())!;
+      const x = toolbar.x + offset;
+      const y = toolbar.y + offset;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 80, y - 30, { steps: 5 });
+      await page.mouse.up();
+      expect((await dialog.boundingBox())!.x).toBeLessThan(before.x - 60);
+    }
     const moved = (await dialog.boundingBox())!;
     const editor = dialog.locator('[contenteditable]');
     await editor.click();
@@ -101,6 +104,47 @@ for (const locale of ['en', 'de']) {
     await dialog.locator('.floating-window-handle').focus();
     await page.keyboard.press('ArrowRight');
     expect((await dialog.boundingBox())!.x).toBeGreaterThan(moved.x + 8);
+    const resize = dialog.getByRole('button', {
+      name: t['window.resize'],
+      exact: true,
+    });
+    const beforeResize = (await dialog.boundingBox())!;
+    const editorHeight = (await editor.boundingBox())!.height;
+    const corner = (await resize.boundingBox())!;
+    const x = corner.x + corner.width / 2;
+    const y = corner.y + corner.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 54, y + 26, { steps: 4 });
+    await page.mouse.up();
+    const resized = (await dialog.boundingBox())!;
+    expect(resized.x).toBeCloseTo(beforeResize.x, 1);
+    expect(resized.y).toBeCloseTo(beforeResize.y, 1);
+    expect(resized.width).toBeGreaterThan(beforeResize.width + 48);
+    expect(resized.height).toBeGreaterThan(beforeResize.height + 20);
+    expect((await editor.boundingBox())!.height).toBeGreaterThan(editorHeight);
+    await resize.press('Shift+ArrowLeft');
+    expect((await dialog.boundingBox())!.width).toBeCloseTo(
+      resized.width - 40,
+      1,
+    );
+    await expect(editor).toHaveText('Move and select this text');
+    await page.setViewportSize({ width: 390, height: 480 });
+    await expect
+      .poll(() =>
+        resize.evaluate((button) => {
+          const rect = button.getBoundingClientRect();
+          return (
+            rect.left >= 8 &&
+            rect.top >= 8 &&
+            rect.right <= innerWidth - 8 &&
+            rect.bottom <= innerHeight - 8 &&
+            document.elementFromPoint(rect.right - 3, rect.bottom - 3) ===
+              button
+          );
+        }),
+      )
+      .toBe(true);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
   });

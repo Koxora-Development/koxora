@@ -256,6 +256,13 @@ export function InlineText({
           {t('diagram.error.invalid')}
         </p>
       )}
+      <button
+        type="button"
+        className="floating-window-resize"
+        aria-label={t('window.resize')}
+        title={t('window.resizeHelp')}
+        onKeyDown={moveWindow.onKeyDown}
+      />
     </dialog>
   );
 }

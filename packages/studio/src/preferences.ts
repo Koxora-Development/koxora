@@ -37,11 +37,9 @@ export function readPreferences(
         locale:
           data.locale === 'system' ? 'system' : resolveLocale(data.locale),
         theme:
-          data.theme === 'system'
-            ? 'system'
-            : data.theme === 'dark'
-              ? 'dark'
-              : 'light',
+          data.theme === 'light' || data.theme === 'dark'
+            ? data.theme
+            : 'system',
         guiScale: resolveGuiScale(data.guiScale),
         accessibility: data.accessibility === true,
         checkForUpdatesOnStartup: data.checkForUpdatesOnStartup === true,
@@ -52,7 +50,7 @@ export function readPreferences(
   }
   return {
     locale: 'en',
-    theme: 'light',
+    theme: 'system',
     guiScale: 100,
     accessibility: false,
     checkForUpdatesOnStartup: false,

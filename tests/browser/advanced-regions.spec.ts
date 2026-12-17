@@ -492,6 +492,7 @@ test('dragging between grid cells selects a range until the pointer is released'
 
   const start = page.getByRole('gridcell', { name: 'A1: Name', exact: true });
   const end = page.getByRole('gridcell', { name: 'B2: Lead', exact: true });
+  await waitForCanvasLayout(start);
   const startBox = (await start.boundingBox())!;
   const endBox = (await end.boundingBox())!;
   await page.mouse.move(
@@ -499,9 +500,11 @@ test('dragging between grid cells selects a range until the pointer is released'
     startBox.y + startBox.height / 2,
   );
   await page.mouse.down();
+  await expect(start).toHaveAttribute('aria-selected', 'true');
   await page.mouse.move(
     endBox.x + endBox.width / 2,
     endBox.y + endBox.height / 2,
+    { steps: 4 },
   );
   await page.mouse.up();
 
