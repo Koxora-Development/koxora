@@ -1,29 +1,29 @@
-; Override the Tauri association macros included before installerHooks.
-; Register Open With support without changing extension defaults or UserChoice.
+; Register Open With for the current user without changing the extension default.
 !include LogicLib.nsh
-!macroundef APP_ASSOCIATE
-!macro APP_ASSOCIATE EXT FILECLASS DESCRIPTION ICON COMMANDTEXT COMMAND
-  WriteRegStr SHCTX "Software\Classes\${FILECLASS}" "" `${DESCRIPTION}`
-  WriteRegStr SHCTX "Software\Classes\${FILECLASS}\DefaultIcon" "" '$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0'
-  WriteRegStr SHCTX "Software\Classes\${FILECLASS}\shell" "" "open"
-  WriteRegStr SHCTX "Software\Classes\${FILECLASS}\shell\open" "" `${COMMANDTEXT}`
-  WriteRegStr SHCTX "Software\Classes\${FILECLASS}\shell\open\command" "" '$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\"'
-  WriteRegStr SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${FILECLASS}" ""
+!define KOXORA_PROJECT_PROGID "Koxora project"
+
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}" "" "Koxora project"
+  WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}\DefaultIcon" "" '$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0'
+  WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}\shell" "" "open"
+  WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}\shell\open" "" "Open with Koxora"
+  WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}\shell\open\command" "" '$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\"'
+  WriteRegStr HKCU "Software\Classes\.koxora\OpenWithProgids" "${KOXORA_PROJECT_PROGID}" ""
   !insertmacro UPDATEFILEASSOC
 !macroend
-!macroundef APP_UNASSOCIATE
-!macro APP_UNASSOCIATE EXT FILECLASS
+
+!macro NSIS_HOOK_POSTUNINSTALL
   Push $R0
-  ReadRegStr $R0 SHCTX "Software\Classes\${FILECLASS}\shell\open\command" ""
+  ReadRegStr $R0 HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}\shell\open\command" ""
   ${If} $R0 == '$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\"'
-    DeleteRegValue SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${FILECLASS}"
-    DeleteRegKey /ifempty SHCTX "Software\Classes\.${EXT}\OpenWithProgids"
-    ReadRegStr $R0 SHCTX "Software\Classes\.${EXT}" ""
-    ${If} $R0 == "${FILECLASS}"
-      DeleteRegValue SHCTX "Software\Classes\.${EXT}" ""
+    DeleteRegValue HKCU "Software\Classes\.koxora\OpenWithProgids" "${KOXORA_PROJECT_PROGID}"
+    DeleteRegKey /ifempty HKCU "Software\Classes\.koxora\OpenWithProgids"
+    ReadRegStr $R0 HKCU "Software\Classes\.koxora" ""
+    ${If} $R0 == "${KOXORA_PROJECT_PROGID}"
+      DeleteRegValue HKCU "Software\Classes\.koxora" ""
     ${EndIf}
-    DeleteRegKey /ifempty SHCTX "Software\Classes\.${EXT}"
-    DeleteRegKey SHCTX "Software\Classes\${FILECLASS}"
+    DeleteRegKey /ifempty HKCU "Software\Classes\.koxora"
+    DeleteRegKey HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}"
   ${EndIf}
   Pop $R0
   !insertmacro UPDATEFILEASSOC

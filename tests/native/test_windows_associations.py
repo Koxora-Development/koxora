@@ -1,31 +1,104 @@
-"""Consent-sensitive registration contract and optional real NSIS compilation."""
+"""Consent-sensitive Windows installer registration contracts."""
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from xml.etree import ElementTree
 
-ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "apps/studio-desktop/src-tauri/integration/windows-associations.nsh"
+ROOT = Path(__file__).resolve().parents[2] / "apps/studio-desktop"
+TAURI = ROOT / "src-tauri"
+INTEGRATION = TAURI / "integration"
+NSIS_HOOK = INTEGRATION / "windows-associations.nsh"
+WIX_NS = {"wix": "http://schemas.microsoft.com/wix/2006/wi"}
+WXL_NS = {"wxl": "http://schemas.microsoft.com/wix/2006/localization"}
+EXTENSION_KEY = r"Software\Classes\.koxora"
+MSI_PROGID = r"Software\Classes\Koxora.Project.MSI"
+
+
+def windows_bundle():
+    return json.loads((TAURI / "tauri.windows.conf.json").read_text())["bundle"]
+
 
 class WindowsAssociations(unittest.TestCase):
-    def test_installer_registers_open_with_without_assigning_defaults(self):
-        config = json.loads((ROOT / "apps/studio-desktop/src-tauri/tauri.conf.json").read_text())
-        self.assertEqual(config["bundle"]["windows"]["nsis"]["installerHooks"], "integration/windows-associations.nsh")
-        manifest = json.loads((ROOT / "apps/studio-desktop/package.json").read_text())
-        self.assertEqual(manifest["devDependencies"]["@tauri-apps/cli"], "2.12.6", "Re-review upstream macro ordering/signatures on CLI upgrade")
-        text = HOOK.read_text()
-        install = text.split("!macro APP_ASSOCIATE ", 1)[1].split("!macroend", 1)[0]
-        self.assertIn('Software\\Classes\\.${EXT}\\OpenWithProgids', install)
-        self.assertNotIn('"Software\\Classes\\.${EXT}"', install)
-        self.assertNotIn("UserChoice", install)
-        self.assertIn('ReadRegStr $R0 SHCTX', text)
-        self.assertIn('${If} $R0 == "${FILECLASS}"', text)
-        self.assertIn('"$INSTDIR', text.replace('$\\"', '"'))
+    def test_windows_uses_opt_in_registrations_for_both_installers(self):
+        bundle = json.loads((TAURI / "tauri.conf.json").read_text())["bundle"]
+        self.assertIn("nsis", bundle["targets"])
+        self.assertIn("msi", bundle["targets"])
+        self.assertEqual(bundle["fileAssociations"][0]["ext"], ["koxora"])
+
+        overlay = windows_bundle()
+        self.assertEqual(overlay["fileAssociations"], [])
+        self.assertEqual(overlay["windows"]["nsis"], {
+            "installMode": "currentUser",
+            "installerHooks": "integration/windows-associations.nsh",
+        })
+        wix = overlay["windows"]["wix"]
+        self.assertEqual(wix["upgradeCode"], "f590b635-d3f6-5763-ad20-2cd11e4705ff")
+        self.assertEqual(wix["fragmentPaths"], ["integration/windows-associations.wxs"])
+        self.assertEqual(wix["componentRefs"], ["KoxoraOpenWith"])
+
+        manifest = json.loads((ROOT / "package.json").read_text())
+        self.assertEqual(
+            manifest["devDependencies"]["@tauri-apps/cli"], "2.12.6",
+            "Re-review Tauri's NSIS hook and WiX template contracts on CLI upgrade",
+        )
+
+    def test_nsis_preserves_the_existing_progid_and_only_cleans_up_its_own_registration(self):
+        text = NSIS_HOOK.read_text()
+        install = text.split("!macro NSIS_HOOK_POSTINSTALL", 1)[1].split("!macroend", 1)[0]
+        self.assertIn('!define KOXORA_PROJECT_PROGID "Koxora project"', text)
+        self.assertIn(EXTENSION_KEY + r"\OpenWithProgids", install)
+        self.assertNotIn(f'"{EXTENSION_KEY}"', install)
+        self.assertNotIn("UserChoice", text)
+        self.assertIn(r'$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\"', install)
+        self.assertIn("ReadRegStr $R0 HKCU", text)
+        self.assertIn('${If} $R0 == "${KOXORA_PROJECT_PROGID}"', text)
+
+    def test_msi_owns_only_its_open_with_progid(self):
+        wix = ElementTree.parse(INTEGRATION / "windows-associations.wxs")
+        self.assertIsNone(wix.find(".//wix:ProgId", WIX_NS))
+        self.assertIsNone(wix.find(".//wix:Extension", WIX_NS))
+        component = wix.find(".//wix:Component[@Id='KoxoraOpenWith']", WIX_NS)
+        self.assertIsNotNone(component)
+        self.assertEqual(component.get("Win64"), "yes")
+        values = {entry.get("Key"): entry for entry in component.findall("wix:RegistryValue", WIX_NS)}
+        self.assertEqual(set(values), {
+            EXTENSION_KEY + r"\OpenWithProgids",
+            MSI_PROGID,
+            MSI_PROGID + r"\DefaultIcon",
+            MSI_PROGID + r"\shell\open\command",
+        })
+        self.assertTrue(all(entry.get("Root") == "HKLM" for entry in values.values()))
+        open_with = values[EXTENSION_KEY + r"\OpenWithProgids"]
+        self.assertEqual(open_with.get("Name"), "Koxora.Project.MSI")
+        self.assertEqual(open_with.get("Value"), "")
+        self.assertEqual(open_with.get("KeyPath"), "yes")
+        self.assertEqual(values[MSI_PROGID + r"\DefaultIcon"].get("Value"), '"[INSTALLDIR]koxora-desktop.exe",0')
+        self.assertEqual(values[MSI_PROGID + r"\shell\open\command"].get("Value"), '"[INSTALLDIR]koxora-desktop.exe" "%1"')
+
+    def test_msi_requires_switching_from_nsis_after_uninstall(self):
+        wix = ElementTree.parse(INTEGRATION / "windows-associations.wxs")
+        detection = wix.find(".//wix:Property[@Id='KOXORA_NSIS_INSTALLED']/wix:RegistrySearch", WIX_NS)
+        self.assertEqual(detection.get("Root"), "HKCU")
+        self.assertEqual(detection.get("Key"), r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Koxora")
+        self.assertEqual(detection.get("Name"), "UninstallString")
+        condition = wix.find(".//wix:Condition", WIX_NS)
+        self.assertEqual(condition.text, "Installed OR NOT KOXORA_NSIS_INSTALLED")
+        self.assertEqual(condition.get("Message"), "!(loc.KoxoraUninstallNsis)")
+        use_program_files = wix.find(".//wix:SetProperty[@Id='INSTALLDIR']", WIX_NS)
+        self.assertEqual(use_program_files.get("After"), "AppSearch")
+        self.assertEqual(use_program_files.get("Value"), "[ProgramFiles64Folder]Koxora")
+        self.assertIn("NOT WIX_UPGRADE_DETECTED", use_program_files.text)
+        self.assertIn("INSTALLDIR = KOXORA_NSIS_INSTALLDIR", use_program_files.text)
+
+        locale_path = windows_bundle()["windows"]["wix"]["language"]["en-US"]["localePath"]
+        locale = ElementTree.parse(TAURI / locale_path)
+        self.assertIsNotNone(locale.find("wxl:String[@Id='KoxoraUninstallNsis']", WXL_NS))
 
     @unittest.skipUnless(shutil.which("makensis"), "NSIS compiler unavailable")
-    def test_real_nsis_compiles_install_and_uninstall_macro_replacements(self):
+    def test_real_nsis_compiles_install_and_uninstall_hooks(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             script = root / "contract.nsi"
@@ -35,23 +108,21 @@ OutFile "OUTPUT"
 InstallDir "$LOCALAPPDATA\Koxora Test"
 RequestExecutionLevel user
 !define MAINBINARYNAME "koxora-desktop"
-!macro APP_ASSOCIATE EXT FILECLASS DESCRIPTION ICON COMMANDTEXT COMMAND
-!macroend
-!macro APP_UNASSOCIATE EXT FILECLASS
-!macroend
 !macro UPDATEFILEASSOC
 !macroend
-!include "HOOK"
+!include "HOOK_PATH"
 Section "Install"
-  !insertmacro APP_ASSOCIATE "koxora" "Koxora.Project" "Koxora project" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0" "Open" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  !insertmacro NSIS_HOOK_POSTINSTALL
 SectionEnd
 Section "Uninstall"
-  !insertmacro APP_UNASSOCIATE "koxora" "Koxora.Project"
+  !insertmacro NSIS_HOOK_POSTUNINSTALL
 SectionEnd
-'''.replace("OUTPUT", str(root / "contract.exe")).replace("HOOK", str(HOOK)))
-            subprocess.run([shutil.which("makensis"), str(script)], check=True, capture_output=True)
+'''.replace("OUTPUT", str(root / "contract.exe")).replace("HOOK_PATH", str(NSIS_HOOK)))
+            result = subprocess.run([shutil.which("makensis"), str(script)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertTrue((root / "contract.exe").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,22 +1,47 @@
 # Release and publication process
 
-**Status: plan; no product releases exist in this baseline.**
+The first stable release requires Product Owner approval and production signing and hosting configuration. Share the signed desktop packages with reviewers through the GitHub draft.
 
-## Channels
+## Prepare and review a candidate
 
-Label Nightly, Beta, and Stable clearly. Advertise artifacts as runnable only after building and validating them for their target OS/architecture.
+1. Merge the reviewed source changes and the stable version bump into protected `main`. Keep the root and app manifests, Tauri configuration and Rust crate version aligned. The Windows Installer version must fit the MSI version limits.
+2. Run **Prepare release candidate** on `main` with that full source commit and its version, such as `0.1.0`. The workflow stages an x64 AppImage, DEB, EXE and MSI, a Universal DMG, signed updater payloads, a signed APT repository and a Studio web build. It generates notes from merged PRs through [.github/release.yml](../../.github/release.yml), using the previous published stable tag when one exists. Categorize a PR with `enhancement`, `feature`, `bug` or `dependencies`. Use `skip-changelog` for changes that should be omitted.
+3. Review the draft notes and the candidate summary. Test the actual packages and the web build for the supported targets. Verify the SHA-256 manifest and review the test, project compatibility, security, license and signing evidence. Confirm the open release decisions in [decisions](../decisions.md) before the first public release.
+4. Run **Publish approved release** on `main` with the reviewed draft tag, numeric release ID and candidate manifest SHA-256. The GitHub environment `release-production` prompts the Product Owner for approval. The workflow re-verifies the approved bytes before publishing the versioned assets and notes. A PR merge, a completed candidate, or a dispatched job awaiting approval leaves publication pending.
 
-## Gate
+GitHub hosts the installer and updater payloads under the stable version tag. The static host serves the signed APT snapshot, desktop feed, Studio build and changelog catalog. The download page displays the catalog on `koxora.app` from the same notes file as the GitHub release. Automated notes are in English. Studio's interface continues to use its existing localized resources.
 
-Version/schema and migrations → changelog and feature IDs → actual CI/test evidence → security/licenses/dependencies → platform signing/notarization → checksums/SBOM → explicit Product Owner release approval → publication with docs/downloads → monitoring/support/rollback.
+## Configure the signing and publication environments
 
-## Desktop, website, and cloud
+Protect `main` and restrict both environments to it. Configure `release-production` with a required Product Owner reviewer, prevent self-review when a separate operator dispatches the workflow, and disable administrator bypass. Enable GitHub immutable releases to protect published installers and tags. Scope each secret to its environment and keep private signing material out of Git and out of the web server.
 
-- Keep all supported systems visible; OS detection is a convenience.
-- README/website must distinguish planned from available features.
-- Record build provenance, SHA-256 checksums, and applicable signatures.
-- Updaters must not silently damage projects under incompatible schemas; document backup/migration/rollback.
-- Deploy cloud separately with tested backups, migrations, and recovery.
-- Update localized interface resources and translation status; English is default/fallback and German is supported from inception.
+| Environment | Setting | Purpose |
+| --- | --- | --- |
+| `release-signing` | `RELEASE_UPDATER_ENDPOINT`, `RELEASE_UPDATER_PUBLIC_KEY` | Public HTTPS feed and updater verification key compiled into the desktop build |
+| `release-signing` | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Secret key and password used to sign desktop updater payloads |
+| `release-signing` | `RELEASE_WINDOWS_SIGN_COMMAND` | Trusted Tauri signer as JSON with `cmd` and `args`. Pass the installer through one `%1` argument and produce a timestamped Authenticode signature |
+| `release-signing` | `RELEASE_WINDOWS_SIGNING_CREDENTIAL` | Optional secret credential read from the Windows signer's environment. Set it for the selected signing provider without embedding credentials in the command |
+| `release-signing` | `RELEASE_APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_ISSUER` | Developer ID identity and notarization key identifiers |
+| `release-signing` | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_CONTENT` | Developer ID certificate and password, and notarization private key |
+| `release-signing` | `RELEASE_APT_GPG_FINGERPRINT`, `RELEASE_APT_GPG_PRIVATE_KEY_BASE64` | Archive key fingerprint and base64 secret signing key export |
+| `release-production` | `KOXORA_PROD_HOST`, `KOXORA_PROD_ROOT` | Restricted SSH account in `user@host` form and its dedicated absolute release root |
+| `release-production` | `KOXORA_PROD_SSH_KEY`, `KOXORA_PROD_KNOWN_HOSTS` | Secret SSH key and pinned known-hosts entry for that account |
+| `release-production` | `KOXORA_UPDATE_URL`, `KOXORA_APT_INDEX_URL`, `KOXORA_STUDIO_URL`, `KOXORA_RELEASE_NOTES_URL` | Exact public HTTPS URLs used to check the activated feed, APT `InRelease`, Studio index and changelog |
+| `release-production` | `KOXORA_PUBLISH_ENABLED=yes` | Enables publication after hosting and reviewer protections are ready |
 
-A documentation merge authorizes neither a product release nor infrastructure changes.
+Set `RELEASE_UPDATER_ENDPOINT` and `KOXORA_UPDATE_URL` to the same public HTTPS feed URL. Point each static web route at the corresponding path under the release root's `current` symlink. This layout uses a dedicated Linux release directory with a writable SSH account and a read-only web server. Configure cache revalidation for the mutable entry points and serve the catalog as `application/json`.
+
+| Route | File or directory under `current` |
+| --- | --- |
+| Desktop update endpoint | `desktop/latest.json` |
+| APT repository base URL | `apt/` |
+| Studio web root for `studio.koxora.app` | `studio/` |
+| `https://koxora.app/release-notes.json` | `website/release-notes.json` |
+
+The private website repository supplies the download-page change. Once that code and the catalog route are deployed, each approved stable release updates the changelog automatically. The website deployment and any cloud API deployments have their own release processes.
+
+## Verify and recover
+
+The publisher verifies the candidate asset digests and the exact Git tag, then checks the public files before switching the static snapshot. It retains earlier APT package and by-hash files and hashed Studio assets so clients with older metadata can finish loading. If a static URL fails validation, the publisher restores the previous static snapshot. The verified GitHub release remains available and the same approved candidate can be retried after resolving the hosting issue.
+
+See [Desktop updates](desktop-updates.md) for installing and testing signed updates, including project backups for a migration.

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<WixLocalization xmlns="http://schemas.microsoft.com/wix/2006/localization" Culture="en-us">
+  <String Id="KoxoraProjectType">Koxora project</String>
+  <String Id="KoxoraUninstallNsis">Uninstall the existing Koxora EXE installation before installing the MSI. Keep your application data during uninstall.</String>
+</WixLocalization>

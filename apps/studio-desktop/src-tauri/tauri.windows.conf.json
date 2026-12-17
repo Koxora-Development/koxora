@@ -1,0 +1,21 @@
+{
+  "bundle": {
+    "fileAssociations": [],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "integration/windows-associations.nsh"
+      },
+      "wix": {
+        "upgradeCode": "f590b635-d3f6-5763-ad20-2cd11e4705ff",
+        "language": {
+          "en-US": {
+            "localePath": "integration/windows-installer.en-US.wxl"
+          }
+        },
+        "fragmentPaths": ["integration/windows-associations.wxs"],
+        "componentRefs": ["KoxoraOpenWith"]
+      }
+    }
+  }
+}

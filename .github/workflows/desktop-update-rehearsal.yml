@@ -23,6 +23,9 @@ jobs:
           - os: windows-2022
             platform: windows
             targets: x86_64-pc-windows-msvc
+          - os: windows-2022
+            platform: windows-msi
+            targets: x86_64-pc-windows-msvc
           - os: macos-15-intel
             platform: macos
             targets: x86_64-apple-darwin,aarch64-apple-darwin
@@ -56,9 +59,13 @@ jobs:
         env:
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
       - name: Build and verify signed NSIS updates
-        if: runner.os == 'Windows'
+        if: matrix.platform == 'windows'
         shell: bash
         run: python scripts/desktop-rehearsal/rehearse.py windows
+      - name: Build and verify signed MSI updates
+        if: matrix.platform == 'windows-msi'
+        shell: bash
+        run: python scripts/desktop-rehearsal/rehearse.py windows-msi
       - name: Build and verify signed Universal app updates
         if: runner.os == 'macOS'
         run: python3 scripts/desktop-rehearsal/rehearse.py macos

@@ -46,6 +46,8 @@ def write_indexes(repository: Path) -> Path:
     compressed = index.with_suffix(".gz")
     index.write_bytes(packages)
     compressed.write_bytes(gzip.compress(packages, mtime=0))
+    by_hash = index.parent / "by-hash/SHA256"
+    by_hash.mkdir(parents=True)
 
     date = format_datetime(datetime.now(timezone.utc), usegmt=True)
     metadata = [
@@ -56,12 +58,15 @@ def write_indexes(repository: Path) -> Path:
         f"Date: {date}",
         "Architectures: amd64",
         "Components: main",
+        "Acquire-By-Hash: yes",
         "SHA256:",
     ]
     for path in (index, compressed):
         content = path.read_bytes()
+        digest = sha256(content).hexdigest()
+        (by_hash / digest).write_bytes(content)
         filename = path.relative_to(distribution).as_posix()
-        metadata.append(f" {sha256(content).hexdigest()} {len(content)} {filename}")
+        metadata.append(f" {digest} {len(content)} {filename}")
 
     release = distribution / "Release"
     release.write_text("\n".join(metadata) + "\n", encoding="utf-8")

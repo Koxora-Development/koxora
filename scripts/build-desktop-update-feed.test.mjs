@@ -12,37 +12,84 @@ const script = fileURLToPath(
 
 const version = '1.2.3-rc.1+build.5';
 // Generated with Tauri CLI 2.12.6 signer generate and signer sign --app-version.
-// The payload bytes are the object keys below. Only the public key was retained.
+// Non-MSI payloads contain the object keys below. Only the public key was retained.
 const publicKeyLine =
-  'RWQ+ASvBOBVbbvzYp0ni3VKVXQeCsNaqYpFU7plTF+yKTNvy4MBR4vWA';
+  'RWRz2LpZx+si3DUyQ+A4JCqLNozmVAyh5W9Ejz0dY0XGyWRM6VvycjKY';
 const artifacts = {
   appimage: {
     name: 'Koxora #1%_amd64.AppImage',
-    timestamp: 1797447374,
+    timestamp: 1797459742,
     packet:
-      'RUQ+ASvBOBVbbpOk26Gi61afcAC5PrjHCM2wcCcyTswLkwWvZnkHkHQd4hr/jnOMIHtkArS3NgCAfqE9fuOImixbc8CYJHuIOAE=',
+      'RURz2LpZx+si3KbDnjjoIWuO3+BDFZqVn/m6mqNWOacLjuYuMgpC1pFr0KshgBnWjwly8RBo4Ih/ZNvNYtlQ7x5HNmaQBEE+BAo=',
     commentSignature:
-      'KA7IK/hP46xE9CfJWnGHpY4ivAz2OiX8dE4Rgp+nF5Qf7S1OXfhZtRuhP1FMWxU0XgsHzFsPtWwgogH0PMU+AQ==',
+      'mVYc1AaS/TXDoa2RHONMgidVrPUvbqxKjMl+L8xx7/ik4tpEbcFLf1fDyW6pcraCoH8FBzJ9ymGmJCBDRlX8Cw==',
   },
   nsis: {
     name: 'Koxora_1.2.3_x64-setup.exe',
-    timestamp: 1797447374,
+    timestamp: 1797459742,
     packet:
-      'RUQ+ASvBOBVbbvIhbuQwHRddX86GRqKQMkidAfXgu6yYR32Y6fJ5AqLRJQjtW1FTk3zrAWHpk4Kix/N2kGf7MLtzXk3QJbvcdw4=',
+      'RURz2LpZx+si3EsuJfVgteYF5gcAB+hc5sHDLoZARXck7nHSFHQ/riRaXoWsKqbfCnokzuSPwpGquTFVoWPsajqVPO23MSesOgw=',
     commentSignature:
-      'A4ENOm6ghdbnqHCM3Ol6116xWcbVjugXX3jt9LZ8f72xK+AUCuW22TII+ZPWEFVM3AC3IdaMirZV36t4i+S4AQ==',
+      'yMmPhjyytfWV9hztAOTn9xcvOpgolbYCup0nH3QFFi8nVRgzm48a+Eyjej9q4La8SwvcZ5tm/dc4yLQyPGwFCw==',
   },
   mac: {
     name: 'Koxora.app.tar.gz',
-    timestamp: 1797447375,
+    timestamp: 1797459743,
     packet:
-      'RUQ+ASvBOBVbbjIoy0OypTjltoTWSzgDuLUMd0CnkD5sfZdQFdZ3vTmEEwpedCpB09raR+5fYcbQPdlB5K7wbLeHK5YRkr5/cgk=',
+      'RURz2LpZx+si3JAF9bUUD6tHKPwhw+2iW65uGEPxnSz+HqxRxCYKAjCQR+drlgDetwOubS2QqGXC5+BN4E9rm+78Oj2S6n1logw=',
     commentSignature:
-      'glH3WeZIIs48qL0tbA/8KSil3WcNfG2MUm68aZ5p6Uk3zOTrogzvaU4LfkmSk5qU9CHRrtcJkHWnnIsOwZoDDg==',
+      'oV7/mKRR18/aMhUynCUVMoQEQJaIuR4kG0fic4D9uDvIDbgIoEZp34c19P8fo4WcSdPS+4fKnDeTXlJ5MaO4Aw==',
+  },
+  msi: {
+    name: 'Koxora_1.2.3_x64_en-US.msi',
+    timestamp: 1797459743,
+    packet:
+      'RURz2LpZx+si3A4Tq+Bm8rCbgRfpPPprqfPY0/4iyN9uR3616ovHqDNxqiRKmqNQWcIWx1i4+FTLo7jlHsALMox4SWhvoxxT4gs=',
+    commentSignature:
+      'HWTbU8j3Qsm1s96A+HCjGgv3f84FfXDSPhpFe2RWkxJqQDKyn7veUxm22jYxzOKNV8C0hKcvX6at49LVgC5NAA==',
   },
 };
+const olderMsi = {
+  name: artifacts.msi.name,
+  timestamp: 1797459743,
+  packet:
+    'RURz2LpZx+si3B89wWq8VgwXjsL5o8HlgTV8Wg4gZx152H0h5EzEj41HRrDMyT9YXa0xRU1hmjpZLk2VYuPYyb4WzPLB8nf//QE=',
+  commentSignature:
+    'TDOeFqMcgd734MvCeEhnyjhQuIrBAKTZObAXinwd6GuuTOQLdj02xQ747+4DqT3XFQZYoBj2DfejgSfMe5UlDw==',
+};
+const msiRootClassOffset = 512 + 80;
 
-function makeFixture(context) {
+function msiPayload() {
+  // Minimal compound file header and root storage for the MSI format check.
+  const payload = Buffer.alloc(1024);
+  Buffer.from('d0cf11e0a1b11ae1', 'hex').copy(payload);
+  payload.writeUInt16LE(3, 26);
+  payload.writeUInt16LE(0xfffe, 28);
+  payload.writeUInt16LE(9, 30);
+  payload[512 + 66] = 5;
+  Buffer.from('84100c0000000000c000000000000046', 'hex').copy(
+    payload,
+    msiRootClassOffset,
+  );
+  return payload;
+}
+
+function signedArtifact(
+  { name, packet, timestamp, commentSignature },
+  signedVersion,
+) {
+  return Buffer.from(
+    [
+      'untrusted comment: signature from tauri secret key',
+      packet,
+      `trusted comment: timestamp:${timestamp}\tfile:${name}\tversion:${signedVersion}`,
+      commentSignature,
+      '',
+    ].join('\n'),
+  ).toString('base64');
+}
+
+function makeFixture(context, { includeMsi = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'koxora-update-feed-'));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
   const args = {
@@ -53,25 +100,15 @@ function makeFixture(context) {
   writeFileSync(
     args['public-key'],
     Buffer.from(
-      `untrusted comment: minisign public key: 6E5B1538C12B013E\n${publicKeyLine}\n`,
+      `untrusted comment: minisign public key: DC22EBC759BAD873\n${publicKeyLine}\n`,
     ).toString('base64'),
   );
   const signatures = {};
-  for (const [
-    platform,
-    { name, packet, timestamp, commentSignature },
-  ] of Object.entries(artifacts)) {
-    const path = join(directory, name);
-    const signature = Buffer.from(
-      [
-        'untrusted comment: signature from tauri secret key',
-        packet,
-        `trusted comment: timestamp:${timestamp}\tfile:${name}\tversion:${version}`,
-        commentSignature,
-        '',
-      ].join('\n'),
-    ).toString('base64');
-    writeFileSync(path, platform);
+  for (const [platform, artifact] of Object.entries(artifacts)) {
+    if (platform === 'msi' && !includeMsi) continue;
+    const path = join(directory, artifact.name);
+    const signature = signedArtifact(artifact, version);
+    writeFileSync(path, platform === 'msi' ? msiPayload() : platform);
     writeFileSync(`${path}.sig`, signature);
     args[platform] = path;
     signatures[platform] = signature;
@@ -120,6 +157,47 @@ test('emits installer-qualified entries and shares the universal macOS payload',
       'darwin-x86_64-app': mac,
     },
   });
+});
+
+test('emits separate NSIS and MSI update entries with their respective signatures', (context) => {
+  const { args, signatures } = makeFixture(context, { includeMsi: true });
+  const result = run(args);
+  assert.equal(result.status, 0, result.stderr);
+  const { platforms } = JSON.parse(result.stdout);
+  assert.deepEqual(platforms['windows-x86_64-msi'], {
+    url: `${args['base-url']}/${artifacts.msi.name}`,
+    signature: signatures.msi,
+  });
+  assert.deepEqual(platforms['windows-x86_64-nsis'], {
+    url: `${args['base-url']}/${artifacts.nsis.name}`,
+    signature: signatures.nsis,
+  });
+  assert.equal(platforms['windows-x86_64'], undefined);
+});
+
+test('rejects mislabeled MSI payloads and missing, stale or invalid MSI signatures', (context) => {
+  const { args, signatures } = makeFixture(context, { includeMsi: true });
+  assertFailed(run({ ...args, msi: args.nsis }), /Expected a \.msi artifact/);
+  writeFileSync(args.msi, readFileSync(args.nsis));
+  assertFailed(run(args), /Expected a Windows Installer database/);
+  const otherCompoundFile = msiPayload();
+  otherCompoundFile.fill(0, msiRootClassOffset, msiRootClassOffset + 16);
+  writeFileSync(args.msi, otherCompoundFile);
+  assertFailed(run(args), /Expected a Windows Installer database/);
+
+  const tamperedMsi = msiPayload();
+  tamperedMsi[tamperedMsi.length - 1] = 0xff;
+  writeFileSync(args.msi, tamperedMsi);
+  assertFailed(run(args), /Invalid payload signature.*\.msi/);
+  writeFileSync(args.msi, msiPayload());
+
+  const signaturePath = `${args.msi}.sig`;
+  writeFileSync(signaturePath, signedArtifact(olderMsi, '1.2.2'));
+  assertFailed(run(args), /does not match .*\.msi at version 1\.2\.3/);
+  writeFileSync(signaturePath, signatures.nsis);
+  assertFailed(run(args), /does not match .*\.msi at version 1\.2\.3/);
+  rmSync(signaturePath);
+  assertFailed(run(args), /Missing or invalid file .*\.msi\.sig/);
 });
 
 test('rejects invalid flags, release versions and asset directory URLs', () => {

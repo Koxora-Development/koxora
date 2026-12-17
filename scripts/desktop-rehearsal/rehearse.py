@@ -27,6 +27,7 @@ VERSION_B = "0.1.2"
 PLATFORMS = {
     "linux": ("x86_64-unknown-linux-gnu", "deb,appimage", "linux-x86_64-appimage"),
     "windows": ("x86_64-pc-windows-msvc", "nsis", "windows-x86_64-nsis"),
+    "windows-msi": ("x86_64-pc-windows-msvc", "msi", "windows-x86_64-msi"),
     "macos": ("universal-apple-darwin", "app,dmg", None),
 }
 
@@ -135,6 +136,17 @@ def build_versions(scratch, platform, origin):
         }
         if platform == "macos":
             overlay["bundle"]["macOS"] = {"signingIdentity": "-"}
+        elif platform == "windows-msi":
+            # The Windows Installer relaunch may not inherit the original WebView2 environment.
+            overlay["app"]["windows"] = [
+                {
+                    **window,
+                    "additionalBrowserArgs": (
+                        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,LocalNetworkAccessChecks"
+                    ),
+                }
+                for window in config["app"]["windows"]
+            ]
         overlay_path = destination / "tauri-rehearsal.json"
         overlay_path.write_text(json.dumps(overlay), encoding="utf-8")
         if bundle_root.exists():
@@ -152,6 +164,8 @@ def build_versions(scratch, platform, origin):
         elif platform == "linux":
             installer = payload = copy_bundle(bundle_root, "appimage/*.AppImage", destination)
             copy_bundle(bundle_root, "deb/*.deb", destination)
+        elif platform == "windows-msi":
+            installer = payload = copy_bundle(bundle_root, "msi/*.msi", destination)
         else:
             installer = payload = copy_bundle(bundle_root, "nsis/*.exe", destination)
         signature = Path(f"{payload}.sig")
@@ -325,11 +339,12 @@ def main():
                 with serve(server), run_installed(args.platform, old_installer, ca, installed):
                     server.wait_for_result()
             except Exception:
-                log = installed / "native.log"
-                if log.is_file():
-                    with log.open("rb") as output:
-                        output.seek(max(0, log.stat().st_size - 12000))
-                        print(output.read().decode(errors="replace"), flush=True)
+                for name in ("native.log", "msi-install.log"):
+                    log = installed / name
+                    if log.is_file():
+                        with log.open("rb") as output:
+                            output.seek(max(0, log.stat().st_size - 12000))
+                            print(f"{name} tail:", output.read().decode(errors="replace"), flush=True)
                 raise
             if apt_result is not None:
                 apt_result.check_returncode()
