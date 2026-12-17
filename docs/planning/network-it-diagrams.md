@@ -27,6 +27,14 @@ The **Tabler device icons** library includes 53 outline symbols for equipment, n
 
 In the symbol's **Text** properties, choose **Above**, **Center** or **Below** for its label. Above and below use the page orientation even when the symbol is rotated or mirrored. Label formatting, position and connection anchors are retained on save. Diagram exports frame the visible external labels.
 
+## Embedded images and symbol libraries
+
+Phase 4 includes more Internet and cloud symbols based on how people use them in diagrams. Candidate shapes include a globe with meridians, a connected globe, a public or private cloud, cloud storage and an edge cloud. Put them in the existing network library, give them German and English search terms and use appearance options for color variations when the geometry is shared.
+
+Plan an optional operating system and distribution library in Phase 4. Candidate entries include Windows, macOS, Linux, Debian, Ubuntu, Fedora, Arch Linux and CachyOS. Verify the source, license, attribution and trademark terms for each original logo before bundling it. Use original neutral symbols with editable labels where terms are unclear or unsuitable for distribution and export.
+
+Plan placing user-owned images on the canvas as a separate Phase 4 step. Start with local PNG and JPEG files. Insert, move, resize and remove them through the ordinary editor and history. Store the bytes in the [project archive](../architecture/project-format.md) so the project can reopen offline on another device. Verify supported rendering in print and diagram exports, with clear feedback for unsupported formats. Evaluate sanitized SVG and reusable personal symbol libraries after that initial workflow.
+
 ## Proposed delivery sequence
 
 | Step | Scope | Acceptance before advancing |
