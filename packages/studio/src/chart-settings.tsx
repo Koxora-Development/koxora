@@ -19,6 +19,7 @@ import {
   type Field,
 } from '@koxora/project';
 import { Dialog, Icon } from '@koxora/ui';
+import { ChartInsertPreview } from './chart-insert-preview';
 import './project-data.css';
 
 const bubbleRoles = [
@@ -385,21 +386,57 @@ function ChartTypeInput({
   );
 }
 
-export function ChartInsertDialog({
-  locale,
-  datasets,
-  onConfirm,
-  onClose,
-  onOpenProjectData,
-}: {
+type ChartDialogProps = {
   locale: string;
   datasets: readonly Dataset[];
   onConfirm: (settings: ChartSettings) => boolean;
   onClose: () => void;
-  onOpenProjectData: () => void;
+};
+
+export function ChartInsertDialog(
+  props: ChartDialogProps & { onOpenProjectData: () => void },
+) {
+  return (
+    <Dialog
+      title={translate(props.locale, 'chart.insertTitle')}
+      className="project-data-dialog chart-settings-dialog chart-insert-dialog"
+      onCancel={props.onClose}
+    >
+      <ChartForm {...props} />
+    </Dialog>
+  );
+}
+
+export function ChartSettingsDialog(
+  props: ChartDialogProps & { initial: ChartSettings },
+) {
+  return (
+    <Dialog
+      title={translate(props.locale, 'chart.edit')}
+      className="project-data-dialog chart-settings-dialog"
+      onCancel={props.onClose}
+    >
+      <ChartForm {...props} />
+    </Dialog>
+  );
+}
+
+function ChartForm({
+  locale,
+  datasets,
+  initial,
+  onConfirm,
+  onClose,
+  onOpenProjectData,
+}: ChartDialogProps & {
+  initial?: ChartSettings;
+  onOpenProjectData?: () => void;
 }) {
-  const t = (key: MessageKey) => translate(locale, key);
-  const [selection, setSelection] = useState<Partial<ChartSettings>>({});
+  const t = (key: MessageKey, values?: Record<string, string | number>) =>
+    translate(locale, key, values);
+  const [selection, setSelection] = useState<Partial<ChartSettings>>(
+    initial ?? {},
+  );
   const [failed, setFailed] = useState(false);
   const eligible = useMemo(() => eligibleDatasets(datasets), [datasets]);
   const selected =
@@ -408,153 +445,114 @@ export function ChartInsertDialog({
   const chart = resolvedChart(locale, selected, selection);
 
   function change(patch: Partial<ChartSettings>) {
-    setSelection((current) => ({ ...current, ...patch }));
-    setFailed(false);
-  }
-
-  return (
-    <Dialog
-      title={t('chart.insertTitle')}
-      className="project-data-dialog chart-settings-dialog"
-      onCancel={onClose}
-    >
-      <form
-        className="chart-settings-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!chart) return;
-          if (onConfirm(chart.settings)) onClose();
-          else setFailed(true);
-        }}
-      >
-        <div className="project-data-body">
-          {chart && selected ? (
-            <>
-              <label className="project-data-field">
-                {t('data.selected')}
-                <select
-                  value={chart.settings.datasetId}
-                  onChange={(event) => {
-                    const datasetId = event.currentTarget.value;
-                    const next = eligible.find(
-                      ({ dataset }) => dataset.id === datasetId,
-                    );
-                    change({
-                      datasetId,
-                      type: next?.types.includes('scatter')
-                        ? selection.type
-                        : undefined,
-                      ...clearedFieldIds,
-                    });
-                  }}
-                >
-                  {eligible.map(({ dataset }) => (
-                    <option key={dataset.id} value={dataset.id}>
-                      {dataset.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {selected.types.includes('scatter') && (
-                <>
-                  <ChartTypeInput
-                    locale={locale}
-                    type={chart.settings.type}
-                    options={selected.types}
-                    onChange={(type) =>
-                      change({ ...chart.settings, type, title: undefined })
-                    }
-                  />
-                  {(chart.settings.type === 'scatter' ||
-                    chart.settings.type === 'histogram' ||
-                    chart.settings.type === 'bubble' ||
-                    chart.settings.type === 'radar') && (
-                    <ChartBindingInputs
-                      locale={locale}
-                      settings={chart.settings}
-                      columns={chart.columns}
-                      onChange={change}
-                    />
-                  )}
-                </>
-              )}
-              <p className="project-data-meta">
-                {translate(locale, 'chart.insertSuggestion', {
-                  title: chart.settings.title,
-                  type: t(`chart.type.${chart.settings.type}`),
-                })}
-              </p>
-            </>
-          ) : (
-            <p>{t(datasets.length ? 'chart.noFields' : 'data.noDatasets')}</p>
-          )}
-        </div>
-        {failed && (
-          <p className="error project-data-error" role="alert">
-            {t('chart.error.save')}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="button" onClick={onClose}>
-            {t('project.cancel')}
-          </button>
-          {chart ? (
-            <button type="submit" className="button primary">
-              {t('chart.insertConfirm')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="button primary"
-              onClick={onOpenProjectData}
-            >
-              {t('chart.openProjectData')}
-            </button>
-          )}
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-export function ChartSettingsDialog({
-  locale,
-  datasets,
-  initial,
-  onConfirm,
-  onClose,
-}: {
-  locale: string;
-  datasets: readonly Dataset[];
-  initial: ChartSettings;
-  onConfirm: (settings: ChartSettings) => boolean;
-  onClose: () => void;
-}) {
-  const t = (key: MessageKey, values?: Record<string, string | number>) =>
-    translate(locale, key, values);
-  const [selection, setSelection] = useState(initial);
-  const [failed, setFailed] = useState(false);
-  const eligible = useMemo(() => eligibleDatasets(datasets), [datasets]);
-  const selected =
-    eligible.find(({ dataset }) => dataset.id === selection.datasetId) ??
-    eligible[0];
-  const chart = resolvedChart(locale, selected, selection);
-
-  function change(patch: Partial<typeof selection>) {
-    setSelection((current) => ({ ...current, ...patch }));
-    setFailed(false);
-  }
-
-  function changeBinding(patch: Partial<ChartSettings>) {
-    if (!chart) return;
-    change({
-      ...chart.settings,
+    // Keep only the active field roles. Suggested types and titles stay automatic
+    // until the user chooses their own.
+    setSelection({
+      ...chart?.settings,
+      type: selection.type,
       title: selection.title,
       ...patch,
     });
+    setFailed(false);
   }
 
-  const form = (
+  function changeDataset(datasetId: string) {
+    const next = eligible.find(({ dataset }) => dataset.id === datasetId);
+    change({
+      datasetId,
+      type:
+        selection.type && next?.types.includes(selection.type)
+          ? selection.type
+          : undefined,
+      ...clearedFieldIds,
+    });
+  }
+
+  const controls =
+    chart && selected ? (
+      <>
+        <label className="project-data-field">
+          {t('data.selected')}
+          <select
+            value={selected.dataset.id}
+            onChange={(event) => changeDataset(event.currentTarget.value)}
+          >
+            {eligible.map(({ dataset }) => (
+              <option key={dataset.id} value={dataset.id}>
+                {dataset.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="project-data-fields">
+          <ChartTypeInput
+            locale={locale}
+            type={chart.settings.type}
+            options={selected.types}
+            onChange={(type) => change({ type })}
+          />
+          <label className="project-data-field">
+            {t('chart.palette')}
+            <select
+              value={chart.settings.palette}
+              onChange={(event) =>
+                change({
+                  palette: event.currentTarget
+                    .value as ChartSettings['palette'],
+                })
+              }
+            >
+              {chartPalettes.map((palette) => (
+                <option key={palette} value={palette}>
+                  {t(`chart.palette.${palette}`)}
+                </option>
+              ))}
+            </select>
+            <span className="chart-palette-preview" aria-hidden="true">
+              {CHART_PALETTES[chart.settings.palette].map((color) => (
+                <span key={color} style={{ backgroundColor: color }} />
+              ))}
+            </span>
+          </label>
+        </div>
+        <ChartBindingInputs
+          locale={locale}
+          settings={chart.settings}
+          columns={chart.columns}
+          onChange={change}
+        />
+        <label className="project-data-field">
+          {t('chart.title')}
+          <input
+            type="text"
+            value={selection.title ?? ''}
+            placeholder={chart.suggestion}
+            maxLength={MAX_TEXT}
+            onChange={(event) => change({ title: event.currentTarget.value })}
+          />
+        </label>
+        {!initial && (
+          <p className="project-data-meta">
+            {t('chart.insertSuggestion', {
+              title: chart.settings.title,
+              type: t(`chart.type.${chart.settings.type}`),
+            })}
+          </p>
+        )}
+        {initial && selected.dataset.rows.length > MAX_CHART_ROWS && (
+          <p className="project-data-meta">
+            {t('data.chartPreviewRows', {
+              shown: MAX_CHART_ROWS,
+              total: selected.dataset.rows.length,
+            })}
+          </p>
+        )}
+      </>
+    ) : (
+      <p>{t(datasets.length ? 'chart.noFields' : 'data.noDatasets')}</p>
+    );
+
+  return (
     <form
       className="chart-settings-form"
       onSubmit={(event) => {
@@ -564,89 +562,18 @@ export function ChartSettingsDialog({
         else setFailed(true);
       }}
     >
-      <div className="project-data-body">
-        {selected && chart ? (
-          <>
-            <label className="project-data-field">
-              {t('data.selected')}
-              <select
-                value={selected.dataset.id}
-                onChange={(event) =>
-                  changeBinding({
-                    datasetId: event.currentTarget.value,
-                    ...clearedFieldIds,
-                  })
-                }
-              >
-                {eligible.map(({ dataset }) => (
-                  <option key={dataset.id} value={dataset.id}>
-                    {dataset.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <ChartBindingInputs
-              locale={locale}
-              settings={chart.settings}
-              columns={chart.columns}
-              onChange={changeBinding}
-            />
-            <div className="project-data-fields">
-              <ChartTypeInput
-                locale={locale}
-                type={chart.settings.type}
-                options={selected.types}
-                onChange={(type) => changeBinding({ type })}
-              />
-              <label className="project-data-field">
-                {t('chart.palette')}
-                <select
-                  value={selection.palette}
-                  onChange={(event) =>
-                    change({
-                      palette: event.currentTarget
-                        .value as ChartSettings['palette'],
-                    })
-                  }
-                >
-                  {chartPalettes.map((palette) => (
-                    <option key={palette} value={palette}>
-                      {t(`chart.palette.${palette}`)}
-                    </option>
-                  ))}
-                </select>
-                <span className="chart-palette-preview" aria-hidden="true">
-                  {CHART_PALETTES[selection.palette].map((color) => (
-                    <span key={color} style={{ backgroundColor: color }} />
-                  ))}
-                </span>
-              </label>
-            </div>
-            <label className="project-data-field">
-              {t('chart.title')}
-              <input
-                type="text"
-                value={selection.title}
-                placeholder={chart.suggestion}
-                maxLength={MAX_TEXT}
-                onChange={(event) =>
-                  change({ title: event.currentTarget.value })
-                }
-              />
-            </label>
-            {selected.dataset.rows.length > MAX_CHART_ROWS && (
-              <p className="project-data-meta">
-                {t('data.chartPreviewRows', {
-                  shown: MAX_CHART_ROWS,
-                  total: selected.dataset.rows.length,
-                })}
-              </p>
-            )}
-          </>
-        ) : (
-          <p>{t('chart.noFields')}</p>
-        )}
-      </div>
+      {!initial && chart && selected ? (
+        <div className="project-data-body chart-insert-body">
+          <div className="chart-insert-controls">{controls}</div>
+          <ChartInsertPreview
+            locale={locale}
+            dataset={selected.dataset}
+            settings={chart.settings}
+          />
+        </div>
+      ) : (
+        <div className="project-data-body">{controls}</div>
+      )}
       {failed && (
         <p className="error project-data-error" role="alert">
           {t('chart.error.save')}
@@ -656,19 +583,20 @@ export function ChartSettingsDialog({
         <button type="button" className="button" onClick={onClose}>
           {t('project.cancel')}
         </button>
-        <button type="submit" className="button primary" disabled={!chart}>
-          {t('chart.apply')}
-        </button>
+        {!chart && onOpenProjectData ? (
+          <button
+            type="button"
+            className="button primary"
+            onClick={onOpenProjectData}
+          >
+            {t('chart.openProjectData')}
+          </button>
+        ) : (
+          <button type="submit" className="button primary" disabled={!chart}>
+            {t(initial ? 'chart.apply' : 'chart.insertConfirm')}
+          </button>
+        )}
       </div>
     </form>
-  );
-  return (
-    <Dialog
-      title={t('chart.edit')}
-      className="project-data-dialog chart-settings-dialog"
-      onCancel={onClose}
-    >
-      {form}
-    </Dialog>
   );
 }

@@ -251,6 +251,7 @@
   "chart.insertTitle": "Diagramm einfügen",
   "chart.insertConfirm": "Diagramm einfügen",
   "chart.insertSuggestion": "{type} · {title}",
+  "chart.preview": "Diagrammvorschau",
   "chart.openProjectData": "Projektdaten öffnen",
   "chart.edit": "Diagramm bearbeiten…",
   "chart.apply": "Übernehmen",

@@ -104,7 +104,12 @@ test('inserting and double-clicking a chart retain dataset bindings through hist
     .getByRole('button', { name: messages['office.close'], exact: true })
     .click();
   const chooser = await openChartChooser(page, messages);
-  await expect(chooser.getByRole('combobox')).toHaveCount(1);
+  await expect(
+    chooser.getByRole('combobox', {
+      name: messages['chart.type'],
+      exact: true,
+    }),
+  ).toHaveValue('line');
   await expect(
     chooser
       .getByRole('combobox', { name: messages['data.selected'], exact: true })
@@ -230,6 +235,92 @@ test('inserting and double-clicking a chart retain dataset bindings through hist
   const after = await archive(page, messages);
   expect(after.datasets).toEqual(before.datasets);
   expect(after.documents[0].pages[0].nodes).toEqual([node]);
+});
+
+test('a chart preview follows the chosen fields and style without saving a cancelled draft', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await startProject(page, messages);
+  const data = await openData(page, messages);
+  await importData(
+    data,
+    messages,
+    'sales.csv',
+    'Region,Team,Amount\nNorth,Gold,10\nSouth,Blue,30\nNorth,Blue,10',
+  );
+  await data
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+  const chooser = await openChartChooser(page, messages);
+  const select = (key: string) =>
+    chooser.getByRole('combobox', { name: messages[key], exact: true });
+  const type = select('chart.type');
+  const title = chooser.getByRole('textbox', {
+    name: messages['chart.title'],
+    exact: true,
+  });
+  const preview = chooser.locator('svg[data-chart]');
+  const previewTitle = preview.locator('[data-chart-title]');
+  await expect(
+    chooser.getByRole('img', { name: messages['chart.preview'], exact: true }),
+  ).toBeVisible();
+  await expect(type.locator('option')).toHaveText(
+    ['column', 'line', 'area', 'pie', 'histogram'].map(
+      (kind) => messages[`chart.type.${kind}`],
+    ),
+  );
+  await title.fill('Draft');
+  await type.selectOption('histogram');
+  await expect(preview).toHaveAttribute('data-chart', 'histogram');
+  await expect(previewTitle).toHaveText('Draft');
+  await chooser
+    .getByRole('button', { name: messages['project.cancel'], exact: true })
+    .click();
+  await expect(chooser).toHaveCount(0);
+  const cancelled = await archive(page, messages);
+  expect(cancelled.documents[0].pages[0].nodes).toHaveLength(0);
+  expect(cancelled.manifest.requiredFeatures).not.toContain('data-charts-v1');
+
+  await openChartChooser(page, messages);
+  await expect(preview).toHaveAttribute('data-chart', 'column');
+  await expect(previewTitle).toHaveText('Amount by Region');
+  await type.selectOption('pie');
+  const labels = preview.locator('[data-chart-pie-label]');
+  await expect(labels).toHaveText(['South', 'North']);
+  await select('chart.category').selectOption({ label: 'Team' });
+  await expect(select('chart.value').locator('option:checked')).toHaveText(
+    'Amount',
+  );
+  await expect(labels).toHaveText(['Blue', 'Gold']);
+  await expect(preview.locator('[data-chart-pie-share]')).toHaveText([
+    '80%',
+    '20%',
+  ]);
+  await expect(previewTitle).toHaveText('Amount by Team');
+  await title.fill('Team sales');
+  await select('chart.palette').selectOption('warm');
+  await expect(preview).toHaveAttribute('data-chart-palette', 'warm');
+  await expect(previewTitle).toHaveText('Team sales');
+  await chooser
+    .getByRole('button', { name: messages['chart.insertConfirm'], exact: true })
+    .press('Enter');
+  await expect(chooser).toHaveCount(0);
+  const stored = await archive(page, messages);
+  const [dataset] = stored.datasets;
+  const [node] = stored.documents[0].pages[0].nodes;
+  expect(node.content.text).toBe('Team sales');
+  expect(node.extensions['org.koxora.chart']).toMatchObject({
+    type: 'pie',
+    palette: 'warm',
+  });
+  expect(node.dataBindings).toEqual(
+    ['Team', 'Amount'].map((name) => ({
+      datasetId: dataset.id,
+      fieldId: dataset.fields.find((field) => field.name === name)!.id,
+    })),
+  );
 });
 
 test('pie shares follow stored data edits and area charts keep their typed dataset binding', async ({
@@ -404,9 +495,20 @@ test('German chart insertion opens import when empty and uses the chosen dataset
   await expect(datasets.locator('option')).toHaveCount(2);
   await datasets.selectOption({ label: 'regionen' });
   await expect(
+    chooser.getByRole('img', { name: messages['chart.preview'], exact: true }),
+  ).toBeVisible();
+  await expect(chooser.locator('svg[data-chart]')).toHaveAttribute(
+    'data-chart',
+    'column',
+  );
+  await expect(
     chooser.getByText('Säulendiagramm · Wert nach Region', { exact: true }),
   ).toBeVisible();
   await datasets.selectOption({ label: 'tage' });
+  await expect(chooser.locator('svg[data-chart]')).toHaveAttribute(
+    'data-chart',
+    'line',
+  );
   await expect(
     chooser.getByText('Liniendiagramm · Wert nach Tag', { exact: true }),
   ).toBeVisible();
