@@ -10,7 +10,7 @@ The shell needs a small, complete English/German resource set without authentica
 
 ## Decision
 
-Keep resources in `packages/i18n`, separate from React. Derive valid keys from English, require resource completeness in tests, and fall back to English for missing translations. Unknown runtime keys throw instead of rendering raw keys. Interpolation is plain text; React escapes its rendering. Registered locales carry their own display label and text direction. Adding resources and registry metadata needs no studio feature changes. Do not infer the initial locale from the OS. Update document language, direction, and title when selection changes.
+Keep resources in `packages/i18n`, separate from React. Derive valid keys from English, require resource completeness in tests, and fall back to English for missing translations. Unknown runtime keys throw instead of rendering raw keys. Interpolation is plain text; React escapes its rendering. Registered locales carry their own display label and text direction. Adding resources and registry metadata needs no studio feature changes. Updated for the December 2026 first-run request. With no valid stored language, follow the first supported browser or WebView language, then English. Keep the system choice distinct from an explicit language so language changes can apply while Studio is open. Update document language, direction, and title when selection changes.
 
 Use a versioned, validated local-storage entry for explicit language/theme preferences only. Blocked, corrupt or full storage must not prevent guest startup; failed writes show a localized session-only warning. Never use this preference store for project data. No document schema or native project persistence is introduced here.
 

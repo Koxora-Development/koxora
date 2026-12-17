@@ -11,7 +11,7 @@ Phase 2.1 implements a shared native ZIP project format, local saves, creation/n
 | `packages/studio/src/projects.tsx`             | Localized project controls and session state                                                                  |
 | `apps/studio-desktop/src-tauri/src/storage.rs` | Native locking, generations and interruption handling                                                         |
 | `apps/studio-desktop/src-tauri/src/export.rs`  | Native Save As publication, cancellation, overwrite checks and atomic binary writes                           |
-| `packages/i18n`                                | English default/fallback and German interface resources                                                       |
+| `packages/i18n`                                | English fallback and German interface resources                                                               |
 | `tests/browser/projects.spec.ts`               | Production-shell project journeys and injected failure cases                                                  |
 
 The model stores multiple documents/pages, layers, shapes/nodes, connections, relationships, mindmap/flowchart/UML/ER models, typed datasets, binaries, themes, templates, previews, declarative actions/animations, locale and namespaced future extensions. These are real validated storage structures. The minimal UI creates an empty document/page and edits the project name; it does not expose editors or renderers for all structures. No account, backend, network, cloud, AI or marketplace is required.
@@ -46,7 +46,7 @@ Use the repository-pinned Node/pnpm/Rust versions and locked dependencies from [
 
 ### Browser
 
-1. Run `pnpm install --frozen-lockfile`, `pnpm build`, then `pnpm preview`. Open the local preview in a fresh profile. English must be default even on a German OS, with no account prompt.
+1. Run `pnpm install --frozen-lockfile`, `pnpm build`, then `pnpm preview`. Open the local preview in a fresh profile. Studio should open in German on a German OS, with no account prompt.
 2. Create a project named `Portable 世界`; wait for **Saved on this device**. Reload and use **Open project**. Confirm the title survives.
 3. Export `.koxora`. Inspect with `unzip -l FILE.koxora` and `unzip -p FILE.koxora manifest.json`: it must be a ZIP with version fields, indexes and stable IDs. Import into a second browser profile and export again. Unchanged exports should be byte-identical.
 4. Import the same file in the original profile: expect a conflict and unchanged saved content. Enable **Import as a new project** and retry: expect a new project identity and separate list entry.

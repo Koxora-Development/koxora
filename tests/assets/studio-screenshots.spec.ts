@@ -25,7 +25,7 @@ const directory =
 const origin = 'http://127.0.0.1:4173';
 const desktop = { width: 1440, height: 980 };
 const phone = { width: 390, height: 844 };
-const now = '2026-11-15T09:00:00.000Z';
+const now = '2026-12-17T09:00:00.000Z';
 const sizes: Record<string, { width: number; height: number }> = {};
 type Locale = 'en' | 'de';
 /** The studio's own accessible names, in the language being captured. */
@@ -36,7 +36,6 @@ const names = {
     saved: 'Saved on this device',
     fit: 'Fit content',
     settings: 'Settings…',
-    language: 'Language',
     appearance: 'Appearance',
     close: 'Close',
     expand: 'Expand canvas',
@@ -69,7 +68,6 @@ const names = {
     saved: 'Auf diesem Gerät gespeichert',
     fit: 'Inhalt einpassen',
     settings: 'Einstellungen …',
-    language: 'Sprache',
     appearance: 'Darstellung',
     close: 'Schließen',
     expand: 'Zeichenfläche erweitern',
@@ -232,6 +230,26 @@ function build(locale: Locale) {
   }
   const node = (id: string) =>
     project.documents[0].pages[0].nodes.find((entry) => entry.id === id)!;
+  // The sample uses the same editable fill and stroke properties as user projects.
+  const palette: Record<ShapeId, [string, string]> = {
+    idea: ['#c5b6ff', '#8256eb'],
+    research: ['#e1ebff', '#7297f4'],
+    review: ['#ffe6b7', '#da9734'],
+    revise: ['#f9d5ea', '#d669a4'],
+    archive: ['#d3e2fa', '#7297f4'],
+    release: ['#c4f6ed', '#2ab4a5'],
+    plan: ['#d1f6fc', '#38b3cd'],
+    table: ['#eeeaff', '#9775e8'],
+  };
+  for (const { id } of layout) {
+    const [fill, stroke] = palette[id];
+    edit({
+      type: 'updateNode',
+      id: ids[id],
+      text: labels[id] ?? '',
+      style: { ...resolveAppearance(node(ids[id])), fill, stroke },
+    });
+  }
   // The table and the container carry their text in regions of their own:
   // cells that are edited one at a time, and a title beside the body.
   for (const [id, textRegions] of [
@@ -335,9 +353,7 @@ async function shoot(page: Page, name: string) {
   sizes[name] = { width: size.width, height: size.height };
 }
 /**
- * Language and appearance live in Settings, under General. The dialog is
- * closed by whatever its close control is called once the choice has applied,
- * which for the language is the point of the choice.
+ * Use Settings → General for appearance. Initial language comes from the context.
  */
 async function preference(
   page: Page,
@@ -358,7 +374,9 @@ async function preference(
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 async function capture(page: Page, locale: Locale) {
-  let ui: (typeof names)[Locale] = names.en;
+  const ui = names[locale];
+  // Retain original public English image URLs.
+  const localized = (name: string) => (locale === 'en' ? name : name + '-de');
   const content = sample[locale];
   // A control that is not there fails here, by name, instead of at the end.
   page.setDefaultTimeout(15000);
@@ -371,21 +389,8 @@ async function capture(page: Page, locale: Locale) {
   await expect(
     page.getByRole('button', { name: ui.import, exact: true }),
   ).toBeVisible();
-  if (locale === 'en') {
-    await settle(page);
-    await shoot(page, 'docs-dashboard');
-  } else {
-    // A fresh profile starts in English; the language is then chosen in the
-    // studio itself, independently of the operating system.
-    await preference(
-      page,
-      ui.settings,
-      ui.language,
-      locale,
-      names[locale].close,
-    );
-    ui = names[locale];
-  }
+  await settle(page);
+  await shoot(page, localized('docs-dashboard'));
   const appearance = (theme: 'dark' | 'light') =>
     preference(page, ui.settings, ui.appearance, theme, ui.close);
   await appearance('dark');
@@ -437,13 +442,11 @@ async function capture(page: Page, locale: Locale) {
   await fit();
   // Only what is in view is drawn, so the count is taken once it all fits.
   await expect(page.locator('[data-node-id]')).toHaveCount(layout.length);
-  if (locale === 'en') {
-    await shoot(page, 'editor-dark');
-    await appearance('light');
-    await fit();
-    await shoot(page, 'editor-light');
-    await appearance('dark');
-  }
+  await shoot(page, localized('editor-dark'));
+  await appearance('light');
+  await fit();
+  await shoot(page, localized('editor-light'));
+  await appearance('dark');
   // Each language gets its own narrow-screen screenshot, so a reader never
   // sees the interface in a language the page is not written in. The studio
   // arranges its panels for the window it starts in, so the phone view is
@@ -467,7 +470,7 @@ async function capture(page: Page, locale: Locale) {
   // The documentation pages show what a reader is told about, each reached
   // the way the documentation says to reach it.
   let properties = await select(ids.review);
-  if (locale === 'en') await snap('docs-properties');
+  await snap(localized('docs-properties'));
   // A link is authored in the Links tab and applies as it is chosen.
   await properties.getByRole('tab', { name: ui.links, exact: true }).click();
   await properties
@@ -506,18 +509,14 @@ async function capture(page: Page, locale: Locale) {
   await expect(page.getByRole('menu')).toBeVisible();
   await snap(`docs-navigator-${locale}`, false);
   await page.keyboard.press('Escape');
-  if (locale === 'en') {
-    await page
-      .getByRole('menubar')
-      .getByRole('menuitem', { name: ui.help, exact: true })
-      .click();
-    await page
-      .getByRole('menuitem', { name: ui.shortcuts, exact: true })
-      .click();
-    await expect(page.getByRole('dialog')).toBeVisible();
-    await snap('docs-shortcuts', false);
-    await page.keyboard.press('Escape');
-  }
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: ui.help, exact: true })
+    .click();
+  await page.getByRole('menuitem', { name: ui.shortcuts, exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await snap(localized('docs-shortcuts'), false);
+  await page.keyboard.press('Escape');
   // A click on a label opens the text editor beside it.
   await page.locator(`[data-node-id="${ids.research}"]`).first().click();
   const editor = page.getByRole('dialog', { name: ui.editText, exact: true });
@@ -575,7 +574,10 @@ test('capture studio screenshots for the website', async ({ browser }) => {
   // One profile per language, so neither run sees the other's projects and
   // each starts the way a first visit does.
   for (const locale of ['en', 'de'] as const) {
-    const context = await browser.newContext({ viewport: desktop });
+    const context = await browser.newContext({
+      viewport: desktop,
+      locale: locale === 'de' ? 'de-DE' : 'en-US',
+    });
     const page = await context.newPage();
     try {
       await capture(page, locale);

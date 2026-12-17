@@ -4,9 +4,9 @@
 
 ## Language policy
 
-- English (`en`) is the default and fallback for the entire platform: editor, desktop shell, website, cloud, marketplace, administrative interfaces, and system-generated interface text.
+- English (`en`) is the base resource and fallback for the entire platform: editor, desktop shell, website, cloud, marketplace, administrative interfaces, and system-generated interface text.
 - German (`de`) must be supported from the beginning, including the first interface implementation.
-- Users must be able to select German explicitly even when the operating system uses English or another language. Operating system detection must not override a saved explicit preference. With no preference, start in English.
+- Users must be able to select German explicitly even when the operating system uses English or another language. Operating system detection must not override a saved explicit preference. With no preference, Studio follows the browser or desktop WebView language list in order and falls back to English. Both language and appearance initially use System default.
 - Interface language is independent of document content and its language metadata. Changing the interface language must not translate or mutate a user's document.
 - All source code, identifiers, variables, functions, classes, comments, technical documentation, GitHub issues, commit messages, and PR descriptions must be in English.
 
@@ -22,7 +22,7 @@ Persist explicit user choice locally for guest/offline use; optional account syn
 
 ## Acceptance scenarios for implementation
 
-1. With no preference and a German operating system, the interface starts in English.
+1. With no preference and a German operating system, Studio starts in German. An unsupported language list falls back to English.
 2. With an English or other operating system, select German, restart offline, and retain German without changing document text.
 3. Switch back to English; editor, website, dialogs, errors, and accessible labels use the selected locale.
 4. A missing German translation falls back to English; missing English resources fail the relevant checks.

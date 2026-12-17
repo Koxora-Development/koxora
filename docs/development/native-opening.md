@@ -70,6 +70,8 @@ Validation on 2026-11-09: full `pnpm check` passed (504 tests), production build
 
 ### Windows default-app consent correction
 
+The NSIS installer follows the Windows language for German and English, with English as fallback. The single WiX MSI uses en-US. Both installations start Studio with the same system language and appearance preferences unless the user has already saved a choice.
+
 The Windows platform overlay disables Tauri's automatic association templates. The NSIS hooks retain the EXE installer's existing per-user ProgID. On removal they check that its opening command points to the installed executable before cleaning up its registry entries. The MSI owns a separate machine-wide ProgID in a WiX component. Each installer writes its own Open With entry and quotes the executable and project paths.
 
 To switch from the per-user EXE to the machine-wide MSI, uninstall the EXE first and keep the application data. The MSI checks for an active EXE installation and uses Program Files if the only remembered directory belongs to a removed EXE installation. MSI-to-MSI upgrades keep their installed location and the same UpgradeCode.

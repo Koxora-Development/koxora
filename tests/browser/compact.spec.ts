@@ -213,6 +213,39 @@ test('stacking submenu keeps keyboard focus when the pointer leaves and returns 
   await expect(page.locator('.interactive-canvas')).toBeFocused();
 });
 
+test('closed text alignment and link type fields have space for native select text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 980 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const { panel } = await properties(page);
+  for (const [tab, name, value] of [
+    ['Text', 'Text alignment', 'right'],
+    ['Links', 'Link type', 'url'],
+  ] as const) {
+    await panel.getByRole('tab', { name: tab, exact: true }).click();
+    const selects = panel.getByRole('combobox', { name, exact: true });
+    await expect(selects.first()).toBeVisible();
+    for (const field of await selects.all()) {
+      const room = await field.evaluate((element) => {
+        const css = getComputedStyle(element);
+        return (
+          (element.clientHeight -
+            parseFloat(css.paddingTop) -
+            parseFloat(css.paddingBottom)) /
+          parseFloat(css.fontSize)
+        );
+      });
+      expect(room).toBeGreaterThanOrEqual(1.8);
+    }
+    await selects.first().focus();
+    if (name === 'Text alignment' && test.info().project.name === 'chromium')
+      await selects.first().press('End');
+    else await selects.first().selectOption(value);
+    await expect(selects.first()).toHaveValue(value);
+  }
+});
+
 test('docked properties persist live and keep their values when the dock is hidden', async ({
   page,
 }) => {
@@ -336,7 +369,7 @@ test('native settings separate storage and file integration and support EN/DE wi
   await page.goto('/');
   const dialog = await settings(page);
   await expect(dialog.getByLabel('Language', { exact: true })).toHaveValue(
-    'en',
+    'system',
   );
   await dialog
     .getByRole('button', { name: 'Project storage', exact: true })

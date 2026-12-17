@@ -1,11 +1,11 @@
-import { locales, resolveLocale } from '@koxora/i18n';
+import { defaultLocale, locales } from '@koxora/i18n';
 export type Theme = 'light' | 'dark' | 'system';
 export function systemLocale(languages: readonly string[]): string {
   for (const language of languages) {
     const code = language.toLowerCase().split('-')[0];
     if (Object.hasOwn(locales, code)) return code;
   }
-  return 'en';
+  return defaultLocale;
 }
 export const guiScales = [100, 125, 150, 175, 200] as const;
 export type GuiScale = (typeof guiScales)[number];
@@ -35,7 +35,9 @@ export function readPreferences(
       const data = value as Record<string, unknown>;
       return {
         locale:
-          data.locale === 'system' ? 'system' : resolveLocale(data.locale),
+          typeof data.locale === 'string' && Object.hasOwn(locales, data.locale)
+            ? data.locale
+            : 'system',
         theme:
           data.theme === 'light' || data.theme === 'dark'
             ? data.theme
@@ -49,7 +51,7 @@ export function readPreferences(
     /* Unavailable or corrupt storage must not prevent guest startup. */
   }
   return {
-    locale: 'en',
+    locale: 'system',
     theme: 'system',
     guiScale: 100,
     accessibility: false,

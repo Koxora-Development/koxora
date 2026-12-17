@@ -7,7 +7,7 @@ import {
   writePreferences,
 } from './preferences';
 describe('local guest preferences', () => {
-  it('defaults to English and the system theme with missing, corrupt or blocked storage', () => {
+  it('follows system language and appearance with missing, corrupt or blocked storage', () => {
     for (const raw of [
       null,
       '{',
@@ -18,7 +18,7 @@ describe('local guest preferences', () => {
       '{"locale":"__proto__","theme":"purple"}',
     ]) {
       expect(readPreferences({ getItem: () => raw })).toEqual({
-        locale: 'en',
+        locale: 'system',
         theme: 'system',
         guiScale: 100,
         accessibility: false,
@@ -32,7 +32,7 @@ describe('local guest preferences', () => {
         },
       }),
     ).toEqual({
-      locale: 'en',
+      locale: 'system',
       theme: 'system',
       guiScale: 100,
       accessibility: false,
@@ -177,7 +177,7 @@ describe('interface scale compatibility', () => {
   });
 });
 
-it('preserves opt-in system preferences and negotiates registered languages in order', async () => {
+it('preserves system preferences and negotiates registered languages in order', async () => {
   const { systemLocale } = await import('./preferences');
   expect(
     readPreferences({ getItem: () => '{"locale":"system","theme":"system"}' }),
@@ -191,6 +191,14 @@ it('preserves opt-in system preferences and negotiates registered languages in o
   expect(systemLocale(['fr-FR', 'de-DE', 'en-US'])).toBe('de');
   expect(systemLocale(['en-GB', 'de-DE'])).toBe('en');
   expect(systemLocale(['ja-JP'])).toBe('en');
+  expect(systemLocale([])).toBe('en');
+  expect(systemLocale(['DE-AT'])).toBe('de');
+  expect(readPreferences({ getItem: () => '{"locale":"en"}' }).locale).toBe(
+    'en',
+  );
+  expect(readPreferences({ getItem: () => '{"theme":"light"}' }).locale).toBe(
+    'system',
+  );
 });
 
 describe('optional enhanced accessibility', () => {

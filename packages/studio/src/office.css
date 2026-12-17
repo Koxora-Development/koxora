@@ -476,6 +476,14 @@
   min-width: 0;
   width: 100%;
 }
+/* Leave room for native menu-list insets and the selected font in WebKitGTK. */
+.office-property-form select,
+.office-property-scroll .batch-fields select {
+  height: auto;
+  min-height: 2.5em;
+  padding-block: 0.2em;
+  line-height: 1.4;
+}
 .office-property-form input[type='color'],
 .office-property-scroll .batch-fields input[type='color'] {
   height: calc(23px * var(--ui-scale, 1));
@@ -515,9 +523,6 @@
 }
 .office-property-form .label-position-field select {
   flex: 1 1 calc(90px * var(--ui-scale, 1));
-  height: auto;
-  padding: calc(2px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
-  line-height: 1.25;
 }
 .office-property-form .rich-toolbar {
   padding: calc(3px * var(--ui-scale, 1));

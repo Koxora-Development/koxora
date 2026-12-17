@@ -168,22 +168,26 @@ test('system defaults track the OS while explicit choices persist', async ({
   });
   const page = await context.newPage();
   await page.goto('/');
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page
-    .getByRole('menubar')
-    .getByRole('menuitem', { name: 'Edit', exact: true })
-    .click();
-  await page
-    .getByRole('menu', { name: 'Edit', exact: true })
-    .getByRole('menuitem', { name: 'Settings…', exact: true })
-    .click();
-  await expect(page.getByLabel('Appearance', { exact: true })).toHaveValue(
-    'system',
-  );
-  await page.getByLabel('Language', { exact: true }).selectOption('system');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page
+    .getByRole('button', { name: 'Einstellungen …', exact: true })
+    .click();
+  const changeLanguage = (languages: string[]) =>
+    page.evaluate((languages) => {
+      Object.defineProperty(navigator, 'languages', {
+        value: languages,
+        configurable: true,
+      });
+      window.dispatchEvent(new Event('languagechange'));
+    }, languages);
+  await changeLanguage(['fr-CA']);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByLabel('Language', { exact: true })).toHaveValue(
+    'system',
+  );
+  await changeLanguage(['fr-CA', 'de-AT']);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.getByLabel('Sprache', { exact: true }).selectOption('en');

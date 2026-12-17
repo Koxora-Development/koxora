@@ -9,6 +9,11 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
 import { Mark } from '@koxora/ui';
 import { readPreferences, writePreferences, systemLocale } from './preferences';
+function preferredLanguage() {
+  return systemLocale(
+    navigator.languages?.length ? navigator.languages : [navigator.language],
+  );
+}
 export function Studio() {
   useEffect(() => {
     const contextMenu = (event: MouseEvent) => {
@@ -48,9 +53,7 @@ export function Studio() {
   );
   const [storageFailed, setStorageFailed] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
-  const [systemLanguage, setSystemLanguage] = useState(() =>
-    systemLocale(navigator.languages),
-  );
+  const [systemLanguage, setSystemLanguage] = useState(preferredLanguage);
   const [systemDark, setSystemDark] = useState(
     () => matchMedia('(prefers-color-scheme: dark)').matches,
   );
@@ -80,8 +83,7 @@ export function Studio() {
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
     const updateTheme = () => setSystemDark(media.matches);
-    const updateLanguage = () =>
-      setSystemLanguage(systemLocale(navigator.languages));
+    const updateLanguage = () => setSystemLanguage(preferredLanguage());
     media.addEventListener('change', updateTheme);
     window.addEventListener('languagechange', updateLanguage);
     const resize = () => setViewportWidth(window.innerWidth);
@@ -128,6 +130,7 @@ export function Studio() {
       )}
       <StorageGate
         locale={locale}
+        localePreference={preferences.locale}
         onLocale={(locale) => updatePreferences({ ...preferences, locale })}
       >
         <Projects

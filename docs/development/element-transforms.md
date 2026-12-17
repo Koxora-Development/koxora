@@ -26,7 +26,7 @@ See the [project format](../architecture/project-format.md) for the archive, unk
 
 ## Interface follow-up
 
-Language and appearance are in Edit → Settings → General. On first launch, Studio uses English and follows the operating system's light or dark appearance. Choosing System default for language follows the registered operating-system or browser languages and falls back to English if none is supported. Saved language and appearance choices take precedence. These preferences apply to the interface.
+Language and appearance are in Edit → Settings → General. On first launch, Studio uses System default for both settings. It follows light or dark appearance and the registered operating-system or browser languages and falls back to English if none is supported. Saved language and appearance choices take precedence. These preferences apply to the interface.
 
 The project library uses an accessible rename icon. Scale-aware layout and small-window reflow keep library names and actions reachable; scrolling remains available where all content cannot fit. Additional design presets and interface customization are [planned separately](../planning/studio-design-customization.md).
 
