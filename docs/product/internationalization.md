@@ -20,6 +20,8 @@ Resolve missing translations through English. Missing English keys must be detec
 
 Persist explicit user choice locally for guest/offline use; optional account synchronization must not become a prerequisite. Website locale routes and SEO metadata follow the same English default and fallback. An explicit German route may select German, and the language picker must remain available. Document/export locale metadata must be separate from interface preference.
 
+Studio loads translations in its webview. The macOS bundle declares these languages in `CFBundleLocalizations` because the resources live outside native `.lproj` folders. Keep this list aligned with the Studio locale registry. On a Mac, check both preferred languages with a fresh profile, then verify that an explicit Studio choice survives a restart. The language of system file dialogs is controlled by macOS.
+
 ## Acceptance scenarios for implementation
 
 1. With no preference and a German operating system, Studio starts in German. An unsupported language list falls back to English.
