@@ -969,6 +969,11 @@
   .office-property-surface .button {
     min-height: calc(44px * var(--ui-scale, 1));
   }
+  .studio-shell .canvas-navigation .button,
+  .studio-shell .canvas-navigation input {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .studio-shell .sr-only {

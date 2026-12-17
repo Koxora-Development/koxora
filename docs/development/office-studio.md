@@ -65,6 +65,8 @@ Additional acceptance: rename a selected and inactive sheet via all entry points
 
 On narrow screens the quick toolbar scrolls horizontally; the save status remains rendered and reachable there. Navigator visibility is initialized from the window width, so tests that intend a desktop journey set that width before loading. Mobile navigation journeys explicitly open the navigator through its toolbar control.
 
+On devices with a coarse primary pointer, zoom and grid controls have a minimum target of 44 by 44 CSS pixels even with Enhanced accessibility off. They wrap below the canvas. Check zoom, reset and grid spacing in both portrait and landscape, including a 320-pixel-wide window. The canvas retains its minimum height and the workspace can scroll vertically.
+
 ## Interface palettes
 
 Settings → General → Interface palette offers Classic, Lagoon, Amber and High contrast in both color schemes. **Appearance** still chooses System default, Light or Dark. Language, scale and Enhanced accessibility remain independent. Tab into the group and use the arrow keys to preview. **Apply palette** commits the selection. **Cancel preview**, closing Settings, Escape or leaving General reverts it. **Reset to Classic** previews the default so a reset can also be cancelled.
