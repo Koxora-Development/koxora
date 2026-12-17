@@ -265,6 +265,31 @@
   min-height: 0;
 }
 
+.studio-dialog.chart-insert-dialog[open] {
+  width: min(calc(900px * var(--ui-scale, 1)), calc(100vw - 24px));
+}
+.chart-insert-body {
+  align-items: start;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, calc(300px * var(--ui-scale, 1))), 1fr)
+  );
+  gap: calc(12px * var(--ui-scale, 1));
+}
+.chart-insert-controls,
+.chart-insert-preview {
+  display: grid;
+  gap: calc(8px * var(--ui-scale, 1));
+  min-width: 0;
+  margin: 0;
+}
+.chart-insert-preview > svg {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
 .diagram-export-dialog .diagram-export-page {
   color: var(--ink);
   font-weight: 600;

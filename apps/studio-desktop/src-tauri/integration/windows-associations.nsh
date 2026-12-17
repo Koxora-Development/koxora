@@ -4,7 +4,7 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}" "" "Koxora project"
-  WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}\DefaultIcon" "" '$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0'
+  WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}\DefaultIcon" "" '$\"$INSTDIR\project-file.ico$\",0'
   WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}\shell" "" "open"
   WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}\shell\open" "" "Open with Koxora"
   WriteRegStr HKCU "Software\Classes\${KOXORA_PROJECT_PROGID}\shell\open\command" "" '$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\"'

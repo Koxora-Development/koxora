@@ -247,7 +247,15 @@ export function buildDataChart(
   const settings = readChartSettings(node);
   if (!settings) return null;
   const dataset = datasets.find(({ id }) => id === settings.datasetId);
-  if (!dataset) return null;
+  return dataset ? buildChartForDataset(settings, dataset) : null;
+}
+
+/** Project the same bounded data for a saved chart or a draft preview. */
+export function buildChartForDataset(
+  settings: ChartSettings,
+  dataset: Dataset,
+): DataChart | null {
+  if (settings.datasetId !== dataset.id) return null;
   const sourceRows = dataset.rows.slice(0, MAX_CHART_ROWS);
   const base = {
     type: settings.type,

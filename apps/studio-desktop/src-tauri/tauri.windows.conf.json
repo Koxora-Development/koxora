@@ -1,6 +1,9 @@
 {
   "bundle": {
     "fileAssociations": [],
+    "resources": {
+      "icons/project-file.ico": "project-file.ico"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

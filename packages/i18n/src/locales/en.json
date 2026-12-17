@@ -251,6 +251,7 @@
   "chart.insertTitle": "Insert chart",
   "chart.insertConfirm": "Insert chart",
   "chart.insertSuggestion": "{type} · {title}",
+  "chart.preview": "Chart preview",
   "chart.openProjectData": "Open project data",
   "chart.edit": "Edit chart…",
   "chart.apply": "Apply",
