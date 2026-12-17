@@ -118,6 +118,8 @@ test('menubar toggles its current menu and uses one keyboard tab stop', async ({
   await expect(
     fileMenu.getByRole('menuitem', { name: 'Settings…', exact: true }),
   ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(fileMenu).toHaveCount(0);
   const edit = bar.getByRole('menuitem', { name: 'Edit', exact: true });
   await edit.click();
   await page

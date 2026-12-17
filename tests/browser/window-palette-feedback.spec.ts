@@ -65,15 +65,18 @@ for (const locale of ['en', 'de']) {
     await expect(dialog.locator('.floating-window-handle')).toHaveText(
       new RegExp(t['window.textTitle']),
     );
-    const before = (await dialog.boundingBox())!;
-    const background = (await dialog.locator('.rich-toolbar').boundingBox())!;
-    await page.mouse.move(background.x + 2, background.y + 2);
-    await page.mouse.down();
-    await page.mouse.move(background.x + 2 - 80, background.y + 2 - 30, {
-      steps: 5,
-    });
-    await page.mouse.up();
-    expect((await dialog.boundingBox())!.x).toBeLessThan(before.x - 60);
+    // Cover both the exposed background at the rounded corner and toolbar padding.
+    for (const offset of [1, 5]) {
+      const before = (await dialog.boundingBox())!;
+      const toolbar = (await dialog.locator('.rich-toolbar').boundingBox())!;
+      const x = toolbar.x + offset;
+      const y = toolbar.y + offset;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 80, y - 30, { steps: 5 });
+      await page.mouse.up();
+      expect((await dialog.boundingBox())!.x).toBeLessThan(before.x - 60);
+    }
     const moved = (await dialog.boundingBox())!;
     const editor = dialog.locator('[contenteditable]');
     await editor.click();
@@ -114,7 +117,21 @@ for (const locale of ['en', 'de']) {
     );
     await expect(editor).toHaveText('Move and select this text');
     await page.setViewportSize({ width: 390, height: 480 });
-    await expect(resize).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        resize.evaluate((button) => {
+          const rect = button.getBoundingClientRect();
+          return (
+            rect.left >= 8 &&
+            rect.top >= 8 &&
+            rect.right <= innerWidth - 8 &&
+            rect.bottom <= innerHeight - 8 &&
+            document.elementFromPoint(rect.right - 3, rect.bottom - 3) ===
+              button
+          );
+        }),
+      )
+      .toBe(true);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
   });

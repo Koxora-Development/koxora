@@ -20,7 +20,7 @@
 .canvas-text-dialog[open] {
   display: flex;
   flex-direction: column;
-  padding-bottom: 24px;
+  padding-bottom: 26px;
 }
 .canvas-text-dialog > :is(.rich-text-editor, .text-regions-editor) {
   flex: auto;
@@ -46,8 +46,8 @@
 }
 .canvas-text-dialog .floating-window-resize {
   position: absolute;
-  right: 0;
-  bottom: 0;
+  right: 2px;
+  bottom: 2px;
   width: 24px;
   height: 24px;
   border: 0;
@@ -74,5 +74,5 @@
   color: var(--accent);
 }
 :root[data-accessibility='true'] .canvas-text-dialog {
-  padding-bottom: max(44px, calc(30px * var(--ui-scale, 1)));
+  padding-bottom: calc(max(44px, 30px * var(--ui-scale, 1)) + 2px);
 }

@@ -86,13 +86,16 @@ export function useFloatingWindow(
       if (event.button !== 0 || drag.current) return;
       const target = event.target as Element;
       const resizing = !!target.closest('.floating-window-resize');
-      // Preserve text selection, interactive controls and native scrollbar drags.
+      // The rounded toolbar corners can expose the scrollable editor background.
+      // Only a pointer in the scrollbar gutter belongs to the scroll container.
+      const onScrollbar =
+        target.matches('.rich-text-editor, .text-regions-editor') &&
+        (event.nativeEvent.offsetX >= target.clientWidth ||
+          event.nativeEvent.offsetY >= target.clientHeight);
       if (
-        target.matches(
-          '.rich-text-editor, .text-regions-editor, .rich-text-host',
-        ) ||
+        onScrollbar ||
         target.closest(
-          'input, select, textarea, a, label, summary, [contenteditable], [role="textbox"], [data-no-drag]',
+          'input, select, textarea, a, label, summary, .rich-text-host, [contenteditable], [role="textbox"], [data-no-drag]',
         ) ||
         (!resizing &&
           target.closest('button, [role="button"]') &&
