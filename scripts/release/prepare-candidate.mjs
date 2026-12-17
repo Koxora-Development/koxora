@@ -40,6 +40,11 @@ const publishedData = [
   'studio-web.tar.gz',
 ];
 
+function verifyProfile(profile) {
+  if (profile !== 'full' && profile !== 'linux')
+    throw new Error('Expected the full or linux release profile');
+}
+
 function verifyVersion(version) {
   const parts = version?.match(versionPattern);
   if (
@@ -144,14 +149,17 @@ function appleSigningIdentity(value) {
   return value;
 }
 
-async function verifySigningConfiguration(env) {
+async function verifySigningConfiguration(env, profile = 'full') {
+  verifyProfile(profile);
   const variables = {
     RELEASE_UPDATER_ENDPOINT: desktopEndpoint,
     RELEASE_UPDATER_PUBLIC_KEY: updaterPublicKey,
-    RELEASE_WINDOWS_SIGN_COMMAND: windowsSignCommand,
-    RELEASE_APPLE_SIGNING_IDENTITY: appleSigningIdentity,
-    APPLE_API_KEY: null,
-    APPLE_API_ISSUER: null,
+    ...(profile === 'full' && {
+      RELEASE_WINDOWS_SIGN_COMMAND: windowsSignCommand,
+      RELEASE_APPLE_SIGNING_IDENTITY: appleSigningIdentity,
+      APPLE_API_KEY: null,
+      APPLE_API_ISSUER: null,
+    }),
     RELEASE_APT_GPG_FINGERPRINT(value) {
       if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value)) {
         throw new Error('Provide the full RELEASE_APT_GPG_FINGERPRINT');
@@ -160,11 +168,14 @@ async function verifySigningConfiguration(env) {
   };
   const requiredSecrets = [
     'TAURI_SIGNING_PRIVATE_KEY',
-    'APPLE_CERTIFICATE',
-    'APPLE_CERTIFICATE_PASSWORD',
-    'APPLE_API_KEY_CONTENT',
     'RELEASE_APT_GPG_PRIVATE_KEY_BASE64',
   ];
+  if (profile === 'full')
+    requiredSecrets.push(
+      'APPLE_CERTIFICATE',
+      'APPLE_CERTIFICATE_PASSWORD',
+      'APPLE_API_KEY_CONTENT',
+    );
   const problems = [];
   for (const [name, validate] of Object.entries(variables)) {
     const value = env[name];
@@ -271,8 +282,10 @@ async function writeManifest(
   sourceCommit,
   candidateTag,
   releaseId,
+  profile = 'full',
 ) {
   verifyVersion(version);
+  verifyProfile(profile);
   if (!commitPattern.test(sourceCommit))
     throw new Error('Expected a full lowercase source commit SHA');
   if (
@@ -289,9 +302,11 @@ async function writeManifest(
     throw new Error('Invalid GitHub draft release ID');
   }
   const files = (await readdir(directory)).sort();
-  const nativeSuffixes = Object.values(nativeBundles)
-    .flat()
-    .map(([, suffix]) => suffix);
+  const bundles =
+    profile === 'linux'
+      ? nativeBundles.linux
+      : Object.values(nativeBundles).flat();
+  const nativeSuffixes = bundles.map(([, suffix]) => suffix);
   if (
     files.length !== nativeSuffixes.length + publishedData.length ||
     new Set(files.map((name) => name.toLowerCase())).size !== files.length ||
@@ -303,8 +318,10 @@ async function writeManifest(
     throw new Error(
       'The staging directory must contain exactly the expected release assets',
     );
-  for (const suffix of ['.AppImage', '.exe', '.msi', '.app.tar.gz']) {
-    const payload = files.find((name) => name.endsWith(suffix));
+  for (const suffix of nativeSuffixes.filter((suffix) =>
+    suffix.endsWith('.sig'),
+  )) {
+    const payload = files.find((name) => name.endsWith(suffix.slice(0, -4)));
     if (!files.includes(`${payload}.sig`))
       throw new Error(`Missing signature for ${payload}`);
   }
@@ -317,6 +334,7 @@ async function writeManifest(
   }
   const manifest = {
     schemaVersion: 1,
+    profile,
     version,
     sourceCommit,
     candidateTag,
@@ -333,8 +351,8 @@ try {
   const [, , command, ...args] = process.argv;
   if (command === 'verify-version' && args.length === 1)
     await verifySourceVersion(...args);
-  else if (command === 'verify-signing' && args.length === 0)
-    await verifySigningConfiguration(process.env);
+  else if (command === 'verify-signing' && args.length <= 1)
+    await verifySigningConfiguration(process.env, ...args);
   else if (
     command === 'desktop-config' &&
     args.length === 2 &&
@@ -347,7 +365,7 @@ try {
     Object.hasOwn(nativeBundles, args[0])
   )
     await collectNative(...args);
-  else if (command === 'manifest' && args.length === 5)
+  else if (command === 'manifest' && [5, 6].includes(args.length))
     await writeManifest(...args);
   else
     throw new Error(

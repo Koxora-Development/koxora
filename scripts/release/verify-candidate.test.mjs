@@ -18,13 +18,10 @@ function digest(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-async function fixture(t) {
+async function fixture(t, profile) {
   const directory = await mkdtemp(join(tmpdir(), 'koxora-candidate-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const assets = [
-    'Koxora.AppImage',
-    'Koxora.AppImage.sig',
-    'Koxora.deb',
+  const nativeDesktop = [
     'Koxora.exe',
     'Koxora.exe.sig',
     'Koxora.msi',
@@ -32,6 +29,12 @@ async function fixture(t) {
     'Koxora.dmg',
     'Koxora.app.tar.gz',
     'Koxora.app.tar.gz.sig',
+  ];
+  const assets = [
+    'Koxora.AppImage',
+    'Koxora.AppImage.sig',
+    'Koxora.deb',
+    ...(profile === 'linux' ? [] : nativeDesktop),
     'latest.json',
     'apt-repository.tar.gz',
     'studio-web.tar.gz',
@@ -52,6 +55,7 @@ async function fixture(t) {
     candidateTag,
     releaseTag: 'v0.1.1',
     releaseId,
+    ...(profile === undefined ? {} : { profile }),
     assets: entries,
   };
   const bytes = JSON.stringify(manifest);
@@ -104,6 +108,52 @@ test('rejects stray assets and a manifest without the MSI signature', async (t) 
   );
 });
 
+test('requires the complete signed Linux profile and rejects relabelled assets', async (t) => {
+  const { directory, manifest, sha256 } = await fixture(t, 'linux');
+  assert.deepEqual(
+    await verifyCandidate(directory, sha256, candidateTag, releaseId),
+    manifest,
+  );
+  async function replaceManifest(changes) {
+    const bytes = JSON.stringify({ ...manifest, ...changes });
+    await writeFile(join(directory, 'candidate.json'), bytes);
+    return digest(bytes);
+  }
+  await assert.rejects(
+    verifyCandidate(
+      directory,
+      await replaceManifest({ profile: 'full' }),
+      candidateTag,
+      releaseId,
+    ),
+    /Expected one \.exe package/,
+  );
+  await assert.rejects(
+    verifyCandidate(
+      directory,
+      await replaceManifest({ profile: 'other' }),
+      candidateTag,
+      releaseId,
+    ),
+    /platform profile/,
+  );
+  const stray = Buffer.from('Unexpected unsigned Windows installer');
+  await writeFile(join(directory, 'Unexpected.exe'), stray);
+  const assets = [
+    ...manifest.assets,
+    { name: 'Unexpected.exe', sha256: digest(stray), size: stray.length },
+  ];
+  await assert.rejects(
+    verifyCandidate(
+      directory,
+      await replaceManifest({ assets }),
+      candidateTag,
+      releaseId,
+    ),
+    /outside the candidate platform profile/,
+  );
+});
+
 test('publishes the same approved notes as a website catalog entry', async (t) => {
   const { directory } = await fixture(t);
   const output = join(directory, 'release-notes.json');
@@ -129,4 +179,44 @@ test('publishes the same approved notes as a website catalog entry', async (t) =
       },
     ],
   });
+});
+
+test('catalog lists only approved installers and a canonical scoped APT source', async (t) => {
+  const { directory, manifest } = await fixture(t, 'linux');
+  const output = join(directory, 'release-notes.json');
+  const input = [
+    join(directory, 'release-notes.md'),
+    '0.1.1',
+    '2026-12-16T22:00:00Z',
+    'Koxora-Development/koxora',
+    output,
+  ];
+  const publication = {
+    candidate: manifest,
+    aptIndex: 'https://apt.koxora.app/koxora/dists/stable/InRelease',
+    fingerprint: 'A'.repeat(40),
+  };
+  await createCatalog(...input, publication);
+  const [entry] = JSON.parse(await readFile(output, 'utf8')).releases;
+  assert.deepEqual(
+    entry.downloads,
+    manifest.assets.filter(({ name }) => /(?:\.AppImage|\.deb)$/.test(name)),
+  );
+  assert.deepEqual(entry.apt, {
+    baseUrl: 'https://apt.koxora.app/koxora/',
+    fingerprint: publication.fingerprint,
+  });
+  for (const aptIndex of [
+    'https://koxora.app.example.org/dists/stable/InRelease',
+    'http://koxora.app/dists/stable/InRelease',
+    'https://koxora.app/apt/../dists/stable/InRelease',
+    'https://koxora.app/apt/dists/stable/InRelease?key=other',
+    'https://koxora.app:8443/apt/dists/stable/InRelease',
+    'https://koxora.app/apt/dists/unstable/InRelease',
+  ]) {
+    await assert.rejects(
+      createCatalog(...input, { ...publication, aptIndex }),
+      /signed APT index/,
+    );
+  }
 });

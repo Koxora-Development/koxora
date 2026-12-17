@@ -175,6 +175,40 @@ test('emits separate NSIS and MSI update entries with their respective signature
   assert.equal(platforms['windows-x86_64'], undefined);
 });
 
+test('emits only a verified AppImage entry for the explicit Linux profile', (context) => {
+  const { args, signatures } = makeFixture(context, { includeMsi: true });
+  const linuxArgs = {
+    version,
+    'base-url': args['base-url'],
+    'public-key': args['public-key'],
+    appimage: args.appimage,
+  };
+  const result = run({ ...linuxArgs, profile: 'linux' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    version,
+    platforms: {
+      'linux-x86_64-appimage': {
+        url: `${args['base-url']}/Koxora%20%231%25_amd64.AppImage`,
+        signature: signatures.appimage,
+      },
+    },
+  });
+  for (const platform of ['nsis', 'msi', 'mac']) {
+    assertFailed(
+      run({ ...linuxArgs, profile: 'linux', [platform]: args[platform] }),
+      /supports only the AppImage update payload/,
+    );
+  }
+  assertFailed(run(linuxArgs), /Missing required option --nsis/);
+  assertFailed(run({ ...linuxArgs, profile: 'other' }), /--profile must be/);
+  writeFileSync(args.appimage, 'appimagE');
+  assertFailed(
+    run({ ...linuxArgs, profile: 'linux' }),
+    /Invalid payload signature.*AppImage/,
+  );
+});
+
 test('rejects mislabeled MSI payloads and missing, stale or invalid MSI signatures', (context) => {
   const { args, signatures } = makeFixture(context, { includeMsi: true });
   assertFailed(run({ ...args, msi: args.nsis }), /Expected a \.msi artifact/);

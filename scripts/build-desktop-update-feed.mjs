@@ -11,6 +11,7 @@ import { basename } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const options = {
+  profile: { type: 'string' },
   version: { type: 'string' },
   'base-url': { type: 'string' },
   'public-key': { type: 'string' },
@@ -208,17 +209,26 @@ async function platformEntry(path, suffix, baseUrl, version, publicKey) {
 
 try {
   const { values } = parseArgs({ options });
+  const { profile = 'full', version, appimage, nsis, mac, msi } = values;
+  if (profile !== 'full' && profile !== 'linux')
+    throw new Error('--profile must be full or linux');
+  if (
+    profile === 'linux' &&
+    [nsis, mac, msi].some((file) => file !== undefined)
+  )
+    throw new Error(
+      '--profile linux supports only the AppImage update payload',
+    );
+
   for (const name of [
     'version',
     'base-url',
     'public-key',
     'appimage',
-    'nsis',
-    'mac',
+    ...(profile === 'full' ? ['nsis', 'mac'] : []),
   ]) {
     if (!values[name]) throw new Error(`Missing required option --${name}`);
   }
-  const { version, appimage, nsis, mac, msi } = values;
   const parts = semver.exec(version);
   if (
     !parts ||
@@ -230,13 +240,10 @@ try {
   }
   const baseUrl = parseBaseUrl(values['base-url']);
   const publicKey = readPublicKey(values['public-key']);
-  const macEntry = await platformEntry(
-    mac,
-    '.app.tar.gz',
-    baseUrl,
-    version,
-    publicKey,
-  );
+  const macEntry =
+    profile === 'full'
+      ? await platformEntry(mac, '.app.tar.gz', baseUrl, version, publicKey)
+      : undefined;
   const platforms = {
     'linux-x86_64-appimage': await platformEntry(
       appimage,
@@ -245,16 +252,18 @@ try {
       version,
       publicKey,
     ),
-    'windows-x86_64-nsis': await platformEntry(
+  };
+  if (profile === 'full') {
+    platforms['windows-x86_64-nsis'] = await platformEntry(
       nsis,
       '.exe',
       baseUrl,
       version,
       publicKey,
-    ),
-    'darwin-aarch64-app': macEntry,
-    'darwin-x86_64-app': macEntry,
-  };
+    );
+    platforms['darwin-aarch64-app'] = macEntry;
+    platforms['darwin-x86_64-app'] = macEntry;
+  }
   if (msi !== undefined) {
     platforms['windows-x86_64-msi'] = await platformEntry(
       msi,
