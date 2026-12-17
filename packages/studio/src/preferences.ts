@@ -1,4 +1,14 @@
 import { defaultLocale, locales } from '@koxora/i18n';
+export const interfacePalettes = [
+  'classic',
+  'lagoon',
+  'amber',
+  'contrast',
+] as const;
+export type InterfacePalette = (typeof interfacePalettes)[number];
+export function resolvePalette(value: unknown): InterfacePalette {
+  return interfacePalettes.find((palette) => palette === value) ?? 'classic';
+}
 export type Theme = 'light' | 'dark' | 'system';
 export function systemLocale(languages: readonly string[]): string {
   for (const language of languages) {
@@ -17,6 +27,7 @@ export function resolveGuiScale(value: unknown): GuiScale {
 export interface Preferences {
   locale: string;
   theme: Theme;
+  palette: InterfacePalette;
   guiScale: GuiScale;
   accessibility: boolean;
   checkForUpdatesOnStartup: boolean;
@@ -42,6 +53,7 @@ export function readPreferences(
           data.theme === 'light' || data.theme === 'dark'
             ? data.theme
             : 'system',
+        palette: resolvePalette(data.palette),
         guiScale: resolveGuiScale(data.guiScale),
         accessibility: data.accessibility === true,
         checkForUpdatesOnStartup: data.checkForUpdatesOnStartup === true,
@@ -53,6 +65,7 @@ export function readPreferences(
   return {
     locale: 'system',
     theme: 'system',
+    palette: 'classic',
     guiScale: 100,
     accessibility: false,
     checkForUpdatesOnStartup: false,

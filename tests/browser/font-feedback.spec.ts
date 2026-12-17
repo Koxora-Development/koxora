@@ -22,14 +22,15 @@ async function start(
   locale: string,
   kind: 'table' | 'rectangle' = 'table',
   scale = 100,
+  palette = 'classic',
 ) {
   await page.addInitScript(
-    ({ locale, scale }) =>
+    ({ locale, scale, palette }) =>
       localStorage.setItem(
         'koxora.preferences.v1',
-        JSON.stringify({ locale, guiScale: scale, theme: 'dark' }),
+        JSON.stringify({ locale, palette, guiScale: scale, theme: 'dark' }),
       ),
-    { locale, scale },
+    { locale, scale, palette },
   );
   await page.setViewportSize({ width: 1440, height: 900 });
   const t: Record<string, string> = JSON.parse(
@@ -337,4 +338,18 @@ test('ordinary text windows omit drag instructions and the font popup remains wi
   await expect(picker.locator('.font-menu')).toBeHidden();
   await choose(picker, t, 'georgia');
   await expect(dialog).toBeVisible();
+});
+
+test('dark High contrast keeps the selected font readable on hover', async ({
+  page,
+}) => {
+  const { t } = await start(page, 'en', 'rectangle', 100, 'contrast');
+  const picker = page.locator('.canvas-text-dialog .font-picker');
+  await choose(picker, t, 'georgia');
+  await picker.locator('summary').click();
+  const selected = picker.locator('.font-menu button[aria-pressed=true]');
+  await expect(selected).toHaveText(t['text.family.georgia']);
+  await selected.hover();
+  await expect(selected).toHaveCSS('color', 'rgb(255, 237, 98)');
+  await expect(selected).toHaveCSS('background-color', 'rgb(52, 49, 18)');
 });

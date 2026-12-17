@@ -5,6 +5,7 @@ import { WorkbenchControls } from './workbench-controls';
 import { WorkbookTabs } from './workbook-tabs';
 import { StorageSettings } from './storage-settings';
 import { OfficeMenubar, type OfficeMenuItem } from './office-menu';
+import type { PaletteControl } from './interface-palette-picker';
 import { OfficeSettings } from './office-settings';
 import { LicenseDialog } from './license-dialog';
 import { DesktopUpdateSettings } from './desktop-update-settings';
@@ -119,6 +120,7 @@ export function Projects({
   locale,
   localePreference,
   theme,
+  palette,
   guiScale,
   accessibility,
   checkForUpdatesOnStartup,
@@ -131,6 +133,7 @@ export function Projects({
   locale: string;
   localePreference: string;
   theme: Theme;
+  palette: PaletteControl;
   guiScale: GuiScale;
   accessibility: boolean;
   checkForUpdatesOnStartup: boolean;
@@ -2728,6 +2731,7 @@ export function Projects({
           localePreference={localePreference}
           locale={locale}
           theme={theme}
+          palette={palette}
           guiScale={guiScale}
           accessibility={accessibility}
           onAccessibility={onAccessibility}

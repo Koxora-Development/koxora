@@ -131,6 +131,11 @@
   flex-shrink: 0;
   overflow: visible;
 }
+.studio-shell[data-ui-small='true'] .office-settings-dialog {
+  width: calc(100vw - 16px);
+  padding: min(3vw, calc(12px * var(--ui-scale, 1)));
+  overflow-wrap: anywhere;
+}
 .studio-shell[data-ui-small='true'] .office-settings-layout {
   display: block;
   min-height: 0;
@@ -145,7 +150,9 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .studio-shell[data-ui-small='true'] .office-settings-content {
+  padding: min(3vw, calc(12px * var(--ui-scale, 1)));
   max-height: none;
+  overflow: visible;
 }
 .studio-shell[data-ui-small='true'] .storage-location-row {
   grid-template-columns: minmax(0, 1fr);

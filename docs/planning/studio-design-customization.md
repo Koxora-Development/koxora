@@ -1,12 +1,12 @@
-# Future Studio design presets and customization
+# Studio design presets and customization
 
-**Status: requested future planning, not implemented by Issue #57.** The Product Owner requests more design templates and the ability to customize the Studio interface. This plan complements [element transforms and current interface changes](../development/element-transforms.md); it commits no release date or additional implementation scope.
+**Step 1 is in review in PR #124.** Personal designs, portable palettes and expanded templates remain future work. This plan complements [element transforms and current interface changes](../development/element-transforms.md); it commits no release date or additional implementation scope.
 
 Relevant [catalog](../product/feature-catalog.md) requirements are CORE-001/002/003/004/013/014/015/016 for local, accessible, multilingual UI preferences, and EDIT-008/012 for reusable document styles and local templates. The catalog remains unchanged. Public template browsing and marketplace distribution remain later PLAT-007/010 work.
 
 ## Schedule
 
-- **Late Phase 3.** After the next chart creation improvement, add maintained interface presets to Appearance in Settings → General. Include a small set of light and dark palettes, immediate preview, Cancel and Reset. Continue other data and export improvements on their own tracks.
+- **Late Phase 3.** The chart creation preview landed in PR #119. The [curated palette controls](../development/office-studio.md#interface-palettes) in Settings → General follow that milestone. Continue other data and export improvements on their own tracks.
 - **Early Phase 4.** Build on those controls so users can set accent and surface colors, name their palette and reuse it after restart. Validate contrast, keyboard focus and the existing accessibility settings. The editor must remain usable in a small window at 200% interface scale.
 - **Later follow-up.** Review panel placement, toolbar density and portable palette files after the first personal designs are in use. The roadmap places the first two steps before Phase 5 AI and plugins. Each step has its own acceptance and no calendar date yet.
 

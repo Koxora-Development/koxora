@@ -3,12 +3,18 @@ import './phase25.css';
 import './compact.css';
 import './office.css';
 import './gui-scale.css';
+import './interface-palettes.css';
 import './accessibility.css';
 import { Projects } from './projects';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
 import { Mark } from '@koxora/ui';
-import { readPreferences, writePreferences, systemLocale } from './preferences';
+import {
+  readPreferences,
+  writePreferences,
+  systemLocale,
+  type InterfacePalette,
+} from './preferences';
 function preferredLanguage() {
   return systemLocale(
     navigator.languages?.length ? navigator.languages : [navigator.language],
@@ -51,6 +57,10 @@ export function Studio() {
   const [preferences, setPreferences] = useState(() =>
     readPreferences({ getItem: (key) => localStorage.getItem(key) }),
   );
+  // The live preview never enters a preference write for another control.
+  const [previewPalette, setPreviewPalette] = useState<InterfacePalette | null>(
+    null,
+  );
   const [storageFailed, setStorageFailed] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [systemLanguage, setSystemLanguage] = useState(preferredLanguage);
@@ -78,8 +88,9 @@ export function Studio() {
     document.documentElement.lang = locale;
     document.documentElement.dir = locales[locale].direction;
     document.documentElement.dataset.theme = theme;
+    document.body.dataset.palette = previewPalette ?? preferences.palette;
     document.title = translate(locale, 'app.title');
-  }, [preferences, locale, theme]);
+  }, [preferences, locale, theme, previewPalette]);
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
     const updateTheme = () => setSystemDark(media.matches);
@@ -137,6 +148,16 @@ export function Studio() {
           locale={locale}
           localePreference={preferences.locale}
           theme={preferences.theme}
+          palette={{
+            saved: preferences.palette,
+            preview: previewPalette,
+            onPreview: setPreviewPalette,
+            onApply: (palette) => {
+              updatePreferences({ ...preferences, palette });
+              setPreviewPalette(null);
+            },
+            storageFailed,
+          }}
           guiScale={preferences.guiScale}
           accessibility={preferences.accessibility}
           checkForUpdatesOnStartup={preferences.checkForUpdatesOnStartup}

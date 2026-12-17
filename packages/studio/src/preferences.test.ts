@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   preferenceKey,
+  interfacePalettes,
   guiScales,
   resolveGuiScale,
   readPreferences,
@@ -20,6 +21,7 @@ describe('local guest preferences', () => {
       expect(readPreferences({ getItem: () => raw })).toEqual({
         locale: 'system',
         theme: 'system',
+        palette: 'classic' as const,
         guiScale: 100,
         accessibility: false,
         checkForUpdatesOnStartup: false,
@@ -34,6 +36,7 @@ describe('local guest preferences', () => {
     ).toEqual({
       locale: 'system',
       theme: 'system',
+      palette: 'classic' as const,
       guiScale: 100,
       accessibility: false,
       checkForUpdatesOnStartup: false,
@@ -51,6 +54,7 @@ describe('local guest preferences', () => {
       writePreferences(adapter, {
         locale: 'de',
         theme: 'dark',
+        palette: 'classic' as const,
         guiScale: 175,
         accessibility: true,
         checkForUpdatesOnStartup: false,
@@ -59,6 +63,7 @@ describe('local guest preferences', () => {
     expect(readPreferences(adapter)).toEqual({
       locale: 'de',
       theme: 'dark',
+      palette: 'classic' as const,
       guiScale: 175,
       accessibility: true,
       checkForUpdatesOnStartup: false,
@@ -78,6 +83,7 @@ describe('local guest preferences', () => {
         {
           locale: 'de',
           theme: 'dark',
+          palette: 'classic' as const,
           guiScale: 175,
           accessibility: false,
           checkForUpdatesOnStartup: false,
@@ -101,6 +107,7 @@ describe('interface scale compatibility', () => {
     ).toEqual({
       locale: 'de',
       theme: 'dark',
+      palette: 'classic' as const,
       guiScale: 100,
       accessibility: false,
       checkForUpdatesOnStartup: false,
@@ -139,6 +146,7 @@ describe('interface scale compatibility', () => {
       ).toEqual({
         locale: 'de',
         theme: 'dark',
+        palette: 'classic' as const,
         guiScale: 100,
         accessibility: false,
         checkForUpdatesOnStartup: false,
@@ -153,6 +161,7 @@ describe('interface scale compatibility', () => {
       const explicit = {
         locale: 'de',
         theme: 'dark' as const,
+        palette: 'classic' as const,
         guiScale,
         accessibility: false,
         checkForUpdatesOnStartup: false,
@@ -184,6 +193,7 @@ it('preserves system preferences and negotiates registered languages in order', 
   ).toEqual({
     locale: 'system',
     theme: 'system',
+    palette: 'classic' as const,
     guiScale: 100,
     accessibility: false,
     checkForUpdatesOnStartup: false,
@@ -220,6 +230,7 @@ describe('optional enhanced accessibility', () => {
             JSON.stringify({
               locale: 'de',
               theme: 'dark',
+              palette: 'classic' as const,
               guiScale: 200,
               accessibility,
             }),
@@ -227,6 +238,7 @@ describe('optional enhanced accessibility', () => {
       ).toEqual({
         locale: 'de',
         theme: 'dark',
+        palette: 'classic' as const,
         guiScale: 200,
         accessibility: false,
         checkForUpdatesOnStartup: false,
@@ -246,6 +258,7 @@ describe('optional enhanced accessibility', () => {
       const preferences = {
         locale: 'system',
         theme: 'system' as const,
+        palette: 'classic' as const,
         guiScale: 200 as const,
         accessibility,
         checkForUpdatesOnStartup: false,
@@ -274,4 +287,51 @@ it('checks for desktop updates at startup only after an explicit boolean opt-in'
       checkForUpdatesOnStartup === true,
     );
   }
+});
+
+describe('local interface palette', () => {
+  it('round-trips the curated choices without affecting system preferences', () => {
+    for (const palette of interfacePalettes) {
+      let raw = '';
+      const settings = { ...readPreferences({ getItem: () => null }), palette };
+      expect(
+        writePreferences(
+          {
+            setItem: (_key, value) => {
+              raw = value;
+            },
+          },
+          settings,
+        ),
+      ).toBe(true);
+      expect(readPreferences({ getItem: () => raw })).toEqual(settings);
+    }
+  });
+  it('ignores unknown preset names and arbitrary styles without losing other settings', () => {
+    for (const palette of [
+      '__proto__',
+      'constructor',
+      'blue',
+      'url(https://example.org)',
+      null,
+      ['amber'],
+      { color: 'red' },
+      4,
+    ]) {
+      const raw = JSON.stringify({
+        locale: 'de',
+        theme: 'dark',
+        guiScale: 200,
+        palette,
+        accessibility: true,
+      });
+      expect(readPreferences({ getItem: () => raw })).toMatchObject({
+        palette: 'classic',
+        locale: 'de',
+        theme: 'dark',
+        guiScale: 200,
+        accessibility: true,
+      });
+    }
+  });
 });

@@ -1204,3 +1204,47 @@ test('JPEG on white uses readable automatic text and surface colors from the dar
   expectJpegPixel(image.center, [239, 240, 248]);
   expect(image.hasDarkInk).toBe(true);
 });
+
+test('interface palette preview and application preserve drawing colors and exported SVG bytes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const messages = messagesFor('en');
+  const fixture = svgFixture();
+  await openProject(page, messages, fixture.project);
+  await page.getByRole('tab', { name: imagePageTitle, exact: true }).click();
+  const exportPage = async () =>
+    exportImage(page, await openImageDialog(page, messages), messages, 'svg');
+  const drawing = () =>
+    page.locator('.interactive-canvas').evaluate((canvas) => {
+      const css = getComputedStyle(canvas);
+      return [
+        css.getPropertyValue('--ink'),
+        css.getPropertyValue('--surface'),
+        css.getPropertyValue('--surface-muted'),
+        ...Array.from(
+          canvas.querySelectorAll('[data-node-id] text'),
+          (text) => getComputedStyle(text).fill,
+        ),
+      ];
+    });
+  const original = await exportPage();
+  const colors = await drawing();
+  await page
+    .getByRole('button', { name: messages['office.settings'], exact: true })
+    .click();
+  const dialog = page.getByRole('dialog');
+  await dialog
+    .getByRole('radio', { name: messages['palette.contrast'] })
+    .check();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-palette',
+    'contrast',
+  );
+  expect(await drawing()).toEqual(colors);
+  await dialog.getByRole('button', { name: messages['palette.apply'] }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await drawing()).toEqual(colors);
+  expect((await exportPage()).equals(original)).toBe(true);
+});

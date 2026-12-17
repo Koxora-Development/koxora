@@ -94,7 +94,13 @@
   height: 24px;
   flex: 0 0 auto;
 }
+/* Compact buttons draw focus inside the fill, so use its contrasting ink. */
+.studio-shell .button.primary:focus-visible {
+  outline-color: var(--primary-ink);
+  outline-offset: -4px;
+}
 @media (forced-colors: active) {
+  .studio-shell .button.primary:focus-visible,
   .studio-shell[data-accessibility='true'] :focus-visible,
   :root[data-accessibility='true'] .context-menu :focus-visible {
     outline-color: Highlight;

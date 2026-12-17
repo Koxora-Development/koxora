@@ -709,6 +709,9 @@
   margin-bottom: calc(10px * var(--ui-scale, 1));
   font-size: calc(13px * var(--ui-scale, 1));
 }
+.office-settings-dialog .button {
+  font-size: calc(12px * var(--ui-scale, 1));
+}
 .office-settings-layout {
   display: grid;
   grid-template-columns: calc(142px * var(--ui-scale, 1)) minmax(0, 1fr);
@@ -739,7 +742,8 @@
 }
 .office-settings-content {
   padding: calc(12px * var(--ui-scale, 1));
-  max-height: min(65dvh, calc(550px * var(--ui-scale, 1)));
+  max-height: min(72dvh, calc(620px * var(--ui-scale, 1)));
+  overflow-wrap: anywhere;
   overflow: auto;
   scroll-padding-block: calc(8px * var(--ui-scale, 1));
 }
@@ -749,7 +753,7 @@
 }
 .office-settings-content > section > label {
   display: grid;
-  grid-template-columns: calc(110px * var(--ui-scale, 1)) minmax(0, 1fr);
+  grid-template-columns: calc(158px * var(--ui-scale, 1)) minmax(0, 1fr);
   align-items: center;
   gap: calc(8px * var(--ui-scale, 1));
   margin-bottom: calc(9px * var(--ui-scale, 1));

@@ -272,3 +272,17 @@ test('installation awaits an explicit click and a successful project save', asyn
   await expect(dialog.getByText('Restarting Koxora…')).toBeVisible();
   await expect(install).toBeDisabled();
 });
+
+test('leaving General discards the palette preview without contacting desktop services', async ({
+  page,
+}) => {
+  await desktop(page, 'direct', false);
+  const dialog = await settings(page);
+  await dialog.getByRole('radio', { name: 'Amber' }).check();
+  await expect(page.locator('body')).toHaveAttribute('data-palette', 'amber');
+  await dialog.getByRole('button', { name: 'Updates', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-palette', 'classic');
+  await dialog.getByRole('button', { name: 'General', exact: true }).click();
+  await expect(dialog.getByRole('radio', { name: 'Classic' })).toBeChecked();
+  expect(await page.evaluate(() => window.updateTest.calls)).toEqual([]);
+});
