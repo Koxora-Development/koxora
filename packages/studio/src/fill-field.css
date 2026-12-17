@@ -1,0 +1,30 @@
+.shape-fill-field {
+  display: flex;
+  grid-column: span 2;
+  flex-wrap: wrap;
+  gap: calc(5px * var(--ui-scale, 1));
+  align-items: center;
+  min-width: 0;
+}
+.shape-fill-field > label {
+  flex: 1 1 calc(135px * var(--ui-scale, 1));
+  min-width: 0;
+}
+.shape-fill-field .button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fill-swatch {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.fill-swatch[data-empty='true']::after {
+  content: '';
+  position: absolute;
+  inset: calc(3px * var(--ui-scale, 1));
+  background: repeating-conic-gradient(var(--surface) 0 25%, var(--line) 0 50%)
+    0 0 / 10px 10px;
+  pointer-events: none;
+}

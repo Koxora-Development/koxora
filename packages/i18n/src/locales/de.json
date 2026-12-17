@@ -513,6 +513,7 @@
   "diagram.properties": "Elementeigenschaften",
   "diagram.label": "Beschriftung / Text",
   "diagram.fill": "Füllung",
+  "diagram.noFill": "Keine Füllung",
   "diagram.stroke": "Kontur",
   "diagram.textColor": "Textfarbe",
   "diagram.strokeWidth": "Konturstärke",

@@ -405,7 +405,15 @@ test('mixed batch properties preserve spans and right click selection, with atom
     dialog.getByRole('combobox', { name: 'Font family', exact: true }),
   ).toHaveValue('');
   await expect(dialog.getByLabel('Text size', { exact: true })).toHaveValue('');
+  const noFill = dialog.getByRole('button', { name: 'No fill', exact: true });
+  await noFill.click();
+  await expect(noFill).toHaveAttribute('aria-pressed', 'true');
+  for (const id of ids)
+    await expect(
+      page.locator(`[data-node-id="${id}"] .scene-node`),
+    ).toHaveAttribute('fill', 'none');
   await dialog.getByLabel('Fill', { exact: true }).fill('#ffcc88');
+  await expect(noFill).toHaveAttribute('aria-pressed', 'false');
   await dialog
     .getByRole('combobox', { name: 'Font family', exact: true })
     .selectOption('arial');
@@ -429,6 +437,7 @@ test('mixed batch properties preserve spans and right click selection, with atom
     fontSize: 18,
     fontFamily: 'arial',
   });
+  await button(page, 'Undo').click();
   await button(page, 'Undo').click();
   await button(page, 'Undo').click();
   expect((await exported(page)).documents).toEqual(project.documents);
@@ -675,6 +684,9 @@ test('text-only batch selection hides shape fill and border controls', async ({
     exact: true,
   });
   await expect(dialog.getByLabel('Fill', { exact: true })).toHaveCount(0);
+  await expect(
+    dialog.getByRole('button', { name: 'No fill', exact: true }),
+  ).toHaveCount(0);
   await expect(dialog.getByLabel('Outline', { exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel('Outline width', { exact: true })).toHaveCount(
     0,
