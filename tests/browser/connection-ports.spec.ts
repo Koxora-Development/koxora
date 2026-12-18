@@ -495,9 +495,12 @@ test('two draggable connection grips support keyboard input, undo and reset', as
   await expect(grips).toHaveCount(2);
   const path = page.locator('.scene-connection');
   const before = await path.getAttribute('d');
-  await expect(grips.first()).toBeVisible();
-  const { x, y } = await grips.first().evaluate((element) => {
-    const rect = element.getBoundingClientRect();
+  // The renderer replaces handles during a repaint. Start on an actionable
+  // handle and measure the live element in the same browser task.
+  await grips.first().hover();
+  const { x, y } = await page.evaluate(() => {
+    const grip = document.querySelector('[data-connection-grip-id]')!;
+    const rect = grip.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   });
   await page.mouse.move(x, y);
