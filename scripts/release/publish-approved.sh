@@ -47,18 +47,7 @@ if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$work/latest.json" 2> "$
     latest=$(jq -er .tag_name "$work/latest.json")
     [[ $latest =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
     [[ $release_tag != "$latest" && $(printf '%s\n' "$latest" "$release_tag" | sort -V | tail -n 1) == "$release_tag" ]]
-    # Never replace a signed Windows or macOS update channel with test builds.
-    if [[ $profile != full ]] &&
-      ! jq -e --arg profile "$profile" --arg prefix "Koxora_${latest#v}_test_" '
-        .assets | type == "array" and length > 0 and all(.[];
-          (.name | type == "string") and
-          ((.name | test("\\.(exe|msi|dmg|app\\.tar\\.gz)(\\.sig)?$"; "i") | not) or
-            ($profile == "linux-with-tests" and
-             (.name == ($prefix + "x64.exe") or .name == ($prefix + "x64.msi") or
-              .name == ($prefix + "universal.dmg")))))' "$work/latest.json" >/dev/null; then
-      echo 'A previous signed Windows or macOS package requires the full profile.' >&2
-      exit 1
-    fi
+    node "$tool_dir/prepare-candidate.mjs" verify-previous "$profile" "$work/latest.json"
   fi
 elif ! grep -Fq 'HTTP 404' "$work/latest-error"; then
   cat "$work/latest-error" >&2

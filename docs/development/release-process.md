@@ -25,7 +25,7 @@ Before publishing, install the matching website release verifier and download UI
 
 ### Flatpak test bundle
 
-Build on x86_64 Linux with the normal Tauri prerequisites plus Flatpak, OSTree, desktop-file-utils and jq. Use the repository root and the locked toolchains.
+Build on x86_64 Linux with the normal Tauri prerequisites plus Flatpak, OSTree, AppStream, desktop-file-utils and jq. Use the repository root and the locked toolchains.
 
 ```sh
 KOXORA_TEST_BUILD=1 pnpm --filter @koxora/studio-desktop exec tauri build --target x86_64-unknown-linux-gnu --no-bundle --ci -- --locked
@@ -34,7 +34,7 @@ flatpak install --user --bundle ./Koxora.flatpak
 flatpak run app.koxora.studio//test
 ```
 
-The standalone bundle targets GNOME Platform 50 from Flathub, with no Flathub app listing or repository updates. Install a newer reviewed bundle for the same test branch manually. The user needs the runtime and a working desktop portal for file dialogs. A clean runner imports the bundle, checks its contents, installs its runtime and starts the sandboxed window under Xvfb. The build grants Wayland, fallback X11, shared IPC and DRI. It uses portal-selected files without a home, host filesystem or network grant. Flatpak uses its own XDG storage and single-instance service.
+The standalone bundle targets GNOME Platform 50 from Flathub, with no Flathub app listing or repository updates. Install a newer reviewed bundle for the same test branch manually. The user needs the runtime and a working desktop portal for file dialogs. A clean runner imports the bundle, checks its contents, installs its runtime and starts the sandboxed window under Xvfb and confirms the first storage dialog by keyboard. The build grants Wayland, fallback X11, shared IPC and DRI. It uses portal-selected files without a home, host filesystem or network grant. Flatpak uses its own XDG storage and single-instance service.
 
 Before recommending wider use, verify first launch, relaunch after a manual bundle update, offline reopening, document association and portal open/save on a real desktop, including cancellation and overwriting a file. Back up projects before testing. Compare the version in the window title, Studio header and Settings → Updates against the running package. The browser title and header follow the bundled web version.
 

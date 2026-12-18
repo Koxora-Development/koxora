@@ -27,9 +27,11 @@ mkdir -p "$share"/{applications,metainfo,mime/packages}
 sed "s/{{icon}}/$id/; s/^Name=Koxora Studio$/Name=Koxora Studio (Test)/" \
   "$tauri/integration/koxora.desktop.hbs" > "$share/applications/$id.desktop"
 sed "s/application-x-koxora/$id.project/" "$tauri/integration/koxora.xml" > "$share/mime/packages/$id.xml"
-sed "s|</component>|  <releases><release version=\"$version\" type=\"development\"/></releases>\n</component>|" \
+build_date="$(date -u +%F)"
+sed "s|</component>|  <releases><release version=\"$version\" date=\"$build_date\" type=\"development\"/></releases>\n</component>|" \
   "$tauri/integration/$id.metainfo.xml" > "$share/metainfo/$id.metainfo.xml"
 desktop-file-validate "$share/applications/$id.desktop"
+appstreamcli validate --no-net "$share/metainfo/$id.metainfo.xml"
 cat > "$build/metadata" <<META
 [Application]
 name=$id

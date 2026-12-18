@@ -381,3 +381,38 @@ test('collects only labelled standalone test packages and binds them to the Linu
     assert.notEqual(manifest(invalid, undefined, 'linux-with-tests').status, 0);
   }
 });
+
+test('either Linux profile may follow exact test names but preserves signed update channels', async (t) => {
+  const previous = join(await fixture(t), 'latest.json');
+  const manual = [
+    'Koxora_0.1.1_test_x64.exe',
+    'Koxora_0.1.1_test_x64.msi',
+    'Koxora_0.1.1_test_universal.dmg',
+    'Koxora_0.1.1_test_x86_64.flatpak',
+  ];
+  for (const extra of [
+    null,
+    'Koxora_0.1.1_x64.exe',
+    'Koxora_0.1.1_test_x64.msi.sig',
+    'Koxora_0.1.0_test_universal.dmg',
+    'Koxora.app.tar.gz',
+    'Koxora_0.1.1.MSI',
+  ]) {
+    const names = extra ? [...manual, extra] : manual;
+    await writeFile(
+      previous,
+      JSON.stringify({
+        tag_name: 'v0.1.1',
+        assets: names.map((name) => ({ name })),
+      }),
+    );
+    for (const profile of ['linux', 'linux-with-tests', 'full']) {
+      const result = cli(['verify-previous', profile, previous]);
+      assert.equal(
+        result.status,
+        profile === 'full' || !extra ? 0 : 1,
+        profile + ' ' + extra,
+      );
+    }
+  }
+});

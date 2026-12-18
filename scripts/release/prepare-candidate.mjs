@@ -62,6 +62,31 @@ function verifyVersion(version) {
   }
 }
 
+// Either Linux profile may follow a release containing only manual test
+// installers. Never drop a signed Windows or macOS update channel.
+async function verifyPrevious(profile, path) {
+  verifyProfile(profile);
+  if (profile === 'full') return;
+  const { tag_name: tag, assets } = JSON.parse(await readFile(path, 'utf8'));
+  const version = tag?.slice(1);
+  verifyVersion(version);
+  const tests = testPackages(version);
+  if (
+    tag !== 'v' + version ||
+    !Array.isArray(assets) ||
+    !assets.length ||
+    !assets.every(
+      ({ name }) =>
+        typeof name === 'string' &&
+        (!/\.(exe|msi|dmg|app\.tar\.gz)(\.sig)?$/i.test(name) ||
+          tests.includes(name)),
+    )
+  )
+    throw new Error(
+      'A previous signed Windows or macOS package requires the full profile',
+    );
+}
+
 async function verifySourceVersion(version) {
   verifyVersion(version);
   for (const path of [
@@ -372,6 +397,8 @@ try {
   const [, , command, ...args] = process.argv;
   if (command === 'verify-version' && args.length === 1)
     await verifySourceVersion(...args);
+  else if (command === 'verify-previous' && args.length === 2)
+    await verifyPrevious(...args);
   else if (command === 'verify-signing' && args.length <= 1)
     await verifySigningConfiguration(process.env, ...args);
   else if (
@@ -390,7 +417,7 @@ try {
     await writeManifest(...args);
   else
     throw new Error(
-      'Expected verify-version, verify-signing, desktop-config, collect-native, collect-tests, or manifest with its arguments',
+      'Expected verify-version, verify-previous, verify-signing, desktop-config, collect-native, collect-tests, or manifest with its arguments',
     );
 } catch (error) {
   console.error(error.message);

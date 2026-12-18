@@ -13,11 +13,22 @@ flatpak run --user --command=sh "$id//test" -ec '
   test -x /app/bin/koxora-desktop
   deps=$(ldd /app/bin/koxora-desktop)
   printf "%s\n" "$deps"
-  if echo "$deps" | grep -F "not found"; then exit 1; fi
+  if printf "%s\n" "$deps" | grep -F "not found"; then exit 1; fi
 '
 version=$(jq -er .version apps/studio-desktop/src-tauri/tauri.conf.json)
+profile="$HOME/.var/app/$id"
+config="$profile/config/$id/storage-v1.json"
+test ! -e "$config"
 flatpak run --user "$id//test" &
 pid=$!
 trap 'flatpak kill "$id" 2>/dev/null || true' EXIT
-timeout 60 xdotool search --sync --onlyvisible --name "^Koxora v${version//./[.]}$"
+window=$(timeout 60 xdotool search --sync --onlyvisible --name "^Koxora v${version//./[.]}$")
+# The native title appears before WebKit has rendered. Wait for the first
+# storage query, then accept the default directory using the keyboard.
+timeout 45 bash -c 'until test -d "$1"; do sleep 0.3; done' _ "$profile/data/$id/projects-v1"
+xdotool windowfocus --sync "$window"
+sleep 2
+xdotool key --delay 160 shift+Tab Return
+timeout 15 bash -c 'until test -s "$1"; do sleep 0.3; done' _ "$config"
+jq -e '.version == 1 and (.directory | endswith("/projects-v1"))' "$config" >/dev/null
 kill -0 "$pid"
