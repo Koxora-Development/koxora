@@ -975,7 +975,11 @@ export function Projects({
     return preserveAndRun(async (latest) => {
       const current = projectRef.current;
       if (!current || !latest) throw new ProjectError('missing');
-      const { source, destination } = transferToProject(
+      const {
+        source,
+        destination,
+        pageId: movedPage,
+      } = transferToProject(
         current,
         target.project,
         command,
@@ -993,6 +997,7 @@ export function Projects({
         target.token,
       );
       enter(destination);
+      setPageId(movedPage);
       setSaved(destination);
       setToken(next);
       setNavigatorOpen(false);

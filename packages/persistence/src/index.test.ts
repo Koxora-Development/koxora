@@ -508,3 +508,31 @@ it('does not write either record if validation fails or destination storage is f
   expect(await store.read(project.manifest.projectId)).toBe(before);
   expect(await store.read(destination.manifest.projectId)).toBe(target);
 });
+
+it.each(['source', 'destination'])(
+  'reports an uncertain transfer if the %s sync fails after replacement',
+  async (side) => {
+    const { store, repo, project } = setup();
+    const destination = setup().project;
+    const before = await repo.save(project, null),
+      target = await repo.save(destination, null);
+    project.manifest.title = 'Remaining';
+    destination.manifest.title = 'Received';
+    const write = store.write.bind(store);
+    store.write = async (id, expected, value) => {
+      await write(id, expected, value);
+      if (id === (side === 'source' ? project : destination).manifest.projectId)
+        throw new ProjectError('storage');
+    };
+    await expect(
+      repo.saveTransfer(project, before, destination, target),
+    ).rejects.toThrow(PartialTransferError);
+    expect(
+      (await repo.open(destination.manifest.projectId)).project.manifest.title,
+    ).toBe('Received');
+    expect(
+      (await repo.open(project.manifest.projectId, side === 'source')).project
+        .manifest.title,
+    ).toBe('First');
+  },
+);

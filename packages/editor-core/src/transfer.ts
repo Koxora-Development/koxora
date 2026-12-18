@@ -211,7 +211,7 @@ export function transferToProject(
   blank: { page: string; document: string },
   makeId: () => string,
   now: string,
-): { source: Project; destination: Project } {
+): { source: Project; destination: Project; pageId: string } {
   const from = original.manifest.projectId;
   const to = target.manifest.projectId;
   if (from === to) conflict();
@@ -293,18 +293,17 @@ export function transferToProject(
       ? selectPage(source, first.id, first.pages[0].id)
       : source,
   );
+  const pageId = moved.has(selection) ? selection : pages[0].id;
   const received = synchronizeIndexes(
-    selectPage(
-      destination,
-      owner.id,
-      moved.has(selection) ? selection : pages[0].id,
-    ),
+    selectPage(destination, owner.id, pageId),
   );
+  const required = new Set(target.manifest.requiredFeatures);
   try {
     validateProject(remaining);
-    validateProject(received);
+    validateProject(received, undefined, required);
+    received.manifest.requiredFeatures = [...required];
   } catch {
     conflict();
   }
-  return { source: remaining, destination: received };
+  return { source: remaining, destination: received, pageId };
 }

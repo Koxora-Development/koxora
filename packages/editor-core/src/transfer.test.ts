@@ -264,3 +264,58 @@ it('rejects duplicate identities, missing destinations and incompatible split re
   ).toThrow('references');
   expect(project).toEqual(before);
 });
+
+it('adds compatibility flags only when the incoming content uses them', async () => {
+  let original = insert(insert(make('Curves')));
+  const doc = original.documents[0],
+    page = doc.pages[0];
+  const curve = 'connection-curves-v1';
+  original.manifest.requiredFeatures.push(curve);
+  page.connections.push({
+    id: id(),
+    layerId: page.layers[0].id,
+    sourceId: page.nodes[0].id,
+    targetId: page.nodes[1].id,
+    relationType: 'flow',
+    waypoints: [
+      { x: 10, y: 15 },
+      { x: 30, y: 20 },
+    ],
+    extensions: {
+      'org.koxora.connection': {
+        version: 1,
+        routing: 'curved',
+        cubicControls: true,
+      },
+    },
+  });
+  original = applyWorkbook(
+    original,
+    { type: 'newPage', documentId: doc.id, title: 'Blank' },
+    id,
+    now,
+  );
+  const target = make('Receiver');
+  target.manifest.extensions['org.koxora.workspace'] = {
+    version: 2,
+    metadata: true,
+  };
+  const moved = (pageId: string) =>
+    move(original, target, {
+      kind: 'page',
+      id: pageId,
+      documentId: target.documents[0].id,
+    });
+  const blank = moved(activePageId(original));
+  expect(blank.destination.manifest.requiredFeatures).toEqual(
+    target.manifest.requiredFeatures,
+  );
+  const result = moved(page.id);
+  expect(result.pageId).toBe(page.id);
+  expect(
+    result.destination.manifest.extensions['org.koxora.workspace'],
+  ).toEqual({ version: 2, metadata: true });
+  expect(
+    (await reopen(result.destination)).manifest.requiredFeatures,
+  ).toContain(curve);
+});

@@ -1458,6 +1458,6 @@
   "tree.transferBlankPage": "Im ursprünglichen Dokument bleibt eine leere Seite zurück.",
   "tree.transferBlankDocument": "Im ursprünglichen Projekt bleibt ein leeres Dokument zurück.",
   "tree.transferBlocked": "Beim Verschieben würden Verweise ungültig oder Inhalte überschrieben. Prüfe die Verknüpfungen oder wähle ein anderes Projekt.",
-  "tree.transferPartial": "Das Original ist erhalten geblieben. Im Ziel kann sich schon eine Kopie befinden. Prüfe vor einem erneuten Versuch beide Projekte.",
+  "tree.transferPartial": "Studio konnte das Verschieben nicht bestätigen. Prüfe vor einem erneuten Versuch beide Projekte und ihre vorherigen Speicherstände.",
   "tree.transferDone": "„{name}“ nach „{project}“ verschoben."
 }

@@ -150,6 +150,14 @@ test('a concurrent destination edit cancels both writes', async ({
   await expect(dialog.getByRole('alert')).toContainText('changed elsewhere');
   await dialog.press('Escape');
   await expect(row).toBeVisible();
+  await row.press('Shift+F10');
+  await page
+    .getByRole('menuitem', { name: 'Move to another project…' })
+    .click();
+  await expect(
+    dialog.getByLabel('Destination project').locator('option:checked'),
+  ).toHaveText('Renamed archive');
+  await dialog.press('Escape');
   await page.reload();
   await expect(
     page.locator('.project-card').filter({ hasText: 'Renamed archive' }),

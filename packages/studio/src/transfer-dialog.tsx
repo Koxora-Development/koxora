@@ -47,10 +47,10 @@ export function TransferDialog({
   onClose: () => void;
 }) {
   const t = (key: MessageKey) => translate(locale, key);
-  const projects = items.filter(
+  const candidates = items.filter(
     (p) => p.id !== source.manifest.projectId && p.title !== null,
   );
-  const [id, setId] = useState(initial ?? projects[0]?.id ?? '');
+  const [id, setId] = useState(initial ?? candidates[0]?.id ?? '');
   const [opened, setOpened] = useState<OpenProject | null>(null);
   const [documentId, setDocumentId] = useState('');
   const [loadingError, setLoadingError] = useState<MessageKey | null>(null);
@@ -84,6 +84,13 @@ export function TransferDialog({
       active = false;
     };
   }, [id, loadTarget]);
+  // The list may predate a rename in another window. Confirm the title
+  // from the same revision whose token is used for the write.
+  const projects = candidates.map((p) =>
+    p.id === opened?.project.manifest.projectId
+      ? { ...p, title: opened.project.manifest.title }
+      : p,
+  );
   const documents = opened?.project.documents ?? [];
   const page = row.kind === 'page';
   const pages = source.documents.flatMap((d) =>
@@ -94,10 +101,13 @@ export function TransferDialog({
         (d) => d.pages.length === 1 && d.pages[0].id === row.id,
       )
     : source.documents.length === 1;
+  const targets = new Set(pages.flatMap((p) => p.nodes.map((n) => n.id)));
   const hasData =
     pages.some((p) => p.nodes.some((n) => n.dataBindings.length > 0)) ||
     source.documents.some((d) =>
-      d.actions.some((a) => a.operation === 'filter'),
+      d.actions.some(
+        (a) => targets.has(a.targetId) && a.operation === 'filter',
+      ),
     );
   const ready =
     opened &&

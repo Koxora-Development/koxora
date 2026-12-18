@@ -181,11 +181,19 @@ export class ProjectRepository {
         { id: to, expected: destinationToken, value: received },
       );
     } else {
-      // Native files have independent atomic replacements. A failed second
-      // write must leave the original intact, even if a copy remains.
+      // A file replacement can succeed before directory sync reports an
+      // error. Check which revision survived before claiming a failed save.
       if ((await this.store.read(from)) !== sourceToken)
         throw new ProjectError('conflict');
-      await this.store.write(to, destinationToken, received);
+      try {
+        await this.store.write(to, destinationToken, received);
+      } catch (error) {
+        if (error instanceof ProjectError && error.code === 'conflict')
+          throw error;
+        if ((await this.store.read(to).catch(() => null)) === destinationToken)
+          throw error;
+        throw new PartialTransferError();
+      }
       try {
         if ((await this.store.read(to)) !== received)
           throw new ProjectError('conflict');
