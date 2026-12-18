@@ -1,3 +1,4 @@
+import { searchText } from './search-text';
 import {
   useEffect,
   useLayoutEffect,
@@ -129,13 +130,13 @@ export function ConnectionPalette({
   actionsContainer?: HTMLElement | null;
 }) {
   const t = (key: string) => translate(locale, key as MessageKey);
-  const normalize = (value: string) =>
-    value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
-  const search = normalize(query.trim());
+
+  const search = searchText(locale, query.trim());
   const matches = connectionPresets.filter(
     (preset) =>
       !search ||
-      normalize(
+      searchText(
+        locale,
         `${t(`line.${preset.id}`)} ${translate('en', `line.${preset.id}` as MessageKey)} ${preset.id}`,
       ).includes(search),
   );

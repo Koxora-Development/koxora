@@ -1,13 +1,13 @@
 import { localeMetadata } from './catalog';
-import en from './locales/en.json';
-import de from './locales/de.json';
-import es from './locales/es.json';
-import fr from './locales/fr.json';
-import it from './locales/it.json';
-import nl from './locales/nl.json';
-import pl from './locales/pl.json';
-import ptBR from './locales/pt-BR.json';
-import tr from './locales/tr.json';
+import en from './locales/en.json' with { type: 'json' };
+import de from './locales/de.json' with { type: 'json' };
+import es from './locales/es.json' with { type: 'json' };
+import fr from './locales/fr.json' with { type: 'json' };
+import it from './locales/it.json' with { type: 'json' };
+import nl from './locales/nl.json' with { type: 'json' };
+import pl from './locales/pl.json' with { type: 'json' };
+import ptBR from './locales/pt-BR.json' with { type: 'json' };
+import tr from './locales/tr.json' with { type: 'json' };
 export type MessageKey = keyof typeof en;
 export type Messages = Partial<
   Record<MessageKey | `demo.items.${Intl.LDMLPluralRule}`, string>

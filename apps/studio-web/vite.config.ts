@@ -32,6 +32,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              debugName: 'Studio languages',
               test: /[/\\]packages[/\\]i18n[/\\]src[/\\]locales[/\\][\w-]+\.json$/,
               name: (id) =>
                 'language-' +

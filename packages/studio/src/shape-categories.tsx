@@ -1,3 +1,4 @@
+import { searchText } from './search-text';
 import { useRef, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { shapeKinds, shapeRegistry, isDrawing } from '@koxora/editor-core';
@@ -38,9 +39,6 @@ function ElementGlyph({ kind }: { kind: LibraryElement }) {
   );
 }
 
-const normalize = (value: string) =>
-  value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
-
 /** A bounded labelled grid scales independently of the compact quick toolbar. */
 export function BrowseElements({
   locale,
@@ -70,13 +68,14 @@ export function BrowseElements({
   const [limit, setLimit] = useState(48);
   const grid = useRef<HTMLUListElement>(null);
   const resultsScroll = useRef<HTMLDivElement>(null);
-  const search = normalize(query.trim());
+  const search = searchText(locale, query.trim());
   const library = category === 'all' ? null : libraryElementKinds[category];
   const matches = tools.filter(
     (kind) =>
       (!library || library.includes(kind)) &&
       (!search ||
-        normalize(
+        searchText(
+          locale,
           `${t(`shape.${kind}` as MessageKey)} ${translate('en', `shape.${kind}` as MessageKey)} ${kind}`,
         ).includes(search)),
   );

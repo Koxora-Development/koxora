@@ -1,3 +1,4 @@
+import { searchText } from './search-text';
 import {
   useEffect,
   useId,
@@ -33,8 +34,6 @@ import { ShapePaintGlyph } from './shape-paint-glyph';
 let sessionSelection: LibraryCategory[] | null = null;
 let sessionRemember = true;
 
-const normalize = (value: string) =>
-  value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
 const toolKey = (item: DiagramTool) =>
   (isShapeKind(item) || item === 'freehand'
     ? `shape.${item}`
@@ -162,12 +161,13 @@ export function ShapePalette({
     const allowed = new Set(
       selected.flatMap((category) => [...libraryElementKinds[category]]),
     );
-    const search = normalize(nextQuery.trim());
+    const search = searchText(locale, nextQuery.trim());
     return catalogTools.filter(
       (item) =>
         allowed.has(item) &&
         (!search ||
-          normalize(
+          searchText(
+            locale,
             `${t(toolKey(item))} ${translate('en', toolKey(item))} ${item}`,
           ).includes(search)),
     );

@@ -120,6 +120,10 @@ describe('offline language packs', () => {
     expect(translate('fr', 'project.create', {}, registry)).not.toBe(
       'Override',
     );
+    store.remove('fr-CA');
+    expect(items.get(languagePackKey)).toContain('Override');
+    store.install(raw);
+    expect(items.get(languagePackKey)).toContain('Override');
   });
   it('bounds resources and rejects unknown keys, unsafe data and incompatible placeholders', async () => {
     const { store } = setup();

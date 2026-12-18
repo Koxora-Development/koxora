@@ -48,6 +48,8 @@ export function languagePackStore(
   storage: PreferenceStorage,
 ) {
   const files = new Map<string, string>();
+  // Keep old custom dictionaries that a newly bundled language shadows.
+  const inactive = new Set<string>();
   let snapshot: string | null = null;
   function restore() {
     try {
@@ -62,8 +64,9 @@ export function languagePackStore(
           if (Object.hasOwn(registry, pack.locale)) continue;
           registry[pack.locale] = pack;
           files.set(pack.locale, entry);
-        } catch {
-          /* Skip incompatible resources independently after an update. */
+        } catch (error) {
+          if (error instanceof PackError && error.reason === 'duplicate')
+            inactive.add(entry);
         }
       }
     } catch {
@@ -71,9 +74,9 @@ export function languagePackStore(
     }
   }
   function persist(next: string[]) {
-    const data = JSON.stringify(next);
+    const data = JSON.stringify([...inactive, ...next]);
     if (
-      next.length > countLimit ||
+      next.length + inactive.size > countLimit ||
       new TextEncoder().encode(data).length > storageLimit
     )
       throw new PackError('limit');
