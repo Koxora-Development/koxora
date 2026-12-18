@@ -335,7 +335,7 @@ for (const locale of ['en', 'de'])
     const handle = page.locator(
       `[data-resize-id="${source.id}"][data-handle="se"]`,
     );
-    const box = (await handle.boundingBox())!;
+
     const canvas = page.locator('.interactive-canvas');
     const surface = (await canvas.boundingBox())!;
     const camera = JSON.parse((await canvas.getAttribute('data-camera'))!) as {
@@ -343,7 +343,7 @@ for (const locale of ['en', 'de'])
       y: number;
       zoom: number;
     };
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await handle.hover();
     await page.mouse.down();
     await page.keyboard.down('Alt');
     await page.mouse.move(

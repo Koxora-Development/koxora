@@ -4,7 +4,7 @@ A local-first visualization studio. The shared browser/desktop shell supports ni
 
 [Download Studio](https://koxora.app/en/download/) · [Release notes](https://github.com/Koxora-Development/koxora/releases) · [Code signing policy](CODE_SIGNING.md)
 
-[Studio v0.2.0](https://github.com/Koxora-Development/koxora/releases/tag/v0.2.0) is available as an installable [web app](https://studio.koxora.app/) and for Linux via AppImage, DEB, APT and Koxora's signed Flatpak repository. The Windows EXE and MSI and the macOS DMG are unsigned previews for manual installation.
+[The latest Studio release](https://github.com/Koxora-Development/koxora/releases/latest) is available as an installable [web app](https://studio.koxora.app/) and for Linux via AppImage, DEB, APT and Koxora's signed Flatpak repository. The Windows EXE and MSI and the macOS DMG are unsigned previews for manual installation.
 
 ## Quick start
 
