@@ -115,8 +115,8 @@ test('element categories and search preserve navigation and do not leave hidden 
   ).toHaveAttribute('aria-pressed', 'true');
   await search.fill('database');
   await expect(
-    palette(page).locator('[data-library-kind^="icon-"]').first(),
-  ).toBeVisible();
+    palette(page).locator('[data-library-kind^="icon-"]'),
+  ).toHaveCount(0);
   await page
     .getByRole('combobox', { name: 'Show library', exact: true })
     .selectOption('flowchart');
@@ -324,7 +324,7 @@ test('category selection updates live, combines libraries and restores remembere
     empty.getByRole('combobox', { name: 'Element category', exact: true }),
   ).toBeEnabled();
   await expect(empty.locator('[data-library-kind]')).toHaveCount(48);
-  await expect(empty.locator('optgroup option')).toHaveCount(17);
+  await expect(empty.locator('optgroup option')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await chooseCategories(page, ['basic', 'symbols']);
   await page
@@ -340,7 +340,7 @@ test('category selection updates live, combines libraries and restores remembere
   });
   await expect(category.locator('option:checked')).toHaveText('All elements');
   await expect(category.locator(':scope > option')).toHaveCount(18);
-  await expect(category.locator('optgroup option')).toHaveCount(17);
+  await expect(category.locator('optgroup option')).toHaveCount(0);
   await category.selectOption('basic');
   await browser
     .getByRole('searchbox', { name: 'Search elements', exact: true })
@@ -386,6 +386,30 @@ test('both browsers and the ribbon search the same catalog without changing quic
     palette(page).locator('[data-library-kind="firewall"]'),
   ).toBeVisible();
   await search.fill('Iconoir heart');
+  await expect(palette(page).locator('[data-library-kind]')).toHaveCount(0);
+  await strip.getByRole('button', { name: 'Categories…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'External icon libraries', exact: true })
+    .click();
+  const providers = page.getByRole('dialog', {
+    name: 'External icon libraries',
+  });
+  await expect(providers.getByRole('checkbox')).toHaveCount(16);
+  await expect(providers.getByRole('checkbox', { checked: true })).toHaveCount(
+    0,
+  );
+  await providers
+    .getByRole('checkbox', { name: 'Iconoir', exact: true })
+    .check();
+  await providers
+    .getByRole('checkbox', { name: 'Feather', exact: true })
+    .check();
+  await providers.getByRole('button', { name: 'Close', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Element categories' })
+    .getByRole('button', { name: 'Close', exact: true })
+    .click();
+  await expect(filter.locator('optgroup option')).toHaveCount(3);
   await expect(filter.locator('option:checked')).toHaveText('All libraries');
   const heart = '[data-library-kind="icon-iconoir-regular-heart"]';
   await expect(palette(page).locator(heart)).toBeVisible();
@@ -424,7 +448,35 @@ test('both browsers and the ribbon search the same catalog without changing quic
   await expect(
     palette(page).locator('[data-library-kind="icon-feather-heart"]'),
   ).toBeVisible();
-  await filter.selectOption('all');
+  await strip
+    .getByRole('button', { name: 'Browse elements…', exact: true })
+    .click();
+  await dialog
+    .getByRole('button', { name: 'External icon libraries', exact: true })
+    .click();
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByRole('combobox')).toHaveValue('feather');
+  await page.keyboard.press('Escape');
+  await palette(page)
+    .locator('[data-library-kind="icon-feather-heart"]')
+    .click();
+  await page.locator('[data-ribbon-tab="connections"]').click();
+  await activateOfficeMenu(page, 'Insert', 'Shapes and symbols…');
+  await dialog.getByRole('combobox').selectOption('feather');
+  await dialog
+    .getByRole('button', { name: 'External icon libraries', exact: true })
+    .click();
+  await providers
+    .getByRole('button', { name: 'Clear selection', exact: true })
+    .click();
+  await providers.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog.getByRole('combobox')).toHaveValue('all');
+  await page.keyboard.press('Escape');
+  await revealLibraries(page);
+  await expect(
+    palette(page).getByRole('button', { name: 'Select', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(filter).toHaveValue('all');
   await search.clear();
   await expect(palette(page).getByRole('button')).toHaveCount(2);
   expect(

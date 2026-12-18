@@ -4,12 +4,46 @@ import {
   libraryCategories,
   libraryElementKinds,
   libraryPreferenceKey,
-  readLibrarySelection,
+  readLibraryPreferences,
+  enabledLibraries,
+  type LibraryStorage,
   writeLibrarySelection,
   quickElementKinds,
 } from './library-preferences';
 
+const readLibrarySelection = (storage: Pick<LibraryStorage, 'getItem'>) =>
+  readLibraryPreferences(storage).categories;
+
 describe('element library preferences', () => {
+  it('keeps providers opt-in, remembers both Iconoir styles and ignores unknown ids', () => {
+    let value: string | null = null;
+    const storage = {
+      getItem: () => value,
+      setItem: (_: string, next: string) => {
+        value = next;
+      },
+      removeItem: () => {
+        value = null;
+      },
+    };
+    expect(readLibraryPreferences(storage).providers).toEqual([]);
+    value = '{"version":1,"selected":["symbols"]}';
+    expect(readLibraryPreferences(storage)).toEqual({
+      categories: ['symbols'],
+      providers: [],
+    });
+    value =
+      '{"version":1,"selected":["symbols"],"external":["unknown","feather","feather"]}';
+    expect(readLibraryPreferences(storage).providers).toEqual(['feather']);
+    value = '{"version":1,"selected":["symbols"],"external":[0,"feather"]}';
+    expect(readLibraryPreferences(storage).providers).toEqual([]);
+    expect(writeLibrarySelection(storage, [], true, ['iconoir'])).toBe(true);
+    expect(enabledLibraries(readLibraryPreferences(storage).providers)).toEqual(
+      ['iconoir-regular', 'iconoir-solid'],
+    );
+    expect(writeLibrarySelection(storage, [], false, ['iconoir'])).toBe(true);
+    expect(readLibraryPreferences(storage).providers).toEqual([]);
+  });
   it('bounds a large quick library while retaining the pen and leaving its source intact', () => {
     const elements = [
       ...Array.from({ length: 200 }, (_, index) => `future-${index}`),

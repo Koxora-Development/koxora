@@ -1494,6 +1494,7 @@
   "artwork.invalidSvg": "Choisissez un SVG simple avec des tracés ou des formes de base et des couleurs unies. Les scripts, les liens, les styles et le contenu intégré ne sont pas pris en charge.",
   "artwork.limit": "Essayez un fichier plus petit. Les images sont limitées à 8 Mio, 8 mégapixels et 4 096 pixels par côté. Les fichiers SVG sont limités à 128 Kio et 256 formes.",
   "artwork.conflict": "Le projet a changé pendant l’importation. Réessayez d’insérer le fichier.",
+  "palette.externalDescription": "Activez les bibliothèques dont vous souhaitez rechercher et insérer les symboles. Si vous désactivez une bibliothèque, les symboles déjà placés restent dans vos dessins.",
   "palette.externalLibraries": "Bibliothèques d’icônes externes",
   "palette.iconOutline": "Contour",
   "palette.iconSolid": "Plein",

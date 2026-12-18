@@ -1494,6 +1494,7 @@
   "artwork.invalidSvg": "Elige un SVG sencillo con trazados o formas básicas y colores sólidos. No se admiten scripts, enlaces, estilos ni contenido incrustado.",
   "artwork.limit": "Prueba con un archivo más pequeño. Las imágenes admiten hasta 8 MiB, 8 megapíxeles y 4096 píxeles por lado. Los archivos SVG admiten hasta 128 KiB y 256 formas.",
   "artwork.conflict": "El proyecto cambió durante la importación. Vuelve a insertar el archivo.",
+  "palette.externalDescription": "Activa las bibliotecas de los proveedores cuyos símbolos quieras buscar e insertar. Si desactivas una biblioteca, los símbolos ya insertados se conservan.",
   "palette.externalLibraries": "Bibliotecas de iconos externas",
   "palette.iconOutline": "Contorno",
   "palette.iconSolid": "Relleno",

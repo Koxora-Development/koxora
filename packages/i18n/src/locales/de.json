@@ -1494,6 +1494,7 @@
   "artwork.invalidSvg": "Wähle eine einfache SVG-Datei mit Pfaden oder Grundformen und einfarbigen Flächen. Skripte, Links, Stile und eingebettete Inhalte werden nicht unterstützt.",
   "artwork.limit": "Versuche es mit einer kleineren Datei. Bilder dürfen bis zu 8 MiB, 8 Megapixel und 4.096 Pixel pro Seite haben. Für SVG-Dateien gelten 128 KiB und 256 Formen als Obergrenze.",
   "artwork.conflict": "Das Projekt wurde während des Imports geändert. Füge die Datei erneut ein.",
+  "palette.externalDescription": "Aktiviere die Anbieter, deren Symbole du durchsuchen und einfügen möchtest. Bereits platzierte Symbole bleiben beim Deaktivieren erhalten.",
   "palette.externalLibraries": "Externe Symbolbibliotheken",
   "palette.iconOutline": "Kontur",
   "palette.iconSolid": "Gefüllt",

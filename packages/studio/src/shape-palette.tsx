@@ -16,7 +16,6 @@ import {
 } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
-  externalLibraries,
   externalIconNames,
   shapeRegistry,
   isShapeKind,
@@ -28,19 +27,21 @@ import './shape-palette.css';
 
 import {
   libraryCategories,
-  readLibrarySelection,
+  readLibraryPreferences,
+  enabledLibraries,
+  type LibraryPreferences,
   writeLibrarySelection,
-  type LibraryCategory,
 } from './library-preferences';
 import { symbolName } from './external-symbols';
 import {
   BrowseElements,
   ShapeCategories,
+  IconProviders,
   ExternalOptions,
 } from './shape-categories';
 import { ShapePaintGlyph } from './shape-paint-glyph';
 
-let sessionSelection: LibraryCategory[] | null = null;
+let sessionSelection: LibraryPreferences | null = null;
 let sessionRemember = true;
 
 const toolKey = (item: DiagramTool) =>
@@ -79,13 +80,16 @@ export function ShapePalette({
   ) => ReactNode;
   connectionActive?: boolean;
 }) {
-  const [categories, setCategories] = useState<LibraryCategory[]>(() =>
-    sessionSelection
-      ? [...sessionSelection]
-      : readLibrarySelection({
-          getItem: (key) => localStorage.getItem(key),
-        }),
+  const [preferences, setPreferences] = useState<LibraryPreferences>(
+    () =>
+      sessionSelection ??
+      readLibraryPreferences({
+        getItem: (key) => localStorage.getItem(key),
+      }),
   );
+  const { categories, providers } = preferences;
+  const enabled = useMemo(() => enabledLibraries(providers), [providers]);
+  const [providersOpen, setProvidersOpen] = useState(false);
   const [remember, setRemember] = useState(sessionRemember);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [browser, setBrowser] = useState<'ribbon' | 'catalog' | null>(null);
@@ -158,8 +162,8 @@ export function ShapePalette({
   }, []);
   const t = (key: string) => translate(locale, key as MessageKey);
   const matches = useMemo(
-    () => searchElements(locale, query, quickCategory, categories),
-    [locale, query, quickCategory, categories],
+    () => searchElements(locale, query, quickCategory, enabled, categories),
+    [locale, query, quickCategory, enabled, categories],
   );
   const toolName = (item: DiagramTool) =>
     externalIconNames.has(item) ? symbolName(locale, item) : t(toolKey(item));
@@ -279,28 +283,52 @@ export function ShapePalette({
       ? tool
       : 'select';
   const updateFilters = (
-    nextCategories: LibraryCategory[],
+    next: LibraryPreferences,
     nextQuery: string,
     nextFilter: ElementFilter = quickCategory,
   ) => {
+    const libraries = enabledLibraries(next.providers);
     const filter =
-      externalLibraries.find((id) => id === nextFilter) ??
-      nextCategories.find((id) => id === nextFilter) ??
+      libraries.find((id) => id === nextFilter) ??
+      next.categories.find((id) => id === nextFilter) ??
       'all';
     setQuickCategory(filter);
-    setCategories(nextCategories);
+    setPreferences(next);
     setQuery(nextQuery);
     setPage(0);
     // A filtered-out insertion tool must never remain armed invisibly.
     if (
       tool !== 'select' &&
       tool !== 'pan' &&
-      mode === 'shapes' &&
+      (mode === 'shapes' || externalIconNames.has(tool)) &&
       !connectionActive &&
-      !searchElements(locale, nextQuery, filter, nextCategories).includes(tool)
+      !searchElements(
+        locale,
+        nextQuery,
+        filter,
+        libraries,
+        next.categories,
+      ).includes(tool)
     )
       activate('select');
   };
+  function applyPreferences(next: LibraryPreferences, keep: boolean) {
+    sessionSelection = next;
+    sessionRemember = keep;
+    setRemember(keep);
+    updateFilters(next, query);
+    setStorageFailed(
+      !writeLibrarySelection(
+        {
+          setItem: (key, value) => localStorage.setItem(key, value),
+          removeItem: (key) => localStorage.removeItem(key),
+        },
+        next.categories,
+        keep,
+        next.providers,
+      ),
+    );
+  }
   const icons = {
     freehand: 'M 3 25 Q 7 5 13 16 T 29 6',
     select: 'M 7 4 L 25 18 L 17 19 L 13 27 Z',
@@ -383,7 +411,7 @@ export function ShapePalette({
             onChange={(event) => {
               if (mode === 'connections')
                 setConnectionQuery(event.target.value);
-              else updateFilters(categories, event.target.value);
+              else updateFilters(preferences, event.target.value);
             }}
           />
         </label>
@@ -440,7 +468,7 @@ export function ShapePalette({
               value={quickCategory}
               onChange={(event) =>
                 updateFilters(
-                  categories,
+                  preferences,
                   query,
                   event.currentTarget.value as ElementFilter,
                 )
@@ -456,7 +484,7 @@ export function ShapePalette({
                   {t(`palette.category.${category}`)}
                 </option>
               ))}
-              <ExternalOptions locale={locale} />
+              <ExternalOptions locale={locale} enabled={enabled} />
             </select>
           </label>
           <span className="element-results" role="status">
@@ -618,6 +646,8 @@ export function ShapePalette({
       {browser && (
         <BrowseElements
           locale={locale}
+          enabled={enabled}
+          onProviders={() => setProvidersOpen(true)}
           initialQuery={browser === 'catalog' ? '' : query}
           initialFilter={browser === 'catalog' ? 'all' : quickCategory}
           fromInsert={browser === 'catalog'}
@@ -639,25 +669,23 @@ export function ShapePalette({
       {categoriesOpen && (
         <ShapeCategories
           locale={locale}
+          onProviders={() => setProvidersOpen(true)}
           selected={categories}
           remember={remember}
           onCancel={() => setCategoriesOpen(false)}
-          onApply={(selected, keep) => {
-            sessionSelection = [...selected];
-            sessionRemember = keep;
-            setRemember(keep);
-            updateFilters(selected, query);
-            setStorageFailed(
-              !writeLibrarySelection(
-                {
-                  setItem: (key, value) => localStorage.setItem(key, value),
-                  removeItem: (key) => localStorage.removeItem(key),
-                },
-                selected,
-                keep,
-              ),
-            );
-          }}
+          onApply={(selected, keep) =>
+            applyPreferences({ categories: selected, providers }, keep)
+          }
+        />
+      )}
+      {providersOpen && (
+        <IconProviders
+          locale={locale}
+          selected={providers}
+          onChange={(selected) =>
+            applyPreferences({ categories, providers: selected }, remember)
+          }
+          onCancel={() => setProvidersOpen(false)}
         />
       )}
     </div>

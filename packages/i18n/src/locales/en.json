@@ -1494,6 +1494,7 @@
   "artwork.invalidSvg": "Choose a simple SVG with paths or basic shapes and solid colors. Scripts, links, styles and embedded content are not supported.",
   "artwork.limit": "Try a smaller file. Images are limited to 8 MiB and 8 megapixels, with at most 4,096 pixels per side. SVG files are limited to 128 KiB and 256 shapes.",
   "artwork.conflict": "The project changed during import. Try inserting the file again.",
+  "palette.externalDescription": "Enable the providers you want to search and insert symbols from. Turning a provider off keeps the symbols already in your drawings.",
   "palette.externalLibraries": "External icon libraries",
   "palette.iconOutline": "Outline",
   "palette.iconSolid": "Solid",

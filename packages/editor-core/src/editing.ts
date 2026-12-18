@@ -59,10 +59,9 @@ import {
   CONNECTION_KEY,
   ELEMENT_KEY,
   MAX_TEXT,
-  DEFAULT_APPEARANCE,
   editableExtension,
   isShapeKind,
-  externalIconNames,
+  initialShapeExtensions,
   supportsSymbolMarker,
   jsonObject,
   layerStates,
@@ -769,10 +768,8 @@ export function applyEdit(
       metadata: {},
       assetIds: [],
       dataBindings: [],
-      extensions: { [ELEMENT_KEY]: { version: 1 } },
+      extensions: initialShapeExtensions(command.kind),
     };
-    if (externalIconNames.has(command.kind))
-      created.extensions[EXTERNAL_SYMBOL_KEY] = { version: 1 };
     if (command.artworkId !== undefined) {
       if (command.kind !== 'rectangle') throw new EditError('invalid');
       created.assetIds = [command.artworkId];
@@ -782,16 +779,6 @@ export function applyEdit(
         style: { fill: 'none', strokeWidth: 0, cornerRadius: 0 },
       };
     }
-    if (command.kind === 'junction')
-      created.extensions[ELEMENT_KEY] = {
-        version: 1,
-        style: { fill: DEFAULT_APPEARANCE.stroke },
-      };
-    if (isSwimlaneKind(command.kind))
-      created.extensions[ELEMENT_KEY] = {
-        version: 1,
-        style: { fill: 'none' },
-      };
     if (
       isDrawing(command.kind) &&
       (command.startArrow !== undefined || command.endArrow !== undefined)

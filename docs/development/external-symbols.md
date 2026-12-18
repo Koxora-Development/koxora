@@ -1,6 +1,8 @@
 # External symbol libraries
 
-**Insert → Shapes and symbols…** and **Browse elements…** show the same complete catalog. Search by upstream name, shared translated name or library. For example, try `heart`, `Feather heart` or `Iconoir`. The Shapes strip searches the same catalog as you type. Clearing its search restores the enabled categories. Selecting an individual library narrows results in each view without changing preferences. A library arrow is an ordinary diagram node. Use **Connections** for a routed line with attached or floating endpoints.
+External icon providers are off by default. Choose **External icon libraries** in **Insert → Shapes and symbols…**, **Browse elements…** or **Categories…** to enable individual providers or select all. One Iconoir preference enables both styles. The choice follows **Remember selection** on this device. Disabling a provider removes it from the pickers but leaves existing shapes editable and exportable offline. The bundled artwork and licenses remain available.
+
+Both browsers show all built-in shapes and the same enabled providers. Search by upstream name, shared translated name or library. For example, try `heart`, `Feather heart` or `Iconoir`. The Shapes strip searches the same catalog as you type. Clearing its search restores the enabled quick categories and providers. Selecting an individual library narrows results in each view without changing preferences. A library arrow is an ordinary diagram node. Use **Connections** for a routed line with attached or floating endpoints.
 
 ## What ships
 

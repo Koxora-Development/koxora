@@ -37,6 +37,17 @@ test('offline icon libraries keep distinct names, paths and project kinds', asyn
       en['office.menu.insertShapes'],
     );
   await open();
+  await expect(library.locator('optgroup option')).toHaveCount(0);
+  await dialog
+    .getByRole('button', { name: en['palette.externalLibraries'] })
+    .click();
+  const providers = page.getByRole('dialog', {
+    name: en['palette.externalLibraries'],
+  });
+  await providers
+    .getByRole('button', { name: en['palette.selectAllCategories'] })
+    .click();
+  await providers.getByRole('button', { name: en['office.close'] }).click();
   await expect(library.locator('optgroup option')).toHaveCount(17);
   await expect(dialog.locator('[data-library-kind]')).toHaveCount(48);
   await dialog.getByRole('searchbox').fill('heart');
@@ -67,14 +78,42 @@ test('offline icon libraries keep distinct names, paths and project kinds', asyn
       .locator('[data-library-kind="icon-' + provider + '-heart"]')
       .click();
     await expect(canvas).toBeFocused();
-    await canvas.press('Enter');
+    const box = (await canvas.boundingBox())!;
+    const x = box.x + box.width / 2 - 150 + index * 170;
+    const y = box.y + box.height / 2 - 65;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 115, y + 100, { steps: 6 });
+    const preview = canvas.locator('[data-node-id="preview"]');
+    await expect(preview).toBeVisible();
+    await expect(preview).toHaveText('');
+    await expect(canvas.locator('.canvas-welcome')).toBeHidden();
+    const previewPath = preview.locator('[data-shape-paint] path').first();
+    await expect(previewPath).toBeVisible();
+    const geometry = await previewPath.getAttribute('d');
+    await page.mouse.up();
+    await expect(preview).toHaveCount(0);
     const artwork = canvas.locator('[data-node-id] [data-shape-paint]');
     await expect(artwork).toHaveCount(index + 1);
     const path = artwork.nth(index).locator('path').first();
+    await expect(path).toHaveAttribute('d', geometry!);
     await expect(path).toHaveAttribute(index ? 'fill' : 'stroke', '#2563eb');
     await expect(path).toHaveAttribute(index ? 'stroke' : 'fill', 'none');
     await expect(page.locator('.save-status')).toHaveText(en['project.saved']);
   }
+  await open();
+  await dialog
+    .getByRole('button', { name: en['palette.externalLibraries'] })
+    .click();
+  await providers
+    .getByRole('button', { name: en['palette.clearCategories'] })
+    .click();
+  await providers.getByRole('button', { name: en['office.close'] }).click();
+  await expect(library.locator('optgroup option')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(canvas.locator('[data-node-id] [data-shape-paint]')).toHaveCount(
+    2,
+  );
   const paths = await canvas
     .locator('[data-node-id] [data-shape-paint] path')
     .evaluateAll((elements) => elements.map((el) => el.getAttribute('d')!));

@@ -6,7 +6,8 @@ import {
 import { useMemo, useRef, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
-  externalLibraries,
+  externalLibrary,
+  type ExternalLibrary,
   shapeKinds,
   shapeRegistry,
   isDrawing,
@@ -15,21 +16,103 @@ import { libraryName, symbolName } from './external-symbols';
 import { Dialog } from '@koxora/ui';
 import { ShapePaintGlyph } from './shape-paint-glyph';
 import {
+  iconProviders,
+  enabledLibraries,
+  type IconProvider,
   libraryCategories,
   libraryElementKinds,
   type LibraryCategory,
   type LibraryElement,
 } from './library-preferences';
 
-export function ExternalOptions({ locale }: { locale: string }) {
+export function ExternalOptions({
+  locale,
+  enabled,
+}: {
+  locale: string;
+  enabled: readonly ExternalLibrary[];
+}) {
+  if (!enabled.length) return null;
   return (
     <optgroup label={translate(locale, 'palette.externalLibraries')}>
-      {externalLibraries.map((id) => (
+      {enabled.map((id) => (
         <option key={id} value={id}>
           {libraryName(locale, id)}
         </option>
       ))}
     </optgroup>
+  );
+}
+
+export function IconProviders({
+  locale,
+  selected,
+  onChange,
+  onCancel,
+}: {
+  locale: string;
+  selected: readonly IconProvider[];
+  onChange: (providers: IconProvider[]) => void;
+  onCancel: () => void;
+}) {
+  const t = (key: MessageKey) => translate(locale, key);
+  return (
+    <Dialog
+      className="shape-categories-dialog icon-provider-dialog"
+      title={t('palette.externalLibraries')}
+      onCancel={onCancel}
+    >
+      <p className="category-selection-description">
+        {t('palette.externalDescription')}
+      </p>
+      <div className="category-selection-actions">
+        <button
+          type="button"
+          className="button"
+          onClick={() => onChange([...iconProviders])}
+        >
+          {t('palette.selectAllCategories')}
+        </button>
+        <button type="button" className="button" onClick={() => onChange([])}>
+          {t('palette.clearCategories')}
+        </button>
+      </div>
+      <div className="category-selection-list icon-provider-list">
+        {iconProviders.map((id) => {
+          const count = enabledLibraries([id]).reduce(
+            (total, library) => total + externalLibrary[library].length,
+            0,
+          );
+          return (
+            <label key={id}>
+              <input
+                type="checkbox"
+                checked={selected.includes(id)}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  onChange(
+                    iconProviders.filter((item) =>
+                      item === id ? checked : selected.includes(item),
+                    ),
+                  );
+                }}
+              />
+              <span>
+                {id === 'iconoir' ? 'Iconoir' : libraryName(locale, id)}
+              </span>
+              <span className="category-picker-count" aria-hidden="true">
+                {count.toLocaleString(locale)}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      <div className="dialog-actions">
+        <button type="button" className="button" onClick={onCancel}>
+          {t('office.close')}
+        </button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -64,6 +147,8 @@ function ElementGlyph({ kind }: { kind: LibraryElement }) {
 /** A bounded labelled grid scales independently of the compact quick toolbar. */
 export function BrowseElements({
   locale,
+  enabled,
+  onProviders,
   initialQuery,
   initialFilter = 'all',
   active,
@@ -73,6 +158,8 @@ export function BrowseElements({
   onChoose,
 }: {
   locale: string;
+  enabled: readonly ExternalLibrary[];
+  onProviders: () => void;
   initialQuery: string;
   initialFilter?: ElementFilter;
   active: string;
@@ -86,11 +173,18 @@ export function BrowseElements({
   const [query, setQuery] = useState(initialQuery);
   const [category, setCategory] = useState(initialFilter);
   const [limit, setLimit] = useState(48);
+  if (
+    category !== 'all' &&
+    !libraryCategories.some((id) => id === category) &&
+    !enabled.some((id) => id === category)
+  ) {
+    setCategory('all');
+  }
   const grid = useRef<HTMLUListElement>(null);
   const resultsScroll = useRef<HTMLDivElement>(null);
   const matches = useMemo(
-    () => searchElements(locale, query, category),
-    [locale, query, category],
+    () => searchElements(locale, query, category, enabled),
+    [locale, query, category, enabled],
   );
   function resetResults() {
     setLimit(48);
@@ -172,7 +266,7 @@ export function BrowseElements({
                 {t(`palette.category.${id}`)}
               </option>
             ))}
-            <ExternalOptions locale={locale} />
+            <ExternalOptions locale={locale} enabled={enabled} />
           </select>
         </label>
       </div>
@@ -183,6 +277,16 @@ export function BrowseElements({
         {results}
       </div>
       <div className="dialog-actions">
+        <button
+          className="button"
+          type="button"
+          onClick={() => {
+            resetResults();
+            onProviders();
+          }}
+        >
+          {t('palette.externalLibraries')}
+        </button>
         <button className="button" type="button" onClick={onCancel}>
           {t('office.close')}
         </button>
@@ -195,12 +299,14 @@ export function ShapeCategories({
   locale,
   selected,
   remember,
+  onProviders,
   onCancel,
   onApply,
 }: {
   locale: string;
   selected: readonly LibraryCategory[];
   remember: boolean;
+  onProviders: () => void;
   onCancel: () => void;
   onApply: (categories: LibraryCategory[], remember: boolean) => void;
 }) {
@@ -235,6 +341,9 @@ export function ShapeCategories({
           onClick={() => onApply([], remember)}
         >
           {t('palette.clearCategories')}
+        </button>
+        <button className="button" type="button" onClick={onProviders}>
+          {t('palette.externalLibraries')}
         </button>
       </div>
       <div className="category-selection-content">

@@ -273,6 +273,20 @@ const knownShapes = new Set<string>(shapeKinds);
 export function isShapeKind(kind: string): kind is ShapeKind {
   return knownShapes.has(kind) || externalIconNames.has(kind);
 }
+// A drag preview must carry the same markers and default paint as a new
+// node. Never synthesize these markers while reading an existing project.
+export function initialShapeExtensions(kind: ShapeKind): Node['extensions'] {
+  const extensions: Node['extensions'] = { [ELEMENT_KEY]: { version: 1 } };
+  if (externalIconNames.has(kind))
+    extensions[EXTERNAL_SYMBOL_KEY] = { version: 1 };
+  if (kind === 'junction' || isSwimlaneKind(kind))
+    extensions[ELEMENT_KEY] = {
+      version: 1,
+      style: { fill: kind === 'junction' ? DEFAULT_APPEARANCE.stroke : 'none' },
+    };
+  return extensions;
+}
+
 // An unmarked legacy node with the same string, or a future marker version,
 // must keep the opaque fallback used for unknown nodes.
 export function supportsSymbolMarker(

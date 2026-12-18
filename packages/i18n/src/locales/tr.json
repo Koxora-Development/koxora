@@ -1494,6 +1494,7 @@
   "artwork.invalidSvg": "Yollar veya temel şekiller ve düz renkler içeren basit bir SVG seçin. Betikler, bağlantılar, stiller ve gömülü içerikler desteklenmez.",
   "artwork.limit": "Daha küçük bir dosya deneyin. Görseller en fazla 8 MiB ve 8 megapiksel olabilir. Her kenar en fazla 4.096 piksel olabilir. SVG dosyaları 128 KiB ve 256 şekille sınırlıdır.",
   "artwork.conflict": "İçe aktarma sırasında proje değişti. Dosyayı yeniden eklemeyi deneyin.",
+  "palette.externalDescription": "Sembollerini aramak ve eklemek istediğiniz kitaplıkları etkinleştirin. Bir kitaplığı devre dışı bıraktığınızda daha önce eklediğiniz semboller çizimlerinizde kalır.",
   "palette.externalLibraries": "Harici simge kitaplıkları",
   "palette.iconOutline": "Anahat",
   "palette.iconSolid": "Dolu",

@@ -2,7 +2,6 @@ import { locales, translate, type MessageKey } from '@koxora/i18n';
 import {
   externalIconNames,
   externalIconSlug,
-  externalLibraries,
   externalLibrary,
   type ExternalLibrary,
   type ExternalKind,
@@ -41,8 +40,6 @@ export function libraryName(locale: string, id: ExternalLibrary) {
   }
   return names[id];
 }
-const allExternalIcons = externalLibraries.flatMap((id) => externalLibrary[id]);
-
 // Prefer the existing localized shape name when the slug is shared. Preserve
 // upstream names for the remaining symbols, including brands and variants.
 function iconName(locale: string, slug: string) {
@@ -62,14 +59,14 @@ export function symbolName(locale: string, kind: string) {
 export function searchIcons(
   locale: string,
   search: string,
-  library?: ExternalLibrary,
+  enabled: readonly ExternalLibrary[],
 ): readonly ExternalKind[] {
-  if (!search) return library ? externalLibrary[library] : allExternalIcons;
+  if (!search) return enabled.flatMap((id) => externalLibrary[id]);
   // Check repeated words only once per symbol, including large pasted text.
   const terms = [...new Set(search.split(/\s+/))];
   const exact: ExternalKind[] = [];
   const related: ExternalKind[] = [];
-  for (const id of library ? [library] : externalLibraries) {
+  for (const id of enabled) {
     // Match the provider once per library so a name and a library work in
     // either order without constructing 21,819 localized labels per key.
     const provider = searchText(locale, libraryName(locale, id) + ' ' + id);

@@ -19,17 +19,21 @@ const builtins = [...shapeKinds, 'freehand' as const].filter(
   (kind) => !isDrawing(kind) && kind !== 'junction',
 );
 
-// Only the idle quick strip is personalized. Both browsers and a non-empty
-// search can always reach the entire catalog, even with no quick categories.
+// All views share the same opt-in providers. Only an idle quick strip limits
+// the built-in shapes to the user's selection of quick categories.
 export function searchElements(
   locale: string,
   query: string,
   filter: ElementFilter,
+  enabled: readonly ExternalLibrary[],
   quickCategories?: readonly LibraryCategory[],
 ): readonly LibraryElement[] {
   const search = searchText(locale, query.trim());
   const provider = externalLibraries.find((id) => id === filter);
-  if (provider) return searchIcons(locale, search, provider);
+  if (provider)
+    return enabled.includes(provider)
+      ? searchIcons(locale, search, [provider])
+      : [];
   const categories =
     filter !== 'all'
       ? [filter as LibraryCategory]
@@ -47,5 +51,7 @@ export function searchElements(
       [translate(locale, key), translate('en', key), kind].join(' '),
     ).includes(search);
   });
-  return allowed ? matches : matches.concat(searchIcons(locale, search));
+  return filter === 'all' && enabled.length
+    ? matches.concat(searchIcons(locale, search, enabled))
+    : matches;
 }

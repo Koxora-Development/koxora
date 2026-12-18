@@ -1494,6 +1494,7 @@
   "artwork.invalidSvg": "Kies een eenvoudige SVG met paden of basisvormen en effen kleuren. Scripts, links, stijlen en ingesloten inhoud worden niet ondersteund.",
   "artwork.limit": "Probeer een kleiner bestand. Afbeeldingen mogen maximaal 8 MiB, 8 megapixels en 4096 pixels per zijde zijn. Voor SVG-bestanden geldt een maximum van 128 KiB en 256 vormen.",
   "artwork.conflict": "Het project is tijdens het importeren gewijzigd. Probeer het bestand opnieuw in te voegen.",
+  "palette.externalDescription": "Schakel de aanbieders in waarvan je symbolen wilt zoeken en invoegen. Als je een aanbieder uitschakelt, blijven geplaatste symbolen in je tekeningen staan.",
   "palette.externalLibraries": "Externe pictogrambibliotheken",
   "palette.iconOutline": "Omtrek",
   "palette.iconSolid": "Gevuld",

@@ -111,6 +111,19 @@
   gap: calc(4px * var(--ui-scale, 1));
   min-width: 0;
 }
+.icon-provider-list {
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, calc(220px * var(--ui-scale, 1))), 1fr)
+  );
+}
+.icon-provider-list .category-picker-count {
+  margin-inline-start: auto;
+}
+.element-browser-dialog > .dialog-actions .button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .category-selection-list label {
   display: flex;
   align-items: center;

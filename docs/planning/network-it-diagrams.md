@@ -27,6 +27,12 @@ The **Tabler device icons** library includes 53 outline symbols for equipment, n
 
 Double-click a symbol or its label to edit it in the **Text** tab of **Properties**. If the panel is hidden, the editor opens in a floating window. In either editor, choose **Above**, **Center** or **Below** under **Label position**. Above and below use the page orientation even when the symbol is rotated or mirrored. Label formatting, position and connection anchors are retained on save. Diagram exports frame the visible external labels.
 
+## Isometric library expansion
+
+Phase 4 should expand the twelve existing isometric devices in several groups. Start with rack equipment and networking, including blade chassis, stacked switches, gateways, modems, media converters, load balancers and wireless controllers. Follow with workstations, printers, conferencing equipment and cameras, then data center infrastructure such as power distribution, cooling, raised floors and cable trays. Add complementary room, building and cloud infrastructure shapes for site diagrams.
+
+Use consistent projection, proportions and lighting so neighboring shapes fit together. Keep Color and Outline as styles on one entry. Verify each silhouette and its useful connection points at several sizes and after rotation and mirroring. Check preview, placement, offline reopening and export together. A drawn port or cable is decorative unless the editor models it as an actual connection. Track provenance and license with each delivered family.
+
 ## Embedded images and symbol libraries
 
 Phase 4 includes more Internet and cloud symbols based on how people use them in diagrams. Candidate shapes include a globe with meridians, a connected globe, a public or private cloud, cloud storage and an edge cloud. Put them in the existing network library, give them German and English search terms and use appearance options for color variations when the geometry is shared.

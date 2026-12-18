@@ -1496,6 +1496,7 @@
   "artwork.invalidSvg": "Wybierz prosty plik SVG ze ścieżkami lub podstawowymi kształtami i jednolitymi kolorami. Skrypty, łącza, style i osadzona zawartość nie są obsługiwane.",
   "artwork.limit": "Wypróbuj mniejszy plik. Limity dla obrazów to 8 MiB, 8 megapikseli i 4096 pikseli na bok. Pliki SVG mogą mieć do 128 KiB i zawierać do 256 kształtów.",
   "artwork.conflict": "Projekt zmienił się podczas importowania. Spróbuj ponownie wstawić plik.",
+  "palette.externalDescription": "Włącz biblioteki, w których chcesz wyszukiwać symbole do wstawienia. Wyłączenie biblioteki nie usuwa już wstawionych symboli.",
   "palette.externalLibraries": "Zewnętrzne biblioteki ikon",
   "palette.iconOutline": "Kontur",
   "palette.iconSolid": "Wypełnienie",
