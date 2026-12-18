@@ -48,7 +48,7 @@ The published 0.1.0 DEB requires `GLIBC_2.39` but its package metadata lists onl
 
 ## Configure the signing and publication environments
 
-Protect `main` and restrict both environments to it. Add a single branch rule named `main` to each environment. Configure `release-production` with a required Product Owner reviewer, prevent self-review when a separate operator dispatches the workflow, and disable administrator bypass. Enable [GitHub immutable releases](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes) before publishing to protect the release assets and tag. Scope each signing secret to `release-signing` and keep private signing material outside Git.
+Protect `main` and restrict both environments to it. Add a single branch rule named `main` to each environment. Configure `release-production` with a required Product Owner reviewer, prevent self-review when a separate operator dispatches the workflow, and disable administrator bypass. Enable [GitHub immutable releases](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes) before publishing to protect the release assets and tag. Scope each credential to the environment listed below. Keep all private signing material outside Git.
 
 | Environment | Setting | Purpose |
 | --- | --- | --- |
@@ -60,6 +60,8 @@ Protect `main` and restrict both environments to it. Add a single branch rule na
 | `release-signing` | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_CONTENT` | Developer ID certificate and password, and notarization private key |
 | `release-signing` | `RELEASE_APT_GPG_FINGERPRINT`, `RELEASE_APT_GPG_PRIVATE_KEY_BASE64` | Archive key fingerprint and base64 secret signing key export |
 | `release-signing` | `RELEASE_APT_GPG_PASSPHRASE` | Optional secret containing the single-line passphrase for a protected archive signing key export |
+| `release-production` | `RELEASE_FLATPAK_GPG_FINGERPRINT`, `RELEASE_FLATPAK_SIGNING_SUBKEY` | Environment variables for the primary and active subkey fingerprints, each 40 uppercase hexadecimal digits |
+| `release-production` | `FLATPAK_SIGNING_SUBKEY_B64`, `FLATPAK_SIGNING_PASSPHRASE` | Environment secrets for the encrypted signing subkey export in single-line Base64 and its dedicated single-line passphrase |
 | `release-production` | `KOXORA_PUBLISH_ENABLED=yes` | Enables the GitHub publication workflow after reviewer protection is ready |
 
 Every profile needs the Tauri updater signing key and the separate APT signing subkey. Configure the Windows and Apple signing settings when preparing a `full` candidate. Set `RELEASE_UPDATER_ENDPOINT` to the canonical public HTTPS `latest.json` URL and publish the APT primary fingerprint through a second trusted project channel for installation verification.
