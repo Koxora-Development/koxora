@@ -33,3 +33,7 @@ apps/studio-desktop/src-tauri/integration/windows-associations.wxs
 
 # Tauri generates native JSON schemas on every desktop build.
 apps/studio-desktop/src-tauri/gen/schemas/
+
+# Generated vector data from scripts/generate-icons.py.
+packages/editor-core/src/artwork/
+packages/editor-core/src/icon-catalog.ts

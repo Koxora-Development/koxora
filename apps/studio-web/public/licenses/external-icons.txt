@@ -1,0 +1,79 @@
+Third-party symbols in Koxora Studio
+
+Koxora Studio converts the listed artwork to normalized path data, scales
+coordinates and applies the editor color palette. These are modified copies.
+The license files named below are distributed alongside this notice. Open
+the license and source code dialog in Studio to read each file offline.
+Icon names and logos can be subject to separate trademark rights. Review the
+terms that apply to your intended use before redistributing artwork.
+
+The corresponding source includes scripts/icon-sources.json with SHA-256
+digests, scripts/generate-icons.py and packages/editor-core/src/artwork.
+The Circum Icons data file remains under MPL-2.0. The source link in Studio
+identifies the matching revision of https://github.com/Koxora-Development/koxora.
+The Remix Icon data comes from the Apache-2.0 release 4.8.0. Later releases
+may use a different license.
+
+Iconoir   MIT   iconoir.txt
+https://github.com/iconoir-icons/iconoir/tree/v7.12.2
+iconoir@7.12.2
+
+Ionicons   MIT   ion.txt
+https://github.com/ionic-team/ionicons
+@iconify-json/ion@1.2.8
+
+Eva Icons   MIT   eva.txt
+https://github.com/akveo/eva-icons/
+@iconify-json/eva@1.2.3
+
+Circum Icons   MPL-2.0   circum.txt
+https://github.com/Klarr-Agency/Circum-Icons
+@iconify-json/circum@1.2.2
+
+Flowbite Icons   MIT   flowbite.txt
+https://github.com/themesberg/flowbite-icons
+@iconify-json/flowbite@1.2.7
+
+Mage Icons   Apache-2.0   mage.txt
+https://github.com/Mage-Icons/mage-icons
+@iconify-json/mage@1.2.4
+
+MingCute Icon   Apache-2.0   mingcute.txt
+https://github.com/Richard9394/MingCute
+@iconify-json/mingcute@1.2.10
+
+Remix Icon   Apache-2.0   ri.txt
+https://github.com/Remix-Design/RemixIcon/tree/v4.8.0
+remixicon@4.8.0
+
+Bootstrap Icons   MIT   bi.txt
+https://github.com/twbs/icons
+@iconify-json/bi@1.2.7
+
+Feather Icons   MIT   feather.txt
+https://github.com/feathericons/feather
+@iconify-json/feather@1.2.1
+
+Heroicons   MIT   heroicons.txt
+https://github.com/tailwindlabs/heroicons
+@iconify-json/heroicons@1.2.3
+
+Humbleicons   MIT   humbleicons.txt
+https://github.com/zraly/humbleicons
+@iconify-json/humbleicons@1.2.20
+
+Lucide   ISC AND MIT   lucide.txt
+https://github.com/lucide-icons/lucide
+@iconify-json/lucide@1.2.168
+
+Octicons   MIT   octicon.txt
+https://github.com/primer/octicons/
+@iconify-json/octicon@1.2.42
+
+Phosphor   MIT   ph.txt
+https://github.com/phosphor-icons/core
+@iconify-json/ph@1.2.2
+
+Radix Icons   MIT   radix-icons.txt
+https://github.com/radix-ui/icons
+@iconify-json/radix-icons@1.2.6
