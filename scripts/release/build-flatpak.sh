@@ -33,6 +33,16 @@ sed "s|</component>|  <releases><release version=\"$version\" date=\"$build_date
   "$tauri/integration/$id.metainfo.xml" > "$share/metainfo/$id.metainfo.xml"
 desktop-file-validate "$share/applications/$id.desktop"
 appstreamcli validate --no-net "$share/metainfo/$id.metainfo.xml"
+# Flatpak reads this catalog when building the software center's AppStream data.
+info="$share/app-info"
+mkdir -p "$info/xmls" "$info/icons/flatpak/64x64"
+{
+  printf '<components version="0.15">\n'
+  sed -e '/^<?xml /d' -e "/<\\/component>/i\\  <icon type=\"cached\" width=\"64\" height=\"64\">$id.png</icon>" \
+    "$share/metainfo/$id.metainfo.xml"
+  printf '</components>\n'
+} | gzip -n > "$info/xmls/$id.xml.gz"
+convert "$tauri/icons/icon.png" -resize 64x64 -strip "$info/icons/flatpak/64x64/$id.png"
 cat > "$build/metadata" <<META
 [Application]
 name=$id
@@ -45,8 +55,7 @@ META
 flatpak build-finish --command=koxora-desktop --share=ipc \
   --socket=wayland --socket=fallback-x11 --device=dri --env=GTK_USE_PORTAL=1 "$build"
 flatpak build-export --arch=x86_64 "$work/repo" "$build" stable
-flatpak build-bundle --arch=x86_64 --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-  "$work/repo" "$work/studio.flatpak" "$id" stable
+flatpak build-bundle --arch=x86_64 "$work/repo" "$work/studio.flatpak" "$id" stable
 
 ostree init --mode=archive-z2 --repo="$work/check"
 flatpak build-import-bundle "$work/check" "$work/studio.flatpak"
@@ -58,4 +67,9 @@ cmp "$build/metadata" "$work/installed/metadata"
 test -x "$work/installed/files/bin/koxora-desktop"
 test -s "$work/installed/export/share/applications/$id.desktop"
 test -s "$work/installed/export/share/mime/packages/$id.xml"
+flatpak build-update-repo "$work/check"
+ostree cat --repo="$work/check" appstream2/x86_64 /appstream.xml > "$work/appstream.xml"
+grep -Fq ">$ref</bundle>" "$work/appstream.xml"
+ostree cat --repo="$work/check" appstream2/x86_64 "/icons/64x64/$id.png" |
+  cmp "$info/icons/flatpak/64x64/$id.png" -
 install -m644 "$work/studio.flatpak" "$bundle"

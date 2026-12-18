@@ -1,6 +1,7 @@
 import { translate, type MessageKey } from '@koxora/i18n';
 import type { useDesktopUpdates } from './desktop-updates';
 
+const flatpakUpdateCommand = 'flatpak update app.koxora.studio';
 type Updates = ReturnType<typeof useDesktopUpdates>;
 
 export function DesktopUpdateSettings({
@@ -36,7 +37,12 @@ export function DesktopUpdateSettings({
       <p className="settings-note">
         {t('updates.currentVersion', { version: status.version })}
       </p>
-      {status.mode === 'flatpak' && <p>{t('updates.flatpak')}</p>}
+      {status.mode === 'flatpak' && (
+        <>
+          <p>{t('updates.flatpak')}</p>
+          <code>{flatpakUpdateCommand}</code>
+        </>
+      )}
       {status.mode === 'apt' && <p>{t('updates.apt')}</p>}
       {status.mode === 'unconfigured' && <p>{t('updates.unconfigured')}</p>}
       {status.mode === 'direct' && (

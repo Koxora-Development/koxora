@@ -945,7 +945,7 @@
   "updates.checkError": "Die Suche nach Updates ist fehlgeschlagen. Bitte versuche es erneut.",
   "updates.saveError": "Dein offenes Projekt konnte nicht gespeichert werden. Behebe den Speicherfehler, bevor du das Update installierst.",
   "updates.installError": "Das Update konnte nicht installiert werden. Bitte versuche es erneut.",
-  "updates.flatpak": "Lade das neue Flatpak-Paket von der Koxora-Downloadseite herunter und installiere es erneut.",
+  "updates.flatpak": "Flatpak bezieht Updates aus der Koxora-Paketquelle. Ob Updates automatisch installiert werden, hängt von deiner Softwareverwaltung ab. Mit diesem Terminalbefehl kannst du Studio manuell aktualisieren.",
   "updates.apt": "Aktualisiere Koxora über die Paketverwaltung deines Systems.",
   "updates.unconfigured": "Diese Ausgabe kann nicht nach Updates suchen.",
   "office.close": "Schließen",

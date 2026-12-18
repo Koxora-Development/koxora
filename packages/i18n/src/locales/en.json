@@ -945,7 +945,7 @@
   "updates.checkError": "Could not check for updates. Please try again.",
   "updates.saveError": "Could not save your open project. Resolve the save issue before installing the update.",
   "updates.installError": "Could not install the update. Please try again.",
-  "updates.flatpak": "Download the new Flatpak bundle from the Koxora download page and install it again.",
+  "updates.flatpak": "Flatpak gets updates from the Koxora repository. Your software manager controls automatic updates. To update Studio manually, run this command in a terminal.",
   "updates.apt": "Use your system’s package manager to update Koxora.",
   "updates.unconfigured": "Update checks are unavailable in this build.",
   "office.close": "Close",

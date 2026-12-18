@@ -31,7 +31,9 @@ All three profiles build a temporary Flatpak input from the same x86_64 executab
 
 The temporary `linux-runtime-CANDIDATE_TAG` artifact expires after 30 days or earlier under a stricter retention policy. Preserve the tested input during candidate review. Keep it out of the public release assets. The standalone download is distributed separately through the website.
 
-Before recommending wider use, verify first launch, relaunch after a manual bundle update, offline reopening, document association and portal open/save on a real desktop, including cancellation and overwriting a file. Back up projects before testing. Compare the version in the window title, Studio header and Settings → Updates against the running package. The browser title and header follow the bundled web version.
+The website distributes the stable Flatpak through the Koxora repository. Check both the single-file installer and the repository install on a clean profile. GNOME Platform 50 needs to be installed or available from a configured runtime source. Only the disposable CI runner adds Flathub to obtain the runtime. Flatpak manages Studio updates. Automatic installation depends on the system software manager. The application does not need network access for updates.
+
+Before recommending wider use, verify first launch, relaunch after `flatpak update app.koxora.studio`, offline reopening, document association and portal open/save on a real desktop, including cancellation and overwriting a file. Back up projects before testing. Compare the version in the window title, Studio header and Settings → Updates against the running package. The browser title and header follow the bundled web version.
 
 ### Linux package compatibility
 

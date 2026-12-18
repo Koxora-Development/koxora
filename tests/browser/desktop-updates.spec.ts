@@ -141,11 +141,15 @@ test('the header follows the installed Flatpak version offline, even with startu
   await expect(page).toHaveTitle('Koxora Studio v1.2.3 · Dein lokales Studio');
   await page.getByRole('button', { name: 'Updates', exact: true }).click();
   await expect(page.getByText('Installierte Version 1.2.3')).toBeVisible();
-  await expect(page.getByText(/neue Flatpak-Paket/)).toBeVisible();
+  await expect(page.getByText(/Koxora-Paketquelle/)).toBeVisible();
+  await expect(page.getByRole('dialog').locator('code')).toHaveText(
+    'flatpak update app.koxora.studio',
+  );
   expect(await page.evaluate(() => window.updateTest.calls)).toEqual([]);
 });
 
 for (const [mode, message] of [
+  ['flatpak', 'Flatpak gets updates from the Koxora repository.'],
   ['apt', 'Use your system’s package manager to update Koxora.'],
   ['unconfigured', 'Update checks are unavailable in this build.'],
 ] as const) {
@@ -154,7 +158,10 @@ for (const [mode, message] of [
   }) => {
     await desktop(page, mode, true);
     const dialog = await updates(page);
-    await expect(dialog.getByText('Installed version 0.1.0')).toBeVisible();
+    const version = mode === 'flatpak' ? '1.2.3' : '0.1.0';
+    await expect(
+      dialog.getByText('Installed version ' + version),
+    ).toBeVisible();
     await expect(dialog.getByText(message)).toBeVisible();
     await expect(
       dialog.getByRole('button', { name: 'Check for updates' }),
