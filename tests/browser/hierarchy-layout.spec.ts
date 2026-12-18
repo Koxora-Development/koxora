@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   applyEdit,
@@ -229,14 +229,14 @@ test('hierarchy keyboard preview and one-step layout preserve data through undo,
   await expect(guidance).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(undo).toBeDisabled();
-  expect((await exportedPage(page, messages['export.saveAs'])).nodes).toEqual(
+  expect((await exportedPage(page, messages['export.download'])).nodes).toEqual(
     original.nodes,
   );
 
   await (
     await layoutMenu(page, messages, 'arrange.hierarchy.top-down')
   ).press('Enter');
-  const arranged = await exportedPage(page, messages['export.saveAs']);
+  const arranged = await exportedPage(page, messages['export.download']);
   const [root, left, right, leaf, outside] = arranged.nodes;
   expect(root).toEqual(original.nodes[0]);
   expect(outside).toEqual(original.nodes[4]);
@@ -253,7 +253,7 @@ test('hierarchy keyboard preview and one-step layout preserve data through undo,
   expectTranslatedDiagram(arranged, original);
 
   await undo.click();
-  expect((await exportedPage(page, messages['export.saveAs'])).nodes).toEqual(
+  expect((await exportedPage(page, messages['export.download'])).nodes).toEqual(
     original.nodes,
   );
   await expect(undo).toBeDisabled();
@@ -263,7 +263,7 @@ test('hierarchy keyboard preview and one-step layout preserve data through undo,
   );
   await page.reload();
   await button(page, messages['project.open']).click();
-  const reopened = await exportedPage(page, messages['export.saveAs']);
+  const reopened = await exportedPage(page, messages['export.download']);
   expect(reopened.nodes).toEqual(arranged.nodes);
   expect(reopened.connections).toEqual(original.connections);
 });
@@ -279,7 +279,7 @@ test('hierarchy layout rejects a selected cycle and leaves the project unchanged
     messages['arrange.hierarchy.structure'],
   );
   await expect(button(page, messages['editing.undo'])).toBeDisabled();
-  const unchanged = await exportedPage(page, messages['export.saveAs']);
+  const unchanged = await exportedPage(page, messages['export.download']);
   expect(unchanged.nodes).toEqual(original.nodes);
   expect(unchanged.connections).toEqual(original.connections);
 });
@@ -345,7 +345,7 @@ test('flowchart layout keeps the approval branches, rejoin and rework loop in bo
   await expect(page.locator('.save-status')).toHaveText(
     messages['project.saved'],
   );
-  const download = () => exportedPage(page, messages['export.saveAs']);
+  const download = () => exportedPage(page, messages['export.download']);
   const original = await download();
   expect(original.nodes).toHaveLength(7);
   expect(original.connections).toHaveLength(8);

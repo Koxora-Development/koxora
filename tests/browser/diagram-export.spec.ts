@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   applyEdit,
@@ -491,7 +491,7 @@ test('device libraries keep color and outline variants through editing and expor
   const [archive] = await Promise.all([
     page.waitForEvent('download'),
     page
-      .getByRole('button', { name: messages['export.saveAs'], exact: true })
+      .getByRole('button', { name: messages['export.download'], exact: true })
       .click(),
   ]);
   const reopened = await importProject(
@@ -832,7 +832,7 @@ test('SVG exports the full active page with styled text and keeps the native pro
   const [archive] = await Promise.all([
     page.waitForEvent('download'),
     page
-      .getByRole('button', { name: messages['export.saveAs'], exact: true })
+      .getByRole('button', { name: messages['export.download'], exact: true })
       .click(),
   ]);
   expect(archive.suggestedFilename()).toMatch(/\.koxora$/);

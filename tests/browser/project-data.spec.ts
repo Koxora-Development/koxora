@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import { importProject } from '../../packages/project/src/index';
 import { activateOfficeMenu } from './office-menu-path';
@@ -35,7 +35,7 @@ async function exportArchive(page: Page, messages: Record<string, string>) {
   await activateOfficeMenu(
     page,
     messages['office.menu.file'],
-    messages['export.saveAs'],
+    messages['export.download'],
   );
   const bytes = readFileSync((await (await pending).path())!);
   const project = await importProject(new Uint8Array(bytes));

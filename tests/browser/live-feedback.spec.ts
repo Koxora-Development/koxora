@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   createProject,
@@ -62,7 +62,9 @@ async function open(page: Page, project: Project, locale = 'en') {
 async function exported(page: Page) {
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   const pending = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   return importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
   );

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   createProject,
@@ -352,7 +352,9 @@ test('enhanced accessibility is optional, persists, enlarges targets and preserv
     .getByRole('button', { name: 'Open project', exact: true })
     .click();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   const exported = await importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
   );

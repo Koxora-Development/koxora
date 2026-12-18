@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './download-test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import {
   createProject,
@@ -124,7 +124,7 @@ async function german(page: Page) {
 }
 async function exported(page: Page) {
   const download = page.waitForEvent('download');
-  await button(page, 'Save as…').click();
+  await button(page, 'Download project').click();
   return importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
   );

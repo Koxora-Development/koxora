@@ -355,6 +355,11 @@ jobs:
           set -euo pipefail
           test -s apps/studio-web/dist/index.html
           test -s apps/studio-web/dist/sw.js
+          test -s apps/studio-web/dist/manifest.webmanifest
+          test -s apps/studio-web/dist/icons/studio-192.png
+          test -s apps/studio-web/dist/icons/studio-512.png
+          test -s apps/studio-web/dist/icons/maskable-512.png
+          test -s apps/studio-web/dist/icons/maskable-180.png
           tar -C apps/studio-web/dist -czf "$RUNNER_TEMP/studio-web.tar.gz" .
       - name: Upload the Studio web build to the draft
         env:

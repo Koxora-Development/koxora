@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import { waitForCanvasLayout } from './canvas-layout';
 import {
@@ -176,7 +176,7 @@ async function exported(page: Page, t: Record<string, string>) {
   await expect(page.locator('.save-status')).toHaveText(t['project.saved']);
   const pending = page.waitForEvent('download');
   await page
-    .getByRole('button', { name: t['export.saveAs'], exact: true })
+    .getByRole('button', { name: t['export.download'], exact: true })
     .click();
   return importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),

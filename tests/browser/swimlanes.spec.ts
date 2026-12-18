@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   applyEdit,
@@ -73,10 +73,10 @@ async function armShape(
 async function exported(page: Page, messages: Record<string, string>) {
   await saved(page, messages);
   const pending = page.waitForEvent('download');
-  await button(page, messages['export.saveAs']).click();
+  await button(page, messages['export.download']).click();
   const bytes = readFileSync((await (await pending).path())!);
   const project = await importProject(new Uint8Array(bytes));
-  await expect(button(page, messages['export.saveAs'])).toBeEnabled();
+  await expect(button(page, messages['export.download'])).toBeEnabled();
   return { bytes, project, sheet: project.documents[0].pages[0] };
 }
 

@@ -336,6 +336,8 @@
   "export.overwriteTitle": "Replace existing file?",
   "export.overwriteMessage": "A file already exists at this location. Replace it with this project?",
   "export.replace": "Replace file",
+  "export.download": "Download project",
+  "export.pickerError": "Could not save this file. Check the folder permissions or choose File → Download project.",
   "export.saveAs": "Save as…",
   "diagramExport.menu": "Export page image…",
   "diagramExport.title": "Export page image",

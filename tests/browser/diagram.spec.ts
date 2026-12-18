@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './download-test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import {
   importProject,
@@ -87,7 +87,7 @@ async function waitForAutosave(p: Page) {
 }
 async function exported(p: Page) {
   const download = p.waitForEvent('download');
-  await button(p, 'Save as…').click();
+  await button(p, 'Download project').click();
   const path = (await (await download).path())!;
   return {
     path,

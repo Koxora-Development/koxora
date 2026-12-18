@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import { importProject } from '../../packages/project/src/index';
 
@@ -53,7 +53,7 @@ async function archivedNodeKinds(page: Page, messages: Record<string, string>) {
   );
   const pending = page.waitForEvent('download');
   await page
-    .getByRole('button', { name: messages['export.saveAs'], exact: true })
+    .getByRole('button', { name: messages['export.download'], exact: true })
     .click();
   const archive = await importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),

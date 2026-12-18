@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   createProject,
@@ -201,7 +201,9 @@ test('grid, snap and viewport survive save, offline restart and portable export'
   await saved(page);
   const expected = await camera(page);
   const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   const path = await (await downloaded).path();
   const project = await importProject(new Uint8Array(readFileSync(path!)));
   expect(project.documents[0].pages[0].viewport).toMatchObject(expected);
@@ -298,7 +300,7 @@ test('export captures an in-progress wheel gesture without waiting for autosave'
       new WheelEvent('wheel', { deltaY: 75, cancelable: true }),
     );
     const button = document.querySelector<HTMLButtonElement>(
-      '.office-quickbar button[aria-label="Save as…"]',
+      '.office-quickbar button[aria-label="Download project"]',
     );
     if (!button) throw new Error('The Office export action is missing');
     button.click();

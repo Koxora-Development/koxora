@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   createProject,
@@ -100,7 +100,9 @@ test('local project search filters full titles, follows a rename and opens the s
     page.getByRole('textbox', { name: 'Project name', exact: true }),
   ).toHaveValue('Résumé 世界');
   const pending = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   const project = await importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
   );

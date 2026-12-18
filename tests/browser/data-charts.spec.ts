@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import { importProject } from '../../packages/project/src/index';
 import { activateOfficeMenu } from './office-menu-path';
@@ -76,7 +76,7 @@ async function archive(page: Page, messages: Record<string, string>) {
   await saved(page, messages);
   const pending = page.waitForEvent('download');
   await page
-    .getByRole('button', { name: messages['export.saveAs'], exact: true })
+    .getByRole('button', { name: messages['export.download'], exact: true })
     .click();
   return importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),

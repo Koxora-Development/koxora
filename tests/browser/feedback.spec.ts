@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './download-test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import {
   createProject,
@@ -61,11 +61,11 @@ async function exported(p: Page) {
   if (await button(p, 'Restore workspace').isVisible())
     await button(p, 'Restore workspace').click();
   const download = p.waitForEvent('download');
-  await button(p, 'Save as…').click();
+  await button(p, 'Download project').click();
   const result = await importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
   );
-  await expect(button(p, 'Save as…')).toBeEnabled();
+  await expect(button(p, 'Download project')).toBeEnabled();
   return result;
 }
 async function point(p: Page, x: number, y: number) {

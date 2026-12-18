@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './download-test';
 
 test('opening a project visibly enters its workspace, focuses its name and survives window resizing', async ({
   page,
@@ -67,7 +67,7 @@ test('opening a project visibly enters its workspace, focuses its name and survi
       ),
     ).toBe(true);
     const exportAction = page.getByRole('button', {
-      name: 'Save as…',
+      name: 'Download project',
       exact: true,
     });
     await exportAction.scrollIntoViewIfNeeded();

@@ -336,6 +336,8 @@
   "export.overwriteTitle": "Vorhandene Datei ersetzen?",
   "export.overwriteMessage": "An diesem Speicherort existiert bereits eine Datei. Soll sie durch dieses Projekt ersetzt werden?",
   "export.replace": "Datei ersetzen",
+  "export.download": "Projekt herunterladen",
+  "export.pickerError": "Die Datei konnte nicht gespeichert werden. Prüfe die Ordnerrechte oder wähle Datei → Projekt herunterladen.",
   "export.saveAs": "Speichern unter…",
   "diagramExport.menu": "Seitenbild exportieren…",
   "diagramExport.title": "Seitenbild exportieren",

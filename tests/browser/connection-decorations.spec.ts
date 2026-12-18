@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   createProject,
@@ -115,7 +115,7 @@ for (const locale of ['en', 'de'])
     });
     const pending = page.waitForEvent('download');
     await page
-      .getByRole('button', { name: t['export.saveAs'], exact: true })
+      .getByRole('button', { name: t['export.download'], exact: true })
       .click();
     const reopened = await importProject(
       new Uint8Array(readFileSync((await (await pending).path())!)),

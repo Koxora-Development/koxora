@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Locator } from '@playwright/test';
+import { test, expect, type Page, type Locator } from './download-test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import {
   createProject,
@@ -146,7 +146,7 @@ async function exported(p: Page) {
   await expect(
     p.getByText('Saved on this device', { exact: true }),
   ).toBeVisible();
-  const exportButton = button(p, 'Save as…');
+  const exportButton = button(p, 'Download project');
   await expect(exportButton).toBeEnabled();
   await exportButton.focus();
   await expect(exportButton).toBeFocused();

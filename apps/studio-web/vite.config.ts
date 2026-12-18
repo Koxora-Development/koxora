@@ -32,10 +32,39 @@ export default defineConfig({
       : [
           VitePWA({
             registerType: 'prompt',
-            manifest: false,
+            includeManifestIcons: false,
+            manifest: {
+              id: '/',
+              name: 'Koxora Studio',
+              short_name: 'Koxora',
+              start_url: '/',
+              scope: '/',
+              display: 'standalone',
+              theme_color: '#101323',
+              background_color: '#101323',
+              categories: ['productivity', 'graphics'],
+              icons: [
+                {
+                  src: '/icons/studio-192.png',
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+                {
+                  src: '/icons/studio-512.png',
+                  sizes: '512x512',
+                  type: 'image/png',
+                },
+                {
+                  src: '/icons/maskable-512.png',
+                  sizes: '512x512',
+                  type: 'image/png',
+                  purpose: 'maskable',
+                },
+              ],
+            },
             workbox: {
               clientsClaim: true,
-              globPatterns: ['**/*.{js,css,html,svg}', 'licenses/*.txt'],
+              globPatterns: ['**/*.{js,css,html,svg,png}', 'licenses/*.txt'],
               navigateFallbackDenylist: [/^\/api\//],
             },
           }),
