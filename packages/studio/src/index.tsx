@@ -5,6 +5,8 @@ import './office.css';
 import './gui-scale.css';
 import './interface-palettes.css';
 import './accessibility.css';
+import { native } from './native-core';
+import { useDesktopUpdateStatus } from './desktop-updates';
 import { Projects } from './projects';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
@@ -76,6 +78,12 @@ export function Studio() {
         : 'light'
       : preferences.theme;
   const t = (key: MessageKey) => translate(locale, key);
+  const updateStatus = useDesktopUpdateStatus(native?.invoke);
+  const version = translate(
+    locale,
+    import.meta.env.KOXORA_TEST_BUILD ? 'office.testVersion' : 'office.version',
+    { version: updateStatus?.version ?? import.meta.env.KOXORA_VERSION },
+  );
   useLayoutEffect(() => {
     document.documentElement.style.setProperty(
       '--ui-scale',
@@ -89,8 +97,8 @@ export function Studio() {
     document.documentElement.dir = locales[locale].direction;
     document.documentElement.dataset.theme = theme;
     document.body.dataset.palette = previewPalette ?? preferences.palette;
-    document.title = translate(locale, 'app.title');
-  }, [preferences, locale, theme, previewPalette]);
+    document.title = translate(locale, 'app.title', { version });
+  }, [preferences, locale, theme, previewPalette, version]);
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
     const updateTheme = () => setSystemDark(media.matches);
@@ -133,6 +141,7 @@ export function Studio() {
           <small>{t('app.subtitle')}</small>
         </a>
         <span className="office-window-caption">{t('office.windowTitle')}</span>
+        <span className="studio-version">{version}</span>
       </header>
       {storageFailed && (
         <div className="notification error" role="alert">
@@ -160,6 +169,7 @@ export function Studio() {
           }}
           guiScale={preferences.guiScale}
           accessibility={preferences.accessibility}
+          updateStatus={updateStatus}
           checkForUpdatesOnStartup={preferences.checkForUpdatesOnStartup}
           onGuiScale={(guiScale) =>
             updatePreferences({ ...preferences, guiScale })

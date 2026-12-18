@@ -1,7 +1,8 @@
+import webManifest from '../../apps/studio-web/package.json' with { type: 'json' };
 import { expect, test, type Page } from '@playwright/test';
 
 type UpdateResult = 'available' | 'latest' | 'offline';
-type NativeMode = 'direct' | 'apt' | 'unconfigured' | 'older';
+type NativeMode = 'direct' | 'apt' | 'flatpak' | 'unconfigured' | 'older';
 type NativeHarness = {
   calls: { command: string; version?: unknown }[];
   checkResult: UpdateResult;
@@ -65,7 +66,10 @@ async function desktop(
               }
               if (command === 'desktop_update_status') {
                 if (mode === 'older') throw new Error(command);
-                return { mode, version: '0.1.0' };
+                return {
+                  mode,
+                  version: mode === 'flatpak' ? '1.2.3' : '0.1.0',
+                };
               }
               if (command === 'desktop_update_check') {
                 harness.calls.push({ command });
@@ -111,12 +115,35 @@ for (const mode of ['browser', 'older'] as const) {
   test(`omits update settings in the ${mode} shell`, async ({ page }) => {
     if (mode === 'browser') await page.goto('/');
     else await desktop(page, mode, true);
+    await expect(page.locator('.studio-version')).toHaveText(
+      'v' + webManifest.version,
+    );
+    await expect(page).toHaveTitle(
+      'Koxora Studio v' + webManifest.version + ' · Your local studio',
+    );
     const dialog = await settings(page);
     await expect(
       dialog.getByRole('button', { name: 'Updates', exact: true }),
     ).toHaveCount(0);
   });
 }
+
+test('the header follows the installed Flatpak version offline, even with startup checks enabled', async ({
+  page,
+}) => {
+  await desktop(page, 'flatpak', true);
+  await expect(page.locator('.studio-version')).toBeVisible();
+  await expect(page.locator('.studio-version')).toHaveText('v1.2.3');
+  await expect(page).toHaveTitle('Koxora Studio v1.2.3 · Your local studio');
+  await page.context().setOffline(true);
+  const dialog = await settings(page);
+  await dialog.getByRole('combobox', { name: 'Language' }).selectOption('de');
+  await expect(page).toHaveTitle('Koxora Studio v1.2.3 · Dein lokales Studio');
+  await page.getByRole('button', { name: 'Updates', exact: true }).click();
+  await expect(page.getByText('Installierte Version 1.2.3')).toBeVisible();
+  await expect(page.getByText(/neue Flatpak-Paket/)).toBeVisible();
+  expect(await page.evaluate(() => window.updateTest.calls)).toEqual([]);
+});
 
 for (const [mode, message] of [
   ['apt', 'Use your system’s package manager to update Koxora.'],
@@ -192,6 +219,7 @@ test('a persisted startup opt-in discovers a release once and opens localized se
   await page.reload();
 
   await page.getByRole('button', { name: 'Update verfügbar' }).click();
+  await expect(page.locator('.studio-version')).toHaveText('v0.1.0');
   await expect(dialog.getByText('Installierte Version 0.1.0')).toBeVisible();
   await expect(
     dialog.getByRole('button', { name: 'Installieren und neu starten' }),

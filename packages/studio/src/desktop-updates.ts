@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Invoke } from '@koxora/persistence';
 
-type UpdateStatus = {
-  mode: 'direct' | 'apt' | 'unconfigured';
+export type UpdateStatus = {
+  mode: 'direct' | 'apt' | 'flatpak' | 'unconfigured';
   version: string;
 };
 
@@ -18,15 +18,9 @@ type UpdateState =
       version: string;
     };
 
-export function useDesktopUpdates(
-  invoke: Invoke | undefined,
-  checkForUpdatesOnStartup: boolean,
-) {
-  const [checkAtStartup] = useState(checkForUpdatesOnStartup);
+// Reading local package information is independent of the optional network check.
+export function useDesktopUpdateStatus(invoke: Invoke | undefined) {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
-  const [state, setState] = useState<UpdateState>({ phase: 'idle' });
-  const locked = useRef(false);
-
   useEffect(() => {
     if (!invoke) return;
     let active = true;
@@ -38,6 +32,7 @@ export function useDesktopUpdates(
           typeof value.version === 'string' &&
           (value.mode === 'direct' ||
             value.mode === 'apt' ||
+            value.mode === 'flatpak' ||
             value.mode === 'unconfigured')
         )
           setStatus(value);
@@ -49,6 +44,18 @@ export function useDesktopUpdates(
       active = false;
     };
   }, [invoke]);
+
+  return status;
+}
+
+export function useDesktopUpdates(
+  invoke: Invoke | undefined,
+  checkForUpdatesOnStartup: boolean,
+  status: UpdateStatus | null,
+) {
+  const [checkAtStartup] = useState(checkForUpdatesOnStartup);
+  const [state, setState] = useState<UpdateState>({ phase: 'idle' });
+  const locked = useRef(false);
 
   const check = useCallback(
     async (startup = false) => {

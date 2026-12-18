@@ -295,22 +295,43 @@ fn focus(app: &tauri::AppHandle) {
         let _ = window.set_focus();
     }
 }
+#[cfg(target_os = "linux")]
+fn in_flatpak() -> bool {
+    std::path::Path::new("/.flatpak-info").is_file()
+}
+
 fn main() {
     let requests = opening::Requests::default();
     requests.arguments(
         std::env::args_os().skip(1),
         &std::env::current_dir().unwrap_or_default(),
     );
-    tauri::Builder::default()
-        .manage(requests)
-        .manage(desktop_update::DesktopUpdates::default())
-        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+    let single_instance =
+        tauri_plugin_single_instance::Builder::new().callback(|app, args, cwd| {
             app.state::<opening::Requests>().arguments(
                 args.into_iter().skip(1).map(Into::into),
                 std::path::Path::new(&cwd),
             );
             focus(app);
-        }))
+        });
+    // Portal paths are private to the sandbox. Never forward them to a host installation.
+    #[cfg(target_os = "linux")]
+    let single_instance = if in_flatpak() {
+        single_instance.dbus_id("app.koxora.studio.Flatpak")
+    } else {
+        single_instance
+    };
+    tauri::Builder::default()
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                let package = app.package_info();
+                window.set_title(&format!("{} v{}", package.name, package.version))?;
+            }
+            Ok(())
+        })
+        .manage(requests)
+        .manage(desktop_update::DesktopUpdates::default())
+        .plugin(single_instance.build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {

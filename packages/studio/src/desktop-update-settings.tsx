@@ -36,6 +36,7 @@ export function DesktopUpdateSettings({
       <p className="settings-note">
         {t('updates.currentVersion', { version: status.version })}
       </p>
+      {status.mode === 'flatpak' && <p>{t('updates.flatpak')}</p>}
       {status.mode === 'apt' && <p>{t('updates.apt')}</p>}
       {status.mode === 'unconfigured' && <p>{t('updates.unconfigured')}</p>}
       {status.mode === 'direct' && (

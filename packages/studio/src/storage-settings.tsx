@@ -4,10 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
 import { PropertySurface } from './property-surface';
 import { AppImageIntegration } from './appimage-integration';
-import type { Invoke } from '@koxora/persistence';
-const nativeCore = (
-  window as unknown as { __TAURI__?: { core: { invoke: Invoke } } }
-).__TAURI__?.core;
+import { native as nativeCore } from './native-core';
 type Status = {
   directory: string;
   firstRun: boolean;

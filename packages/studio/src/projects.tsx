@@ -9,7 +9,7 @@ import type { PaletteControl } from './interface-palette-picker';
 import { OfficeSettings } from './office-settings';
 import { LicenseDialog } from './license-dialog';
 import { DesktopUpdateSettings } from './desktop-update-settings';
-import { useDesktopUpdates } from './desktop-updates';
+import { useDesktopUpdates, type UpdateStatus } from './desktop-updates';
 import type { GuiScale, Theme } from './preferences';
 import { NativeOpen } from './native-open';
 import { NavigationContext } from './navigation-context';
@@ -86,13 +86,11 @@ import {
   LocalTemplateRepository,
   NativeStore,
   ProjectRepository,
-  type Invoke,
   type LocalTemplateSummary,
   type ProjectSummary,
 } from '@koxora/persistence';
-const native = (
-  window as unknown as { __TAURI__?: { core: { invoke: Invoke } } }
-).__TAURI__?.core;
+import { native as nativeCore } from './native-core';
+const native = nativeCore;
 type Operation = 'loading' | 'opening' | 'saving' | 'importing' | 'exporting';
 type ProjectDataMode = 'import' | 'export';
 type PageExportSource = {
@@ -123,6 +121,7 @@ export function Projects({
   palette,
   guiScale,
   accessibility,
+  updateStatus,
   checkForUpdatesOnStartup,
   onAccessibility,
   onCheckForUpdatesOnStartup,
@@ -136,6 +135,7 @@ export function Projects({
   palette: PaletteControl;
   guiScale: GuiScale;
   accessibility: boolean;
+  updateStatus: UpdateStatus | null;
   checkForUpdatesOnStartup: boolean;
   onAccessibility: (enabled: boolean) => void;
   onCheckForUpdatesOnStartup: (enabled: boolean) => void;
@@ -194,7 +194,11 @@ export function Projects({
   const settingsOpen = settingsCategory !== null;
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [settingsBusy, setSettingsBusy] = useState(false);
-  const updates = useDesktopUpdates(native?.invoke, checkForUpdatesOnStartup);
+  const updates = useDesktopUpdates(
+    native?.invoke,
+    checkForUpdatesOnStartup,
+    updateStatus,
+  );
   const updateVersion =
     'version' in updates.state ? updates.state.version : null;
   const updateInstalling =

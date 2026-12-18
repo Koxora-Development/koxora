@@ -37,6 +37,15 @@
 .studio-shell .brand small {
   display: none;
 }
+.studio-version {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.studio-shell[data-ui-small='true'] .office-window-caption {
+  display: none;
+}
+.studio-version,
 .office-window-caption {
   font-size: calc(11px * var(--ui-scale, 1));
   color: var(--muted);

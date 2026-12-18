@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import manifest from './package.json' with { type: 'json' };
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -17,6 +18,10 @@ const sourceUrl =
 
 export default defineConfig({
   define: {
+    'import.meta.env.KOXORA_VERSION': JSON.stringify(manifest.version),
+    'import.meta.env.KOXORA_TEST_BUILD': JSON.stringify(
+      process.env.KOXORA_TEST_BUILD === '1',
+    ),
     'import.meta.env.KOXORA_SOURCE_URL': JSON.stringify(sourceUrl),
   },
   plugins: [
