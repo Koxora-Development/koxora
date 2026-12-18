@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "namespace": "studio",
+  "locale": "fr",
+  "label": "Français",
+  "direction": "ltr",
+  "messages": {
+    "project.create": "Nouveau projet",
+    "project.name": "Nom du projet",
+    "project.recent": "Projets locaux",
+    "project.saved": "Enregistré sur cet appareil",
+    "diagram.controlPoint": "Point de contrôle {number} · {axis}",
+    "diagram.resetBends": "Réinitialiser le tracé"
+  }
+}

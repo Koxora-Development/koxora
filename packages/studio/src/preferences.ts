@@ -1,4 +1,4 @@
-import { locales } from '@koxora/i18n';
+import { locales, preferredLocale } from '@koxora/i18n';
 export const interfacePalettes = [
   'classic',
   'lagoon',
@@ -10,7 +10,11 @@ export function resolvePalette(value: unknown): InterfacePalette {
   return interfacePalettes.find((palette) => palette === value) ?? 'classic';
 }
 export type Theme = 'light' | 'dark' | 'system';
-export { preferredLocale as systemLocale } from '@koxora/i18n';
+// Only an explicit choice activates a locally imported translation.
+const bundledLocales = { ...locales };
+export function systemLocale(languages: readonly string[]) {
+  return preferredLocale(languages, bundledLocales);
+}
 export const guiScales = [100, 125, 150, 175, 200] as const;
 export type GuiScale = (typeof guiScales)[number];
 export function resolveGuiScale(value: unknown): GuiScale {

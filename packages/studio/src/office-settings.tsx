@@ -3,6 +3,7 @@ import {
   InterfacePalettePicker,
   type PaletteControl,
 } from './interface-palette-picker';
+import { LanguagePackSettings } from './language-pack-settings';
 import { Dialog } from '@koxora/ui';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
 import type { Invoke } from '@koxora/persistence';
@@ -170,6 +171,12 @@ export function OfficeSettings({
             {category === 'general' && (
               <InterfacePalettePicker locale={locale} control={palette} />
             )}
+            <LanguagePackSettings
+              locale={locale}
+              localePreference={localePreference}
+              onLocale={onLocale}
+              blocked={busy}
+            />
             {blocked && <p role="status">{t('office.applyOrDiscard')}</p>}
           </section>
           <section

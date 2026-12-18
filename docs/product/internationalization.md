@@ -39,3 +39,14 @@ Studio loads translations in its webview. The macOS bundle declares these langua
 6. Test plurals, interpolation, Unicode, text expansion, RTL preparation, dates/numbers, and localized errors.
 
 These are acceptance requirements, not claims of implemented or passing application tests. See [testing strategy](../development/testing-strategy.md).
+
+## Local translations and future add-on catalogs
+
+In Studio for desktop or browser, open **Edit → Settings → General → Custom languages**. Import a trusted UTF-8 JSON dictionary to activate it. The [small French example](../examples/language-pack.fr.json) demonstrates the file format and does not provide a complete translation. The English message contract is in [en.json](../../packages/i18n/src/locales/en.json). Translate the values and preserve keys and all interpolation tokens, including repetitions. The order of tokens can change.
+
+- Use version 1 and namespace `studio`. Use a canonical BCP 47 tag with a two- or three-letter primary language, for example `fr`, `pt-BR` or `zh-Hant`. Supply a short native label and the writing direction `ltr` or `rtl`.
+- Dictionaries contain plain text. Unknown keys, incompatible placeholders, markup, bidi control characters, invalid UTF-8 and overrides of installed languages are rejected. Studio reserves its identity, settings entry, language manager, update, access, recovery and other sensitive prompts. Protected keys stay in English for imported languages. Partial translations also fall back to English. Install only dictionaries whose authors you trust.
+- Files are limited to 192 KiB each, 2,048 messages, 2,048 characters per message, eight local languages and 1 MiB of serialized storage. Packs are revalidated on startup before reading preferences. They live in the current profile under `koxora.languages.v1`, separately from project files. Removing an active pack restores System default. System language detection uses the built-in languages. Updating a custom dictionary requires removing the old one and importing the replacement. Keep your original JSON files.
+- A future add-on host can create a private catalog with `createAddonCatalog('org.example.flow', englishMessages, dictionaryFiles)`. Each file must declare `addon.org.example.flow` as its namespace and use keys from that add-on’s English contract. The host supplies the add-on ID and baseline independently. A catalog cannot register Studio messages or change another add-on's dictionary. This API does not fetch files, install executable code or implement a marketplace.
+
+Official languages continue through reviewed source resources. A user-supplied language does not publish website content or replace its legal notices.

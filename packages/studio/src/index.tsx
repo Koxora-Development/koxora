@@ -17,6 +17,11 @@ import {
   systemLocale,
   type InterfacePalette,
 } from './preferences';
+import { languagePacks } from './language-packs';
+
+// Revalidate local dictionaries before resolving a saved language preference.
+languagePacks.restore();
+
 function preferredLanguage() {
   return systemLocale(
     navigator.languages?.length ? navigator.languages : [navigator.language],

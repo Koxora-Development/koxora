@@ -1207,3 +1207,23 @@
 .studio-shell .line-preset-picker select {
   width: calc(164px * var(--ui-scale, 1));
 }
+
+.language-pack-settings {
+  margin-block: calc(10px * var(--ui-scale, 1));
+}
+.language-pack-settings > button,
+.pack-row {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.language-pack-settings > div {
+  padding: 0.75em;
+  border-inline-start: 2px solid var(--accent);
+}
+.pack-row {
+  margin-block-start: 0.6em;
+}
