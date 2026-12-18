@@ -11,11 +11,12 @@ on:
         required: true
         type: string
       profile:
-        description: Desktop packages to build and sign
+        description: Signed desktop targets and optional unsigned test downloads
         required: true
         type: choice
-        default: full
+        default: linux-with-tests
         options:
+          - linux-with-tests
           - full
           - linux
       validate_only:
@@ -82,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$PROFILE" == full || "$PROFILE" == linux ]]
+          [[ "$PROFILE" == full || "$PROFILE" == linux || "$PROFILE" == linux-with-tests ]]
           test "$(git rev-parse --verify "${SOURCE_COMMIT}^{commit}")" = "$SOURCE_COMMIT"
           git merge-base --is-ancestor "$SOURCE_COMMIT" origin/main
           git checkout --detach "$SOURCE_COMMIT"
@@ -95,7 +96,7 @@ jobs:
                targets: "x86_64-pc-windows-msvc", bundles: "nsis,msi"},
               {os: "macos-15-intel", platform: "macos", target: "universal-apple-darwin",
                targets: "x86_64-apple-darwin,aarch64-apple-darwin", bundles: "app,dmg"}
-            ] | map(select($profile == "full" or .platform == $profile))}')"
+            ] | map(select($profile == "full" or .platform == "linux"))}')"
           printf 'commit=%s\nversion=%s\nprofile=%s\ndesktop_matrix=%s\n' \
             "$SOURCE_COMMIT" "$VERSION" "$PROFILE" "$desktop_matrix" >> "$GITHUB_OUTPUT"
 
@@ -143,6 +144,7 @@ jobs:
     env:
       SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
       VERSION: ${{ needs.source.outputs.version }}
+      PROFILE: ${{ needs.source.outputs.profile }}
     steps:
       - name: Generate the release notes and open the draft
         id: open
@@ -168,6 +170,10 @@ jobs:
           node -e '
             const data = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
             if (typeof data.body !== "string" || !data.body.trim()) throw new Error("Missing release notes");
+            if (process.env.PROFILE === "linux-with-tests") {
+              console.log("## Test builds · manual installation only");
+              console.log("Files marked _test_ are unsigned, untested previews: Windows x64 EXE and MSI, macOS Universal DMG (not notarized), and Linux x86_64 Flatpak. They are outside the automatic update feed. Back up projects and keep system protections enabled.\n");
+            }
             process.stdout.write(data.body);
           ' "$RUNNER_TEMP/generated-notes.json" > "$RUNNER_TEMP/release-notes.md"
           gh api --method POST "$repository/releases" \
@@ -180,6 +186,15 @@ jobs:
             "$RUNNER_TEMP/draft-release.json")"
           gh release upload "$candidate_tag" "$RUNNER_TEMP/release-notes.md"
           printf 'tag=%s\nid=%s\n' "$candidate_tag" "$release_id" >> "$GITHUB_OUTPUT"
+
+  test-packages:
+    if: needs.source.outputs.profile == 'linux-with-tests'
+    needs: [source, draft]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop.yml
+    with:
+      source_commit: ${{ needs.source.outputs.commit }}
 
   desktop:
     name: Sign ${{ matrix.platform }} packages
@@ -374,7 +389,9 @@ jobs:
           node -e 'process.stdout.write(process.env.RELEASE_UPDATER_PUBLIC_KEY.trim())' > "$RUNNER_TEMP/koxora-updater.pub"
           appimages=("$STAGING"/*.AppImage)
           [[ ${#appimages[@]} -eq 1 ]]
-          update_options=(--profile "$PROFILE" --version "$VERSION"
+          updater_profile=linux
+          if [[ "$PROFILE" == full ]]; then updater_profile=full; fi
+          update_options=(--profile "$updater_profile" --version "$VERSION"
             --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/"
             --public-key "$RUNNER_TEMP/koxora-updater.pub" --appimage "${appimages[0]}")
           if [[ "$PROFILE" == full ]]; then
@@ -440,9 +457,15 @@ jobs:
 
   finalize:
     name: Record and verify the complete candidate
-    needs: [source, draft, web, metadata]
+    needs: [source, draft, web, metadata, test-packages]
+    if: >-
+      ${{ !cancelled() && needs.source.result == 'success' && needs.draft.result == 'success' &&
+          needs.web.result == 'success' && needs.metadata.result == 'success' &&
+          (needs.test-packages.result == 'success' ||
+           (needs.source.outputs.profile != 'linux-with-tests' && needs.test-packages.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     env:
       SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
@@ -489,10 +512,22 @@ jobs:
               throw new Error("The draft body and staged release notes differ");
             }
           ' "$RUNNER_TEMP/draft-release.json" "$STAGING/release-notes.md"
+          # Only take previews from the same run's read-only builds. Add them
+          # after comparing the complete signed payload set with the signing job.
+          if [[ "$PROFILE" == linux-with-tests ]]; then
+            for platform in linux windows macos; do
+              folder="$RUNNER_TEMP/tests-$platform"
+              gh run download "$GITHUB_RUN_ID" --name "test-downloads-$platform" --dir "$folder"
+              cp -n "$folder"/Koxora_"${VERSION}"_test_* "$STAGING/"
+            done
+          fi
           manifest_digest="$(node scripts/release/prepare-candidate.mjs manifest \
             "$STAGING" "$VERSION" "$SOURCE_COMMIT" "$CANDIDATE_TAG" "$RELEASE_ID" "$PROFILE")"
           node scripts/release/verify-candidate.mjs verify \
             "$STAGING" "$manifest_digest" "$CANDIDATE_TAG" "$RELEASE_ID" >/dev/null
+          if [[ "$PROFILE" == linux-with-tests ]]; then
+            gh release upload "$CANDIDATE_TAG" "$STAGING"/Koxora_"${VERSION}"_test_*
+          fi
           gh release upload "$CANDIDATE_TAG" "$STAGING/candidate.json"
           manifest_size="$(wc -c < "$STAGING/candidate.json")"
           gh api "$repository/releases/$RELEASE_ID/assets?per_page=100" |

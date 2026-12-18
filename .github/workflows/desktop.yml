@@ -4,10 +4,15 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_commit:
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ inputs.source_commit && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   native:
@@ -18,9 +23,11 @@ jobs:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             bundles: deb,appimage
+            platform: linux
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             bundles: nsis,msi
+            platform: windows
           - os: macos-15
             target: aarch64-apple-darwin
           - os: macos-15-intel
@@ -29,10 +36,14 @@ jobs:
             bundle_target: universal-apple-darwin
             # Keep the app available for the architecture check before uploading the DMG.
             bundles: app,dmg
+            platform: macos
             artifact_files: dmg/*.dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.source_commit || github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -42,7 +53,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf flatpak ostree desktop-file-utils xvfb xauth xdotool dbus-x11
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
           toolchain: 1.93.1
@@ -62,6 +73,7 @@ jobs:
         run: pnpm --filter @koxora/studio-desktop exec tauri build --target ${{ matrix.bundle_target || matrix.target }} --bundles ${{ matrix.bundles }} --ci -- --locked
         env:
           NO_STRIP: 'true'
+          KOXORA_TEST_BUILD: '1'
       - name: Build the desktop frontend for native checks
         if: ${{ !matrix.bundles }}
         run: pnpm --filter @koxora/studio-web build
@@ -85,6 +97,31 @@ jobs:
         env:
           KOXORA_APT_TEST_DEB_DIR: apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb
         run: python3 -m unittest discover -s tests/native -p test_apt_repository.py -k fresh_install -v
+      - name: Build and verify the direct Flatpak bundle
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          release=apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release
+          mkdir -p "$release/bundle/flatpak"
+          bash scripts/release/build-flatpak.sh "$release/koxora-desktop" "$release/bundle/flatpak/Koxora.flatpak"
+      - name: Stage only the four explicitly labelled test formats
+        if: matrix.bundles
+        shell: bash
+        run: |
+          node scripts/release/prepare-candidate.mjs collect-tests "${{ matrix.platform }}" \
+            "apps/studio-desktop/src-tauri/target/${{ matrix.bundle_target || matrix.target }}/release/bundle" \
+            "$RUNNER_TEMP/test-downloads" "$(node -p "require('./package.json').version")"
+      - name: Install and launch the Flatpak in its runtime
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a bash scripts/release/test-flatpak.sh "$RUNNER_TEMP"/test-downloads/*.flatpak
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.bundles
+        with:
+          name: test-downloads-${{ matrix.platform }}
+          path: ${{ runner.temp }}/test-downloads/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       - name: Include optional AppImage integration helper
         if: runner.os == 'Linux'
         shell: bash
@@ -92,13 +129,14 @@ jobs:
           mkdir -p apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/integration
           cp apps/studio-desktop/src-tauri/integration/appimage-integration.py apps/studio-desktop/src-tauri/integration/koxora.xml apps/studio-desktop/src-tauri/icons/icon.png apps/studio-desktop/src-tauri/icons/project-file.svg apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/integration/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: matrix.bundles
+        if: matrix.bundles && !inputs.source_commit
         with:
           name: unsigned-desktop-${{ matrix.bundle_target || matrix.target }}
           path: apps/studio-desktop/src-tauri/target/${{ matrix.bundle_target || matrix.target }}/release/bundle/${{ matrix.artifact_files || '' }}
           if-no-files-found: error
           retention-days: 7
   rust-supply-chain:
+    if: ${{ !inputs.source_commit }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

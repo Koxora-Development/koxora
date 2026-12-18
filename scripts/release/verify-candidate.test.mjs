@@ -34,7 +34,16 @@ async function fixture(t, profile) {
     'Koxora.AppImage',
     'Koxora.AppImage.sig',
     'Koxora.deb',
-    ...(profile === 'linux' ? [] : nativeDesktop),
+    ...(profile === 'linux-with-tests'
+      ? [
+          'Koxora_0.1.1_test_x64.exe',
+          'Koxora_0.1.1_test_x64.msi',
+          'Koxora_0.1.1_test_universal.dmg',
+          'Koxora_0.1.1_test_x86_64.flatpak',
+        ]
+      : profile === 'linux'
+        ? []
+        : nativeDesktop),
     'latest.json',
     'apt-repository.tar.gz',
     'studio-web.tar.gz',
@@ -43,7 +52,19 @@ async function fixture(t, profile) {
   const entries = [];
   for (const name of assets) {
     const bytes = Buffer.from(
-      name === 'release-notes.md' ? notes : `bytes of ${name}`,
+      name === 'release-notes.md'
+        ? notes
+        : name === 'latest.json'
+          ? JSON.stringify({
+              version: '0.1.1',
+              platforms: {
+                'linux-x86_64-appimage': {
+                  url: 'https://github.com/Koxora-Development/koxora/releases/download/v0.1.1/Koxora.AppImage',
+                  signature: 'signed',
+                },
+              },
+            })
+          : `bytes of ${name}`,
     );
     await writeFile(join(directory, name), bytes);
     entries.push({ name, sha256: digest(bytes), size: bytes.byteLength });
@@ -219,4 +240,62 @@ test('catalog lists only approved installers and a canonical scoped APT source',
       /signed APT index/,
     );
   }
+});
+
+test('test downloads remain separate from stable packages and the updater', async (t) => {
+  const { directory, manifest, sha256 } = await fixture(t, 'linux-with-tests');
+  const candidate = await verifyCandidate(
+    directory,
+    sha256,
+    candidateTag,
+    releaseId,
+  );
+  const catalog = join(directory, 'release-notes.json');
+  await createCatalog(
+    join(directory, 'release-notes.md'),
+    candidate.version,
+    '2026-12-17T10:00:00Z',
+    'Koxora-Development/koxora',
+    catalog,
+    {
+      candidate,
+      aptIndex: 'https://apt.koxora.app/dists/stable/InRelease',
+      fingerprint: 'A'.repeat(40),
+    },
+  );
+  const [entry] = JSON.parse(await readFile(catalog, 'utf8')).releases;
+  assert.equal(entry.downloads.length, 6);
+  assert.deepEqual(
+    entry.downloads
+      .filter((item) => item.test)
+      .map((item) => item.name)
+      .sort(),
+    [
+      'Koxora_0.1.1_test_universal.dmg',
+      'Koxora_0.1.1_test_x64.exe',
+      'Koxora_0.1.1_test_x64.msi',
+      'Koxora_0.1.1_test_x86_64.flatpak',
+    ],
+  );
+  await rm(catalog);
+  const changedFeed = Buffer.from(
+    JSON.stringify({
+      version: '0.1.1',
+      platforms: { 'windows-x86_64-msi': { url: 'test.msi' } },
+    }),
+  );
+  await writeFile(join(directory, 'latest.json'), changedFeed);
+  Object.assign(
+    manifest.assets.find((item) => item.name === 'latest.json'),
+    {
+      sha256: digest(changedFeed),
+      size: changedFeed.length,
+    },
+  );
+  const bytes = JSON.stringify(manifest);
+  await writeFile(join(directory, 'candidate.json'), bytes);
+  await assert.rejects(
+    verifyCandidate(directory, digest(bytes), candidateTag, releaseId),
+    /outside the signed AppImage/,
+  );
 });
