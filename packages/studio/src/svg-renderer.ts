@@ -282,6 +282,32 @@ export class SvgRenderer {
         }),
       );
       if (selected.length === 1 && e.editable) {
+        e.grips?.forEach((point, index) => {
+          const end = index === 0 ? e.points[0] : e.points.at(-1)!;
+          if (e.cubic)
+            this.overlay.append(
+              svg('line', {
+                x1: end.x,
+                y1: end.y,
+                x2: point.x,
+                y2: point.y,
+                class: 'selection-outline',
+                'stroke-width': 1.5 / camera.zoom,
+                'stroke-dasharray': `${4 / camera.zoom} ${3 / camera.zoom}`,
+              }),
+            );
+          this.overlay.append(
+            svg('circle', {
+              cx: point.x,
+              cy: point.y,
+              r: 6 / camera.zoom,
+              class: 'resize-handle connection-grip',
+              'stroke-width': 2 / camera.zoom,
+              'data-connection-grip-id': e.id,
+              'data-grip-index': index,
+            }),
+          );
+        });
         for (const [endpoint, point] of [
           ['source', e.points[0]],
           ['target', e.points.at(-1)!],
@@ -314,6 +340,40 @@ export class SvgRenderer {
       visible.nodes.length > MAX_VISIBLE ||
       visible.connections.length > MAX_VISIBLE
     );
+  }
+  // Read only painted text runs on pointer-up. The rich label viewport can
+  // extend hundreds of empty units below the last paragraph.
+  labelIntersects(id: string, box: Bounds): boolean {
+    const group =
+      this.elements.get('edge:' + id) ?? this.elements.get('node:' + id);
+    const label = group?.querySelector('.scene-edge-label');
+    const matrix = this.root.getScreenCTM();
+    if (!label || !matrix) return false;
+    const start = new DOMPoint(box.x, box.y).matrixTransform(matrix);
+    const end = new DOMPoint(
+      box.x + box.width,
+      box.y + box.height,
+    ).matrixTransform(matrix);
+    const clip = label.getBoundingClientRect();
+    for (const run of label.querySelectorAll('span,tspan')) {
+      if (!run.textContent?.trim()) continue;
+      for (const rect of run.getClientRects()) {
+        const left = Math.max(rect.left, clip.left),
+          top = Math.max(rect.top, clip.top);
+        const right = Math.min(rect.right, clip.right),
+          bottom = Math.min(rect.bottom, clip.bottom);
+        if (
+          left < right &&
+          top < bottom &&
+          start.x <= right &&
+          end.x >= left &&
+          start.y <= bottom &&
+          end.y >= top
+        )
+          return true;
+      }
+    }
+    return false;
   }
   clear() {
     this.root.replaceChildren();

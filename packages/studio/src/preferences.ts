@@ -1,11 +1,19 @@
-import { locales, resolveLocale } from '@koxora/i18n';
+import { locales, preferredLocale } from '@koxora/i18n';
+export const interfacePalettes = [
+  'classic',
+  'lagoon',
+  'amber',
+  'contrast',
+] as const;
+export type InterfacePalette = (typeof interfacePalettes)[number];
+export function resolvePalette(value: unknown): InterfacePalette {
+  return interfacePalettes.find((palette) => palette === value) ?? 'classic';
+}
 export type Theme = 'light' | 'dark' | 'system';
-export function systemLocale(languages: readonly string[]): string {
-  for (const language of languages) {
-    const code = language.toLowerCase().split('-')[0];
-    if (Object.hasOwn(locales, code)) return code;
-  }
-  return 'en';
+// Only an explicit choice activates a locally imported translation.
+const bundledLocales = { ...locales };
+export function systemLocale(languages: readonly string[]) {
+  return preferredLocale(languages, bundledLocales);
 }
 export const guiScales = [100, 125, 150, 175, 200] as const;
 export type GuiScale = (typeof guiScales)[number];
@@ -17,6 +25,7 @@ export function resolveGuiScale(value: unknown): GuiScale {
 export interface Preferences {
   locale: string;
   theme: Theme;
+  palette: InterfacePalette;
   guiScale: GuiScale;
   accessibility: boolean;
   checkForUpdatesOnStartup: boolean;
@@ -35,11 +44,14 @@ export function readPreferences(
       const data = value as Record<string, unknown>;
       return {
         locale:
-          data.locale === 'system' ? 'system' : resolveLocale(data.locale),
+          typeof data.locale === 'string' && Object.hasOwn(locales, data.locale)
+            ? data.locale
+            : 'system',
         theme:
           data.theme === 'light' || data.theme === 'dark'
             ? data.theme
             : 'system',
+        palette: resolvePalette(data.palette),
         guiScale: resolveGuiScale(data.guiScale),
         accessibility: data.accessibility === true,
         checkForUpdatesOnStartup: data.checkForUpdatesOnStartup === true,
@@ -49,8 +61,9 @@ export function readPreferences(
     /* Unavailable or corrupt storage must not prevent guest startup. */
   }
   return {
-    locale: 'en',
+    locale: 'system',
     theme: 'system',
+    palette: 'classic',
     guiScale: 100,
     accessibility: false,
     checkForUpdatesOnStartup: false,

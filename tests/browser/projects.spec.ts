@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   importProject,
@@ -153,7 +153,9 @@ test('a quota failure keeps unsaved changes exportable and the stored version in
     page.getByText('Unsaved changes', { exact: true }),
   ).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   expect(
     (
       await importProject(
@@ -285,7 +287,9 @@ test('blocked project storage keeps edits exportable and replacement requires ex
     'Session only',
   );
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   expect(
     (
       await importProject(
@@ -311,7 +315,9 @@ test('compressed multi-document import retains all binary and optional data on e
   ).setInputFiles('packages/project/fixtures/complete-v1-deflated.koxora');
   await saved(page);
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   const path = await (await downloadPromise).path();
   expect(readFileSync(path!)).toEqual(golden);
 });

@@ -1,4 +1,9 @@
 import { useId, useState, type ReactNode } from 'react';
+import {
+  InterfacePalettePicker,
+  type PaletteControl,
+} from './interface-palette-picker';
+import { LanguagePackSettings } from './language-pack-settings';
 import { Dialog } from '@koxora/ui';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
 import type { Invoke } from '@koxora/persistence';
@@ -14,6 +19,7 @@ export function OfficeSettings({
   locale,
   localePreference,
   theme,
+  palette,
   guiScale,
   accessibility,
   onGuiScale,
@@ -31,6 +37,7 @@ export function OfficeSettings({
   locale: string;
   localePreference: string;
   theme: Theme;
+  palette: PaletteControl;
   guiScale: GuiScale;
   accessibility: boolean;
   onGuiScale: (scale: GuiScale) => void;
@@ -105,7 +112,12 @@ export function OfficeSettings({
               >
                 <option value="system">{t('preferences.system')}</option>
                 {Object.entries(locales).map(([key, value]) => (
-                  <option key={key} value={key}>
+                  <option
+                    key={key}
+                    value={key}
+                    lang={key}
+                    dir={value.direction}
+                  >
                     {value.label}
                   </option>
                 ))}
@@ -156,6 +168,15 @@ export function OfficeSettings({
             <p id={accessibilityHelpId} className="settings-note">
               {t('preferences.accessibilityHelp')}
             </p>
+            {category === 'general' && (
+              <InterfacePalettePicker locale={locale} control={palette} />
+            )}
+            <LanguagePackSettings
+              locale={locale}
+              localePreference={localePreference}
+              onLocale={onLocale}
+              blocked={busy}
+            />
             {blocked && <p role="status">{t('office.applyOrDiscard')}</p>}
           </section>
           <section

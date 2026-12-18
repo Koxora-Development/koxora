@@ -2,6 +2,8 @@ import type { Point } from './types';
 
 /** Required for floating endpoints and a connector's independent start arrowhead. */
 export const FLOATING_CONNECTIONS_FEATURE = 'floating-connection-endpoints-v1';
+/** Two waypoints are cubic Bézier controls only when explicitly flagged. */
+export const CONNECTION_CURVES_FEATURE = 'connection-curves-v1';
 export const CONNECTION_COORDINATE_LIMIT = 1e9;
 
 export function validConnectionPoint(value: unknown): value is Point {

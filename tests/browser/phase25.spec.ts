@@ -1,4 +1,5 @@
-import { test, expect, type Page, type Locator } from '@playwright/test';
+import { hideProperties } from './canvas-layout';
+import { test, expect, type Page, type Locator } from './download-test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import {
   createProject,
@@ -94,7 +95,7 @@ async function exported(page: Page) {
     );
   }
   const download = page.waitForEvent('download');
-  await button(page, 'Save as…').click();
+  await button(page, 'Download project').click();
   return importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
   );
@@ -244,6 +245,7 @@ test('on-canvas rich text formats only selected words with real keyboard size en
 }) => {
   const project = await setup(page),
     id = project.documents[0].pages[0].nodes[0].id;
+  await hideProperties(page);
   await page.locator(`[data-node-id="${id}"]`).dblclick();
   const dialog = page.getByRole('dialog', {
     name: 'Edit text on canvas',
@@ -583,6 +585,7 @@ test('all local font choices render offline, preserve text and make no external 
     if (!r.url().startsWith('http://127.0.0.1:4173')) remote.push(r.url());
   });
   await context.setOffline(true);
+  await hideProperties(page);
   await page.locator(`[data-node-id="${id}"]`).dblclick();
   const dialog = page.getByRole('dialog', {
       name: 'Edit text on canvas',

@@ -1,14 +1,20 @@
 import { InfoDisclosure } from './info-disclosure';
+import {
+  canPickProjectFile,
+  projectFilename,
+  savePickedProject,
+} from './browser-save';
 import { StartPage } from './start-page';
 import { TemplateBrowser } from './template-browser';
 import { WorkbenchControls } from './workbench-controls';
 import { WorkbookTabs } from './workbook-tabs';
 import { StorageSettings } from './storage-settings';
 import { OfficeMenubar, type OfficeMenuItem } from './office-menu';
+import type { PaletteControl } from './interface-palette-picker';
 import { OfficeSettings } from './office-settings';
 import { LicenseDialog } from './license-dialog';
 import { DesktopUpdateSettings } from './desktop-update-settings';
-import { useDesktopUpdates } from './desktop-updates';
+import { useDesktopUpdates, type UpdateStatus } from './desktop-updates';
 import type { GuiScale, Theme } from './preferences';
 import { NativeOpen } from './native-open';
 import { NavigationContext } from './navigation-context';
@@ -38,6 +44,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { Dialog, Icon } from '@koxora/ui';
 import { ProjectNameField } from './project-title';
@@ -85,13 +92,11 @@ import {
   LocalTemplateRepository,
   NativeStore,
   ProjectRepository,
-  type Invoke,
   type LocalTemplateSummary,
   type ProjectSummary,
 } from '@koxora/persistence';
-const native = (
-  window as unknown as { __TAURI__?: { core: { invoke: Invoke } } }
-).__TAURI__?.core;
+import { native as nativeCore } from './native-core';
+const native = nativeCore;
 type Operation = 'loading' | 'opening' | 'saving' | 'importing' | 'exporting';
 type ProjectDataMode = 'import' | 'export';
 type PageExportSource = {
@@ -119,8 +124,10 @@ export function Projects({
   locale,
   localePreference,
   theme,
+  palette,
   guiScale,
   accessibility,
+  updateStatus,
   checkForUpdatesOnStartup,
   onAccessibility,
   onCheckForUpdatesOnStartup,
@@ -131,8 +138,10 @@ export function Projects({
   locale: string;
   localePreference: string;
   theme: Theme;
+  palette: PaletteControl;
   guiScale: GuiScale;
   accessibility: boolean;
+  updateStatus: UpdateStatus | null;
   checkForUpdatesOnStartup: boolean;
   onAccessibility: (enabled: boolean) => void;
   onCheckForUpdatesOnStartup: (enabled: boolean) => void;
@@ -191,7 +200,11 @@ export function Projects({
   const settingsOpen = settingsCategory !== null;
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [settingsBusy, setSettingsBusy] = useState(false);
-  const updates = useDesktopUpdates(native?.invoke, checkForUpdatesOnStartup);
+  const updates = useDesktopUpdates(
+    native?.invoke,
+    checkForUpdatesOnStartup,
+    updateStatus,
+  );
   const updateVersion =
     'version' in updates.state ? updates.state.version : null;
   const updateInstalling =
@@ -274,6 +287,11 @@ export function Projects({
   const [loadVersion, setLoadVersion] = useState(0);
   const canvasRef = useRef<CanvasHandle>(null);
   const [queuedExport, setQueuedExport] = useState<string | null>(null);
+  const [pickerFailure, setPickerFailure] = useState<string | null>(null);
+  const [pickingFile, setPickingFile] = useState(false);
+  const pickerAvailable = !native && canPickProjectFile(window);
+  const projectSaveLabel =
+    native || pickerAvailable ? 'export.saveAs' : 'export.download';
   const [queuedFollow, setQueuedFollow] = useState<{
     sourceId: string;
     target: Exclude<LinkTarget, { type: 'url' } | { type: 'page' }>;
@@ -672,13 +690,18 @@ export function Projects({
     if (
       !project ||
       operation ||
+      navigationLock.current ||
       (canvasRef.current && !canvasRef.current.prepare())
     )
       return;
     const current = snapshot();
     if (!current) return;
-    setOperation('saving');
-    setError(null);
+    // This timer runs outside React. Publish the busy state before serialization
+    // so an immediate link activation queues instead of writing the same revision.
+    flushSync(() => {
+      setOperation('saving');
+      setError(null);
+    });
     try {
       const next = await repository.save(current, token);
       setToken(next);
@@ -1167,8 +1190,35 @@ export function Projects({
         dropRunning.current = false;
       });
   });
-  async function exportFile() {
-    if (!project || (canvasRef.current && !canvasRef.current.prepare())) return;
+  async function exportFile(download = false) {
+    if (
+      !project ||
+      pickingFile ||
+      navigationLock.current ||
+      (canvasRef.current && !canvasRef.current.prepare())
+    )
+      return;
+    setPickerFailure(null);
+    if (pickerAvailable && !download) {
+      if (busy && operation !== 'saving') return;
+      const current = snapshot();
+      if (!current) return;
+      setPickingFile(true);
+      try {
+        await savePickedProject(
+          window,
+          current.manifest.title,
+          t('export.fileType'),
+          () => exportProject(current),
+        );
+      } catch (error) {
+        if (error instanceof ProjectError) report(error);
+        else setPickerFailure(current.manifest.projectId);
+      } finally {
+        setPickingFile(false);
+      }
+      return;
+    }
     if (operation === 'saving' && !navigationLock.current) {
       setQueuedExport(project.manifest.projectId);
       return;
@@ -1196,7 +1246,7 @@ export function Projects({
         });
       } else {
         downloadFile(
-          `koxora-${project.manifest.projectId}.koxora`,
+          projectFilename(current.manifest.title),
           new Blob([new Uint8Array(bytes)], { type: 'application/zip' }),
         );
       }
@@ -1472,7 +1522,7 @@ export function Projects({
       return;
     setQueuedExport(null);
     if (projectRef.current?.manifest.projectId === queuedExport)
-      void exportFile();
+      void exportFile(true);
   });
   useEffect(() => {
     if (!queuedExport || busy || navigationBusy || dialogOpen || propertyDraft)
@@ -1581,17 +1631,27 @@ export function Projects({
     setExpanded(false);
     setPropertyDraft(false);
   }
-  const errorMessage = error && (
+  const visibleError =
+    error ??
+    (pickerFailure === project?.manifest.projectId
+      ? 'export.pickerError'
+      : null);
+  const errorMessage = visibleError && (
     <div className="notification error" role="alert">
       <strong>{t('feedback.attention')}</strong>
       <span>
-        {t(error)}
-        {errorPath && <> {t('project.error.location', { path: errorPath })}</>}
+        {t(visibleError)}
+        {error && errorPath && (
+          <> {t('project.error.location', { path: errorPath })}</>
+        )}
       </span>
       <button
         className="icon-button"
         aria-label={t('feedback.dismiss')}
-        onClick={() => setError(null)}
+        onClick={() => {
+          if (error) setError(null);
+          else setPickerFailure(null);
+        }}
       >
         <Icon name="close" />
       </button>
@@ -1676,11 +1736,20 @@ export function Projects({
         },
         { label: '', separator: true },
         {
-          label: t('export.saveAs'),
+          label: t(projectSaveLabel),
           action: () => void exportFile(),
-          disabled: unavailable || propertyDraft,
+          disabled: unavailable || propertyDraft || pickingFile,
           shortcut: 'Ctrl+S',
         },
+        ...(pickerAvailable
+          ? [
+              {
+                label: t('export.download'),
+                action: () => void exportFile(true),
+                disabled: unavailable || propertyDraft || pickingFile,
+              },
+            ]
+          : []),
         {
           label: t('templates.saveAs'),
           action: beginSaveTemplate,
@@ -2035,9 +2104,9 @@ export function Projects({
         </button>
         <button
           className="office-tool-button"
-          aria-label={t('export.saveAs')}
-          title={`${t('export.saveAs')} · Ctrl+S`}
-          disabled={unavailable || propertyDraft}
+          aria-label={t(projectSaveLabel)}
+          title={`${t(projectSaveLabel)} · Ctrl+S`}
+          disabled={unavailable || propertyDraft || pickingFile}
           onClick={() => void exportFile()}
         >
           <Icon name="save" />
@@ -2728,6 +2797,7 @@ export function Projects({
           localePreference={localePreference}
           locale={locale}
           theme={theme}
+          palette={palette}
           guiScale={guiScale}
           accessibility={accessibility}
           onAccessibility={onAccessibility}

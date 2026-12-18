@@ -24,6 +24,13 @@ const PACKAGE_SUFFIXES = [
 ];
 const SIGNED_SUFFIXES = ['.AppImage', '.exe', '.msi', '.app.tar.gz'];
 const DOWNLOAD_SUFFIXES = ['.AppImage', '.deb', '.msi', '.exe', '.dmg'];
+
+// This exact list is the only exception to the signed full profile.
+// The candidate manifest and its release attestation cover all three files.
+export function testPackages(version) {
+  const prefix = `Koxora_${version}_test_`;
+  return [prefix + 'x64.exe', prefix + 'x64.msi', prefix + 'universal.dmg'];
+}
 const APT_INDEX = 'dists/stable/InRelease';
 const MAX_CATALOG_BYTES = 128 * 1024;
 
@@ -48,7 +55,7 @@ async function digest(path) {
 function validateIdentity(candidate, candidateTag, releaseId) {
   const version = VERSION.exec(candidate.version);
   assert(
-    candidate.schemaVersion === 1 &&
+    (candidate.schemaVersion === 1 || candidate.schemaVersion === 2) &&
       version &&
       Number(version[1]) <= 255 &&
       Number(version[2]) <= 255 &&
@@ -58,7 +65,8 @@ function validateIdentity(candidate, candidateTag, releaseId) {
   assert(
     candidate.profile === undefined ||
       candidate.profile === 'full' ||
-      candidate.profile === 'linux',
+      candidate.profile === 'linux' ||
+      candidate.profile === 'linux-with-tests',
     'Invalid candidate platform profile',
   );
   assert(
@@ -144,8 +152,29 @@ export async function verifyCandidate(
   );
   for (const file of REQUIRED_FILES)
     assert(declared.has(file), `Candidate is missing ${file}`);
+  const withTests = candidate.profile === 'linux-with-tests';
+  const input = candidate.flatpakInput;
+  assert(
+    candidate.schemaVersion === 2
+      ? input &&
+          Object.keys(input).length === 2 &&
+          [input.sha256, input.commit].every(
+            (value) => typeof value === 'string' && SHA256.test(value),
+          )
+      : input === undefined && !withTests,
+    'Invalid Flatpak test input or candidate schema',
+  );
   const packageSuffixes =
-    candidate.profile === 'linux' ? ['.AppImage', '.deb'] : PACKAGE_SUFFIXES;
+    candidate.profile === 'linux' || withTests
+      ? ['.AppImage', '.deb']
+      : PACKAGE_SUFFIXES;
+  const tests = withTests ? testPackages(candidate.version) : [];
+  assert(
+    [...declared].every(
+      (name) => !name.includes('_test_') || tests.includes(name),
+    ),
+    'Unexpected test package name or release profile',
+  );
   const packageNames = new Set(REQUIRED_FILES);
   for (const suffix of packageSuffixes) {
     const matches = [...declared].filter((name) => name.endsWith(suffix));
@@ -161,6 +190,26 @@ export async function verifyCandidate(
       );
       packageNames.add(`${matches[0]}.sig`);
     }
+  }
+  if (withTests) {
+    for (const name of tests) {
+      assert(declared.has(name), `Missing test package: ${name}`);
+      packageNames.add(name);
+    }
+    const feed = JSON.parse(
+      await readFile(join(directory, 'latest.json'), 'utf8'),
+    );
+    const appImage = [...declared].find((name) => name.endsWith('.AppImage'));
+    const payload = feed.platforms?.['linux-x86_64-appimage'];
+    assert(
+      feed.version === candidate.version &&
+        Object.keys(feed.platforms ?? {}).length === 1 &&
+        payload?.url ===
+          `https://github.com/Koxora-Development/koxora/releases/download/${candidate.releaseTag}/${appImage}` &&
+        typeof payload.signature === 'string' &&
+        payload.signature.length > 0,
+      'Test builds must stay outside the signed AppImage update feed',
+    );
   }
   assert(
     [...declared].every((name) => packageNames.has(name)),
@@ -239,9 +288,16 @@ function downloadMetadata(version, { candidate, aptIndex, fingerprint }) {
     candidate.version === version,
     'Download version does not match the candidate',
   );
+  const tests =
+    candidate.profile === 'linux-with-tests' ? testPackages(version) : [];
   const downloads = DOWNLOAD_SUFFIXES.flatMap((suffix) =>
     candidate.assets.filter(({ name }) => name.endsWith(suffix)),
-  );
+  ).map(({ name, size, sha256 }) => ({
+    name,
+    size,
+    sha256,
+    ...(tests.includes(name) && { test: true }),
+  }));
   assert(
     downloads.length > 0 &&
       downloads.every(

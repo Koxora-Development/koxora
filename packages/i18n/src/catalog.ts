@@ -6,13 +6,10 @@
  * Registry metadata of the locales this project supports, kept apart from the
  * message resources so every surface names a language in one place only.
  */
-export const localeMetadata: Record<
-  string,
-  { label: string; direction: 'ltr' | 'rtl' }
-> = {
+export const localeMetadata = {
   en: { label: 'English', direction: 'ltr' },
   de: { label: 'Deutsch', direction: 'ltr' },
-};
+} as const;
 export interface CatalogLocale<Key extends string> {
   label: string;
   direction: 'ltr' | 'rtl';

@@ -7,6 +7,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "languages": ["English", "German"],
         "installerHooks": "integration/windows-associations.nsh"
       },
       "wix": {

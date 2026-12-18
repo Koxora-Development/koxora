@@ -1,7 +1,8 @@
+import webManifest from '../../apps/studio-web/package.json' with { type: 'json' };
 import { expect, test, type Page } from '@playwright/test';
 
 type UpdateResult = 'available' | 'latest' | 'offline';
-type NativeMode = 'direct' | 'apt' | 'unconfigured' | 'older';
+type NativeMode = 'direct' | 'apt' | 'flatpak' | 'unconfigured' | 'older';
 type NativeHarness = {
   calls: { command: string; version?: unknown }[];
   checkResult: UpdateResult;
@@ -65,7 +66,10 @@ async function desktop(
               }
               if (command === 'desktop_update_status') {
                 if (mode === 'older') throw new Error(command);
-                return { mode, version: '0.1.0' };
+                return {
+                  mode,
+                  version: mode === 'flatpak' ? '1.2.3' : '0.1.0',
+                };
               }
               if (command === 'desktop_update_check') {
                 harness.calls.push({ command });
@@ -111,6 +115,12 @@ for (const mode of ['browser', 'older'] as const) {
   test(`omits update settings in the ${mode} shell`, async ({ page }) => {
     if (mode === 'browser') await page.goto('/');
     else await desktop(page, mode, true);
+    await expect(page.locator('.studio-version')).toHaveText(
+      'v' + webManifest.version,
+    );
+    await expect(page).toHaveTitle(
+      'Koxora Studio v' + webManifest.version + ' · Your local studio',
+    );
     const dialog = await settings(page);
     await expect(
       dialog.getByRole('button', { name: 'Updates', exact: true }),
@@ -118,7 +128,28 @@ for (const mode of ['browser', 'older'] as const) {
   });
 }
 
+test('the header follows the installed Flatpak version offline, even with startup checks enabled', async ({
+  page,
+}) => {
+  await desktop(page, 'flatpak', true);
+  await expect(page.locator('.studio-version')).toBeVisible();
+  await expect(page.locator('.studio-version')).toHaveText('v1.2.3');
+  await expect(page).toHaveTitle('Koxora Studio v1.2.3 · Your local studio');
+  await page.context().setOffline(true);
+  const dialog = await settings(page);
+  await dialog.getByRole('combobox', { name: 'Language' }).selectOption('de');
+  await expect(page).toHaveTitle('Koxora Studio v1.2.3 · Dein lokales Studio');
+  await page.getByRole('button', { name: 'Updates', exact: true }).click();
+  await expect(page.getByText('Installierte Version 1.2.3')).toBeVisible();
+  await expect(page.getByText(/Koxora-Paketquelle/)).toBeVisible();
+  await expect(page.getByRole('dialog').locator('code')).toHaveText(
+    'flatpak update app.koxora.studio',
+  );
+  expect(await page.evaluate(() => window.updateTest.calls)).toEqual([]);
+});
+
 for (const [mode, message] of [
+  ['flatpak', 'Flatpak gets updates from the Koxora repository.'],
   ['apt', 'Use your system’s package manager to update Koxora.'],
   ['unconfigured', 'Update checks are unavailable in this build.'],
 ] as const) {
@@ -127,7 +158,10 @@ for (const [mode, message] of [
   }) => {
     await desktop(page, mode, true);
     const dialog = await updates(page);
-    await expect(dialog.getByText('Installed version 0.1.0')).toBeVisible();
+    const version = mode === 'flatpak' ? '1.2.3' : '0.1.0';
+    await expect(
+      dialog.getByText('Installed version ' + version),
+    ).toBeVisible();
     await expect(dialog.getByText(message)).toBeVisible();
     await expect(
       dialog.getByRole('button', { name: 'Check for updates' }),
@@ -192,6 +226,7 @@ test('a persisted startup opt-in discovers a release once and opens localized se
   await page.reload();
 
   await page.getByRole('button', { name: 'Update verfügbar' }).click();
+  await expect(page.locator('.studio-version')).toHaveText('v0.1.0');
   await expect(dialog.getByText('Installierte Version 0.1.0')).toBeVisible();
   await expect(
     dialog.getByRole('button', { name: 'Installieren und neu starten' }),
@@ -271,4 +306,18 @@ test('installation awaits an explicit click and a successful project save', asyn
   await install.click();
   await expect(dialog.getByText('Restarting Koxora…')).toBeVisible();
   await expect(install).toBeDisabled();
+});
+
+test('leaving General discards the palette preview without contacting desktop services', async ({
+  page,
+}) => {
+  await desktop(page, 'direct', false);
+  const dialog = await settings(page);
+  await dialog.getByRole('radio', { name: 'Amber' }).check();
+  await expect(page.locator('body')).toHaveAttribute('data-palette', 'amber');
+  await dialog.getByRole('button', { name: 'Updates', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-palette', 'classic');
+  await dialog.getByRole('button', { name: 'General', exact: true }).click();
+  await expect(dialog.getByRole('radio', { name: 'Classic' })).toBeChecked();
+  expect(await page.evaluate(() => window.updateTest.calls)).toEqual([]);
 });

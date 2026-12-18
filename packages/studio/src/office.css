@@ -37,6 +37,15 @@
 .studio-shell .brand small {
   display: none;
 }
+.studio-version {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.studio-shell[data-ui-small='true'] .office-window-caption {
+  display: none;
+}
+.studio-version,
 .office-window-caption {
   font-size: calc(11px * var(--ui-scale, 1));
   color: var(--muted);
@@ -461,6 +470,12 @@
   font-size: calc(11px * var(--ui-scale, 1));
   color: var(--ink);
 }
+/* Leave room for translated routing and port labels, then stack the
+   select under the label when the panel cannot fit both columns. */
+.office-property-form .element-fields > label:has(> select) {
+  grid-template-columns: repeat(auto-fit, minmax(min(11em, 100%), 1fr));
+  overflow-wrap: anywhere;
+}
 .office-property-form input:not([type='checkbox']),
 .office-property-form select,
 .office-property-scroll .batch-fields input:not([type='checkbox']),
@@ -475,6 +490,14 @@
   font-size: calc(11px * var(--ui-scale, 1));
   min-width: 0;
   width: 100%;
+}
+/* Leave room for native menu-list insets and the selected font in WebKitGTK. */
+.office-property-form select,
+.office-property-scroll .batch-fields select {
+  height: auto;
+  min-height: 2.5em;
+  padding-block: 0.2em;
+  line-height: 1.4;
 }
 .office-property-form input[type='color'],
 .office-property-scroll .batch-fields input[type='color'] {
@@ -515,9 +538,6 @@
 }
 .office-property-form .label-position-field select {
   flex: 1 1 calc(90px * var(--ui-scale, 1));
-  height: auto;
-  padding: calc(2px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
-  line-height: 1.25;
 }
 .office-property-form .rich-toolbar {
   padding: calc(3px * var(--ui-scale, 1));
@@ -704,6 +724,9 @@
   margin-bottom: calc(10px * var(--ui-scale, 1));
   font-size: calc(13px * var(--ui-scale, 1));
 }
+.office-settings-dialog .button {
+  font-size: calc(12px * var(--ui-scale, 1));
+}
 .office-settings-layout {
   display: grid;
   grid-template-columns: calc(142px * var(--ui-scale, 1)) minmax(0, 1fr);
@@ -734,7 +757,8 @@
 }
 .office-settings-content {
   padding: calc(12px * var(--ui-scale, 1));
-  max-height: min(65dvh, calc(550px * var(--ui-scale, 1)));
+  max-height: min(72dvh, calc(620px * var(--ui-scale, 1)));
+  overflow-wrap: anywhere;
   overflow: auto;
   scroll-padding-block: calc(8px * var(--ui-scale, 1));
 }
@@ -744,7 +768,7 @@
 }
 .office-settings-content > section > label {
   display: grid;
-  grid-template-columns: calc(110px * var(--ui-scale, 1)) minmax(0, 1fr);
+  grid-template-columns: calc(158px * var(--ui-scale, 1)) minmax(0, 1fr);
   align-items: center;
   gap: calc(8px * var(--ui-scale, 1));
   margin-bottom: calc(9px * var(--ui-scale, 1));
@@ -959,6 +983,11 @@
   .office-property-form select,
   .office-property-surface .button {
     min-height: calc(44px * var(--ui-scale, 1));
+  }
+  .studio-shell .canvas-navigation .button,
+  .studio-shell .canvas-navigation input {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 
@@ -1183,4 +1212,24 @@
 }
 .studio-shell .line-preset-picker select {
   width: calc(164px * var(--ui-scale, 1));
+}
+
+.language-pack-settings {
+  margin-block: calc(10px * var(--ui-scale, 1));
+}
+.language-pack-settings > button,
+.pack-row {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.language-pack-settings > div {
+  padding: 0.75em;
+  border-inline-start: 2px solid var(--accent);
+}
+.pack-row {
+  margin-block-start: 0.6em;
 }

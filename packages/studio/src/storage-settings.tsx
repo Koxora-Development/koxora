@@ -4,10 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
 import { PropertySurface } from './property-surface';
 import { AppImageIntegration } from './appimage-integration';
-import type { Invoke } from '@koxora/persistence';
-const nativeCore = (
-  window as unknown as { __TAURI__?: { core: { invoke: Invoke } } }
-).__TAURI__?.core;
+import { native as nativeCore } from './native-core';
 type Status = {
   directory: string;
   firstRun: boolean;
@@ -15,6 +12,7 @@ type Status = {
 };
 export function StorageSettings({
   locale,
+  localePreference,
   initial = false,
   onReady,
   run,
@@ -27,6 +25,7 @@ export function StorageSettings({
   embedded?: boolean;
   onBusyChange?: (busy: boolean) => void;
   locale: string;
+  localePreference?: string;
   initial?: boolean;
   onReady?: () => void;
   onChanged?: () => void;
@@ -118,11 +117,17 @@ export function StorageSettings({
               {t('preferences.language')}
               <select
                 aria-label={t('preferences.language')}
-                value={locale}
+                value={localePreference}
                 onChange={(e) => onLocale(e.target.value)}
               >
+                <option value="system">{t('preferences.system')}</option>
                 {Object.entries(locales).map(([code, value]) => (
-                  <option key={code} value={code}>
+                  <option
+                    key={code}
+                    value={code}
+                    lang={code}
+                    dir={value.direction}
+                  >
                     {value.label}
                   </option>
                 ))}
@@ -225,10 +230,12 @@ export function StorageSettings({
 }
 export function StorageGate({
   locale,
+  localePreference,
   children,
   onLocale,
 }: {
   locale: string;
+  localePreference: string;
   children: ReactNode;
   onLocale: (locale: string) => void;
 }) {
@@ -239,6 +246,7 @@ export function StorageGate({
   ) : (
     <StorageSettings
       locale={locale}
+      localePreference={localePreference}
       initial
       onReady={readyCallback}
       onLocale={onLocale}

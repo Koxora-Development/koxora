@@ -11,11 +11,12 @@ on:
         required: true
         type: string
       profile:
-        description: Desktop packages to build and sign
+        description: Linux packages plus Windows and macOS options
         required: true
         type: choice
-        default: full
+        default: linux-with-tests
         options:
+          - linux-with-tests
           - full
           - linux
       validate_only:
@@ -41,6 +42,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       profile: ${{ steps.resolve.outputs.profile }}
       desktop_matrix: ${{ steps.resolve.outputs.desktop_matrix }}
+      notes_json: ${{ steps.resolve.outputs.notes_json }}
     steps:
       - name: Require the protected main workflow
         env:
@@ -82,11 +84,16 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$PROFILE" == full || "$PROFILE" == linux ]]
+          [[ "$PROFILE" == full || "$PROFILE" == linux || "$PROFILE" == linux-with-tests ]]
           test "$(git rev-parse --verify "${SOURCE_COMMIT}^{commit}")" = "$SOURCE_COMMIT"
           git merge-base --is-ancestor "$SOURCE_COMMIT" origin/main
           git checkout --detach "$SOURCE_COMMIT"
           node scripts/release/prepare-candidate.mjs verify-version "$VERSION"
+          # Read optional editorial notes from the verified revision as data.
+          notes=".github/release-notes/$VERSION.md"
+          if [[ -f "$notes" ]]; then
+            printf 'notes_json=%s\n' "$(jq -Rsc . "$notes")" >> "$GITHUB_OUTPUT"
+          fi
           desktop_matrix="$(jq -nc --arg profile "$PROFILE" '
             {include: [
               {os: "ubuntu-24.04", platform: "linux", target: "x86_64-unknown-linux-gnu",
@@ -95,7 +102,7 @@ jobs:
                targets: "x86_64-pc-windows-msvc", bundles: "nsis,msi"},
               {os: "macos-15-intel", platform: "macos", target: "universal-apple-darwin",
                targets: "x86_64-apple-darwin,aarch64-apple-darwin", bundles: "app,dmg"}
-            ] | map(select($profile == "full" or .platform == $profile))}')"
+            ] | map(select($profile == "full" or .platform == "linux"))}')"
           printf 'commit=%s\nversion=%s\nprofile=%s\ndesktop_matrix=%s\n' \
             "$SOURCE_COMMIT" "$VERSION" "$PROFILE" "$desktop_matrix" >> "$GITHUB_OUTPUT"
 
@@ -143,11 +150,13 @@ jobs:
     env:
       SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
       VERSION: ${{ needs.source.outputs.version }}
+      PROFILE: ${{ needs.source.outputs.profile }}
     steps:
       - name: Generate the release notes and open the draft
         id: open
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES_JSON: ${{ needs.source.outputs.notes_json }}
         run: |
           set -euo pipefail
           repository="repos/$GITHUB_REPOSITORY"
@@ -168,6 +177,11 @@ jobs:
           node -e '
             const data = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
             if (typeof data.body !== "string" || !data.body.trim()) throw new Error("Missing release notes");
+            if (process.env.PROFILE === "linux-with-tests") {
+              console.log("## Test builds · manual installation only");
+              console.log("Files marked _test_ are unsigned, untested previews: Windows x64 EXE and MSI and macOS Universal DMG (not notarized). They are outside the automatic update feed. Back up projects and keep system protections enabled.\n");
+            }
+            if (process.env.NOTES_JSON) console.log(JSON.parse(process.env.NOTES_JSON).trimEnd() + "\n");
             process.stdout.write(data.body);
           ' "$RUNNER_TEMP/generated-notes.json" > "$RUNNER_TEMP/release-notes.md"
           gh api --method POST "$repository/releases" \
@@ -181,8 +195,19 @@ jobs:
           gh release upload "$candidate_tag" "$RUNNER_TEMP/release-notes.md"
           printf 'tag=%s\nid=%s\n' "$candidate_tag" "$release_id" >> "$GITHUB_OUTPUT"
 
+  test-packages:
+    if: needs.source.outputs.profile == 'linux-with-tests'
+    needs: [source, draft]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop.yml
+    with:
+      source_commit: ${{ needs.source.outputs.commit }}
+
   desktop:
     name: Sign ${{ matrix.platform }} packages
+    outputs:
+      linux_input_sha256: ${{ steps.runtime_input.outputs.sha256 }}
     needs: [source, draft]
     permissions:
       contents: write
@@ -215,7 +240,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+          sudo apt-get -o Acquire::Retries=3 install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf flatpak ostree appstream imagemagick desktop-file-utils gnupg
       - run: pnpm install --frozen-lockfile
       - name: Configure the signed updater and platform signer
         shell: bash
@@ -294,6 +319,21 @@ jobs:
         run: |
           node scripts/release/prepare-candidate.mjs collect-native "$PLATFORM" \
             "apps/studio-desktop/src-tauri/target/$TARGET/release/bundle" "$RUNNER_TEMP/native-release"
+      - name: Build the Linux runtime test input
+        id: runtime_input
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/release/build-flatpak.sh \
+            "apps/studio-desktop/src-tauri/target/$TARGET/release/koxora-desktop" \
+            "$RUNNER_TEMP/studio-input.bundle"
+          printf 'sha256=%s\n' "$(sha256sum "$RUNNER_TEMP/studio-input.bundle" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: runner.os == 'Linux'
+        with:
+          name: linux-runtime-${{ needs.draft.outputs.tag }}
+          path: ${{ runner.temp }}/studio-input.bundle
+          retention-days: 30
+          if-no-files-found: error
       - name: Upload signed packages to the draft
         shell: bash
         env:
@@ -325,6 +365,11 @@ jobs:
           set -euo pipefail
           test -s apps/studio-web/dist/index.html
           test -s apps/studio-web/dist/sw.js
+          test -s apps/studio-web/dist/manifest.webmanifest
+          test -s apps/studio-web/dist/icons/studio-192.png
+          test -s apps/studio-web/dist/icons/studio-512.png
+          test -s apps/studio-web/dist/icons/maskable-512.png
+          test -s apps/studio-web/dist/icons/maskable-180.png
           tar -C apps/studio-web/dist -czf "$RUNNER_TEMP/studio-web.tar.gz" .
       - name: Upload the Studio web build to the draft
         env:
@@ -374,7 +419,9 @@ jobs:
           node -e 'process.stdout.write(process.env.RELEASE_UPDATER_PUBLIC_KEY.trim())' > "$RUNNER_TEMP/koxora-updater.pub"
           appimages=("$STAGING"/*.AppImage)
           [[ ${#appimages[@]} -eq 1 ]]
-          update_options=(--profile "$PROFILE" --version "$VERSION"
+          updater_profile=linux
+          if [[ "$PROFILE" == full ]]; then updater_profile=full; fi
+          update_options=(--profile "$updater_profile" --version "$VERSION"
             --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/"
             --public-key "$RUNNER_TEMP/koxora-updater.pub" --appimage "${appimages[0]}")
           if [[ "$PROFILE" == full ]]; then
@@ -438,11 +485,66 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$CANDIDATE_TAG" "$STAGING/latest.json" "$STAGING/apt-repository.tar.gz"
 
+  flatpak-runtime:
+    name: Test the Linux runtime input
+    needs: [source, draft, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha256: ${{ steps.inspect.outputs.sha256 }}
+      commit: ${{ steps.inspect.outputs.commit }}
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Fetch the single build input from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "linux-runtime-$CANDIDATE_TAG" --dir "$RUNNER_TEMP/runtime-input"
+          test -f "$RUNNER_TEMP/runtime-input/studio-input.bundle"
+          test ! -L "$RUNNER_TEMP/runtime-input/studio-input.bundle"
+          mv "$RUNNER_TEMP/runtime-input/studio-input.bundle" "$RUNNER_TEMP/studio-input.bundle"
+      - name: Record the exact input and OSTree commit
+        id: inspect
+        env:
+          EXPECTED: ${{ needs.desktop.outputs.linux_input_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED" "$RUNNER_TEMP/studio-input.bundle" | sha256sum --check
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y flatpak ostree xvfb xauth xdotool dbus-x11
+          repo="$RUNNER_TEMP/runtime-repo"
+          ostree init --mode=archive-z2 --repo="$repo"
+          flatpak build-import-bundle "$repo" "$RUNNER_TEMP/studio-input.bundle"
+          ostree fsck --repo="$repo"
+          ref=app/app.koxora.studio/x86_64/stable
+          test "$(ostree refs --repo="$repo")" = "$ref"
+          printf 'sha256=%s\n' "$(sha256sum "$RUNNER_TEMP/studio-input.bundle" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          printf 'commit=%s\n' "$(ostree rev-parse --repo="$repo" "$ref")" >> "$GITHUB_OUTPUT"
+      - name: Install and launch the runtime input
+        run: xvfb-run -a dbus-run-session -- bash scripts/release/test-flatpak.sh "$RUNNER_TEMP/studio-input.bundle" "$VERSION"
+
   finalize:
     name: Record and verify the complete candidate
-    needs: [source, draft, web, metadata]
+    needs: [source, draft, web, metadata, flatpak-runtime, test-packages]
+    if: >-
+      ${{ !cancelled() && needs.source.result == 'success' && needs.draft.result == 'success' &&
+          needs.web.result == 'success' && needs.metadata.result == 'success' && needs.flatpak-runtime.result == 'success' &&
+          (needs.test-packages.result == 'success' ||
+           (needs.source.outputs.profile != 'linux-with-tests' && needs.test-packages.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     env:
       SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
@@ -451,6 +553,8 @@ jobs:
       STAGING: ${{ github.workspace }}/candidate-release
       CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
       RELEASE_ID: ${{ needs.draft.outputs.id }}
+      FLATPAK_INPUT_SHA256: ${{ needs.flatpak-runtime.outputs.sha256 }}
+      FLATPAK_COMMIT: ${{ needs.flatpak-runtime.outputs.commit }}
       VERIFIED_ASSETS_SHA256: ${{ needs.metadata.outputs.verified_assets_sha256 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -489,10 +593,22 @@ jobs:
               throw new Error("The draft body and staged release notes differ");
             }
           ' "$RUNNER_TEMP/draft-release.json" "$STAGING/release-notes.md"
+          # Only take previews from the same run's read-only builds. Add them
+          # after comparing the complete signed payload set with the signing job.
+          if [[ "$PROFILE" == linux-with-tests ]]; then
+            for platform in windows macos; do
+              folder="$RUNNER_TEMP/tests-$platform"
+              gh run download "$GITHUB_RUN_ID" --name "test-downloads-$platform" --dir "$folder"
+              cp -n "$folder"/Koxora_"${VERSION}"_test_* "$STAGING/"
+            done
+          fi
           manifest_digest="$(node scripts/release/prepare-candidate.mjs manifest \
             "$STAGING" "$VERSION" "$SOURCE_COMMIT" "$CANDIDATE_TAG" "$RELEASE_ID" "$PROFILE")"
           node scripts/release/verify-candidate.mjs verify \
             "$STAGING" "$manifest_digest" "$CANDIDATE_TAG" "$RELEASE_ID" >/dev/null
+          if [[ "$PROFILE" == linux-with-tests ]]; then
+            gh release upload "$CANDIDATE_TAG" "$STAGING"/Koxora_"${VERSION}"_test_*
+          fi
           gh release upload "$CANDIDATE_TAG" "$STAGING/candidate.json"
           manifest_size="$(wc -c < "$STAGING/candidate.json")"
           gh api "$repository/releases/$RELEASE_ID/assets?per_page=100" |

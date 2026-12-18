@@ -2,17 +2,49 @@ import { localeMetadata } from './catalog';
 import en from './locales/en.json';
 import de from './locales/de.json';
 export type MessageKey = keyof typeof en;
-export type Messages = Partial<Record<MessageKey, string>>;
+export type Messages = Partial<
+  Record<MessageKey | `demo.items.${Intl.LDMLPluralRule}`, string>
+>;
 export interface LocaleDefinition {
   label: string;
   direction: 'ltr' | 'rtl';
   messages: Messages;
 }
-export const locales: Record<string, LocaleDefinition> = {
-  en: { ...localeMetadata.en!, messages: en },
-  de: { ...localeMetadata.de!, messages: de },
-};
+type RegisteredLocale = keyof typeof localeMetadata;
+const resources = { en, de } satisfies Record<
+  RegisteredLocale,
+  Record<MessageKey, string>
+>;
+export const locales: Record<string, LocaleDefinition> = Object.fromEntries(
+  (Object.keys(localeMetadata) as RegisteredLocale[]).map((tag) => [
+    tag,
+    { ...localeMetadata[tag], messages: resources[tag] },
+  ]),
+);
 export const defaultLocale = 'en';
+
+// Match the most specific registered BCP 47 tag first, then its parents.
+// A later user preference wins over an unrelated region of the first one.
+export function preferredLocale(
+  languages: readonly string[],
+  registry = locales,
+): string {
+  for (const language of languages) {
+    let candidate: string;
+    try {
+      candidate = new Intl.Locale(language.trim()).baseName;
+    } catch {
+      continue;
+    }
+    while (candidate) {
+      if (Object.hasOwn(registry, candidate)) return candidate;
+      const separator = candidate.lastIndexOf('-');
+      if (separator < 0) break;
+      candidate = candidate.slice(0, separator);
+    }
+  }
+  return defaultLocale;
+}
 export function resolveLocale(value: unknown, registry = locales): string {
   return typeof value === 'string' && Object.hasOwn(registry, value)
     ? value
@@ -37,15 +69,22 @@ export function plural(
   locale: string,
   key: 'demo.items',
   count: number,
+  registry = locales,
 ): string {
-  const category = new Intl.PluralRules(resolveLocale(locale)).select(count);
+  const resolved = resolveLocale(locale, registry);
+  const category = new Intl.PluralRules(resolved).select(count);
   const candidate = `${key}.${category}` as MessageKey;
-  const resourceKey = Object.hasOwn(en, candidate)
+  const resourceKey = Object.hasOwn(registry[resolved].messages, candidate)
     ? candidate
     : (`${key}.other` as MessageKey);
-  return translate(locale, resourceKey, {
-    count: new Intl.NumberFormat(resolveLocale(locale)).format(count),
-  });
+  return translate(
+    resolved,
+    resourceKey,
+    {
+      count: new Intl.NumberFormat(resolved).format(count),
+    },
+    registry,
+  );
 }
 export function formatDate(locale: string, date: Date): string {
   return new Intl.DateTimeFormat(resolveLocale(locale), {
@@ -53,3 +92,10 @@ export function formatDate(locale: string, date: Date): string {
     timeZone: 'UTC',
   }).format(date);
 }
+
+export {
+  readTranslationPack,
+  createAddonCatalog,
+  packByteLimit,
+  type TranslationPack,
+} from './packs';

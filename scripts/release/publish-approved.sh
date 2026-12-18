@@ -29,6 +29,10 @@ if [[ $operation == prepare ]]; then
   gh release download --repo "$GITHUB_REPOSITORY" "$tag" --dir "$assets" --pattern '*'
 fi
 node "$tool_dir/verify-candidate.mjs" verify "$assets" "$APPROVED_SHA256" "$CANDIDATE_TAG" "$CANDIDATE_ID" > "$work/approved.json"
+if [[ $draft == true ]]; then
+  jq -e '.schemaVersion == 2' "$work/approved.json" >/dev/null ||
+    { echo 'A new release needs the reviewed Linux runtime input.' >&2; exit 1; }
+fi
 version=$(jq -er .version "$work/approved.json")
 release_tag=$(jq -er .releaseTag "$work/approved.json")
 source_commit=$(jq -er .sourceCommit "$work/approved.json")
@@ -47,13 +51,7 @@ if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$work/latest.json" 2> "$
     latest=$(jq -er .tag_name "$work/latest.json")
     [[ $latest =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
     [[ $release_tag != "$latest" && $(printf '%s\n' "$latest" "$release_tag" | sort -V | tail -n 1) == "$release_tag" ]]
-    if [[ $profile == linux ]] &&
-      ! jq -e '.assets | type == "array" and length > 0 and
-        all(.[]; (.name | type == "string") and (.name | test("\\.(exe|msi|dmg)$"; "i") | not))' \
-        "$work/latest.json" >/dev/null; then
-      echo 'The previous release must have a valid Linux-only asset list before publishing another Linux-only release.' >&2
-      exit 1
-    fi
+    node "$tool_dir/prepare-candidate.mjs" verify-previous "$profile" "$work/latest.json"
   fi
 elif ! grep -Fq 'HTTP 404' "$work/latest-error"; then
   cat "$work/latest-error" >&2

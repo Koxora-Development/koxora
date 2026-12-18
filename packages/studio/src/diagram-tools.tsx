@@ -22,6 +22,7 @@ import {
   elementDisplayText,
   defaultTextRegions,
   type TextRegions,
+  type TextRegionTarget,
   type LinkTarget,
   validLinkTarget,
   isDrawing,
@@ -35,6 +36,7 @@ import {
   fromPlainText,
   resolveAppearance,
   readConnection,
+  type Point,
   CONNECTION_KEY,
   type ShapeKind,
   type EditCommand,
@@ -52,7 +54,7 @@ import {
   connectionPresetMatches,
   applyConnectionPreset,
 } from './connection-presets';
-import { RichTextEditor } from './rich-text-editor';
+import { RichTextEditor, type TextFocusRequest } from './rich-text-editor';
 import { LabelPositionField } from './label-position-field';
 import { PORT_ANCHORS } from './connection-ports';
 import { ToolOptions } from './tool-options';
@@ -433,8 +435,10 @@ function useLiveValue<T>(source: T): [T, (value: T) => void] {
 function GeometryInput({
   value,
   min,
+  max = 1e12,
   onChange,
 }: {
+  max?: number;
   value: number;
   min: number;
   onChange: (value: number) => void;
@@ -453,7 +457,7 @@ function GeometryInput({
       type="number"
       required
       min={min}
-      max={1e12}
+      max={max}
       step="any"
       value={draft}
       onChange={(event) => {
@@ -478,10 +482,14 @@ export function ElementDialog({
   onCancel,
   onApply,
   panel = false,
+  focusText,
   onDraftChange,
   onEditChart,
+  grips,
 }: {
+  grips?: Point[];
   panel?: boolean;
+  focusText?: TextFocusRequest & { region: TextRegionTarget | null };
   onDraftChange?: (dirty: boolean) => void;
   onEditChart: () => void;
   project: Project;
@@ -503,6 +511,12 @@ export function ElementDialog({
   const [tab, setTab] = useState(
     node && ['container', 'table'].includes(node.kind) ? 'text' : 'format',
   );
+  const [lastFocus, setLastFocus] = useState<typeof focusText>();
+  if (lastFocus !== focusText) {
+    setLastFocus(focusText);
+    if (focusText) setTab('text');
+  }
+  const focusTitle = focusText?.region?.type === 'container-title';
   const [textRegions, setTextRegions] = useLiveValue<TextRegions | null>(
     node ? defaultTextRegions(node) : null,
   );
@@ -721,6 +735,7 @@ export function ElementDialog({
           {textRegions && (
             <TextRegionsEditor
               value={textRegions}
+              titleFocus={focusTitle ? focusText : undefined}
               base={appearance}
               locale={locale}
               onChange={(value, field) => {
@@ -759,6 +774,7 @@ export function ElementDialog({
               </legend>
               <RichTextEditor
                 value={richText}
+                focusRequest={focusTitle ? undefined : focusText}
                 base={appearance}
                 locale={locale}
                 onChange={(value) => {
@@ -948,6 +964,53 @@ export function ElementDialog({
                       changeOptions({ ...options, routing })
                     }
                   />
+                  {grips && (
+                    <>
+                      <span className="field-help">
+                        {t(
+                          options.routing === 'curved'
+                            ? 'diagram.curveHelp'
+                            : 'diagram.bendHelp',
+                        )}
+                      </span>
+                      {grips.map((point, index) =>
+                        (['x', 'y'] as const).map((axis) => (
+                          <label key={index + axis}>
+                            {translate(locale, 'diagram.controlPoint', {
+                              number: index + 1,
+                              axis: axis.toUpperCase(),
+                            })}
+                            <GeometryInput
+                              value={point[axis]}
+                              min={-1e9}
+                              max={1e9}
+                              onChange={(value) =>
+                                publish(
+                                  {
+                                    type: 'bends',
+                                    id,
+                                    points: grips.map((p, i) =>
+                                      i === index ? { ...p, [axis]: value } : p,
+                                    ),
+                                  },
+                                  'bend:' + index + axis,
+                                )
+                              }
+                            />
+                          </label>
+                        )),
+                      )}
+                      <button
+                        type="button"
+                        disabled={!edge.waypoints.length}
+                        onClick={() =>
+                          publish({ type: 'bends', id, points: [] })
+                        }
+                      >
+                        {t('diagram.resetBends')}
+                      </button>
+                    </>
+                  )}
                   <AnchorSelect
                     locale={locale}
                     label="ports.source"

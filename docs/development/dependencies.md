@@ -16,7 +16,9 @@ Dependabot checks npm, Cargo, Composer and GitHub Actions weekly. Compare each p
 
 The workspace sets patched minimums for the existing transitive ranges of cross-spawn 7, Terser 5 and the Rollup Terser plugin's serialize-javascript 7 dependency. Reassess these overrides when updating their parent packages. [Cross-spawn advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) · [Terser advisory](https://github.com/advisories/GHSA-6jpm-p5cq-9q44) · [serialize-javascript advisory](https://github.com/advisories/GHSA-m5mm-p8h7-m29v)
 
-Workbox 7.4.1 brings `glob` 11 and `minimatch` 10 into the build graph. The three remaining moderate advisories have fixes in newer major versions outside the current dependency ranges. Recheck this chain when updating Workbox or the Vite PWA plugin. [glob advisory](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) · [minimatch advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249) · [minimatch advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4)
+The build graph uses both major lines of `semver`. The workspace requires at least 6.3.2 and 7.8.6 for [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6). Both patches retain the ISC license. The targeted lockfile refresh changes only these versions and their references in the development toolchain.
+
+As of 2026-12-17, the latest `vite-plugin-pwa` 2.0.0 uses Workbox 7.4.1, which requires `glob` 11 and indirectly `minimatch` 10. The four remaining moderate advisory findings require newer majors outside those ranges. The production-only pnpm audit reports zero findings. Recheck the build dependencies when updating Workbox or the Vite PWA plugin. See the glob advisories [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g), and the minimatch advisories [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4).
 
 ## Specific reviewed exceptions
 

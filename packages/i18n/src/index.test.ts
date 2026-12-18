@@ -5,6 +5,7 @@ import {
   formatDate,
   locales,
   plural,
+  preferredLocale,
   resolveLocale,
   translate,
   type MessageKey,
@@ -17,13 +18,17 @@ describe('translation contract', () => {
   });
   it('requires complete, nonempty translations and matching interpolation parameters', () => {
     for (const locale of Object.values(locales)) {
-      expect(Object.keys(locale.messages).sort()).toEqual(
-        Object.keys(en).sort(),
+      const extra = Object.keys(locale.messages).filter(
+        (key) => !Object.hasOwn(en, key),
       );
+      for (const key of extra) {
+        expect(key).toMatch(/^demo\.items\.(zero|two|few|many)$/);
+        expect(locale.messages[key as MessageKey]).toContain('{count}');
+      }
       for (const key of Object.keys(en) as MessageKey[]) {
         expect(locale.messages[key]?.trim().length).toBeGreaterThan(0);
-        expect(locale.messages[key]?.match(/\{\w+\}/g) ?? []).toEqual(
-          en[key].match(/\{\w+\}/g) ?? [],
+        expect(locale.messages[key]?.match(/\{\w+\}/g)?.sort() ?? []).toEqual(
+          en[key].match(/\{\w+\}/g)?.sort() ?? [],
         );
       }
     }
@@ -48,6 +53,39 @@ describe('translation contract', () => {
     expect(translate('ar', 'nav.workspace', {}, registry)).toBe('مساحة العمل');
     expect(translate('ar', 'app.name', {}, registry)).toBe('Koxora');
     expect(registry.ar.direction).toBe('rtl');
+  });
+  it('matches variants, script tags and extensions without losing the language order', () => {
+    const registry = {
+      ...locales,
+      'pt-BR': locales.en,
+      pt: locales.en,
+      'zh-Hant': locales.en,
+    };
+    expect(preferredLocale(['PT-br-u-nu-latn', 'de'], registry)).toBe('pt-BR');
+    expect(preferredLocale(['pt-PT', 'de'], registry)).toBe('pt');
+    expect(preferredLocale(['zh-Hant-HK'], registry)).toBe('zh-Hant');
+    expect(preferredLocale(['invalid_tag', 'zh-Hans', 'de-AT'], registry)).toBe(
+      'de',
+    );
+    expect(preferredLocale(['__proto__', 'constructor', 'fr'], registry)).toBe(
+      'en',
+    );
+  });
+  it('supports plural categories absent from English', () => {
+    const registry = {
+      ...locales,
+      pl: {
+        label: 'Polski',
+        direction: 'ltr' as const,
+        messages: {
+          'demo.items.one': '{count} element',
+          'demo.items.few': '{count} elementy',
+          'demo.items.other': '{count} elementów',
+        },
+      },
+    };
+    expect(plural('pl', 'demo.items', 2, registry)).toBe('2 elementy');
+    expect(plural('pl', 'demo.items', 5, registry)).toBe('5 elementów');
   });
   it('formats plurals, interpolation, numbers and dates through locale rules', () => {
     expect(plural('en', 'demo.items', 1)).toBe('1 item');

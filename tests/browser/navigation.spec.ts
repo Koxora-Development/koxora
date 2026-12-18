@@ -149,6 +149,44 @@ test('authors foreign project and element targets, saves drafts and highlights l
     target.nodes[1].id,
   );
 });
+test('opening an element link as autosave starts does not race the project write', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.goto('/');
+  const project = fixture('Save and follow');
+  const [source, target] = project.documents[0].pages[0].nodes;
+  await imported(page, project);
+  const panel = await properties(page, source.id);
+  await panel.getByLabel('Link type', { exact: true }).selectOption('element');
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await panel
+    .getByLabel('Destination element', { exact: true })
+    .selectOption(target.id);
+  const canvas = page.locator('.interactive-canvas');
+  await canvas.press('Shift+F10');
+  // Activate the link as the first autosave snapshot is being serialized,
+  // before React has a chance to render the new saving status.
+  await page
+    .getByRole('menuitem', { name: 'Open link', exact: true })
+    .evaluate((button) => {
+      const original = crypto.subtle.digest;
+      crypto.subtle.digest = function (...args) {
+        crypto.subtle.digest = original;
+        (button as HTMLButtonElement).click();
+        return original.apply(this, args);
+      };
+    });
+  await page.clock.resume();
+  await expect(canvas).toHaveAttribute(
+    'data-selection',
+    JSON.stringify([target.id]),
+  );
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('local element navigation centers/selects, survives history, and clears after ordinary page changes', async ({
   page,
 }) => {

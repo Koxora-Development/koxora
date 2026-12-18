@@ -31,6 +31,8 @@ enum Mode {
     Direct,
     #[cfg(target_os = "linux")]
     Apt,
+    #[cfg(target_os = "linux")]
+    Flatpak,
     Unconfigured,
 }
 
@@ -140,6 +142,10 @@ fn update_mode(app: &AppHandle) -> Mode {
         return Mode::Unconfigured;
     }
 
+    #[cfg(target_os = "linux")]
+    if super::in_flatpak() {
+        return Mode::Flatpak;
+    }
     let bundle = bundle_type();
     #[cfg(target_os = "linux")]
     if bundle == Some(BundleType::Deb) {

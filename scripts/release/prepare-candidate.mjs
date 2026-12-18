@@ -10,6 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
+import { testPackages } from './verify-candidate.mjs';
 
 const versionPattern = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,4})$/;
 const commitPattern = /^[a-f0-9]{40}$/;
@@ -41,8 +42,10 @@ const publishedData = [
 ];
 
 function verifyProfile(profile) {
-  if (profile !== 'full' && profile !== 'linux')
-    throw new Error('Expected the full or linux release profile');
+  if (!['full', 'linux', 'linux-with-tests'].includes(profile))
+    throw new Error(
+      'Expected the full, linux or linux-with-tests release profile',
+    );
 }
 
 function verifyVersion(version) {
@@ -57,6 +60,31 @@ function verifyVersion(version) {
       'Expected a stable version MAJOR.MINOR.PATCH within Windows Installer version limits',
     );
   }
+}
+
+// Either Linux profile may follow a release containing only manual test
+// installers. Never drop a signed Windows or macOS update channel.
+async function verifyPrevious(profile, path) {
+  verifyProfile(profile);
+  if (profile === 'full') return;
+  const { tag_name: tag, assets } = JSON.parse(await readFile(path, 'utf8'));
+  const version = tag?.slice(1);
+  verifyVersion(version);
+  const tests = testPackages(version);
+  if (
+    tag !== 'v' + version ||
+    !Array.isArray(assets) ||
+    !assets.length ||
+    !assets.every(
+      ({ name }) =>
+        typeof name === 'string' &&
+        (!/\.(exe|msi|dmg|app\.tar\.gz)(\.sig)?$/i.test(name) ||
+          tests.includes(name)),
+    )
+  )
+    throw new Error(
+      'A previous signed Windows or macOS package requires the full profile',
+    );
 }
 
 async function verifySourceVersion(version) {
@@ -261,9 +289,17 @@ async function requireAsset(directory, name) {
   return { path, size: file.size };
 }
 
-async function collectNative(platform, input, output) {
+async function collectNative(platform, input, output, testVersion) {
+  if (testVersion !== undefined) verifyVersion(testVersion);
+  const tests = testVersion === undefined ? [] : testPackages(testVersion);
+  const bundles =
+    testVersion === undefined
+      ? nativeBundles[platform]
+      : nativeBundles[platform].filter(([, suffix]) =>
+          ['.exe', '.msi', '.dmg'].includes(suffix),
+        );
   await mkdir(output);
-  for (const [directory, suffix] of nativeBundles[platform]) {
+  for (const [directory, suffix] of bundles) {
     const source = join(input, directory);
     const matches = (await readdir(source)).filter((name) =>
       name.endsWith(suffix),
@@ -272,7 +308,11 @@ async function collectNative(platform, input, output) {
       throw new Error(`Expected one ${suffix} file in ${source}`);
     const [name] = matches;
     const { path } = await requireAsset(source, name);
-    await copyFile(path, join(output, name));
+    const target =
+      testVersion === undefined
+        ? name
+        : tests.find((test) => test.endsWith(suffix));
+    await copyFile(path, join(output, target));
   }
 }
 
@@ -301,19 +341,31 @@ async function writeManifest(
   ) {
     throw new Error('Invalid GitHub draft release ID');
   }
+  const flatpakInput = {
+    sha256: process.env.FLATPAK_INPUT_SHA256,
+    commit: process.env.FLATPAK_COMMIT,
+  };
+  if (
+    !Object.values(flatpakInput).every((value) => /^[a-f0-9]{64}$/.test(value))
+  )
+    throw new Error('Expected the tested Flatpak input digest and commit');
+  const required = publishedData;
   const files = (await readdir(directory)).sort();
   const bundles =
-    profile === 'linux'
-      ? nativeBundles.linux
-      : Object.values(nativeBundles).flat();
+    profile === 'full'
+      ? Object.values(nativeBundles).flat()
+      : nativeBundles.linux;
+  const tests = profile === 'linux-with-tests' ? testPackages(version) : [];
   const nativeSuffixes = bundles.map(([, suffix]) => suffix);
   if (
-    files.length !== nativeSuffixes.length + publishedData.length ||
+    files.length !== nativeSuffixes.length + required.length + tests.length ||
+    tests.some((name) => !files.includes(name)) ||
+    files.some((name) => name.includes('_test_') && !tests.includes(name)) ||
     new Set(files.map((name) => name.toLowerCase())).size !== files.length ||
     nativeSuffixes.some(
       (suffix) => files.filter((name) => name.endsWith(suffix)).length !== 1,
     ) ||
-    publishedData.some((name) => !files.includes(name))
+    required.some((name) => !files.includes(name))
   )
     throw new Error(
       'The staging directory must contain exactly the expected release assets',
@@ -333,7 +385,8 @@ async function writeManifest(
     assets.push({ name, sha256: digest.digest('hex'), size });
   }
   const manifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    flatpakInput,
     profile,
     version,
     sourceCommit,
@@ -351,6 +404,8 @@ try {
   const [, , command, ...args] = process.argv;
   if (command === 'verify-version' && args.length === 1)
     await verifySourceVersion(...args);
+  else if (command === 'verify-previous' && args.length === 2)
+    await verifyPrevious(...args);
   else if (command === 'verify-signing' && args.length <= 1)
     await verifySigningConfiguration(process.env, ...args);
   else if (
@@ -360,8 +415,10 @@ try {
   )
     await desktopConfig(...args);
   else if (
-    command === 'collect-native' &&
-    args.length === 3 &&
+    ((command === 'collect-native' && args.length === 3) ||
+      (command === 'collect-tests' &&
+        args.length === 4 &&
+        ['windows', 'macos'].includes(args[0]))) &&
     Object.hasOwn(nativeBundles, args[0])
   )
     await collectNative(...args);
@@ -369,7 +426,7 @@ try {
     await writeManifest(...args);
   else
     throw new Error(
-      'Expected verify-version, verify-signing, desktop-config, collect-native, or manifest with its arguments',
+      'Expected verify-version, verify-previous, verify-signing, desktop-config, collect-native, collect-tests, or manifest with its arguments',
     );
 } catch (error) {
   console.error(error.message);

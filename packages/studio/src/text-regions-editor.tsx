@@ -31,10 +31,11 @@ import {
   type TextRegions,
   type TableTextRegions,
 } from '@koxora/editor-core';
-import { RichTextEditor } from './rich-text-editor';
+import { RichTextEditor, type TextFocusRequest } from './rich-text-editor';
 import './text-regions-editor.css';
 
 interface Props {
+  titleFocus?: TextFocusRequest;
   value: TextRegions;
   base: Appearance;
   locale: string;
@@ -46,7 +47,13 @@ interface CellPosition {
 }
 
 /** Region changes flow directly to the live element properties. */
-export function TextRegionsEditor({ value, base, locale, onChange }: Props) {
+export function TextRegionsEditor({
+  value,
+  base,
+  locale,
+  onChange,
+  titleFocus,
+}: Props) {
   if (value.type === 'container')
     return (
       <fieldset className="label-editor text-region-title">
@@ -54,6 +61,7 @@ export function TextRegionsEditor({ value, base, locale, onChange }: Props) {
           {translate(locale, 'regions.containerTitle' as MessageKey)}
         </legend>
         <RichTextEditor
+          focusRequest={titleFocus}
           value={value.titleRichText ?? fromPlainText(value.title, base.align)}
           base={{ ...base, fontWeight: 700 }}
           locale={locale}

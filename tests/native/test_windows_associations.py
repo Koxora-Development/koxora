@@ -36,6 +36,7 @@ class WindowsAssociations(unittest.TestCase):
         self.assertNotEqual(document_icon, (TAURI / "icons/icon.ico").read_bytes())
         self.assertEqual(overlay["windows"]["nsis"], {
             "installMode": "currentUser",
+            "languages": ["English", "German"],
             "installerHooks": "integration/windows-associations.nsh",
         })
         wix = overlay["windows"]["wix"]

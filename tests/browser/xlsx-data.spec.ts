@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import { importProject } from '../../packages/project/src/index';
 import { activateOfficeMenu } from './office-menu-path';
@@ -41,7 +41,7 @@ async function exportArchive(page: Page, messages: Record<string, string>) {
   await waitForSave(page, messages);
   const pending = page.waitForEvent('download');
   const exp = page.getByRole('button', {
-    name: messages['export.saveAs'],
+    name: messages['export.download'],
     exact: true,
   });
   await exp.click();

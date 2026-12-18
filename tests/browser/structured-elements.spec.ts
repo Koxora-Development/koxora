@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   createProject,
@@ -17,7 +17,9 @@ async function saved(page: Page) {
 async function exported(page: Page) {
   await saved(page);
   const pending = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   return importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
   );
@@ -77,8 +79,8 @@ async function openElement(page: Page, kind: 'container' | 'table') {
       .click();
     await expect(toolbar).toHaveCount(0);
   } else {
-    await expect(inline).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(inline).toHaveCount(0);
+    await expect(page.locator('.interactive-canvas')).toBeFocused();
   }
   const panel = page.getByRole('complementary', {
     name: 'Properties',
@@ -221,12 +223,7 @@ test('table cells are independent, portable and copied as one ordinary element w
       .locator('.canvas-table-toolbar')
       .getByRole('button', { name: 'Finish table editing', exact: true })
       .click();
-  if (
-    await page
-      .getByRole('dialog', { name: 'Edit text on canvas', exact: true })
-      .isVisible()
-  )
-    await page.keyboard.press('Escape');
+  await expect(page.locator('.canvas-text-dialog')).toHaveCount(0);
   await page
     .getByRole('region', { name: 'Interactive canvas', exact: true })
     .focus();

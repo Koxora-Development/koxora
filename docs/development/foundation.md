@@ -99,7 +99,7 @@ Quality CI runs the combined checks and npm audit on Linux, Windows and macOS. C
 
 Local evidence is recorded in the implementation PR and the committed [validation record](foundation-validation.md). Native GTK/WebKit development packages and an interactive display are absent in this cloud machine; native application startup, packaging and cross-OS behavior are not claimed. Browser downloads from Playwright's CDN and GitHub API access can be restricted by the environment; these are separate from working authenticated Git transport.
 
-No project model, file round trip, canvas, project recovery, installable PWA manifest, authentication, backend, cloud, collaboration, AI, marketplace, plugin runtime, telemetry or production deployment exists. Preference persistence is not project persistence. No full WCAG certification, full RTL product translation, signing, notarization or public distribution license is claimed.
+The original Phase 1 shell predated the project model, file round trip, canvas, project recovery and installable manifest. Its scope excluded authentication, backend, cloud, collaboration, AI, marketplace, plugin runtime, telemetry and production deployment. Preference persistence is not project persistence. No full WCAG certification, full RTL product translation, signing, notarization or public distribution license is claimed.
 
 ## Recommended next milestones
 
@@ -107,3 +107,9 @@ No project model, file round trip, canvas, project recovery, installable PWA man
 2. Implement a local persistence adapter and explicit save/export/restore with quota/corruption/recovery tests.
 3. Compare canvas engines on the same small scenes, licensing and accessibility cases before introducing one. Add command-based editing and undo/redo after that decision.
 4. Run native bundles on each OS, close CI findings, test webview differences and storage, and add desktop UI automation before promising platform parity.
+
+## Browser installation
+
+The production web build serves an app manifest with a stable root identity, standalone display, 192 and 512 px icons, a maskable launcher icon and a separate 180 px touch icon. The artwork comes from the [desktop source](../../apps/studio-desktop/src-tauri/icons/source.svg). The maskable and touch icons use the mark at 80% on an opaque background. The service worker precaches these files with the application shell. Desktop builds skip PWA registration.
+
+Load Studio over HTTPS or local loopback in a regular browser profile, wait for the worker to take control, then use the browser’s installation command or Add to Home Screen where available. Close and reopen all Studio windows to pick up a waiting service worker. Validate an offline reload and create a local project. Installation availability depends on the platform and browser. Private profiles may disable it. Export project backups before clearing site data.

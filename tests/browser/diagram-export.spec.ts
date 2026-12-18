@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { hideProperties } from './canvas-layout';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   applyEdit,
@@ -491,7 +492,7 @@ test('device libraries keep color and outline variants through editing and expor
   const [archive] = await Promise.all([
     page.waitForEvent('download'),
     page
-      .getByRole('button', { name: messages['export.saveAs'], exact: true })
+      .getByRole('button', { name: messages['export.download'], exact: true })
       .click(),
   ]);
   const reopened = await importProject(
@@ -634,6 +635,7 @@ test('symbol labels can be moved outside, edited, saved and exported upright', a
     .click();
   await expect(external).toHaveAttribute('data-external-label', 'below');
 
+  await hideProperties(page);
   await run.dblclick();
   const textDialog = page.getByRole('dialog', {
     name: messages['rich.inlineTitle'],
@@ -658,6 +660,7 @@ test('symbol labels can be moved outside, edited, saved and exported upright', a
   await textDialog
     .getByRole('button', { name: messages['office.close'], exact: true })
     .click();
+  await page.locator('.interactive-canvas').press('Enter');
   await properties
     .getByRole('tab', { name: messages['office.property.text'], exact: true })
     .click();
@@ -832,7 +835,7 @@ test('SVG exports the full active page with styled text and keeps the native pro
   const [archive] = await Promise.all([
     page.waitForEvent('download'),
     page
-      .getByRole('button', { name: messages['export.saveAs'], exact: true })
+      .getByRole('button', { name: messages['export.download'], exact: true })
       .click(),
   ]);
   expect(archive.suggestedFilename()).toMatch(/\.koxora$/);
@@ -1203,4 +1206,48 @@ test('JPEG on white uses readable automatic text and surface colors from the dar
   expectJpegPixel(image.corner, [255, 255, 255]);
   expectJpegPixel(image.center, [239, 240, 248]);
   expect(image.hasDarkInk).toBe(true);
+});
+
+test('interface palette preview and application preserve drawing colors and exported SVG bytes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const messages = messagesFor('en');
+  const fixture = svgFixture();
+  await openProject(page, messages, fixture.project);
+  await page.getByRole('tab', { name: imagePageTitle, exact: true }).click();
+  const exportPage = async () =>
+    exportImage(page, await openImageDialog(page, messages), messages, 'svg');
+  const drawing = () =>
+    page.locator('.interactive-canvas').evaluate((canvas) => {
+      const css = getComputedStyle(canvas);
+      return [
+        css.getPropertyValue('--ink'),
+        css.getPropertyValue('--surface'),
+        css.getPropertyValue('--surface-muted'),
+        ...Array.from(
+          canvas.querySelectorAll('[data-node-id] text'),
+          (text) => getComputedStyle(text).fill,
+        ),
+      ];
+    });
+  const original = await exportPage();
+  const colors = await drawing();
+  await page
+    .getByRole('button', { name: messages['office.settings'], exact: true })
+    .click();
+  const dialog = page.getByRole('dialog');
+  await dialog
+    .getByRole('radio', { name: messages['palette.contrast'] })
+    .check();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-palette',
+    'contrast',
+  );
+  expect(await drawing()).toEqual(colors);
+  await dialog.getByRole('button', { name: messages['palette.apply'] }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await drawing()).toEqual(colors);
+  expect((await exportPage()).equals(original)).toBe(true);
 });

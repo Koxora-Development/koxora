@@ -1,3 +1,4 @@
+import { hideProperties } from './canvas-layout';
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createProject, exportProject } from '../../packages/project/src/index';
@@ -59,6 +60,7 @@ for (const locale of ['en', 'de']) {
     page,
   }) => {
     const { t, id } = await start(page, locale);
+    await hideProperties(page);
     await page.locator(`[data-node-id="${id}"]`).dblclick();
     const dialog = page.locator('.canvas-text-dialog');
     await expect(dialog).toBeVisible();

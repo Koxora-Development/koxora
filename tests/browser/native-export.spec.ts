@@ -217,7 +217,7 @@ test('native export failures remain visible and retry preserves the active proje
 }) => {
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
   await expect(page.locator('body')).toBeFocused();
-  for (const failure of ['storage', 'conflict']) {
+  for (const [attempt, failure] of ['storage', 'conflict'].entries()) {
     if (failure === 'storage')
       await page.keyboard.press('ControlOrMeta+Shift+s');
     else
@@ -225,6 +225,11 @@ test('native export failures remain visible and retry preserves the active proje
     await expect(page.locator('.save-status')).toHaveText(
       'Preparing project export…',
     );
+    // The status appears before the archive is ready and the new dialog has
+    // replaced the previous attempt's finish callback.
+    await expect
+      .poll(() => page.evaluate(() => window.nativeTest.calls.length))
+      .toBe(attempt + 1);
     await page.evaluate(
       (failure) => window.nativeTest.finish(failure, true),
       failure,

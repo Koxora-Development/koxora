@@ -15,13 +15,13 @@
 | Accessibility | Editor and website | Keyboard/screen reader, contrast, zoom, reduced motion |
 | Security | Data, dependencies, cloud | XSS, CSP, SSRF, limits, authorization, plugin isolation |
 | Performance | Reference projects | Small/medium/large diagrams, data imports, rendering/export |
-| Internationalization | Resources, selection, fallback | English default/fallback, German selection, plural/format/RTL cases |
+| Internationalization | Resources, selection, fallback | System default, English fallback, German selection, plural/format/RTL cases |
 
 ## Fixtures
 
 Use synthetic or freely licensed examples, never real user data. Keep golden files for supported schema versions, migrations, and forward compatibility. Cover English/German, Unicode/RTL labels, special characters, large assets, and missing fonts. Negative cases include disk-full, quotas, offline start/network loss, corrupt files, unsupported features, and cloud interruption.
 
-Localization tests must verify an English initial UI even on a German OS, explicit German selection independent of OS, preference persistence offline, no document-content changes, missing-German fallback to English, missing-English detection, no hardcoded interface strings, and a resource-only additional locale. See [acceptance scenarios](../product/internationalization.md#acceptance-scenarios-for-implementation).
+Localization tests must verify a German initial Studio UI on a German OS, explicit German selection independent of OS, preference persistence offline, no document-content changes, missing-German fallback to English, missing-English detection, no hardcoded interface strings, and a resource-only additional locale. See [acceptance scenarios](../product/internationalization.md#acceptance-scenarios-for-implementation).
 
 ## Evidence and current checks
 

@@ -219,12 +219,13 @@ export function FontPicker({
   );
 }
 
+export type TextFocusRequest = { selection: 'all' | 'end' };
+
 export function RichTextEditor({
   value,
   base,
   locale,
   onChange,
-  autoFocus = false,
   onPreview,
   label,
   maxLength = 4096,
@@ -237,14 +238,13 @@ export function RichTextEditor({
   base: Appearance;
   locale: string;
   onChange: (value: RichText) => void;
-  autoFocus?: boolean;
   onPreview?: (value: RichText) => void;
   label?: string;
   maxLength?: number;
   toolbarContainer?: HTMLElement | null;
   toolbarExtra?: ReactNode;
   embedded?: boolean;
-  focusRequest?: { key: number; selection: 'all' | 'end' };
+  focusRequest?: TextFocusRequest;
 }) {
   const t = (key: MessageKey) => translate(locale, key);
   const host = useRef<HTMLDivElement>(null),
@@ -264,7 +264,6 @@ export function RichTextEditor({
   const [initial] = useState({
     value,
     base,
-    autoFocus,
     locale,
     label,
     embedded,
@@ -490,13 +489,14 @@ export function RichTextEditor({
     });
     view.current = editor;
     editor.dispatch(editor.state.tr);
-    if (initial.autoFocus) editor.focus();
     return () => {
       editor.destroy();
       view.current = null;
     };
   }, [initial]);
-  useLayoutEffect(() => {
+  // The floating dialog opens in its parent's layout effect. Wait until it is
+  // visible before placing the DOM selection and moving keyboard focus.
+  useEffect(() => {
     const editor = view.current;
     if (!editor || !focusRequest) return;
     const { doc, storedMarks } = editor.state;
@@ -509,7 +509,8 @@ export function RichTextEditor({
     if (storedMarks) tr.setStoredMarks(storedMarks);
     editor.dispatch(tr);
     editor.focus();
-  }, [focusRequest]);
+    if (!initial.embedded) editor.dom.scrollIntoView({ block: 'nearest' });
+  }, [focusRequest, initial]);
   useEffect(() => {
     const baseChanged =
       JSON.stringify(currentBase.current) !== JSON.stringify(base);

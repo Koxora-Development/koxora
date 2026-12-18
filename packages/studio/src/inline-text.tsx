@@ -15,7 +15,7 @@ import {
   type EditCommand,
 } from '@koxora/editor-core';
 import type { Connection, Node, Style } from '@koxora/project';
-import { RichTextEditor } from './rich-text-editor';
+import { RichTextEditor, type TextFocusRequest } from './rich-text-editor';
 import { LabelPositionField } from './label-position-field';
 import { TableTextEditor } from './text-regions-editor';
 import { useFloatingWindow } from './floating-window';
@@ -26,7 +26,8 @@ export function InlineText({
   locale,
   anchor,
   onApply,
-  onCancel,
+  focusRequest,
+  onClose,
   region,
 }: {
   item: Node | Connection;
@@ -34,18 +35,19 @@ export function InlineText({
   locale: string;
   anchor: { x: number; y: number };
   onApply: (command: EditCommand) => boolean;
-  onCancel: () => void;
+  focusRequest: TextFocusRequest;
+  onClose: (restoreFocus: boolean) => void;
   region?: TextRegionTarget | null;
 }) {
   const t = (k: MessageKey) => translate(locale, k),
     ref = useRef<HTMLDialogElement>(null);
   const moveWindow = useFloatingWindow(ref, anchor);
   const historyGroup = useId();
-  const close = useRef(onCancel);
+  const close = useRef(onClose);
   const failure = useRef(false);
   useEffect(() => {
-    close.current = onCancel;
-  }, [onCancel]);
+    close.current = onClose;
+  }, [onClose]);
   const [base] = useState(() => {
     const appearance = resolveAppearance(
       item,
@@ -114,20 +116,19 @@ export function InlineText({
       : 4096;
   useEffect(() => {
     const el = ref.current!;
-    el.querySelector<HTMLElement>('[contenteditable]')?.focus();
     const outside = (event: PointerEvent) => {
       if (el.contains(event.target as globalThis.Node)) return;
       if (failure.current) {
         event.preventDefault();
         event.stopPropagation();
         el.querySelector<HTMLElement>('[role="alert"]')?.focus();
-      } else close.current();
+      } else close.current(false);
     };
     const outsideFocus = (event: FocusEvent) => {
       if (el.contains(event.target as globalThis.Node)) return;
       if (failure.current)
         el.querySelector<HTMLElement>('[role="alert"]')?.focus();
-      else close.current();
+      else close.current(false);
     };
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('focusin', outsideFocus);
@@ -165,17 +166,17 @@ export function InlineText({
       aria-label={t('rich.inlineTitle')}
       onCancel={(e) => {
         e.preventDefault();
-        onCancel();
+        onClose(true);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
-          onCancel();
+          onClose(true);
         }
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           e.preventDefault();
-          if (!failed) onCancel();
+          if (!failed) onClose(true);
         }
       }}
     >
@@ -196,7 +197,7 @@ export function InlineText({
           type="button"
           className="button"
           aria-label={t('office.close')}
-          onClick={onCancel}
+          onClick={() => onClose(true)}
         >
           ×
         </button>
@@ -237,7 +238,7 @@ export function InlineText({
           base={base}
           locale={locale}
           onChange={change}
-          autoFocus
+          focusRequest={focusRequest}
           label={label}
           maxLength={maxLength}
           toolbarExtra={

@@ -178,7 +178,14 @@ function Entry({ item, close }: { item: OfficeMenuItem; close: () => void }) {
       aria-keyshortcuts={item.shortcut?.replace('Ctrl+', 'Control+')}
       aria-checked={item.checked}
       disabled={item.disabled}
-      onFocus={() => item.preview?.(true)}
+      onFocus={(event) => {
+        if (!item.preview) return;
+        const button = event.currentTarget;
+        // Submenus focus synchronously, before a concurrent render reattaches the canvas ref.
+        queueMicrotask(() => {
+          if (document.activeElement === button) preview.current?.(true);
+        });
+      }}
       onBlur={() => item.preview?.(false)}
       onMouseEnter={() => item.preview?.(true)}
       onMouseLeave={() => item.preview?.(false)}

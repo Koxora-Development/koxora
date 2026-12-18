@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 export async function waitForCanvasLayout(target: Locator) {
   await target.evaluate(async (element) => {
@@ -32,4 +32,14 @@ export async function waitForCanvasLayout(target: Locator) {
     }
     throw new Error('The canvas and its rendered geometry did not settle');
   });
+}
+
+/** The floating text editor is only used when the properties panel is closed. */
+export async function hideProperties(page: Page) {
+  const close = page.locator('.office-properties > header .office-close');
+  if (await close.isVisible()) {
+    await close.click();
+    await close.waitFor({ state: 'hidden' });
+    await waitForCanvasLayout(page.locator('.interactive-canvas'));
+  }
 }

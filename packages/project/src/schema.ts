@@ -38,6 +38,7 @@ import {
   SWIMLANES_FEATURE,
 } from './editor-features';
 import {
+  CONNECTION_CURVES_FEATURE,
   FLOATING_CONNECTIONS_FEATURE,
   validConnectionPoint,
 } from './connection-endpoints';
@@ -73,6 +74,7 @@ export const FEATURES = [
   DATA_CHART_NUMERIC_FEATURE,
   DATA_CHART_MULTIVARIATE_FEATURE,
   SWIMLANES_FEATURE,
+  CONNECTION_CURVES_FEATURE,
   CONNECTION_PORTS_FEATURE,
   CONNECTION_DECORATIONS_FEATURE,
   TABLE_CALCULATION_FEATURE,
@@ -574,6 +576,22 @@ export function validateProject(
               `${ep}.extensions.org.koxora.connection.${key}`,
               'connectionAnchor',
             );
+          if (connection.cubicControls !== undefined) {
+            check(
+              manifest.requiredFeatures.includes(CONNECTION_CURVES_FEATURE),
+              `${ep}.extensions.org.koxora.connection.cubicControls`,
+              'feature',
+            );
+            check(
+              connection.cubicControls === true &&
+                connection.routing === 'curved' &&
+                Array.isArray(edge.waypoints) &&
+                edge.waypoints.length === 2 &&
+                edge.waypoints.every(validConnectionPoint),
+              `${ep}.waypoints`,
+              'connectionEndpoint',
+            );
+          }
           if (hasConnectionPorts(connection))
             check(
               manifest.requiredFeatures.includes(CONNECTION_PORTS_FEATURE),

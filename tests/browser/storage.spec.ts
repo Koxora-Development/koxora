@@ -45,6 +45,27 @@ test.beforeEach(async ({ page }) => {
     });
   });
 });
+test('the first desktop dialog distinguishes system language from an explicit choice', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'languages', { value: ['de-CH', 'en'] }),
+  );
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  const dialog = page.getByRole('dialog');
+  const language = dialog.getByLabel('Sprache', { exact: true });
+  await expect(language).toHaveValue('system');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await language.selectOption('en');
+  await page.reload();
+  const english = dialog.getByLabel('Language', { exact: true });
+  await expect(english).toHaveValue('en');
+  await english.selectOption('system');
+  await expect(language).toHaveValue('system');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+});
+
 test('first run chooses storage before project discovery and is remembered offline in EN/DE', async ({
   page,
   context,

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   createProject,
@@ -62,7 +62,9 @@ async function open(page: Page, project: Project, locale = 'en') {
 async function exported(page: Page) {
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   const pending = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   return importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
   );
@@ -166,10 +168,10 @@ async function connect(
     await point(page, end.x, end.y),
   );
 }
-async function clickRegion(page: Page, region: Locator) {
+async function doubleClickRegion(page: Page, region: Locator) {
   await region.scrollIntoViewIfNeeded();
   const box = (await region.boundingBox())!;
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
 }
 
 test('element properties save valid style and text changes live, keep incomplete numbers local and track external undo', async ({
@@ -310,10 +312,11 @@ test('freehand has a centered rich label with useful Text properties and preserv
       },
     ],
   });
-  await clickRegion(page, label);
-  await expect(inline(page)).toBeVisible();
-  await expect(labelEditor(inline(page))).toHaveText('Central note 世界');
-  await labelEditor(inline(page)).fill('Direct freehand note');
+  await doubleClickRegion(page, label);
+  await expect(inline(page)).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveText('Central note 世界');
+  await editor.fill('Direct freehand note');
   await page.keyboard.press('Escape');
   await canvas(page).focus();
   await page.keyboard.press('ControlOrMeta+d');

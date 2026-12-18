@@ -1,15 +1,45 @@
 # Release and publication process
 
-The first stable release requires Product Owner approval and signing configuration. Share the signed desktop packages with reviewers through the GitHub draft.
+Every publication requires Product Owner approval. Share the staged packages with reviewers through the GitHub draft. Release v0.1.0 is immutable and contains Linux packages only.
 
 ## Prepare and review a candidate
 
 1. Merge the reviewed source changes and the stable version bump into protected `main`. Keep the root and app manifests, Tauri configuration and Rust crate version aligned. The Windows Installer version must fit the MSI version limits.
-2. Run **Prepare release candidate** on `main` with that full source commit and its version, such as `0.1.0`. Choose `linux` to stage the x64 AppImage, DEB, signed AppImage updater payload, signed APT repository and Studio web build. Choose `full` to include the x64 EXE and MSI, Universal DMG and their signed updater payloads. Once a stable release includes Windows or macOS installers, continue with the full profile to keep those downloads and update channels active. Release notes come from merged PRs through [.github/release.yml](../../.github/release.yml), using the previous published stable tag when available.
+2. Run **Prepare release candidate** on `main` with that full source commit and its version, such as `0.1.0`. The default `linux-with-tests` profile adds the three [test downloads](#public-test-downloads) to the Linux release. Choose `linux` to stage the x64 AppImage, DEB, signed AppImage updater payload, signed APT repository and Studio web build. Choose `full` to include the x64 EXE and MSI, Universal DMG and their signed updater payloads. Once a stable release includes signed Windows or macOS installers, continue with the full profile to keep those downloads and update channels active. Optional release highlights in `.github/release-notes/VERSION.md` are read from the verified source before the automatic changelog. Keep each entry on one line of at most 500 characters. The changelog comes from merged PRs through [.github/release.yml](../../.github/release.yml), using the previous published stable tag when available.
 3. Review the draft notes and the candidate summary. Test the actual packages and the web build for the supported targets. In **Help → License and source code**, verify the [MPL-2.0 text](../../LICENSE) is available offline and the GitHub link opens the exact public source commit of the candidate. Verify the SHA-256 manifest and review the test, project compatibility, security, license and signing evidence. Confirm the open release decisions in [decisions](../decisions.md) before the first public release.
 4. Run **Publish approved release** on `main` with the reviewed draft tag, numeric release ID and candidate manifest SHA-256. The GitHub environment `release-production` prompts the Product Owner for approval. The workflow verifies the approved bytes, records an attestation of the manifest and then publishes the versioned assets and notes on GitHub.
 
 GitHub hosts the installer and updater payloads, signed APT archive, Studio build and release notes under the stable version tag. Use `enhancement`, `feature`, `bug` or `dependencies` to categorize PRs and `skip-changelog` to omit a PR. Studio's interface retains its localized resources. Operator documentation is maintained in the [private website repository](https://github.com/Koxora-Development/koxora-website).
+
+### Public test downloads
+
+Use the default `linux-with-tests` profile for signed Linux delivery plus three unsigned test downloads. The read-only Desktop workflow checks out the same approved source commit. It receives no signing credentials. The candidate workflow collects its test artifacts from that run only after verifying the signed Linux assets. It requires exactly these names, where VERSION matches the candidate.
+
+- `Koxora_VERSION_test_x64.exe` and `Koxora_VERSION_test_x64.msi` for Windows
+- `Koxora_VERSION_test_universal.dmg` for Apple Silicon and Intel, without Developer ID signing or notarization
+
+
+The MSI setup wizard uses English. Both Windows installers include the same Studio languages. Select a language at first launch or later in **Edit → Settings → General → Language**. An explicit choice survives offline restarts.
+
+The public release notes identify manual test builds. Their bytes, sizes and SHA-256 digests are part of the reviewed manifest and attestation. The only updater in this profile is the signed x64 AppImage. The APT snapshot still contains the DEB alone. Keep the existing full release profile for signed Windows and macOS updates. Neither Linux profile can supersede an existing signed Windows or macOS release.
+
+Before publishing, install the matching website release verifier and download UI. The older verifier rejects the new profile. After approval, each public file uses `https://github.com/Koxora-Development/koxora/releases/download/vVERSION/FILENAME` without a GitHub login. The publisher checks these URLs without credentials. Before publication the draft and CI artifacts remain private or require sign-in. Test on clean systems with project backups and leave OS protections enabled.
+
+### Standalone Linux runtime check
+
+All three profiles build a temporary Flatpak input from the same x86_64 executable. A read-only job imports and checks the OSTree repository, installs GNOME Platform 50 and launches Studio in its sandbox. It checks the visible version and uses the storage dialog by keyboard. Schema 2 records the SHA-256 of the tested input and its exact OSTree commit in `flatpakInput`. Schema 1 remains readable for older releases.
+
+The temporary `linux-runtime-CANDIDATE_TAG` artifact expires after 30 days or earlier under a stricter retention policy. Preserve the tested input during candidate review. Keep it out of the public release assets. The standalone download is distributed separately through the website.
+
+The website distributes the stable Flatpak through the Koxora repository. Check both the single-file installer and the repository install on a clean profile. GNOME Platform 50 needs to be installed or available from a configured runtime source. Only the disposable CI runner adds Flathub to obtain the runtime. Flatpak manages Studio updates. Automatic installation depends on the system software manager. The application does not need network access for updates.
+
+Before recommending wider use, verify first launch, relaunch after `flatpak update app.koxora.studio`, offline reopening, document association and portal open/save on a real desktop, including cancellation and overwriting a file. Back up projects before testing. Compare the version in the window title, Studio header and Settings → Updates against the running package. The browser title and header follow the bundled web version.
+
+### Linux package compatibility
+
+The current amd64 DEB targets Debian-based distributions with glibc 2.39 or newer, OpenSSL 3, GTK 3 and WebKitGTK 4.1. Tauri adds the GTK and WebKit dependencies. The bundle configuration adds the glibc minimum and accepts both OpenSSL package names. Check the actual binary again when the build image or toolchain changes. Use `readelf --version-info` on the extracted executable and compare its required versions with `dpkg-deb --field <package> Depends`.
+
+The published 0.1.0 DEB requires `GLIBC_2.39` but its package metadata lists only GTK and WebKit. APT can therefore offer that file on Debian 12 even though its glibc 2.36 cannot load the program. The new dependency checks apply to future packages. Leave the published release unchanged. The desktop workflow tests a signed local APT index with the built DEB and simulates installation with missing and compatible runtime libraries.
 
 ## Configure the signing and publication environments
 
@@ -27,7 +57,7 @@ Protect `main` and restrict both environments to it. Add a single branch rule na
 | `release-signing` | `RELEASE_APT_GPG_PASSPHRASE` | Optional secret containing the single-line passphrase for a protected archive signing key export |
 | `release-production` | `KOXORA_PUBLISH_ENABLED=yes` | Enables the GitHub publication workflow after reviewer protection is ready |
 
-The `linux` profile needs the Tauri updater signing key and APT archive signing subkey. Configure the Windows and Apple signing settings when preparing a `full` candidate. Set `RELEASE_UPDATER_ENDPOINT` to the canonical public HTTPS `latest.json` URL and publish the APT primary fingerprint through a second trusted project channel for installation verification.
+Every profile needs the Tauri updater signing key and the separate APT signing subkey. Configure the Windows and Apple signing settings when preparing a `full` candidate. Set `RELEASE_UPDATER_ENDPOINT` to the canonical public HTTPS `latest.json` URL and publish the APT primary fingerprint through a second trusted project channel for installation verification.
 
 Generate the Tauri updater key pair on a trusted machine with `pnpm --filter @koxora/studio-desktop exec tauri signer generate --write-keys /secure/path/koxora-updater.key`. Keep a secure backup of the private key and its password. Put the contents of the private key file and its password in the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets. Put the contents of the matching public key file in the `RELEASE_UPDATER_PUBLIC_KEY` variable. For APT, keep the archive primary key offline and provide the workflow with the exported signing subkey and the archive primary fingerprint. GitHub sends the optional APT passphrase to GPG over standard input.
 

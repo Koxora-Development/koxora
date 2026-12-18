@@ -126,6 +126,41 @@ class AptRepository(unittest.TestCase):
             self.assertEqual(len(downloaded), 1, download.stdout + download.stderr)
             self.assertTrue(filecmp.cmp(downloaded[0], package, shallow=False))
 
+            # Simulate the runtime boundary without consulting or updating host packages.
+            status = root / "var/lib/apt/status"
+            cases = (
+                ("2.36", "libssl3", "libc6"),
+                ("2.39", None, "libssl3"),
+                ("2.39", "libssl3", None),
+                ("2.39", "libssl3t64", None),
+                ("2.41", "libssl3t64", None),
+            )
+            for libc, ssl, missing in cases:
+                with self.subTest(libc=libc, ssl=ssl):
+                    libraries = {"libc6": libc, "libgtk-3-0": "3.24", "libwebkit2gtk-4.1-0": "2.50"}
+                    if ssl:
+                        libraries[ssl] = "3.0"
+                    status.write_text(
+                        "".join(
+                            f"Package: {name}\nStatus: install ok installed\nVersion: {installed}\n"
+                            "Architecture: amd64\nDescription: Test runtime\n\n"
+                            for name, installed in libraries.items()
+                        ),
+                        encoding="utf-8",
+                    )
+                    # Equal-length edits within one second can reuse a stale APT cache.
+                    plan = subprocess.run(
+                        [APT_GET, "-o", "Dir::Cache::pkgcache=", "--simulate", "install", "koxora"],
+                        env=apt_env, text=True, capture_output=True,
+                    )
+                    output = plan.stdout + plan.stderr
+                    if missing:
+                        self.assertNotEqual(plan.returncode, 0, output)
+                        self.assertIn(missing, output)
+                    else:
+                        self.assertEqual(plan.returncode, 0, output)
+                        self.assertIn("Inst koxora", output)
+
     def test_apt_trusts_the_staged_repository_and_finds_an_upgrade(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)

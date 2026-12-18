@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   createProject,
@@ -8,6 +8,9 @@ import {
 } from '../../packages/project/src/index';
 import {
   applyEdit,
+  fromPlainText,
+  DEFAULT_CONNECTION,
+  DEFAULT_APPEARANCE,
   CONNECTION_KEY,
   CONNECTION_PORTS_FEATURE,
   type Anchor,
@@ -101,7 +104,7 @@ const port = (page: Page, id: string, anchor: Anchor) =>
 async function exported(page: Page, t: Messages) {
   const download = page.waitForEvent('download');
   await page
-    .getByRole('button', { name: t['export.saveAs'], exact: true })
+    .getByRole('button', { name: t['export.download'], exact: true })
     .click();
   return importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
@@ -426,3 +429,150 @@ for (const locale of ['en', 'de'])
       path: test.info().outputPath(`connection-junction-${locale}.png`),
     });
   });
+
+function curvedConnection() {
+  const initial = createProject('Bends', () => crypto.randomUUID(), now);
+  const sheet = sheetOf(initial);
+  const id = crypto.randomUUID();
+  const project = applyEdit(
+    initial,
+    initial.documents[0].id,
+    sheet.id,
+    {
+      type: 'connect',
+      id,
+      layerId: sheet.layers[0].id,
+      sourcePoint: { x: -350, y: -100 },
+      targetPoint: { x: 350, y: 100 },
+      options: {
+        routing: 'curved',
+        arrow: true,
+        label: '',
+        sourceAnchor: 'auto',
+        targetAnchor: 'auto',
+      },
+    },
+    now,
+  );
+  return { project, id };
+}
+
+test('German connection labels stay clear of their property controls', async ({
+  page,
+}) => {
+  const { project, id } = curvedConnection();
+  const { t } = await open(page, 'de', project);
+  await selectObject(page, t, id);
+  const dock = page.locator('.office-property-form');
+  for (const key of ['diagram.routing', 'ports.source', 'ports.target']) {
+    const field = dock.getByRole('combobox', { name: t[key], exact: true });
+    await expect(field).toBeVisible();
+    const overlap = await field.evaluate((select) => {
+      const label = select.closest('label')!;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      range.setEndBefore(select);
+      const box = select.getBoundingClientRect();
+      return Array.from(range.getClientRects()).some(
+        (line) =>
+          line.right > box.left &&
+          line.left < box.right &&
+          line.bottom > box.top &&
+          line.top < box.bottom,
+      );
+    });
+    expect(overlap, t[key]).toBe(false);
+  }
+});
+
+test('two draggable connection grips support keyboard input, undo and reset', async ({
+  page,
+}) => {
+  const { project, id } = curvedConnection();
+  const { t } = await open(page, 'en', project);
+  await selectObject(page, t, id);
+  const grips = page.locator('[data-connection-grip-id]');
+  await expect(grips).toHaveCount(2);
+  const path = page.locator('.scene-connection');
+  const before = await path.getAttribute('d');
+  await expect(grips.first()).toBeVisible();
+  const { x, y } = await grips.first().evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 60, y + 80, { steps: 5 });
+  await expect(path).not.toHaveAttribute('d', before!);
+  await page.mouse.up();
+  const after = await path.getAttribute('d');
+  expect(after).toContain(' C ');
+  await page.locator('.interactive-canvas').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(path).toHaveAttribute('d', before!);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(path).toHaveAttribute('d', after!);
+  await selectObject(page, t, id);
+  const second = page.getByRole('spinbutton', { name: 'Control point 2 · X' });
+  await second.fill('170');
+  await expect(path).toHaveAttribute('d', / 170 100 /);
+  const saved = await exported(page, t);
+  expect(sheetOf(saved).connections[0].waypoints[1].x).toBe(170);
+  expect(saved.manifest.requiredFeatures).toContain('connection-curves-v1');
+  await page.getByRole('button', { name: 'Reset path' }).click();
+  await expect(path).toHaveAttribute('d', before!);
+});
+
+test('marquee misses blank space but reaches a ninth rich label line', async ({
+  page,
+}) => {
+  const initial = createProject('Hit testing', () => crypto.randomUUID(), now);
+  const sheet = sheetOf(initial);
+  const id = crypto.randomUUID();
+  const linked = applyEdit(
+    initial,
+    initial.documents[0].id,
+    sheet.id,
+    {
+      type: 'connect',
+      id,
+      layerId: sheet.layers[0].id,
+      sourcePoint: { x: -310, y: 0 },
+      targetPoint: { x: 310, y: 0 },
+      options: DEFAULT_CONNECTION,
+    },
+    now,
+  );
+  const label = '\n'.repeat(8) + 'Ninth line';
+  const project = applyEdit(
+    linked,
+    initial.documents[0].id,
+    sheet.id,
+    {
+      type: 'updateConnection',
+      id,
+      options: { ...DEFAULT_CONNECTION, label },
+      style: DEFAULT_APPEARANCE,
+      richText: fromPlainText(label, 'left'),
+    },
+    now,
+  );
+  await open(page, 'en', project);
+  const canvas = page.locator('.interactive-canvas');
+  const run = page.locator('.scene-edge-label span', { hasText: 'Ninth line' });
+  await expect(run).toBeVisible();
+  const marquee = async (offset: number) => {
+    const { x, y, height } = await run.evaluate((element) => {
+      const { x, y, height } = element.getBoundingClientRect();
+      return { x, y, height };
+    });
+    await page.mouse.move(x - 12, y + offset - 3);
+    await page.mouse.down();
+    await page.mouse.move(x + 8, y + offset + height / 2, { steps: 5 });
+    await page.mouse.up();
+  };
+  await marquee(48);
+  await expect(canvas).toHaveAttribute('data-selection', '[]');
+  await marquee(0);
+  await expect(canvas).toHaveAttribute('data-selection', JSON.stringify([id]));
+});

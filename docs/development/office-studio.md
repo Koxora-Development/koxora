@@ -65,6 +65,18 @@ Additional acceptance: rename a selected and inactive sheet via all entry points
 
 On narrow screens the quick toolbar scrolls horizontally; the save status remains rendered and reachable there. Navigator visibility is initialized from the window width, so tests that intend a desktop journey set that width before loading. Mobile navigation journeys explicitly open the navigator through its toolbar control.
 
+On devices with a coarse primary pointer, zoom and grid controls have a minimum target of 44 by 44 CSS pixels even with Enhanced accessibility off. They wrap below the canvas. Check zoom, reset and grid spacing in both portrait and landscape, including a 320-pixel-wide window. The canvas retains its minimum height and the workspace can scroll vertically.
+
+## Interface palettes
+
+Settings → General → Interface palette offers Classic, Lagoon, Amber and High contrast in both color schemes. **Appearance** still chooses System default, Light or Dark. Language, scale and Enhanced accessibility remain independent. Tab into the group and use the arrow keys to preview. **Apply palette** commits the selection. **Cancel preview**, closing Settings, Escape or leaving General reverts it. **Reset to Classic** previews the default so a reset can also be cancelled.
+
+The optional `palette` field in `koxora.preferences.v1` accepts four internal names. Missing or invalid values resolve to Classic. Opening Studio or previewing a choice does not rewrite existing records. Other preference updates use the last applied palette. Failed writes leave the choice available for this session and show a localized warning. No colors, styles or resources are loaded from project files or remote services.
+
+The palette sets semantic interface tokens on the body, including for dialogs. Drawing colors resolve at the document root before palette overrides. This preserves the renderer and export defaults for a given light or dark scheme. Selecting a palette makes no project edits. Browser coverage compares canvas colors and SVG bytes from the same project before and after the change.
+
+For desktop review, try both system schemes, all five scale options, keyboard selection and a narrow window in English and German. Check selected, disabled and focused controls in high contrast and with OS forced colors. Restart offline after Apply and after cancelling a reset. Confirm that file opening, project storage and update settings remain reachable. See the [design sequence](../planning/studio-design-customization.md) for the next acceptance boundary.
+
 ## Optional accessibility and library reflow
 
 Settings → General → Enhanced accessibility is an opt-in preference, disabled by default. It adds at least 44 CSS pixel button/select/disclosure targets, clearer keyboard focus, stronger muted-text/border contrast and reduced interface animation. It persists locally and remains independent of interface scale, language and theme. Missing or invalid stored values read as disabled. Diagram content, geometry and camera are unchanged. This is a set of accommodations, not a claim of complete accessibility or certification; screen-reader, physical input and native desktop acceptance remain necessary.

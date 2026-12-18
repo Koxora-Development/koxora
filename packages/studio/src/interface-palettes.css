@@ -1,0 +1,200 @@
+/* Export reads the document defaults on :root. Resolve those same defaults
+   there for drawings, even while the controls on body preview another palette. */
+:root {
+  --drawing-surface: var(--surface);
+  --drawing-surface-muted: var(--surface-muted);
+  --drawing-ink: var(--ink);
+  --classic-accent: var(--accent);
+  --classic-cyan: var(--cyan);
+}
+body[data-palette] {
+  color: var(--ink);
+}
+.interactive-canvas,
+.template-preview {
+  --surface: var(--drawing-surface);
+  --surface-muted: var(--drawing-surface-muted);
+  --ink: var(--drawing-ink);
+  color: var(--ink);
+}
+.palette-sample[data-palette='classic'] {
+  --accent: var(--classic-accent);
+  --cyan: var(--classic-cyan);
+  --surface-muted: var(--drawing-surface-muted);
+}
+[data-palette='lagoon'] {
+  --surface: #fcffff;
+  --surface-muted: #e8f4f4;
+  --ink: #12363e;
+  --muted: #3c6068;
+  --line: #b6d2d6;
+  --accent: #006358;
+  --accent-soft: #d3f4ea;
+  --cyan: #145da3;
+  --primary: #00695d;
+  --primary-ink: #ffffff;
+}
+:root[data-theme='dark'] [data-palette='lagoon'] {
+  --surface: #0e2028;
+  --surface-muted: #15323b;
+  --ink: #edfffa;
+  --muted: #adcfce;
+  --line: #385a62;
+  --accent: #6ae9c8;
+  --accent-soft: #16463f;
+  --cyan: #83caff;
+  --primary: #6ae9c8;
+  --primary-ink: #082a29;
+}
+[data-palette='amber'] {
+  --surface: #fffcf7;
+  --surface-muted: #f9f0e5;
+  --ink: #39231e;
+  --muted: #704e43;
+  --line: #ddc8b6;
+  --accent: #8d3909;
+  --accent-soft: #ffe5c7;
+  --cyan: #97354b;
+  --primary: #9c3d0b;
+  --primary-ink: #ffffff;
+}
+:root[data-theme='dark'] [data-palette='amber'] {
+  --surface: #251b1b;
+  --surface-muted: #382827;
+  --ink: #fff7ec;
+  --muted: #e0bfae;
+  --line: #654840;
+  --accent: #ffc47d;
+  --accent-soft: #513423;
+  --cyan: #ffa8b6;
+  --primary: #ffc47d;
+  --primary-ink: #351a09;
+}
+[data-palette='contrast'] {
+  --surface: #ffffff;
+  --surface-muted: #f2f4ff;
+  --ink: #000000;
+  --muted: #232431;
+  --line: #292b37;
+  --accent: #0025a2;
+  --accent-soft: #dce5ff;
+  --cyan: #78004c;
+  --primary: #0025a2;
+  --primary-ink: #ffffff;
+}
+:root[data-theme='dark'] [data-palette='contrast'] {
+  --surface: #000000;
+  --surface-muted: #151515;
+  --ink: #ffffff;
+  --muted: #ebebeb;
+  --line: #e7e7e7;
+  --accent: #ffed62;
+  --accent-soft: #343112;
+  --cyan: #68eeff;
+  --primary: #ffed62;
+  --primary-ink: #000000;
+}
+:root[data-accessibility='true']
+  body:is([data-palette='amber'], [data-palette='lagoon']) {
+  --line: currentColor;
+  --muted: var(--ink);
+}
+
+.interface-palettes {
+  min-inline-size: 0;
+  padding: calc(8px * var(--ui-scale, 1)) 0 0;
+  margin: calc(14px * var(--ui-scale, 1)) 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.interface-palettes legend {
+  max-width: 100%;
+  padding: 0;
+  padding-inline-end: calc(8px * var(--ui-scale, 1));
+  font-weight: 600;
+}
+.interface-palette-grid,
+.palette-actions {
+  gap: calc(6px * var(--ui-scale, 1));
+  margin-block: calc(8px * var(--ui-scale, 1));
+}
+.interface-palette-grid {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, calc(176px * var(--ui-scale, 1))), 1fr)
+  );
+}
+.interface-palette-grid label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(6px * var(--ui-scale, 1));
+  min-height: max(44px, calc(36px * var(--ui-scale, 1)));
+  padding: calc(6px * var(--ui-scale, 1));
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  cursor: pointer;
+}
+.interface-palette-grid label:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.interface-palette-grid label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.office-settings-content .interface-palette-grid input[type='radio'] {
+  width: max(18px, calc(14px * var(--ui-scale, 1)));
+  height: max(18px, calc(14px * var(--ui-scale, 1)));
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.palette-sample {
+  width: calc(36px * var(--ui-scale, 1));
+  height: calc(16px * var(--ui-scale, 1));
+  border-radius: 999px;
+  background: linear-gradient(
+    110deg,
+    var(--accent) 45%,
+    var(--cyan) 45% 72%,
+    var(--surface-muted) 72%
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent);
+}
+.palette-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+.palette-actions .button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.palette-actions .button:disabled {
+  color: var(--muted);
+  background: var(--surface-muted);
+  border: 1px dashed var(--line);
+  opacity: 1;
+}
+@container (width < 16em) {
+  .palette-sample {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .palette-sample {
+    display: none;
+  }
+  .interface-palette-grid label:has(:checked) {
+    border-color: Highlight;
+  }
+}

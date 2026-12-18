@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './download-test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import {
   importProject,
@@ -87,7 +87,7 @@ async function waitForAutosave(p: Page) {
 }
 async function exported(p: Page) {
   const download = p.waitForEvent('download');
-  await button(p, 'Save as…').click();
+  await button(p, 'Download project').click();
   const path = (await (await download).path())!;
   return {
     path,
@@ -260,10 +260,8 @@ test('all shape tools, keyboard text, transformed snapping, cancellation and nav
   await page
     .getByRole('textbox', { name: 'Label / text', exact: true })
     .fill('Standalone\nעברית <img src=x>');
-  await page
-    .getByRole('dialog', { name: 'Edit text on canvas', exact: true })
-    .getByRole('button', { name: 'Close', exact: true })
-    .click();
+  await page.keyboard.press('Escape');
+  await expect(canvas(page)).toBeFocused();
   await button(page, 'Snap').click();
   await page.getByLabel('Spacing', { exact: true }).fill('32');
   await button(page, 'Zoom in').click();

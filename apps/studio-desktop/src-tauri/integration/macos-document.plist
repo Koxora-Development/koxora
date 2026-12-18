@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <!-- Studio loads its own translations in the webview, outside .lproj folders. -->
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>de</string>
+  </array>
   <!-- Tauri replaces these arrays as a whole. Preserve the associations in tauri.conf.json. -->
   <key>CFBundleDocumentTypes</key>
   <array>

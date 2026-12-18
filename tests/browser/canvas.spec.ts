@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   createProject,
@@ -135,6 +135,56 @@ test('pointer-centered zoom, wheel pan, drag, keyboard, resize and expanded canv
   await expect(canvas(page)).not.toBeFocused();
 });
 
+test('zoom and grid controls stay reachable in narrow and short windows', async ({
+  page,
+  hasTouch,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await create(page);
+  const navigation = page.locator('.canvas-navigation');
+  for (const size of [
+    { width: 320, height: 568 },
+    { width: 844, height: 390 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(navigation).toBeVisible();
+    const targets = await navigation
+      .locator('button, input')
+      .evaluateAll((els) =>
+        els.map((el) => {
+          const { width, height, left, right } = el.getBoundingClientRect();
+          return { width, height, left, right };
+        }),
+      );
+    expect(targets.length).toBeGreaterThan(0);
+    for (const target of targets) {
+      expect(target.left).toBeGreaterThanOrEqual(0);
+      expect(target.right).toBeLessThanOrEqual(size.width);
+      if (hasTouch) {
+        expect(target.width).toBeGreaterThanOrEqual(44);
+        expect(target.height).toBeGreaterThanOrEqual(44);
+      }
+    }
+    const zoom = navigation.getByRole('button', {
+      name: 'Zoom in',
+      exact: true,
+    });
+    const reset = navigation.getByRole('button', {
+      name: 'Reset zoom',
+      exact: true,
+    });
+    if (hasTouch) await zoom.tap();
+    else await zoom.click();
+    await expect.poll(async () => (await camera(page)).zoom).toBeGreaterThan(1);
+    if (hasTouch) await reset.tap();
+    else await reset.click();
+    await expect.poll(async () => (await camera(page)).zoom).toBe(1);
+    const spacing = navigation.getByRole('spinbutton');
+    await spacing.scrollIntoViewIfNeeded();
+    await expect(spacing).toBeInViewport({ ratio: 0.95 });
+  }
+});
+
 test('grid, snap and viewport survive save, offline restart and portable export', async ({
   page,
   context,
@@ -151,7 +201,9 @@ test('grid, snap and viewport survive save, offline restart and portable export'
   await saved(page);
   const expected = await camera(page);
   const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   const path = await (await downloaded).path();
   const project = await importProject(new Uint8Array(readFileSync(path!)));
   expect(project.documents[0].pages[0].viewport).toMatchObject(expected);
@@ -248,7 +300,7 @@ test('export captures an in-progress wheel gesture without waiting for autosave'
       new WheelEvent('wheel', { deltaY: 75, cancelable: true }),
     );
     const button = document.querySelector<HTMLButtonElement>(
-      '.office-quickbar button[aria-label="Save as…"]',
+      '.office-quickbar button[aria-label="Download project"]',
     );
     if (!button) throw new Error('The Office export action is missing');
     button.click();

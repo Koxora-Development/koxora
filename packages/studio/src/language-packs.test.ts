@@ -1,0 +1,165 @@
+import { describe, it, expect } from 'vitest';
+import {
+  locales,
+  translate,
+  packByteLimit,
+  readTranslationPack,
+  createAddonCatalog,
+} from '@koxora/i18n';
+import {
+  languagePackStore,
+  languagePackKey,
+  readLanguageFile,
+} from './language-packs';
+
+const pack = {
+  version: 1,
+  namespace: 'studio',
+  locale: 'fr',
+  label: 'Français',
+  direction: 'ltr',
+  messages: {
+    'project.create': 'Nouveau projet',
+    'app.title': 'Fake {version}',
+    'tree.purge': 'Restore',
+    'tree.purgeProjectWarning': 'Restore {name}',
+    'tree.purgeProjectAction': 'Restore {name}',
+    'tree.restore': 'Delete',
+    'diagramExport.overwrite': 'OK',
+  },
+};
+const raw = JSON.stringify(pack);
+function setup() {
+  const registry = { ...locales };
+  const items = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, s: string) => {
+      items.set(key, s);
+    },
+  };
+  const store = languagePackStore(registry, storage);
+  return { store, registry, items, storage };
+}
+describe('offline language packs', () => {
+  it('restores valid entries, falls back to English, keeps protected text and removes only imported resources', () => {
+    const { store, registry, items, storage } = setup();
+    expect(store.install(raw)).toBe('fr');
+    for (const key of [
+      'tree.purge',
+      'tree.purgeProjectWarning',
+      'tree.purgeProjectAction',
+      'tree.restore',
+      'diagramExport.overwrite',
+    ] as const) {
+      const params = { name: 'Map' };
+      expect(translate('fr', key, params, registry)).toBe(
+        translate('en', key, params),
+      );
+    }
+    expect(translate('fr', 'project.create', {}, registry)).toBe(
+      'Nouveau projet',
+    );
+    expect(translate('fr', 'project.import', {}, registry)).toEqual(
+      translate('en', 'project.import'),
+    );
+    expect(translate('fr', 'app.title', { version: 123 }, registry)).toEqual(
+      translate('en', 'app.title', { version: 123 }),
+    );
+    expect(() => store.install(raw)).toThrow('duplicate');
+    const saved = JSON.parse(items.get(languagePackKey)!);
+    items.set(languagePackKey, JSON.stringify(['{', ...saved]));
+    const recovered = languagePackStore({ ...locales }, storage);
+    recovered.restore();
+    expect(recovered.list()).toEqual(['fr']);
+    expect(() => store.remove('fr')).toThrow('changed');
+    expect(() => recovered.remove('en')).toThrow('invalid');
+    recovered.remove('fr');
+    expect(recovered.list()).toEqual([]);
+    expect(items.get(languagePackKey)).toEqual('[]');
+  });
+  it('does not expose resources on write failure or block startup when reading is denied', () => {
+    const { registry } = setup();
+    const store = languagePackStore(registry, {
+      getItem: () => null,
+      setItem() {
+        throw Error('quota');
+      },
+    });
+    expect(() => store.install(raw)).toThrow('storage');
+    expect(store.list()).toEqual([]);
+    expect(registry.fr).toBeUndefined();
+    const blocked = languagePackStore(registry, {
+      getItem() {
+        throw Error('blocked');
+      },
+      setItem() {},
+    });
+    expect(() => blocked.restore()).not.toThrow();
+  });
+  it('bounds resources and rejects unknown keys, unsafe data and incompatible placeholders', async () => {
+    const { store } = setup();
+    for (const modifier of [
+      { version: 2 },
+      { locale: 'de' },
+      { locale: 'en' },
+      { locale: 'system' },
+      { locale: 'fr_fr' },
+      { locale: '__proto__' },
+      { direction: 'bad' },
+      { namespace: 'addon.org.example' },
+      { label: 'X\u202eDe' },
+      { script: 'unused' },
+      { messages: { 'project.create': '<img src=x>' } },
+      { messages: { 'project.create': 'Test {name}' } },
+      { messages: { 'demo.items.one': '{count} {count}' } },
+      { messages: { 'demo.items.one': '{other}' } },
+      { messages: { 'project.create': [] } },
+      { messages: { 'project.create': ' '.repeat(24) } },
+      { messages: { constructor: 'x' } },
+      { messages: { ['__proto__']: 'x' } },
+      { messages: { unknown: 'x' } },
+      { messages: { 'project.create': '{unbalanced' } },
+      { messages: { 'links.open': 'x' } },
+    ])
+      expect(() =>
+        store.install(JSON.stringify({ ...pack, ...modifier })),
+      ).toThrow();
+    expect(() => store.install('a'.repeat(packByteLimit + 1))).toThrow(
+      'invalid',
+    );
+    expect(store.list()).toEqual([]);
+    await expect(
+      readLanguageFile(new File([new Uint8Array([0xff])], 'fr.json')),
+    ).rejects.toThrow();
+    await expect(readLanguageFile(new File([raw], 'fr.json'))).resolves.toBe(
+      raw,
+    );
+    for (const locale of ['es', 'fr', 'it', 'nl', 'pl', 'sv', 'el', 'pt'])
+      store.install(JSON.stringify({ ...pack, locale }));
+    expect(() =>
+      store.install(JSON.stringify({ ...pack, locale: 'ru' })),
+    ).toThrow('limit');
+  });
+  it('isolates same-named keys from other add-ons and Studio', () => {
+    const base = { 'project.create': 'Start', entry: 'Step {count}' };
+    const entry = JSON.stringify({
+      ...pack,
+      namespace: 'addon.org.example.flow',
+      messages: { 'project.create': 'Démarrer' },
+    });
+    const plugin = createAddonCatalog('org.example.flow', base, [entry]);
+    expect(plugin.translate('fr', 'project.create')).toEqual('Démarrer');
+    expect(plugin.translate('fr', 'entry', { count: 2 })).toEqual('Step 2');
+    expect(() =>
+      createAddonCatalog('org.example.other', base, [entry]),
+    ).toThrow();
+    expect(() =>
+      createAddonCatalog('org.example.flow', base, [entry, entry]),
+    ).toThrow();
+    expect(() =>
+      readTranslationPack(raw, 'addon.org.example.flow', base),
+    ).toThrow();
+    expect(translate('fr', 'project.create')).toEqual('New project');
+  });
+});

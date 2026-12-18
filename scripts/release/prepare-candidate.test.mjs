@@ -73,7 +73,11 @@ async function staged(t, names = expected) {
 }
 
 function manifest(folder, tag = 'candidate-0.1.0-10-2', ...profile) {
-  return cli(['manifest', folder, '0.1.0', commit, tag, '123', ...profile]);
+  return cli(
+    ['manifest', folder, '0.1.0', commit, tag, '123', ...profile],
+    root,
+    { FLATPAK_INPUT_SHA256: 'a'.repeat(64), FLATPAK_COMMIT: 'b'.repeat(64) },
+  );
 }
 
 test('candidate manifest binds the approved version, source, draft and exact bytes', async (t) => {
@@ -87,7 +91,8 @@ test('candidate manifest binds the approved version, source, draft and exact byt
   );
   const data = JSON.parse(bytes);
   assert.deepEqual(data, {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    flatpakInput: { sha256: 'a'.repeat(64), commit: 'b'.repeat(64) },
     profile: 'full',
     version: '0.1.0',
     sourceCommit: commit,
@@ -103,7 +108,24 @@ test('candidate manifest binds the approved version, source, draft and exact byt
   assert.notEqual(manifest(folder).status, 0);
 });
 
-test('Linux candidate requires exactly the signed AppImage and DEB alongside the web and update data', async (t) => {
+test('a candidate must identify the tested runtime input', async (t) => {
+  for (const missing of ['FLATPAK_INPUT_SHA256', 'FLATPAK_COMMIT']) {
+    const folder = await staged(t);
+    const result = cli(
+      ['manifest', folder, '0.1.0', commit, 'candidate-0.1.0-10-2', '123'],
+      root,
+      {
+        FLATPAK_INPUT_SHA256: 'a'.repeat(64),
+        FLATPAK_COMMIT: 'b'.repeat(64),
+        [missing]: '',
+      },
+    );
+    assert.match(result.stderr, /tested Flatpak input/);
+    assert.notEqual(result.status, 0);
+  }
+});
+
+test('Linux candidate requires AppImage and DEB alongside the web and update data', async (t) => {
   const names = [
     ...nativeAssets.appimage,
     ...nativeAssets.deb,
@@ -299,6 +321,8 @@ test('Linux signing preflight requires APT and Tauri settings without Apple or W
     HAS_APPLE_CERTIFICATE_PASSWORD: 'false',
     HAS_APPLE_API_KEY_CONTENT: 'false',
   };
+  const preview = cli(['verify-signing', 'linux-with-tests'], root, env);
+  assert.equal(preview.status, 0, preview.stderr);
   const result = cli(['verify-signing', 'linux'], root, env);
   assert.equal(result.status, 0, result.stderr);
   assert.notEqual(cli(['verify-signing', 'full'], root, env).status, 0);
@@ -328,4 +352,102 @@ test('release version agrees with the checked-out project and MSI limits', async
   assert.notEqual(cli(['verify-version', '0.1.65536'], project).status, 0);
   const different = version === '1.2.3' ? '1.2.4' : '1.2.3';
   assert.notEqual(cli(['verify-version', different], project).status, 0);
+});
+
+test('collects only labelled standalone test packages and binds them to the Linux release', async (t) => {
+  const folder = await fixture(t);
+  const stagedDownloads = [];
+  for (const [directory, files] of Object.entries({
+    ...nativeAssets,
+    flatpak: ['Koxora.flatpak'],
+  })) {
+    await mkdir(join(folder, directory));
+    for (const name of files)
+      await writeFile(join(folder, directory, name), name);
+  }
+  assert.notEqual(
+    cli(['collect-tests', 'linux', folder, join(folder, 'linux-test'), '0.1.0'])
+      .status,
+    0,
+  );
+  for (const platform of ['windows', 'macos']) {
+    const target = join(folder, platform + '-test');
+    const result = cli(['collect-tests', platform, folder, target, '0.1.0']);
+    assert.equal(result.status, 0, result.stderr);
+    stagedDownloads.push(...(await readdir(target)));
+  }
+  assert.deepEqual(stagedDownloads.sort(), [
+    'Koxora_0.1.0_test_universal.dmg',
+    'Koxora_0.1.0_test_x64.exe',
+    'Koxora_0.1.0_test_x64.msi',
+  ]);
+  const assets = [
+    ...nativeAssets.appimage,
+    ...nativeAssets.deb,
+    ...publishedData,
+    ...stagedDownloads,
+  ];
+  for (const extra of ['Koxora_0.1.0_x86_64.flatpak', 'studio-input.bundle']) {
+    assert.notEqual(
+      manifest(
+        await staged(t, [...assets, extra]),
+        undefined,
+        'linux-with-tests',
+      ).status,
+      0,
+    );
+  }
+  const complete = await staged(t, assets);
+  const result = manifest(complete, undefined, 'linux-with-tests');
+  assert.equal(result.status, 0, result.stderr);
+  for (const profile of ['full', 'linux'])
+    assert.notEqual(
+      manifest(await staged(t, assets), undefined, profile).status,
+      0,
+    );
+  for (const extra of [
+    [],
+    ['Koxora_0.1.0_x64.exe'],
+    ['Koxora_0.1.1_test_x64.exe'],
+  ]) {
+    const invalid = await staged(t, [
+      ...assets.filter((name) => !name.endsWith('.exe')),
+      ...extra,
+    ]);
+    assert.notEqual(manifest(invalid, undefined, 'linux-with-tests').status, 0);
+  }
+});
+
+test('either Linux profile may follow exact test names but preserves signed update channels', async (t) => {
+  const previous = join(await fixture(t), 'latest.json');
+  const manual = [
+    'Koxora_0.1.1_test_x64.exe',
+    'Koxora_0.1.1_test_x64.msi',
+    'Koxora_0.1.1_test_universal.dmg',
+  ];
+  for (const extra of [
+    null,
+    'Koxora_0.1.1_x64.exe',
+    'Koxora_0.1.1_test_x64.msi.sig',
+    'Koxora_0.1.0_test_universal.dmg',
+    'Koxora.app.tar.gz',
+    'Koxora_0.1.1.MSI',
+  ]) {
+    const names = extra ? [...manual, extra] : manual;
+    await writeFile(
+      previous,
+      JSON.stringify({
+        tag_name: 'v0.1.1',
+        assets: names.map((name) => ({ name })),
+      }),
+    );
+    for (const profile of ['linux', 'linux-with-tests', 'full']) {
+      const result = cli(['verify-previous', profile, previous]);
+      assert.equal(
+        result.status,
+        profile === 'full' || !extra ? 0 : 1,
+        profile + ' ' + extra,
+      );
+    }
+  }
 });

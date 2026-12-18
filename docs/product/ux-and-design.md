@@ -29,7 +29,7 @@ Use a localized browser-start action without registration; illustrative key `act
 
 ## Usability and accessibility
 
-- Light/dark choice can follow a system theme preference; this is separate from language, which defaults to English.
+- Studio follows system language and light/dark appearance on first launch. Explicit language and appearance selections are independent, with English as language fallback.
 - Localize every interface string and accessible label. German must be independently selectable from inception. Test English/German text expansion, formatting, and later RTL readiness.
 - Provide contrast, scalable typography, keyboard/screen-reader alternatives for graphical content, and labeled controls.
 - Evaluate mouse, keyboard, trackpad, touch, and stylus by platform; respect reduced motion.

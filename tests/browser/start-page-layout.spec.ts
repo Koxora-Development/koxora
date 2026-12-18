@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   createProject,
@@ -256,6 +256,11 @@ for (const locale of ['en', 'de']) {
           .locator('.start-project-row')
           .getByRole('heading', { name: `Reachable ${width}`, exact: true }),
       ).toBeVisible();
+      // A local rename is displayed before autosave can move that row to the
+      // top. Wait for the refreshed list before testing the next window size.
+      await expect(page.locator('.save-status')).toHaveText(
+        translate(locale, 'project.saved'),
+      );
       await noLibraryOverlap(page);
       await navigatorState(page, true, locale);
       await expect(page.locator('.project-sidebar')).toBeVisible();
@@ -347,7 +352,9 @@ test('enhanced accessibility is optional, persists, enlarges targets and preserv
     .getByRole('button', { name: 'Open project', exact: true })
     .click();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   const exported = await importProject(
     new Uint8Array(readFileSync((await (await download).path())!)),
   );
