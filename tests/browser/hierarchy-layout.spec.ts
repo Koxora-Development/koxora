@@ -118,10 +118,9 @@ async function openFixture(page: Page, cyclic: boolean, language: 'en' | 'de') {
   return { original, messages };
 }
 
-async function layoutMenu(
+async function automaticLayoutTrigger(
   page: Page,
   messages: Record<string, string>,
-  command: string,
 ) {
   await page
     .getByRole('menubar')
@@ -130,9 +129,18 @@ async function layoutMenu(
       exact: true,
     })
     .press('Enter');
-  await page
-    .getByRole('menuitem', { name: messages['arrange.automatic'], exact: true })
-    .press('ArrowRight');
+  return page.getByRole('menuitem', {
+    name: messages['arrange.automatic'],
+    exact: true,
+  });
+}
+
+async function layoutMenu(
+  page: Page,
+  messages: Record<string, string>,
+  command: string,
+) {
+  await (await automaticLayoutTrigger(page, messages)).press('ArrowRight');
   const menu = page.getByRole('menu', {
     name: messages['arrange.automatic'],
     exact: true,
@@ -165,6 +173,46 @@ function expectTranslatedDiagram(actual: DiagramPage, original: DiagramPage) {
       },
     });
 }
+
+test('keyboard preview survives a simultaneous system language change with an explicit locale', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', {
+      configurable: true,
+      value: ['en-US'],
+    });
+  });
+  const { messages } = await openFixture(page, false, 'en');
+  const trigger = await automaticLayoutTrigger(page, messages);
+  await trigger.focus();
+  // Batch a Studio update and the focus handoff in one turn, as can happen during autosave.
+  await trigger.evaluate((button) => {
+    Object.defineProperty(navigator, 'languages', {
+      configurable: true,
+      value: ['de-DE'],
+    });
+    window.dispatchEvent(new Event('languagechange'));
+    button.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        key: 'ArrowRight',
+      }),
+    );
+  });
+  const first = page.getByRole('menuitem', {
+    name: messages['arrange.hierarchy.top-down'],
+    exact: true,
+  });
+  await expect(first).toBeFocused();
+  const guidance = page.locator('.diagram-guidance');
+  await expect(guidance).toHaveText(messages['editing.preview']);
+  await page.keyboard.press('Escape');
+  await expect(guidance).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(button(page, messages['editing.undo'])).toBeDisabled();
+});
 
 test('hierarchy keyboard preview and one-step layout preserve data through undo, redo and native export', async ({
   page,
