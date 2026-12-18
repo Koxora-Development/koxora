@@ -22,6 +22,13 @@ Persist explicit user choice locally for guest/offline use; optional account syn
 
 Studio loads translations in its webview. The macOS bundle declares these languages in `CFBundleLocalizations` because the resources live outside native `.lproj` folders. Keep this list aligned with the Studio locale registry. On a Mac, check both preferred languages with a fresh profile, then verify that an explicit Studio choice survives a restart. The language of system file dialogs is controlled by macOS.
 
+## Adding a Studio language
+
+1. Copy the keys of `packages/i18n/src/locales/en.json` into a UTF-8 resource named after the canonical BCP 47 tag. Translate accessible names as well as visible text. Keep interpolation names and counts intact. Their order may change. Local plural categories beyond English can use the corresponding CLDR suffix.
+2. Add the language’s own name and direction in `packages/i18n/src/catalog.ts` and register the imported resource in `packages/i18n/src/index.ts`. Studio matches a specific region or script before trying its parent tags, in system preference order. The first-run and general settings selectors read the same registry.
+3. Include the tag in `CFBundleLocalizations` in the macOS integration plist. Localize launcher and AppStream descriptions as appropriate. The MSI wizard language is independent of Studio’s settings.
+4. Run `pnpm check`, `pnpm build` and `python3 -m unittest discover -s tests/native -p test_macos_associations.py`. Check first launch, explicit selection on a differently configured device and offline restart. Check long labels, keyboard navigation, the 200% interface scale and right-to-left layouts with a fluent reviewer before enabling a language.
+
 ## Acceptance scenarios for implementation
 
 1. With no preference and a German operating system, Studio starts in German. An unsupported language list falls back to English.

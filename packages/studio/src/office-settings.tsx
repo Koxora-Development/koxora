@@ -111,7 +111,12 @@ export function OfficeSettings({
               >
                 <option value="system">{t('preferences.system')}</option>
                 {Object.entries(locales).map(([key, value]) => (
-                  <option key={key} value={key}>
+                  <option
+                    key={key}
+                    value={key}
+                    lang={key}
+                    dir={value.direction}
+                  >
                     {value.label}
                   </option>
                 ))}

@@ -122,7 +122,12 @@ export function StorageSettings({
               >
                 <option value="system">{t('preferences.system')}</option>
                 {Object.entries(locales).map(([code, value]) => (
-                  <option key={code} value={code}>
+                  <option
+                    key={code}
+                    value={code}
+                    lang={code}
+                    dir={value.direction}
+                  >
                     {value.label}
                   </option>
                 ))}

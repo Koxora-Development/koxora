@@ -13,7 +13,10 @@ class MacOSAssociations(unittest.TestCase):
         self.plist = plistlib.loads((TAURI / self.mac["infoPlist"]).read_bytes())
 
     def test_bundle_declares_the_languages_managed_by_studio(self):
-        self.assertEqual(self.plist.get("CFBundleLocalizations"), ["en", "de"])
+        resources = TAURI.parents[2] / "packages/i18n/src/locales"
+        languages = {file.stem for file in resources.glob("*.json")}
+        self.assertTrue({"en", "de"} <= languages)
+        self.assertCountEqual(self.plist["CFBundleLocalizations"], languages)
 
     def test_document_icon_preserves_the_tauri_file_association(self):
         bundle = json.loads((TAURI / "tauri.conf.json").read_text())["bundle"]
