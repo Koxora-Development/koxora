@@ -1,0 +1,109 @@
+name: Sign reviewed Flatpak
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_tag:
+        description: Reviewed draft candidate tag
+        required: true
+        type: string
+      candidate_id:
+        description: Numeric release ID of the draft
+        required: true
+        type: string
+      manifest_sha256:
+        description: Reviewed SHA-256 of candidate.json
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: flatpak-signing
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.repository == 'Koxora-Development/koxora' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write # Draft releases require push access. No signing secrets here.
+    outputs:
+      manifest: ${{ steps.review.outputs.manifest }}
+      run_id: ${{ steps.review.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Check signing protections, build provenance and draft contents
+        id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_ID: ${{ inputs.candidate_id }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          APPROVED_SHA256: ${{ inputs.manifest_sha256 }}
+        run: bash scripts/release/check-flatpak-draft.sh
+  sign:
+    needs: review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release-production
+    permissions:
+      actions: read
+      contents: read
+    env:
+      APPROVED_SHA256: ${{ inputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install distribution packages
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y flatpak ostree gnupg gpgv
+      - name: Verify the tested input before loading credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ needs.review.outputs.run_id }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          MANIFEST: ${{ needs.review.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          [[ $BUILD_RUN =~ ^[1-9][0-9]*$ && -n $MANIFEST ]]
+          request="$RUNNER_TEMP/request"
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "linux-runtime-$CANDIDATE_TAG" --dir "$request"
+          test ! -e "$request/candidate.json"
+          printf '%s' "$MANIFEST" | base64 -d > "$request/candidate.json"
+          python3 -IB scripts/release/sign-flatpak.py "$request" --expect "$APPROVED_SHA256"
+      - name: Sign and verify the bundle, repository and receipt
+        env:
+          RELEASE_FLATPAK_GPG_FINGERPRINT: ${{ vars.RELEASE_FLATPAK_GPG_FINGERPRINT }}
+          RELEASE_FLATPAK_SIGNING_SUBKEY: ${{ vars.RELEASE_FLATPAK_SIGNING_SUBKEY }}
+          FLATPAK_SIGNING_SUBKEY_B64: ${{ secrets.FLATPAK_SIGNING_SUBKEY_B64 }}
+          FLATPAK_SIGNING_PASSPHRASE: ${{ secrets.FLATPAK_SIGNING_PASSPHRASE }}
+        run: |
+          ulimit -c 0
+          python3 -IB scripts/release/sign-flatpak.py "$RUNNER_TEMP/request" \
+            --expect "$APPROVED_SHA256" --output "$RUNNER_TEMP/signed"
+      - name: Store only the verified distribution files
+        id: handoff
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: flatpak-${{ inputs.manifest_sha256 }}
+          path: ${{ runner.temp }}/signed/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+      - name: Record the immutable artifact and file checksums
+        env:
+          ARTIFACT_ID: ${{ steps.handoff.outputs.artifact-id }}
+        run: |
+          {
+            printf 'Flatpak artifact `%s`\n\n' "$ARTIFACT_ID"
+            sed 's/^/    /' "$RUNNER_TEMP/signed/approval.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
