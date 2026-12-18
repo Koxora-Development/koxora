@@ -1,6 +1,6 @@
 # Studio design presets and customization
 
-**Step 1 is in review in PR #124.** Personal designs, portable palettes and expanded templates remain future work. This plan complements [element transforms and current interface changes](../development/element-transforms.md); it commits no release date or additional implementation scope.
+**Step 1 shipped in v0.2.0 with [PR #124](https://github.com/Koxora-Development/koxora/pull/124).** Personal designs, portable palettes and expanded templates remain future work. This plan complements [element transforms and current interface changes](../development/element-transforms.md).
 
 Relevant [catalog](../product/feature-catalog.md) requirements are CORE-001/002/003/004/013/014/015/016 for local, accessible, multilingual UI preferences, and EDIT-008/012 for reusable document styles and local templates. The catalog remains unchanged. Public template browsing and marketplace distribution remain later PLAT-007/010 work.
 

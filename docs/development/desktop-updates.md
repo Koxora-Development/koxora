@@ -1,6 +1,6 @@
 # Desktop updates
 
-Koxora's release artifacts have two update paths. Windows NSIS and MSI, macOS and Linux AppImage builds use the signed desktop updater. Debian installations use APT. The web edition receives updates through normal web deployment and service-worker activation. This implements the desktop side of SITE-006 and uses the artifact signing and verification contracts in SITE-004 and OPS-002.
+In [v0.2.0](../../CODE_SIGNING.md) only the Linux x86_64 AppImage uses the signed desktop updater. Debian installations use APT and Flatpak installations use Koxora's signed repository through Flatpak. The Windows EXE and MSI and the macOS DMG are unsigned previews that require manual installation. The web edition receives updates through normal web deployment and service-worker activation. This implements the desktop side of SITE-006 and uses the artifact signing and verification contracts in SITE-004 and OPS-002.
 
 In a desktop build configured with a release feed, open **Settings → Updates** to check manually or enable checking when Studio starts. Starting Studio with the default preference leaves the update feed untouched. Install and restart is an explicit action. Studio saves pending project changes before it installs the update.
 
@@ -8,7 +8,7 @@ Existing direct-update packages start receiving updates after one manual install
 
 ## Prepare signed desktop update artifacts
 
-Configure the updater in a release-only Tauri overlay. Supply the public key from the release signing key pair and use the controlled HTTPS manifest endpoint. The checked-in configuration has an empty key and endpoint list for development builds.
+The table and example below describe the `full` profile, including the future signed Windows and macOS channels. Configure the updater in a release-only Tauri overlay. Supply the public key from the release signing key pair and use the controlled HTTPS manifest endpoint. The checked-in configuration has an empty key and endpoint list for development builds.
 
 ```json
 {
@@ -47,7 +47,7 @@ node scripts/build-desktop-update-feed.mjs \
   --mac path/to/Koxora.app.tar.gz > latest.json
 ```
 
-Publish the payloads before switching the HTTPS manifest to the new version. The updater verifies payload signatures and the signed release version before installation. It only uses the feed compiled into the desktop build. The [release workflow](release-process.md) builds the signed payloads, verifies the feed and activates a stable release after approval. Windows updates keep the installed package type.
+Publish the payloads before switching the HTTPS manifest to the new version. The updater verifies payload signatures and the signed release version before installation. It only uses the feed compiled into the desktop build. The [release workflow](release-process.md) builds the signed payloads, verifies the feed and publishes an approved stable release on GitHub. Server activation is a separate step. Windows updates keep the installed package type.
 
 ## Prepare a signed APT repository
 

@@ -1,6 +1,6 @@
 # Security reporting
 
-There is no released application or supported product version yet. Never put sensitive security details, real credentials, or confidential files into public issues or pull requests.
+For [published releases](https://github.com/Koxora-Development/koxora/releases) and previews, include the affected version, platform and package type if known. See the [Code signing policy](CODE_SIGNING.md) for suspected tampering or an unexpected signer. Never put sensitive security details, real credentials, or confidential files into public issues or pull requests.
 
 ## What to send first
 
@@ -14,6 +14,6 @@ The Product Owner has provisioned `security@koxora.app`. Its inbound and outboun
 
 This policy promises no response time, no encryption key and no reward. If you receive no acknowledgement, or the matter is urgent, reach the repository owner through a private contact you already have — again without the technical details — so that a channel can be arranged another way. Do not publish the report in the repository.
 
-## Before a public pilot
+## Outstanding operator checks
 
 Confirm that the mailbox receives and sends, confirm who can read it, name the people responsible for it, agree a handling process, and update this policy with what was actually established, including whether a first message may then carry the technical details. GitHub Private Vulnerability Reporting is a possible later option; this document does not claim it is enabled.
