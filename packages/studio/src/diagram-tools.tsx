@@ -10,7 +10,6 @@ import {
   type Page,
   type Style,
   type Project,
-  type Node,
 } from '@koxora/project';
 import { LinkFields } from './element-links';
 import { FillField } from './fill-field';
@@ -45,6 +44,7 @@ import {
   type Anchor,
   type Appearance,
   type Geometry,
+  type SceneNode,
   connectionPortsForNode,
 } from '@koxora/editor-core';
 import { ShapePalette, type ShapePaletteHandle } from './shape-palette';
@@ -67,6 +67,7 @@ interface Props {
   ink: { stroke: string; strokeWidth: number };
   setInk: (ink: { stroke: string; strokeWidth: number }) => void;
   page: Page;
+  portNodes: readonly SceneNode[];
   repeat: boolean;
   setRepeat: (value: boolean) => void;
   locale: string;
@@ -87,6 +88,7 @@ export function DiagramTools({
   ink,
   setInk,
   page,
+  portNodes,
   repeat,
   setRepeat,
   locale,
@@ -216,7 +218,7 @@ export function DiagramTools({
           <AnchorSelect
             locale={locale}
             label="ports.point"
-            node={page.nodes.find((node) => node.id === target)}
+            node={portNodes.find((node) => node.id === target)}
             value={anchor}
             onChange={setAnchor}
           />
@@ -363,7 +365,7 @@ function AnchorSelect({
   label: MessageKey;
   value: Anchor;
   onChange: (value: Anchor) => void;
-  node?: Pick<Node, 'kind' | 'geometry'>;
+  node?: SceneNode;
 }) {
   const choices = new Map<string, Anchor>();
   const anchors = node
@@ -476,6 +478,7 @@ function GeometryInput({
 export function ElementDialog({
   project,
   page,
+  portNodes,
   styles,
   id,
   locale,
@@ -494,6 +497,7 @@ export function ElementDialog({
   onEditChart: () => void;
   project: Project;
   page: Page;
+  portNodes: readonly SceneNode[];
   styles: Style[];
   id: string;
   locale: string;
@@ -1014,7 +1018,7 @@ export function ElementDialog({
                   <AnchorSelect
                     locale={locale}
                     label="ports.source"
-                    node={page.nodes.find((node) => node.id === edge.sourceId)}
+                    node={portNodes.find((node) => node.id === edge.sourceId)}
                     value={options.sourceAnchor}
                     onChange={(sourceAnchor) =>
                       changeOptions({ ...options, sourceAnchor })
@@ -1023,7 +1027,7 @@ export function ElementDialog({
                   <AnchorSelect
                     locale={locale}
                     label="ports.target"
-                    node={page.nodes.find((node) => node.id === edge.targetId)}
+                    node={portNodes.find((node) => node.id === edge.targetId)}
                     value={options.targetAnchor}
                     onChange={(targetAnchor) =>
                       changeOptions({ ...options, targetAnchor })

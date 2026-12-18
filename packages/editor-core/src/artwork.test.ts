@@ -14,7 +14,16 @@ import {
   readArtwork,
   type Project,
 } from '@koxora/project';
-import { StudioHistory, buildScene, transferToProject } from './index';
+import {
+  StudioHistory,
+  buildScene,
+  transferToProject,
+  transformScene,
+  connectionPortsForNode,
+  anchorPoint,
+  applyEdit,
+  DEFAULT_CONNECTION,
+} from './index';
 
 const now = '2026-12-10T00:00:00.000Z';
 const id = () => crypto.randomUUID();
@@ -348,4 +357,70 @@ it('rejects spoofed raster types, oversize dimensions and trailing PNG data', ()
     /pngEnd/,
   );
   expect(() => readArtwork('image/png', vector())).toThrow(/pngHeader/);
+});
+
+it('keeps normalized SVG ports on the drawing through a native round trip and a live transform', async () => {
+  const project = await insert(make(), new StudioHistory());
+  const doc = project.documents[0],
+    page = doc.pages[0];
+  const source = page.nodes[0];
+  const saved = await reopen(
+    applyEdit(
+      project,
+      doc.id,
+      page.id,
+      {
+        type: 'connect',
+        id: id(),
+        layerId: source.layerId,
+        sourceId: source.id,
+        targetPoint: { x: 400, y: 120 },
+        options: { ...DEFAULT_CONNECTION, sourceAnchor: { x: 1, y: 0.5 } },
+      },
+      now,
+    ),
+  );
+  const loaded = saved.documents[0].pages[0];
+  const scene = buildScene(loaded, [], [], saved);
+  const node = scene.nodes[0];
+  // The downward triangle's east side is halfway to the frame at mid-height.
+  expect(scene.connections[0].points[0]).toEqual({ x: 145, y: 120 });
+  expect(anchorPoint(node, { x: 400, y: 120 })).toEqual({ x: 145, y: 120 });
+  const ports = connectionPortsForNode(node);
+  expect(ports.length).toBeGreaterThan(4);
+  for (const {
+    point: { x, y },
+  } of ports) {
+    expect(
+      Math.min(Math.abs(y - 75), Math.abs(y + Math.abs(x - 100) - 165)),
+    ).toBeLessThan(1e-5);
+  }
+  const moved = transformScene(scene, loaded, {
+    [node.id]: {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 100,
+      rotation: 90,
+      flipX: true,
+    },
+  });
+  const point = moved.connections[0].points[0];
+  expect(point.x).toBeCloseTo(200);
+  expect(point.y).toBeCloseTo(-50);
+  expect(
+    connectionPortsForNode(moved.nodes[0]).map((p) => p.point),
+  ).toContainEqual(point);
+});
+
+it('retains rectangular image ports and ignores arbitrary project fields named artwork', async () => {
+  const project = await insert(make(), new StudioHistory(), png);
+  const page = project.documents[0].pages[0];
+  const node = buildScene(page, [], [], project).nodes[0];
+  const raw = { ...page.nodes[0], artwork: { type: 'vector', parts: null } };
+  const east = { x: node.geometry.x + node.geometry.width, y: 120 };
+  expect(anchorPoint(node, { x: 400, y: 120 }).x).toBeCloseTo(east.x);
+  expect(
+    anchorPoint(raw as (typeof page.nodes)[number], { x: 400, y: 120 }).x,
+  ).toBeCloseTo(east.x);
 });

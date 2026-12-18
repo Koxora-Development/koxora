@@ -1,3 +1,5 @@
+import { vectorContour } from './vector-contour';
+import type { SceneNode } from './scene';
 import {
   isSwimlaneKind,
   EXTERNAL_SYMBOL_KEY,
@@ -2540,6 +2542,7 @@ export function boundaryPoint(
   g: Geometry,
   toward: Point,
   radius = 16,
+  contour?: ShapeDefinition['rayBoundary'],
 ): Point {
   const c = shapeCenter(g),
     dx = toward.x - c.x,
@@ -2549,9 +2552,10 @@ export function boundaryPoint(
   const definition = isShapeKind(kind)
     ? shapeRegistry[kind]
     : shapeRegistry.rectangle;
-  if (definition.rayBoundary) {
+  const ray = contour ?? definition.rayBoundary;
+  if (ray) {
     const local = reflectPoint(rotatePoint(toward, c, -g.rotation), g);
-    const boundary = definition.rayBoundary(
+    const boundary = ray(
       { x: local.x - g.x, y: local.y - g.y },
       g.width,
       g.height,
@@ -2573,8 +2577,23 @@ export function boundaryPoint(
   return { x: c.x + (dx / length) * lo, y: c.y + (dy / length) * lo };
 }
 export type Anchor = ConnectionAnchor;
+export type ConnectionShape = Pick<
+  SceneNode,
+  'kind' | 'geometry' | 'artwork'
+> & {
+  style?: Pick<Appearance, 'fill'>;
+};
+function artworkContour(node: ConnectionShape) {
+  // A raw project node can have arbitrary extra JSON fields. Only use the
+  // validated artwork provided by the scene, never a namesake project field.
+  if ('extensions' in node || node.artwork?.type !== 'vector') return;
+  return vectorContour(
+    node.artwork,
+    !!node.style && node.style.fill !== 'none',
+  );
+}
 export function anchorPoint(
-  node: Pick<Node, 'kind' | 'geometry'>,
+  node: ConnectionShape,
   toward: Point,
   anchor: Anchor = 'auto',
   radius = 16,
@@ -2607,6 +2626,7 @@ export function anchorPoint(
         )
       : toward,
     radius,
+    artworkContour(node)?.rayBoundary,
   );
 }
 
@@ -2616,7 +2636,7 @@ export interface ConnectionPort {
 }
 /** Candidate density may change with size; saved anchors never depend on this list. */
 export function connectionPortsForNode(
-  node: Pick<Node, 'kind' | 'geometry'>,
+  node: ConnectionShape,
   radius = 16,
 ): ConnectionPort[] {
   const center = shapeCenter(node.geometry);
@@ -2627,9 +2647,11 @@ export function connectionPortsForNode(
   )
     return [];
   const { width, height } = node.geometry;
-  const directions = isShapeKind(node.kind)
-    ? shapeRegistry[node.kind].portDirections
-    : undefined;
+  const directions =
+    artworkContour(node)?.portDirections ??
+    (isShapeKind(node.kind)
+      ? shapeRegistry[node.kind].portDirections
+      : undefined);
   if (directions)
     return directions(width, height).map((anchor) => ({
       anchor,

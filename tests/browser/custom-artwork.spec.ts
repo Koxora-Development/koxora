@@ -169,3 +169,93 @@ test('rejects active SVG, external references, oversized files and spoofed image
   expect(requests).toEqual([]);
   await expect(page.locator('[data-node-id]')).toHaveCount(0);
 });
+
+test('imported SVG ports and saved connector endpoints follow the visible drawing offline', async ({
+  page,
+  context,
+}) => {
+  await start(page);
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller)
+      await new Promise((resolve) =>
+        navigator.serviceWorker.addEventListener('controllerchange', resolve, {
+          once: true,
+        }),
+      );
+  });
+  await context.setOffline(true);
+  await insert(
+    page,
+    'svg+xml',
+    Buffer.from(
+      '<svg viewBox="10 20 100 100"><g transform="translate(10 20)"><ellipse cx="50" cy="50" rx="43" ry="39"/></g></svg>',
+    ),
+  );
+  const canvas = page.locator('.interactive-canvas');
+  const oval = canvas.locator('[data-node-id] > svg > ellipse');
+  await expect(oval).toHaveCount(1);
+  const first = (await oval.boundingBox())!;
+  const x = first.x + first.width / 2,
+    y = first.y + first.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 215, y, { steps: 10 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await oval.boundingBox())!.x)
+    .toBeLessThan(first.x - 130);
+  await insert(
+    page,
+    'svg+xml',
+    Buffer.from(
+      '<svg viewBox="0 0 100 100"><path d="M50 10 90 90 10 90Z"/></svg>',
+    ),
+  );
+  await expect(canvas.locator('[data-node-id] > svg > path')).toHaveCount(1);
+  await page.locator('[data-ribbon-tab="connections"]').click();
+  await page.locator('[data-connection-preset="straight-arrow"]').click();
+  const id = await oval.evaluate((el) =>
+    el.closest('[data-node-id]')!.getAttribute('data-node-id'),
+  );
+  const buttons = page.locator('[data-port-node="' + id + '"]');
+  await expect(buttons.first()).toBeVisible();
+  const bounds = (await oval.boundingBox())!;
+  const radii = await buttons.evaluateAll(
+    (elements, b) =>
+      elements.map((el) => {
+        const rect = el.getBoundingClientRect();
+        return Math.hypot(
+          ((rect.x + rect.width / 2 - b.x) * 2) / b.width - 1,
+          ((rect.y + rect.height / 2 - b.y) * 2) / b.height - 1,
+        );
+      }),
+    bounds,
+  );
+  expect(radii.length).toBeGreaterThan(4);
+  for (const r of radii) expect(Math.abs(r - 1)).toBeLessThan(0.04);
+  await buttons.nth(1).press('Enter');
+  await page
+    .locator('[data-port-node]:not([data-port-node="' + id + '"])')
+    .first()
+    .press('Enter');
+  const line = canvas.locator('[data-connection-id] .scene-connection');
+  const verify = async () => {
+    await expect(line).toHaveCount(1);
+    const start = await line.evaluate((el) => {
+      const path = el as SVGPathElement;
+      const p = path.getPointAtLength(0).matrixTransform(path.getScreenCTM()!);
+      const ellipse = document.querySelector(
+        '.interactive-canvas [data-node-id] > svg > ellipse',
+      ) as SVGEllipseElement;
+      const local = p.matrixTransform(ellipse.getScreenCTM()!.inverse());
+      return Math.hypot((local.x - 50) / 43, (local.y - 50) / 39);
+    });
+    expect(start).toBeCloseTo(1, 2);
+  };
+  await verify();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await page.reload();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await verify();
+});

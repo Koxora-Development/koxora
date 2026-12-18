@@ -2429,6 +2429,7 @@ export function Canvas({
           </div>
         </div>
         <DiagramTools
+          portNodes={scene.nodes}
           paletteRef={palette}
           focusCanvas={focusCanvas}
           page={page}
@@ -3084,6 +3085,7 @@ export function Canvas({
             )}
             {propertyId && propertyItem ? (
               <ElementDialog
+                portNodes={scene.nodes}
                 panel
                 project={project}
                 key={`${propertyId}:${propertyReset}`}

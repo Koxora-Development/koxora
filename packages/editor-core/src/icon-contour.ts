@@ -1,6 +1,6 @@
 import type { Point } from './viewport';
 
-type Segment = [Point, Point];
+export type Segment = [Point, Point];
 type Path = { d: string; fill?: boolean | string; dash?: number[] };
 
 // Only called on the build-time generator's absolute M/L/Q/C/Z commands in
@@ -95,55 +95,65 @@ export function iconContour(paths: readonly Path[]) {
       segments = [];
       for (const path of paths) trace(path, segments, aspect);
     }
-    const dx = (toward.x * 24) / width - 12,
-      dy = (toward.y * 24) / height - 12;
-    const magnitude = Math.max(Math.abs(dx), Math.abs(dy));
-    const vx = magnitude ? dx / magnitude : 1,
-      vy = magnitude ? dy / magnitude : 0;
-    const goalX = 12 + vx * 12,
-      goalY = 12 + vy * 12;
-    let best = -Infinity,
-      distance = Infinity;
-    let x = 12,
-      y = 12;
-    // Outermost intersection ignores holes. A ray can miss all paths, e.g.
-    // between disconnected dots. In that case attach to the nearest drawn
-    // segment instead of suspending an endpoint in empty space.
-    for (const [a, b] of segments) {
-      const sx = b.x - a.x,
-        sy = b.y - a.y;
-      const det = sx * vy - sy * vx;
-      if (Math.abs(det) > 1e-9) {
-        const t = ((12 - a.x) * vy - (12 - a.y) * vx) / det;
-        if (t >= -1e-8 && t <= 1 + 1e-8) {
-          const px = a.x + sx * t,
-            py = a.y + sy * t;
-          const projection = (px - 12) * vx + (py - 12) * vy;
-          if (projection > 0.1 && projection > best) {
-            x = px;
-            y = py;
-            best = projection;
-          }
-        }
-      }
-      if (best === -Infinity) {
-        const along =
-          ((goalX - a.x) * sx + (goalY - a.y) * sy) / (sx * sx + sy * sy || 1);
-        const t = Math.min(1, Math.max(0, along));
-        const px = a.x + t * sx,
-          py = a.y + t * sy;
-        const d = (goalX - px) ** 2 + (goalY - py) ** 2;
-        if (d < distance) {
+    return segmentBoundary(segments, toward, width, height);
+  };
+}
+
+// Shared by library icons and normalized custom artwork in a 24-unit square.
+export function segmentBoundary(
+  segments: readonly Segment[],
+  toward: Point,
+  width: number,
+  height: number,
+) {
+  const dx = (toward.x * 24) / width - 12,
+    dy = (toward.y * 24) / height - 12;
+  const magnitude = Math.max(Math.abs(dx), Math.abs(dy));
+  const vx = magnitude ? dx / magnitude : 1,
+    vy = magnitude ? dy / magnitude : 0;
+  const goalX = 12 + vx * 12,
+    goalY = 12 + vy * 12;
+  let best = -Infinity,
+    distance = Infinity;
+  let x = 12,
+    y = 12;
+  // Outermost intersection ignores holes. A ray can miss all paths, e.g.
+  // between disconnected dots. In that case attach to the nearest drawn
+  // segment instead of suspending an endpoint in empty space.
+  for (const [a, b] of segments) {
+    const sx = b.x - a.x,
+      sy = b.y - a.y;
+    const det = sx * vy - sy * vx;
+    if (Math.abs(det) > 1e-9) {
+      const t = ((12 - a.x) * vy - (12 - a.y) * vx) / det;
+      if (t >= -1e-8 && t <= 1 + 1e-8) {
+        const px = a.x + sx * t,
+          py = a.y + sy * t;
+        const projection = (px - 12) * vx + (py - 12) * vy;
+        if (projection > 0.1 && projection > best) {
           x = px;
           y = py;
-          distance = d;
+          best = projection;
         }
       }
     }
-    return {
-      x: (Math.min(24, Math.max(0, x)) * width) / 24,
-      y: (Math.min(24, Math.max(0, y)) * height) / 24,
-    };
+    if (best === -Infinity) {
+      const along =
+        ((goalX - a.x) * sx + (goalY - a.y) * sy) / (sx * sx + sy * sy || 1);
+      const t = Math.min(1, Math.max(0, along));
+      const px = a.x + t * sx,
+        py = a.y + t * sy;
+      const d = (goalX - px) ** 2 + (goalY - py) ** 2;
+      if (d < distance) {
+        x = px;
+        y = py;
+        distance = d;
+      }
+    }
+  }
+  return {
+    x: (Math.min(24, Math.max(0, x)) * width) / 24,
+    y: (Math.min(24, Math.max(0, y)) * height) / 24,
   };
 }
 

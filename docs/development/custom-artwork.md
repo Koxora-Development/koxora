@@ -2,6 +2,14 @@
 
 Choose **Insert → Image…** for a still PNG, JPEG or WebP file, or **Insert → Custom SVG shape…** for a local vector drawing. Studio places the artwork at the center of the current view on the selected editable layer. Move, resize, rotate, mirror, connect, duplicate and label it like a rectangle. For SVG artwork, **Fill** recolors the filled areas. **No fill** restores the original colors. Individual paths stay together as one object.
 
+## Connecting custom shapes
+
+Choose **Connections** and pick a highlighted point on the drawing. Studio adapts the number and position of points to the shape and its size. An imported arrow is a graphic. Only a connector tracks two endpoints. Raster images offer points on their frame.
+
+For SVGs, Studio traces the validated primitives inside the viewBox, including transforms, and uses the outermost intersection in the chosen direction. A direction that misses a disconnected drawing snaps to a nearby segment. The saved local direction survives resizing, rotation and reflection. Automatic endpoints, selection controls, drag previews and exports use the same geometry. You can still select a drawing by its rectangular frame.
+
+Curves are approximated with short segments. Stroke positions follow the path centerline. The calculation does not simulate stroke thickness, joins or every overlapping fill. An empty drawing or one that exceeds the budget of 8,192 sampled points or segments falls back to its placement frame. Simplify very detailed paths before importing if you need precise connections.
+
 ## Storage and compatibility
 
 Studio checks dimensions before decoding a raster file. The source and normalized PNG must each fit in 8 MiB. The maximum dimensions are 4096 pixels per side and 8,388,608 pixels in total. Decoding and re-encoding pixels removes source metadata. Animated PNG and WebP files are unsupported.
@@ -20,4 +28,4 @@ Undo and redo retain the data in memory while you edit. Earlier backups, recover
 
 ## Verification
 
-Run the focused tests in `packages/editor-core/src/artwork.test.ts` and `tests/browser/custom-artwork.spec.ts`. Check reopening a saved project after disconnecting, moving a document to another project, and inspecting the exported image. Try SVG with a script or remote image and confirm no request occurs and the canvas is unchanged.
+Run the focused tests in `packages/editor-core/src/artwork.test.ts`, `packages/editor-core/src/vector-contour.test.ts` and `tests/browser/custom-artwork.spec.ts`. Check reopening a saved project after disconnecting, moving a document to another project, and inspecting the exported image. Try SVG with a script or remote image and confirm no request occurs and the canvas is unchanged.

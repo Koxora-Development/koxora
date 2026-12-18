@@ -21,7 +21,6 @@ import {
   type Project,
   DATA_CHART_KIND,
   type Dataset,
-  type Node,
   type Page,
   type Style,
 } from '@koxora/project';
@@ -227,7 +226,6 @@ export function buildScene(
     })
     .sort((a, b) => a.paintOrder - b.paintOrder);
   const visible = new Map(nodes.map((n) => [n.id, n]));
-  const byId = new Map(displayNodes.map((n) => [n.id, n]));
   const connections: SceneConnection[] = page.connections
     .flatMap((edge) => {
       const endpoints = readConnectionEndpoints(edge),
@@ -249,8 +247,8 @@ export function buildScene(
       const style = appearance(edge, CONNECTION_KEY),
         options = readConnection(edge);
       const path = connectionPath(
-        s ? byId.get(s.id)! : (endpoints.source as { point: Point }).point,
-        t ? byId.get(t.id)! : (endpoints.target as { point: Point }).point,
+        s ?? (endpoints.source as { point: Point }).point,
+        t ?? (endpoints.target as { point: Point }).point,
         options,
         edge.waypoints
           .filter((p) => Math.abs(p.x) <= 1e12 && Math.abs(p.y) <= 1e12)
@@ -368,7 +366,6 @@ export function transformScene(
       : n,
   );
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const originals = new Map(page.nodes.map((n) => [n.id, n]));
   const edges = new Map(page.connections.map((e) => [e.id, e]));
   const connections = scene.connections.map((e) => {
     const edge = edges.get(e.id)!;
@@ -387,15 +384,9 @@ export function transformScene(
         'nodeId' in endpoints.target
           ? byId.get(endpoints.target.nodeId)
           : undefined;
-    const sourceNode: Node | Point = source
-      ? { ...originals.get(source.id)!, geometry: source.geometry }
-      : (endpoints.source as { point: Point }).point;
-    const targetNode: Node | Point = target
-      ? { ...originals.get(target.id)!, geometry: target.geometry }
-      : (endpoints.target as { point: Point }).point;
     const path = connectionPath(
-      sourceNode,
-      targetNode,
+      source ?? (endpoints.source as { point: Point }).point,
+      target ?? (endpoints.target as { point: Point }).point,
       readConnection(edge),
       edge.waypoints
         .filter((p) => Math.abs(p.x) <= 1e12 && Math.abs(p.y) <= 1e12)

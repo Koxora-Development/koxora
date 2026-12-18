@@ -209,6 +209,12 @@ const geometry = new Map([
 ]);
 
 const numberPattern = /[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/g;
+export function vectorCoordinates(value: string) {
+  return (value.match(numberPattern) ?? []).map(Number);
+}
+const scalarPattern = new RegExp('^' + numberPattern.source + '$');
+const scalar = (value: string) =>
+  scalarPattern.test(value.trim()) && bounded(Number(value));
 const bounded = (n: unknown): n is number =>
   typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e6;
 
@@ -228,7 +234,11 @@ const pathNumber = new RegExp(numberPattern.source, 'y');
 
 /** SVG permits omitted commands, adjacent signed numbers and compact arc flags.
  * Reject incomplete groups instead of letting a browser paint a partial path. */
-function validPath(value: string) {
+export function visitVectorPath(
+  value: string,
+  visit?: (command: string, args: readonly number[]) => void,
+) {
+  const args: number[] = [];
   if (!/^[Mm]/.test(value)) return false;
   let command = '';
   let arity = 0;
@@ -243,8 +253,9 @@ function validPath(value: string) {
     const next = value[at].toLowerCase();
     if (arities.has(next)) {
       if (!complete()) return false;
-      command = next;
-      arity = arities.get(command)!;
+      command = value[at];
+      arity = arities.get(next)!;
+      if (!arity) visit?.(command, []);
       count = 0;
       at++;
       continue;
@@ -256,15 +267,26 @@ function validPath(value: string) {
       while (at < value.length && /[\t\n\r ]/.test(value[at])) at++;
     }
     const arg = count++ % arity;
-    if (command === 'a' && (arg === 3 || arg === 4)) {
+    const arc = command === 'a' || command === 'A';
+    if (arc && (arg === 3 || arg === 4)) {
       if (value[at] !== '0' && value[at] !== '1') return false;
+      if (visit) args.push(Number(value[at]));
       at++;
       continue;
     }
     pathNumber.lastIndex = at;
     const number = pathNumber.exec(value);
     if (!number || !bounded(Number(number[0]))) return false;
-    if (command === 'a' && arg < 2 && Number(number[0]) < 0) return false;
+    if (arc && arg < 2 && Number(number[0]) < 0) return false;
+    if (visit) {
+      args.push(Number(number[0]));
+      if (args.length === arity) {
+        visit(command, args.splice(0));
+        // Subsequent coordinate pairs after moveto are implicit lineto.
+        if (command === 'M') command = 'L';
+        if (command === 'm') command = 'l';
+      }
+    }
     at = pathNumber.lastIndex;
   }
   return total >= 3 && complete();
@@ -284,33 +306,29 @@ function validAttribute(tag: string, key: string, value: string): boolean {
     // The importer flattens transforms into a single affine matrix.
     if (!/^matrix\([-+\d.eE ,]{1,180}\)$/.test(value)) return false;
     const entries = value.slice(7, -1).split(' ');
-    return (
-      entries.length === 6 &&
-      entries.every((item) => item && bounded(Number(item)))
-    );
+    return entries.length === 6 && entries.every(scalar);
   }
   if (key === 'opacity' || key === 'fill-opacity' || key === 'stroke-opacity')
-    return Number(value) >= 0 && Number(value) <= 1 && value.trim().length > 0;
+    return scalar(value) && Number(value) >= 0 && Number(value) <= 1;
   if (key === 'stroke-width')
-    return (
-      value.trim().length > 0 && Number(value) >= 0 && Number(value) <= 1024
-    );
+    return scalar(value) && Number(value) >= 0 && Number(value) <= 1024;
   if (!geometry.get(tag)?.includes(key)) return false;
-  if (key === 'd') return validPath(value);
+  if (key === 'd') return visitVectorPath(value);
   if (key === 'points') {
-    const numbers = value.match(numberPattern) ?? [];
+    if (/^\s*,|,\s*$|,\s*,/.test(value)) return false;
+    const numbers = vectorCoordinates(value);
     const commands = value.replace(numberPattern, '');
     return (
       numbers.length >= (tag === 'polygon' ? 6 : 4) &&
       numbers.length <= 8192 &&
-      numbers.every((item) => bounded(Number(item))) &&
+      numbers.every(bounded) &&
       /^[,\s]*$/.test(commands) &&
       numbers.length % 2 === 0
     );
   }
   if (['r', 'rx', 'ry', 'width', 'height'].includes(key) && Number(value) < 0)
     return false;
-  return value.trim().length > 0 && bounded(Number(value));
+  return scalar(value);
 }
 
 const requiredDimensions = new Map([
