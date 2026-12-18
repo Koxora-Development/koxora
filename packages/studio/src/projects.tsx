@@ -70,6 +70,8 @@ import {
   StudioHistory,
   WorkbookError,
   type WorkbookCommand,
+  transferToProject,
+  type ProjectTransfer,
   renameProject,
   EditError,
   type EditCommand,
@@ -94,6 +96,8 @@ import {
   ProjectRepository,
   type LocalTemplateSummary,
   type ProjectSummary,
+  PartialTransferError,
+  type OpenProject,
 } from '@koxora/persistence';
 import { native as nativeCore } from './native-core';
 const native = nativeCore;
@@ -634,6 +638,18 @@ export function Projects({
       timeStyle: 'short',
     }).format(new Date(value));
   function report(error: unknown) {
+    if (
+      error instanceof PartialTransferError ||
+      error instanceof WorkbookError
+    ) {
+      setError(
+        error instanceof PartialTransferError
+          ? 'tree.transferPartial'
+          : 'tree.transferBlocked',
+      );
+      setErrorPath(null);
+      return;
+    }
     setError(
       `project.error.${error instanceof ProjectError ? error.code : 'storage'}`,
     );
@@ -686,6 +702,9 @@ export function Projects({
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, propertyDraft]);
+  // Confirmation saves the draft itself. Do not start a timed save between
+  // pointer down and submit, which could disable and swallow the confirmation.
+  const [choosingTarget, setChoosingTarget] = useState(false);
   const save = useCallback(async () => {
     if (
       !project ||
@@ -716,6 +735,7 @@ export function Projects({
   useEffect(() => {
     if (
       !dirty ||
+      choosingTarget ||
       pendingNavigation ||
       !project ||
       busy ||
@@ -730,6 +750,7 @@ export function Projects({
     return () => window.clearTimeout(timer);
   }, [
     dirty,
+    choosingTarget,
     pendingNavigation,
     project,
     busy,
@@ -906,7 +927,9 @@ export function Projects({
       setOperation(null);
     }
   }
-  async function preserveAndRun(action: () => Promise<void>): Promise<boolean> {
+  async function preserveAndRun(
+    action: (latest: string | null) => Promise<void>,
+  ): Promise<boolean> {
     if (
       busy ||
       navigationLock.current ||
@@ -922,12 +945,13 @@ export function Projects({
     setError(null);
     try {
       const current = snapshot();
+      let latest = token;
       if (current && (current !== saved || token === null)) {
-        const next = await repository.save(current, token);
-        setToken(next);
+        latest = await repository.save(current, token);
+        setToken(latest);
         setSaved(current);
       }
-      await action();
+      await action(latest);
       await refresh();
       return true;
     } catch (error) {
@@ -938,6 +962,44 @@ export function Projects({
       setNavigationBusy(false);
       setOperation(null);
     }
+  }
+  const loadTransferTarget = useCallback(
+    (id: string) => repository.open(id),
+    [repository],
+  );
+  function transfer(
+    command: ProjectTransfer,
+    target: OpenProject,
+    name: string,
+  ) {
+    return preserveAndRun(async (latest) => {
+      const current = projectRef.current;
+      if (!current || !latest) throw new ProjectError('missing');
+      const { source, destination } = transferToProject(
+        current,
+        target.project,
+        command,
+        {
+          page: t('tabs.newPageName', { number: 1 }),
+          document: t('tabs.newDocumentName', { number: 1 }),
+        },
+        () => crypto.randomUUID(),
+        new Date().toISOString(),
+      );
+      const next = await repository.saveTransfer(
+        source,
+        latest,
+        destination,
+        target.token,
+      );
+      enter(destination);
+      setSaved(destination);
+      setToken(next);
+      setNavigatorOpen(false);
+      setNotice(
+        t('tree.transferDone', { name, project: destination.manifest.title }),
+      );
+    });
   }
   function followTarget(
     target: Exclude<LinkTarget, { type: 'url' } | { type: 'page' }>,
@@ -1676,6 +1738,9 @@ export function Projects({
       onCommand={workbook}
       onProjectAction={projectAction}
       onPreparePurge={prepareProjectPurge}
+      onTransferDialog={setChoosingTarget}
+      loadTarget={loadTransferTarget}
+      onTransfer={transfer}
       onHistory={travel}
     />
   );

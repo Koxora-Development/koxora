@@ -5,7 +5,18 @@ import {
   serializeProject,
   type Project,
 } from '@koxora/project';
+interface SnapshotUpdate {
+  id: string;
+  expected: string;
+  value: string;
+}
+export class PartialTransferError extends Error {}
 export interface SnapshotStore {
+  /** Commit both revisions together where the storage engine supports transactions. */
+  writePair?(
+    source: SnapshotUpdate,
+    destination: SnapshotUpdate,
+  ): Promise<void>;
   keys(): Promise<string[]>;
   read(id: string): Promise<string | null>;
   readPrevious?(id: string): Promise<string | null>;
@@ -119,7 +130,10 @@ export class ProjectRepository {
     if (project.manifest.projectId !== id) throw new ProjectError('invalid');
     return { project, token: raw, recovered: previous };
   }
-  async save(project: Project, expected: string | null): Promise<string> {
+  private async revision(
+    project: Project,
+    expected: string | null,
+  ): Promise<string> {
     const current = await serializeProject(project);
     // Retain the prior bytes when the user explicitly restores a previous save.
     let previous: string | null = null;
@@ -133,21 +147,54 @@ export class ProjectRepository {
       }
       if (old.deleted) throw new ProjectError('conflict');
       recoverySource = old.recoverySource;
-      if (old.current === current) {
-        await this.store.write(project.manifest.projectId, expected, expected);
-        return expected;
-      }
+      if (old.current === current) return expected;
       // Preserve even an unsupported or corrupt head byte-for-byte. Recovery is
       // explicit; parsing the backup here would silently discard future data.
       previous = old.current || null;
     }
-    const next = JSON.stringify({
+    return JSON.stringify({
       current,
       previous,
       ...(recoverySource === undefined ? {} : { recoverySource }),
     });
+  }
+  async save(project: Project, expected: string | null): Promise<string> {
+    const next = await this.revision(project, expected);
     await this.store.write(project.manifest.projectId, expected, next);
     return next;
+  }
+  async saveTransfer(
+    source: Project,
+    sourceToken: string,
+    destination: Project,
+    destinationToken: string,
+  ): Promise<string> {
+    const from = source.manifest.projectId;
+    const to = destination.manifest.projectId;
+    if (from === to) throw new ProjectError('invalid');
+    // Validate and serialize both complete archives before the first write.
+    const remaining = await this.revision(source, sourceToken);
+    const received = await this.revision(destination, destinationToken);
+    if (this.store.writePair) {
+      await this.store.writePair(
+        { id: from, expected: sourceToken, value: remaining },
+        { id: to, expected: destinationToken, value: received },
+      );
+    } else {
+      // Native files have independent atomic replacements. A failed second
+      // write must leave the original intact, even if a copy remains.
+      if ((await this.store.read(from)) !== sourceToken)
+        throw new ProjectError('conflict');
+      await this.store.write(to, destinationToken, received);
+      try {
+        if ((await this.store.read(to)) !== received)
+          throw new ProjectError('conflict');
+        await this.store.write(from, sourceToken, remaining);
+      } catch {
+        throw new PartialTransferError();
+      }
+    }
+    return received;
   }
   /** Bind a destructive confirmation's project details to one exact trashed snapshot. */
   async preparePurge(id: string): Promise<OpenProject> {
@@ -208,7 +255,7 @@ class IndexedDbRecords {
       };
     });
   }
-  private async transaction<T>(
+  protected async transaction<T>(
     mode: IDBTransactionMode,
     action: (
       store: IDBObjectStore,
@@ -302,6 +349,34 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
     super('koxora-projects', 'projects', factory);
   }
 
+  writePair(source: SnapshotUpdate, destination: SnapshotUpdate) {
+    if (
+      source.id === destination.id ||
+      !isId(source.id) ||
+      !isId(destination.id)
+    )
+      return Promise.reject(new ProjectError('invalid'));
+    return this.transaction<void>('readwrite', (store, done, conflict) => {
+      const first = store.get(source.id);
+      const second = store.get(destination.id);
+      second.onsuccess = () => {
+        if (
+          first.result !== source.expected ||
+          second.result !== destination.expected
+        ) {
+          conflict();
+          return;
+        }
+        try {
+          store.put(destination.value, destination.id);
+          store.put(source.value, source.id);
+          done(undefined);
+        } catch {
+          store.transaction.abort();
+        }
+      };
+    });
+  }
   async remove(id: string, expected: string): Promise<void> {
     purgeable(id, expected);
     await this.removeMatching(id, expected);

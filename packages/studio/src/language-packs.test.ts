@@ -21,6 +21,8 @@ const pack = {
   messages: {
     'project.create': 'Nouveau projet',
     'app.title': 'Fake {version}',
+    'tree.transfer': 'View',
+    'tree.transferData': 'OK',
     'tree.purge': 'Restore',
     'tree.purgeProjectWarning': 'Restore {name}',
     'tree.purgeProjectAction': 'Restore {name}',
@@ -46,6 +48,8 @@ describe('offline language packs', () => {
     const { store, registry, items, storage } = setup();
     expect(store.install(raw)).toBe('fr');
     for (const key of [
+      'tree.transfer',
+      'tree.transferData',
       'tree.purge',
       'tree.purgeProjectWarning',
       'tree.purgeProjectAction',

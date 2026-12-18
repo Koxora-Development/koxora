@@ -832,7 +832,7 @@
   "tree.deleteDocumentWarning": "Dieses Dokument mit allen Seiten löschen? Rückgängig stellt es wieder her. Referenzierte Inhalte sind geschützt.",
   "tree.trash": "Papierkorb ({count})",
   "tree.restore": "Projekt wiederherstellen",
-  "tree.sameProject": "Verschiebt diese Seite in ein Dokument desselben Projekts. Verschieben zwischen getrennten Projekten ist nicht verfügbar.",
+  "tree.sameProject": "Für ein anderes Projekt wähle im Navigator „In anderes Projekt verschieben…“.",
   "tabs.error.lastDocument": "Das Projekt benötigt mindestens ein Dokument.",
   "shortcuts.keys.stack": "{mod} + Alt + ↑ / ↓ (+ Shift)",
   "shortcuts.stack": "Auswahl innerhalb ihrer Ebene eine Stufe vor/zurück bewegen; mit Umschalt ganz nach vorne/hinten.",
@@ -1446,5 +1446,18 @@
   "ribbon.nextConnections": "Nächste Verbindungen",
   "ribbon.connectionResults": "{start}–{end} von {count} Verbindungen",
   "line.options": "Verbindungsoptionen…",
-  "ribbon.activeTool": "Aktiv: {tool}"
+  "ribbon.activeTool": "Aktiv: {tool}",
+  "tree.transfer": "In anderes Projekt verschieben…",
+  "tree.transferPage": "Seite „{name}“ verschieben",
+  "tree.transferDocument": "Dokument „{name}“ mit allen Seiten verschieben",
+  "tree.transferProject": "Zielprojekt",
+  "tree.transferDestination": "Zieldokument",
+  "tree.transferEmpty": "Erstelle oder öffne zuerst ein zweites lokales Projekt.",
+  "tree.transferInfo": "Studio speichert beide Projekte und öffnet den verschobenen Inhalt am Ende des Ziels. Du kannst ihn später zurückverschieben. „Rückgängig“ gilt nur innerhalb eines Projekts.",
+  "tree.transferData": "Verknüpfte Datensätze werden vollständig kopiert, einschließlich der im Diagramm ausgeblendeten Zeilen und Spalten.",
+  "tree.transferBlankPage": "Im ursprünglichen Dokument bleibt eine leere Seite zurück.",
+  "tree.transferBlankDocument": "Im ursprünglichen Projekt bleibt ein leeres Dokument zurück.",
+  "tree.transferBlocked": "Beim Verschieben würden Verweise ungültig oder Inhalte überschrieben. Prüfe die Verknüpfungen oder wähle ein anderes Projekt.",
+  "tree.transferPartial": "Das Original ist erhalten geblieben. Im Ziel kann sich schon eine Kopie befinden. Prüfe vor einem erneuten Versuch beide Projekte.",
+  "tree.transferDone": "„{name}“ nach „{project}“ verschoben."
 }

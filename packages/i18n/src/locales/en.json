@@ -832,7 +832,7 @@
   "tree.deleteDocumentWarning": "Delete this document and all its pages? Undo restores it. Referenced content is protected.",
   "tree.trash": "Trash ({count})",
   "tree.restore": "Restore project",
-  "tree.sameProject": "Moves this page to a document in the same project. Moving pages between separate projects is not available.",
+  "tree.sameProject": "To move this page to another project, choose “Move to another project…” in the navigator.",
   "tabs.error.lastDocument": "Keep at least one document in the project.",
   "shortcuts.keys.stack": "{mod} + Alt + ↑ / ↓ (+ Shift)",
   "shortcuts.stack": "Move selection one step forward/backward in its layer; add Shift for front/back.",
@@ -1446,5 +1446,18 @@
   "ribbon.nextConnections": "Next connections",
   "ribbon.connectionResults": "{start}–{end} of {count} connections",
   "line.options": "Connection options…",
-  "ribbon.activeTool": "Active: {tool}"
+  "ribbon.activeTool": "Active: {tool}",
+  "tree.transfer": "Move to another project…",
+  "tree.transferPage": "Move page “{name}”",
+  "tree.transferDocument": "Move document “{name}” with all its pages",
+  "tree.transferProject": "Destination project",
+  "tree.transferDestination": "Destination document",
+  "tree.transferEmpty": "Create or open a second local project first.",
+  "tree.transferInfo": "Studio saves both projects and opens the moved content at the end of the destination. You can move it back later. Undo does not apply across projects.",
+  "tree.transferData": "Linked datasets are copied in full, including rows and columns the chart does not display.",
+  "tree.transferBlankPage": "A blank page will remain in the original document.",
+  "tree.transferBlankDocument": "A blank document will remain in the original project.",
+  "tree.transferBlocked": "This move would break references or overwrite existing content. Check linked items or choose another project.",
+  "tree.transferPartial": "The original was kept. A copy may already be in the destination. Check both projects before retrying.",
+  "tree.transferDone": "Moved “{name}” to “{project}”."
 }

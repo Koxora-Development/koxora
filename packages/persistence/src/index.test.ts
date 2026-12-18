@@ -12,6 +12,7 @@ import {
   IndexedDbStore,
   NativeStore,
   ProjectRepository,
+  PartialTransferError,
   type SnapshotStore,
 } from './index';
 import { readZip, writeZip } from '../../project/src/zip';
@@ -437,4 +438,73 @@ it('prepares coherent trashed details and token for confirmation and rejects act
   expect((await repo.preparePurge(key)).project.manifest.title).toBe(
     'Changed after confirmation opened',
   );
+});
+
+it('checks both tokens before removing from the source and retains recovery snapshots', async () => {
+  const { store, repo, project } = setup();
+  const destination = setup().project;
+  const from = project.manifest.projectId,
+    to = destination.manifest.projectId;
+  const before = await repo.save(project, null);
+  const target = await repo.save(destination, null);
+  project.manifest.title = 'Remaining';
+  destination.manifest.title = 'Received';
+  await expect(
+    repo.saveTransfer(project, before + ' ', destination, target),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  await expect(
+    repo.saveTransfer(project, before, destination, target + ' '),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  expect(await store.read(from)).toBe(before);
+  expect(await store.read(to)).toBe(target);
+  const committed = await repo.saveTransfer(
+    project,
+    before,
+    destination,
+    target,
+  );
+  expect((await repo.open(to)).token).toBe(committed);
+  expect((await repo.open(from)).project.manifest.title).toBe('Remaining');
+  for (const key of [from, to])
+    expect((await repo.open(key, true)).project.manifest.title).toBe('First');
+});
+
+it('reports a partial copy when a single-file store cannot commit the second revision', async () => {
+  const { store, repo, project } = setup();
+  const destination = setup().project;
+  const before = await repo.save(project, null),
+    target = await repo.save(destination, null);
+  project.manifest.title = 'Remaining';
+  destination.manifest.title = 'Received';
+  const write = store.write.bind(store);
+  store.write = async (id, expected, value) => {
+    if (id === project.manifest.projectId) throw new ProjectError('storage');
+    await write(id, expected, value);
+  };
+  await expect(
+    repo.saveTransfer(project, before, destination, target),
+  ).rejects.toThrow(PartialTransferError);
+  expect((await repo.open(project.manifest.projectId)).token).toBe(before);
+  expect(
+    (await repo.open(destination.manifest.projectId)).project.manifest.title,
+  ).toBe('Received');
+});
+
+it('does not write either record if validation fails or destination storage is full', async () => {
+  const { store, repo, project } = setup();
+  const destination = setup().project;
+  const before = await repo.save(project, null),
+    target = await repo.save(destination, null);
+  project.manifest.title = 'Remaining';
+  destination.manifest.title = '';
+  await expect(
+    repo.saveTransfer(project, before, destination, target),
+  ).rejects.toBeInstanceOf(ProjectError);
+  destination.manifest.title = 'Received';
+  store.fail = true;
+  await expect(
+    repo.saveTransfer(project, before, destination, target),
+  ).rejects.toMatchObject({ code: 'storage' });
+  expect(await store.read(project.manifest.projectId)).toBe(before);
+  expect(await store.read(destination.manifest.projectId)).toBe(target);
 });

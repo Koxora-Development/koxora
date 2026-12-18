@@ -1,0 +1,217 @@
+import { useEffect, useState } from 'react';
+import { activePageId, type ProjectTransfer } from '@koxora/editor-core';
+import { translate, type MessageKey } from '@koxora/i18n';
+import type { OpenProject, ProjectSummary } from '@koxora/persistence';
+import { ProjectError, type Project } from '@koxora/project';
+import { Dialog } from '@koxora/ui';
+
+export interface TransferActions {
+  onTransferDialog: (open: boolean) => void;
+  loadTarget: (id: string) => Promise<OpenProject>;
+  onTransfer: (
+    command: ProjectTransfer,
+    target: OpenProject,
+    name: string,
+  ) => Promise<boolean>;
+}
+
+function label(
+  item: { id: string; title: string | null },
+  list: { title: string | null }[],
+) {
+  return list.some((other) => other !== item && other.title === item.title)
+    ? item.title + ' · ' + item.id.slice(-8)
+    : item.title;
+}
+
+export function TransferDialog({
+  source,
+  row,
+  items,
+  initial,
+  locale,
+  busy,
+  error,
+  onTransferDialog,
+  loadTarget,
+  onTransfer,
+  onClose,
+}: TransferActions & {
+  source: Project;
+  row: { id: string; kind: 'document' | 'page'; title: string };
+  items: ProjectSummary[];
+  initial?: string;
+  locale: string;
+  busy: boolean;
+  error: MessageKey | null;
+  onClose: () => void;
+}) {
+  const t = (key: MessageKey) => translate(locale, key);
+  const projects = items.filter(
+    (p) => p.id !== source.manifest.projectId && p.title !== null,
+  );
+  const [id, setId] = useState(initial ?? projects[0]?.id ?? '');
+  const [opened, setOpened] = useState<OpenProject | null>(null);
+  const [documentId, setDocumentId] = useState('');
+  const [loadingError, setLoadingError] = useState<MessageKey | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    onTransferDialog(true);
+    return () => onTransferDialog(false);
+  }, [onTransferDialog]);
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    void loadTarget(id).then(
+      (result) => {
+        if (!active) return;
+        const selected = activePageId(result.project);
+        const doc = result.project.documents.find((d) =>
+          d.pages.some((p) => p.id === selected),
+        );
+        setDocumentId(doc?.id ?? result.project.documents[0].id);
+        setOpened(result);
+      },
+      (e: unknown) => {
+        if (active)
+          setLoadingError(
+            `project.error.${e instanceof ProjectError ? e.code : 'storage'}`,
+          );
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [id, loadTarget]);
+  const documents = opened?.project.documents ?? [];
+  const page = row.kind === 'page';
+  const pages = source.documents.flatMap((d) =>
+    d.pages.filter((p) => (page ? p.id === row.id : d.id === row.id)),
+  );
+  const blank = page
+    ? source.documents.some(
+        (d) => d.pages.length === 1 && d.pages[0].id === row.id,
+      )
+    : source.documents.length === 1;
+  const hasData =
+    pages.some((p) => p.nodes.some((n) => n.dataBindings.length > 0)) ||
+    source.documents.some((d) =>
+      d.actions.some((a) => a.operation === 'filter'),
+    );
+  const ready =
+    opened &&
+    opened.project.manifest.projectId === id &&
+    projects.some((p) => p.id === id) &&
+    (!page || documentId);
+  async function submit() {
+    if (!opened || !ready || saving || busy || failed) return;
+    setSaving(true);
+    try {
+      const ok = await onTransfer(
+        page
+          ? { kind: 'page', id: row.id, documentId }
+          : { kind: 'document', id: row.id },
+        opened,
+        row.title,
+      );
+      if (ok) onClose();
+      else setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Dialog
+      title={translate(
+        locale,
+        page ? 'tree.transferPage' : 'tree.transferDocument',
+        { name: row.title },
+      )}
+      onCancel={() => {
+        if (!saving) onClose();
+      }}
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        {!projects.length ? (
+          <p>{t('tree.transferEmpty')}</p>
+        ) : (
+          <>
+            <label>
+              {t('tree.transferProject')}
+              <select
+                value={id}
+                disabled={saving}
+                onChange={(event) => {
+                  setId(event.target.value);
+                  setOpened(null);
+                  setLoadingError(null);
+                  setFailed(false);
+                }}
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {label(p, projects)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {page && opened && (
+              <label>
+                {t('tree.transferDestination')}
+                <select
+                  value={documentId}
+                  disabled={saving}
+                  onChange={(event) => setDocumentId(event.target.value)}
+                >
+                  {documents.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {label(d, documents)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!opened && !loadingError && (
+              <p role="status">{t('operation.loading')}</p>
+            )}
+            <p>{t('tree.transferInfo')}</p>
+            {blank && (
+              <p>
+                {t(
+                  page
+                    ? 'tree.transferBlankPage'
+                    : 'tree.transferBlankDocument',
+                )}
+              </p>
+            )}
+            {hasData && <p>{t('tree.transferData')}</p>}
+          </>
+        )}
+        {loadingError && <p role="alert">{t(loadingError)}</p>}
+        {failed && <p role="alert">{t(error ?? 'tree.transferBlocked')}</p>}
+        <div className="dialog-actions">
+          <button
+            type="button"
+            className="button"
+            disabled={saving}
+            onClick={onClose}
+          >
+            {t('project.cancel')}
+          </button>
+          <button
+            className="button primary"
+            disabled={!ready || saving || busy || failed}
+          >
+            {t(saving ? 'project.saving' : 'tabs.moveConfirm')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
