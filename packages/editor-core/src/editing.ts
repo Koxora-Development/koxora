@@ -26,6 +26,7 @@ import {
   validateProject,
   FREEHAND_TEXT_FEATURE,
   FREEHAND_TEXT_KEY,
+  CONNECTION_CURVES_FEATURE,
   CONNECTION_PORTS_FEATURE,
   hasConnectionPorts,
   isConnectionAnchor,
@@ -72,6 +73,8 @@ import {
   type ConnectionEndpoint,
   readConnection,
   readConnectionEndpoints,
+  canBendConnection,
+  withBends,
   validConnectionPoint,
   FLOATING_CONNECTIONS_FEATURE,
   CONNECTION_DECORATIONS_FEATURE,
@@ -150,6 +153,7 @@ export type EditCommand =
       spacing: number;
       snap: boolean;
     }
+  | { type: 'bends'; id: string; points: Point[] }
   | { type: 'transform'; geometries: Record<string, Geometry> }
   | { type: 'delete'; ids: string[] }
   | {
@@ -1002,6 +1006,21 @@ export function applyEdit(
     );
     nodes = [...nodes, ...copiedNodes];
     connections = [...connections, ...copiedEdges];
+  } else if (command.type === 'bends') {
+    const edge = connections.find((e) => e.id === command.id);
+    if (!edge) throw new EditError('endpoint');
+    editable(edge.layerId);
+    assertEditableElement(edge);
+    if (!canBendConnection(edge)) throw new EditError('unsupported');
+    if (
+      !Array.isArray(command.points) ||
+      ![0, 2].includes(command.points.length) ||
+      !Array.from(command.points).every(validConnectionPoint)
+    )
+      throw new EditError('invalid');
+    connections = connections.map((e) =>
+      e === edge ? withBends(e, command.points) : e,
+    );
   } else if (command.type === 'updateNode') {
     const n = node(command.id);
     text(command.text);
@@ -1151,6 +1170,10 @@ export function applyEdit(
       version: 1,
       ...storedConnectionOptions(command.options),
     };
+    const preserveRoute =
+      command.options.routing === readConnection(edge).routing;
+    if (!preserveRoute || !readConnection(edge).cubicControls)
+      Reflect.deleteProperty(updatedExtension, 'cubicControls');
     for (const key of ['lineStyle', 'sourceMarker', 'targetMarker'] as const)
       if (command.options[key] === undefined) delete updatedExtension[key];
     connections = connections.map((e) =>
@@ -1158,12 +1181,7 @@ export function applyEdit(
         ? e
         : {
             ...nextEdge,
-            waypoints:
-              command.source === undefined &&
-              command.target === undefined &&
-              command.options.routing === readConnection(e).routing
-                ? e.waypoints
-                : [],
+            waypoints: preserveRoute ? e.waypoints : [],
             extensions: {
               ...e.extensions,
               ...(command.richText
@@ -1206,6 +1224,14 @@ export function applyEdit(
           },
     ),
   };
+  if (
+    !next.manifest.requiredFeatures.includes(CONNECTION_CURVES_FEATURE) &&
+    connections.some((edge) => readConnection(edge).cubicControls)
+  )
+    next.manifest.requiredFeatures = [
+      ...next.manifest.requiredFeatures,
+      CONNECTION_CURVES_FEATURE,
+    ];
   if ('link' in command && command.link !== undefined) {
     try {
       next = writeElementLink(next, command.id, command.link);

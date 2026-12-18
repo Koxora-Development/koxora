@@ -35,6 +35,7 @@ import {
   fromPlainText,
   resolveAppearance,
   readConnection,
+  type Point,
   CONNECTION_KEY,
   type ShapeKind,
   type EditCommand,
@@ -433,8 +434,10 @@ function useLiveValue<T>(source: T): [T, (value: T) => void] {
 function GeometryInput({
   value,
   min,
+  max = 1e12,
   onChange,
 }: {
+  max?: number;
   value: number;
   min: number;
   onChange: (value: number) => void;
@@ -453,7 +456,7 @@ function GeometryInput({
       type="number"
       required
       min={min}
-      max={1e12}
+      max={max}
       step="any"
       value={draft}
       onChange={(event) => {
@@ -480,7 +483,9 @@ export function ElementDialog({
   panel = false,
   onDraftChange,
   onEditChart,
+  grips,
 }: {
+  grips?: Point[];
   panel?: boolean;
   onDraftChange?: (dirty: boolean) => void;
   onEditChart: () => void;
@@ -948,6 +953,53 @@ export function ElementDialog({
                       changeOptions({ ...options, routing })
                     }
                   />
+                  {grips && (
+                    <>
+                      <span className="field-help">
+                        {t(
+                          options.routing === 'curved'
+                            ? 'diagram.curveHelp'
+                            : 'diagram.bendHelp',
+                        )}
+                      </span>
+                      {grips.map((point, index) =>
+                        (['x', 'y'] as const).map((axis) => (
+                          <label key={index + axis}>
+                            {translate(locale, 'diagram.controlPoint', {
+                              number: index + 1,
+                              axis: axis.toUpperCase(),
+                            })}
+                            <GeometryInput
+                              value={point[axis]}
+                              min={-1e9}
+                              max={1e9}
+                              onChange={(value) =>
+                                publish(
+                                  {
+                                    type: 'bends',
+                                    id,
+                                    points: grips.map((p, i) =>
+                                      i === index ? { ...p, [axis]: value } : p,
+                                    ),
+                                  },
+                                  'bend:' + index + axis,
+                                )
+                              }
+                            />
+                          </label>
+                        )),
+                      )}
+                      <button
+                        type="button"
+                        disabled={!edge.waypoints.length}
+                        onClick={() =>
+                          publish({ type: 'bends', id, points: [] })
+                        }
+                      >
+                        {t('diagram.resetBends')}
+                      </button>
+                    </>
+                  )}
                   <AnchorSelect
                     locale={locale}
                     label="ports.source"

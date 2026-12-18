@@ -78,6 +78,8 @@ import {
   connectionError,
   anchorPoint,
   readConnection,
+  withBends,
+  validConnectionPoint,
   hasConnectionDecorations,
   resolveAppearance,
   CONNECTION_KEY,
@@ -1180,6 +1182,7 @@ export function Canvas({
         | 'marquee'
         | 'insert'
         | 'link'
+        | 'bend'
         | 'endpoint'
         | 'freehand';
       points?: Point[];
@@ -1192,6 +1195,7 @@ export function Canvas({
       handle?: string;
       pivot?: Point;
       edgeId?: string;
+      grip?: number;
       endpoint?: 'source' | 'target';
       linkStart?: Port;
       single?: string;
@@ -1274,6 +1278,15 @@ export function Canvas({
       }
       const target = event.target as Element;
       const handle = target.closest('[data-resize-id]');
+      const grip = target.closest('[data-connection-grip-id]');
+      const gripEdge =
+        grip &&
+        scene.connections.find(
+          (e) =>
+            e.editable &&
+            e.grips &&
+            e.id === grip.getAttribute('data-connection-grip-id'),
+        );
       const endpointHandle = target.closest('[data-connection-endpoint-id]');
       const endpointEdge = scene.connections.find(
         (edge) =>
@@ -1329,7 +1342,10 @@ export function Canvas({
                 : 'marquee';
       let originals: Node[] = [];
       if (active.tool === 'select') {
-        if (endpointEdge) {
+        if (gripEdge) {
+          kind = 'bend';
+          active.select([gripEdge.id]);
+        } else if (endpointEdge) {
           kind = 'endpoint';
           active.select([endpointEdge.id]);
         } else if (rotationNode) {
@@ -1376,7 +1392,10 @@ export function Canvas({
         base: [...selection.current],
         handle: handle?.getAttribute('data-handle') ?? undefined,
         pivot: rotationNode ? shapeCenter(rotationNode.geometry) : undefined,
-        edgeId: endpointEdge?.id ?? edge?.id,
+        edgeId: gripEdge?.id ?? endpointEdge?.id ?? edge?.id,
+        grip: gripEdge
+          ? Number(grip?.getAttribute('data-grip-index'))
+          : undefined,
         endpoint:
           endpointHandle?.getAttribute('data-connection-endpoint') === 'source'
             ? 'source'
@@ -1483,9 +1502,38 @@ export function Canvas({
         snap = grid.snap && !event.altKey;
       const point = snapPoint(raw, grid.spacing, snap);
       snapping =
-        snap && ['move', 'resize', 'insert', 'endpoint'].includes(gesture.kind);
+        snap &&
+        ['move', 'resize', 'insert', 'endpoint', 'bend'].includes(gesture.kind);
       gesture.snap = snap;
-      if (gesture.kind === 'endpoint' && gesture.edgeId && gesture.endpoint) {
+      if (
+        gesture.kind === 'bend' &&
+        gesture.edgeId &&
+        gesture.grip !== undefined
+      ) {
+        const { edgeId, grip } = gesture;
+        const grips = scene.connections.find((e) => e.id === edgeId)?.grips;
+        if (!grips || !grips[grip] || !validConnectionPoint(point)) {
+          gesture.points = undefined;
+          preview = scene;
+          return true;
+        }
+        const points = grips.map((p, i) => (i === grip ? point : p));
+        gesture.points = points;
+        preview = buildScene(
+          {
+            ...content,
+            connections: content.connections.map((edge) =>
+              edge.id === edgeId ? withBends(edge, points) : edge,
+            ),
+          },
+          styles,
+          project.datasets,
+        );
+      } else if (
+        gesture.kind === 'endpoint' &&
+        gesture.edgeId &&
+        gesture.endpoint
+      ) {
         const edge = content.connections.find(
           (entry) => entry.id === gesture!.edgeId,
         );
@@ -1724,6 +1772,17 @@ export function Canvas({
         if (done.kind === 'freehand' && done.points)
           interaction.current.drawStroke(done.points);
         else if (
+          done.kind === 'bend' &&
+          done.edgeId &&
+          done.moved &&
+          done.points
+        )
+          interaction.current.onEdit({
+            type: 'bends',
+            id: done.edgeId,
+            points: done.points,
+          });
+        else if (
           done.kind === 'endpoint' &&
           done.moved &&
           done.edgeId &&
@@ -1772,7 +1831,12 @@ export function Canvas({
             interaction.current.select([
               ...new Set([
                 ...done.base,
-                ...marqueeSelection(scene, selectionBounds),
+                ...marqueeSelection(
+                  scene,
+                  selectionBounds,
+                  state.current.camera.zoom,
+                  (id, box) => renderer.labelIntersects(id, box),
+                ),
               ]),
             ]);
           else if (!done.moved && done.single)
@@ -2977,6 +3041,9 @@ export function Canvas({
                 page={page}
                 styles={styles}
                 id={propertyId}
+                grips={
+                  scene.connections.find((e) => e.id === propertyId)?.grips
+                }
                 locale={locale}
                 onApply={commitEdit}
                 onCancel={resetProperties}

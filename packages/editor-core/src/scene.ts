@@ -37,6 +37,8 @@ import {
 import {
   connectionPath,
   readConnection,
+  canBendConnection,
+  connectionGrips,
   readConnectionEndpoints,
   type ConnectionPath,
   type EndpointMarker,
@@ -64,6 +66,7 @@ export interface SceneNode {
   endArrow?: boolean;
 }
 export interface SceneConnection extends ConnectionPath {
+  grips?: Point[];
   lineStyle?: LineStyle;
   sourceMarker?: EndpointMarker;
   targetMarker?: EndpointMarker;
@@ -211,6 +214,9 @@ export function buildScene(
       return [
         {
           ...path,
+          ...(canBendConnection(edge)
+            ? { grips: connectionGrips(path, !!edge.waypoints.length) }
+            : {}),
           id: edge.id,
           richText: readRichText(edge),
           label: options.label,
@@ -353,6 +359,9 @@ export function transformScene(
     return {
       ...e,
       ...path,
+      ...(e.grips
+        ? { grips: connectionGrips(path, !!edge.waypoints.length) }
+        : {}),
       bounds: edgeBounds(path, e.label, e.style, e.richText),
     };
   });

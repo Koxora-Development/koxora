@@ -6,7 +6,13 @@ import {
   shapeCenter,
   type Geometry,
 } from './shapes';
-import { type Scene, unionBounds } from './scene';
+import {
+  type Scene,
+  type SceneConnection,
+  type SceneNode,
+  unionBounds,
+  wrapLabelLines,
+} from './scene';
 
 export const MIN_SIZE = 8;
 export const LINE_KEY = 'org.koxora.line';
@@ -108,7 +114,133 @@ export function segmentDistance(p: Point, a: Point, b: Point): number {
   );
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 }
-export function marqueeSelection(scene: Scene, box: Bounds): string[] {
+
+// Clip the segment's parameter interval against each axis of the selection.
+function crossesBox(a: Point, b: Point, box: Bounds): boolean {
+  let enter = 0,
+    leave = 1;
+  for (const axis of ['x', 'y'] as const) {
+    const low = box[axis],
+      high = low + (axis === 'x' ? box.width : box.height);
+    const delta = b[axis] - a[axis];
+    if (delta === 0) {
+      if (a[axis] < low || a[axis] > high) return false;
+      continue;
+    }
+    const s = (low - a[axis]) / delta,
+      t = (high - a[axis]) / delta;
+    enter = Math.max(enter, Math.min(s, t));
+    leave = Math.min(leave, Math.max(s, t));
+    if (enter > leave) return false;
+  }
+  return true;
+}
+
+const midpoint = (a: Point, b: Point) => ({
+  x: (a.x + b.x) / 2,
+  y: (a.y + b.y) / 2,
+});
+
+// De Casteljau subdivision with hull rejection. Bound work for extreme imports.
+function curveCrosses(
+  a: Point,
+  b: Point,
+  c: Point,
+  d: Point,
+  box: Bounds,
+  depth = 0,
+): boolean {
+  if (
+    Math.max(a.x, b.x, c.x, d.x) < box.x ||
+    Math.min(a.x, b.x, c.x, d.x) > box.x + box.width ||
+    Math.max(a.y, b.y, c.y, d.y) < box.y ||
+    Math.min(a.y, b.y, c.y, d.y) > box.y + box.height
+  )
+    return false;
+  if (
+    depth >= 14 ||
+    (segmentDistance(b, a, d) <= 0.25 && segmentDistance(c, a, d) <= 0.25)
+  )
+    return crossesBox(a, d, box);
+  const ab = midpoint(a, b),
+    bc = midpoint(b, c),
+    cd = midpoint(c, d);
+  const left = midpoint(ab, bc),
+    right = midpoint(bc, cd),
+    mid = midpoint(left, right);
+  return (
+    curveCrosses(a, ab, left, mid, box, depth + 1) ||
+    curveCrosses(mid, right, cd, d, box, depth + 1)
+  );
+}
+
+type LabelHit = (id: string, box: Bounds) => boolean;
+function strokeSelected(
+  n: SceneNode | SceneConnection,
+  box: Bounds,
+  zoom: number,
+  labelHit?: LabelHit,
+) {
+  // The painted line scales with the camera. The SVG hit stroke stays in CSS pixels.
+  const pad = Math.max(
+    n.style.strokeWidth / 2,
+    Math.max(12, n.style.strokeWidth) / (2 * zoom),
+  );
+  const hit = {
+    x: box.x - pad,
+    y: box.y - pad,
+    width: box.width + 2 * pad,
+    height: box.height + 2 * pad,
+  };
+  if (!intersects(n.bounds, hit)) return false;
+  const edge = 'points' in n;
+  const points = edge ? n.points : lineEndpoints(n.geometry);
+  if (n.label && labelHit?.(n.id, box)) return true;
+  if (n.label && !labelHit) {
+    // Headless callers have no font metrics. Approximate the wrapped lines.
+    const center = edge ? n.labelPoint : shapeCenter(n.geometry);
+    const { fontSize, align } = n.style;
+    if (
+      wrapLabelLines(n.label, 240, fontSize)
+        .slice(0, 8)
+        .some((line, i) => {
+          const width = Math.min(240, line.length * fontSize * 0.62);
+          return (
+            width > 0 &&
+            intersects(
+              {
+                x:
+                  center.x -
+                  (align === 'left'
+                    ? 0
+                    : align === 'right'
+                      ? width
+                      : width / 2),
+                y:
+                  center.y -
+                  (n.richText ? 24 : 8 + fontSize) +
+                  i * fontSize * 1.25,
+                width,
+                height: fontSize * 1.25,
+              },
+              box,
+            )
+          );
+        })
+    )
+      return true;
+  }
+  if (edge && n.cubic)
+    return curveCrosses(points[0], points[1], points[2], points[3], hit);
+  return points.some((p, i) => i > 0 && crossesBox(points[i - 1], p, hit));
+}
+
+export function marqueeSelection(
+  scene: Scene,
+  box: Bounds,
+  zoom = 1,
+  labelHit?: LabelHit,
+): string[] {
   return [...scene.nodes, ...scene.connections]
     .filter((n) => {
       if (!n.editable) return false;
@@ -120,7 +252,9 @@ export function marqueeSelection(scene: Scene, box: Bounds): string[] {
           b.x + b.width <= box.x + box.width &&
           b.y + b.height <= box.y + box.height
         );
-      return intersects(b, box);
+      return 'kind' in n && !isDrawing(n.kind)
+        ? intersects(b, box)
+        : strokeSelected(n, box, zoom, labelHit);
     })
     .map((n) => n.id);
 }

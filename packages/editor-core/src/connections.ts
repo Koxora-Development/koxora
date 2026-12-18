@@ -3,6 +3,7 @@ import {
   isLineStyle,
   isEndpointMarker,
   isConnectionAnchor,
+  type Json,
   type LineStyle,
   type EndpointMarker,
   type Connection,
@@ -62,11 +63,15 @@ export const DEFAULT_CONNECTION: ConnectionOptions = {
   sourceAnchor: 'auto',
   targetAnchor: 'auto',
 };
-export function readConnection(edge: Connection): ConnectionOptions {
+type PathOptions = ConnectionOptions & { cubicControls?: true };
+export function readConnection(edge: Connection): PathOptions {
   const v = jsonObject(edge.extensions[CONNECTION_KEY]);
   const anchor = (value: unknown): Anchor =>
     isConnectionAnchor(value) ? structuredClone(value) : 'auto';
   return {
+    ...(v.version === 1 && v.cubicControls === true
+      ? { cubicControls: true }
+      : {}),
     ...(v.version === 1 && isLineStyle(v.lineStyle)
       ? { lineStyle: v.lineStyle }
       : {}),
@@ -132,7 +137,39 @@ export function pointsBounds(points: Point[], padding = 0): Bounds {
     height: bottom - y + 2 * padding,
   };
 }
+// Imported polyline data can contain additional fields or more waypoints.
+// Only offer the two handles when an edit preserves all stored information.
+export function canBendConnection(edge: Connection): boolean {
+  return (
+    edge.waypoints.length === 0 ||
+    (edge.waypoints.length === 2 &&
+      (readConnection(edge).routing !== 'curved' ||
+        readConnection(edge).cubicControls === true) &&
+      edge.waypoints.every(
+        (p) =>
+          validConnectionPoint(p) &&
+          Object.keys(p).every((k) => k === 'x' || k === 'y'),
+      ))
+  );
+}
+
+export function withBends(edge: Connection, points: Point[]): Connection {
+  const next: Record<string, Json | undefined> = {
+    ...jsonObject(edge.extensions[CONNECTION_KEY]),
+    version: 1,
+  };
+  if (points.length && readConnection(edge).routing === 'curved')
+    next.cubicControls = true;
+  else delete next.cubicControls;
+  return {
+    ...edge,
+    waypoints: points.map(({ x, y }) => ({ x, y })),
+    extensions: { ...edge.extensions, [CONNECTION_KEY]: next },
+  };
+}
+
 export interface ConnectionPath {
+  cubic?: true;
   path: string;
   points: Point[];
   bounds: Bounds;
@@ -142,7 +179,7 @@ export interface ConnectionPath {
 export function connectionPath(
   source: Node | Point,
   target: Node | Point,
-  options: ConnectionOptions,
+  options: PathOptions,
   waypoints: Point[] = [],
   sourceRadius = 16,
   targetRadius = 16,
@@ -188,7 +225,9 @@ export function connectionPath(
       ? [start, { x, y: start.y }, { x, y: end.y }, end]
       : [start, { x: start.x, y }, { x: end.x, y }, end];
   }
-  const curved = options.routing === 'curved' && !waypoints.length;
+  const curved =
+    options.routing === 'curved' &&
+    (!waypoints.length || (options.cubicControls && waypoints.length === 2));
   const path = curved
     ? `M ${start.x} ${start.y} C ${points[1].x} ${points[1].y} ${points[2].x} ${points[2].y} ${end.x} ${end.y}`
     : points.map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ');
@@ -197,7 +236,13 @@ export function connectionPath(
       .reverse()
       .find((p) => Math.hypot(p.x - end.x, p.y - end.y) > 1e-8) ?? start;
   let labelPoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
-  if (!curved) {
+  if (curved) {
+    // At t = 1/2 the Bernstein weights are 1, 3, 3, 1 over 8.
+    labelPoint = {
+      x: (start.x + 3 * points[1].x + 3 * points[2].x + end.x) / 8,
+      y: (start.y + 3 * points[1].y + 3 * points[2].y + end.y) / 8,
+    };
+  } else {
     const lengths = points
       .slice(1)
       .map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
@@ -216,9 +261,26 @@ export function connectionPath(
   }
   return {
     path,
+    ...(curved ? { cubic: true as const } : {}),
     points,
     bounds: pointsBounds(points, 16),
     labelPoint,
     angle: (Math.atan2(end.y - previous.y, end.x - previous.x) * 180) / Math.PI,
   };
+}
+
+/** Give straight or aligned routes two distinct initial grips. */
+export function connectionGrips(path: ConnectionPath, manual = false): Point[] {
+  const { points } = path;
+  const a = points[0],
+    b = points.at(-1)!;
+  if (
+    points.length === 4 &&
+    (manual || points[1].x !== points[2].x || points[1].y !== points[2].y)
+  )
+    return points.slice(1, 3);
+  return [1 / 3, 2 / 3].map((t) => ({
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+  }));
 }

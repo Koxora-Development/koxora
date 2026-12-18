@@ -506,3 +506,149 @@ describe('reversible document commands', () => {
     );
   });
 });
+
+describe('connection paths and selection', () => {
+  function connector(
+    routing: 'straight' | 'curved' | 'orthogonal' = 'straight',
+  ) {
+    const s = session(),
+      id = crypto.randomUUID();
+    s.run({
+      type: 'connect',
+      id,
+      layerId: s.page.layers[0].id,
+      sourcePoint: { x: 0, y: 0 },
+      targetPoint: { x: 300, y: 200 },
+      options: { ...DEFAULT_CONNECTION, routing },
+    });
+    const near = (x: number, y: number) =>
+      marqueeSelection(buildScene(s.page), {
+        x: x - 1,
+        y: y - 1,
+        width: 2,
+        height: 2,
+      });
+    return { s, id, near };
+  }
+
+  it('matches a non-scaling pointer hit target while zoomed in and out', () => {
+    const { s, id } = connector();
+    s.run({
+      type: 'updateConnection',
+      id,
+      options: DEFAULT_CONNECTION,
+      style: DEFAULT_APPEARANCE,
+      target: { point: { x: 300, y: 0 } },
+    });
+    const scene = buildScene(s.page);
+    const select = (y: number, zoom: number) =>
+      marqueeSelection(scene, { x: 95, y, width: 1, height: 1 }, zoom);
+    expect(select(5, 4)).toEqual([]);
+    expect(select(1, 4)).toEqual([id]);
+    expect(select(22, 0.25)).toEqual([id]);
+    expect(select(26, 0.25)).toEqual([]);
+  });
+
+  it('only selects the visible route or its interaction stroke, not empty corners', () => {
+    for (const routing of ['straight', 'orthogonal', 'curved'] as const) {
+      const { id, near } = connector(routing);
+      expect(near(150, 100)).toEqual([id]);
+      expect(near(12, 180)).toEqual([]);
+      expect(near(290, 4)).toEqual([]);
+      expect(near(150, 10)).toEqual(routing === 'orthogonal' ? [id] : []);
+      expect(near(89, 31)).toEqual(routing === 'curved' ? [id] : []);
+      expect(near(0, 0)).toEqual([id]);
+    }
+    const s = session(),
+      id = s.insert('arrow');
+    const g = lineGeometry({ x: 0, y: 0 }, { x: 200, y: 200 });
+    s.run({ type: 'transform', geometries: { [id]: g } });
+    const scene = buildScene(s.page);
+    expect(
+      marqueeSelection(scene, { x: 10, y: 180, width: 10, height: 10 }),
+    ).toEqual([]);
+    expect(
+      marqueeSelection(scene, { x: 90, y: 95, width: 20, height: 5 }),
+    ).toEqual([id]);
+  });
+
+  it('round-trips explicit cubic handles and preserves old waypoint polylines', async () => {
+    const { s, id, near } = connector('curved');
+    const points = [
+      { x: 0, y: -200 },
+      { x: 300, y: -200 },
+    ];
+    s.run({ type: 'bends', id, points });
+    points[0].x = 666;
+    const edge = buildScene(s.page).connections[0];
+    expect(edge.path).toBe('M 0 0 C 0 -200 300 -200 300 200');
+    expect(edge.labelPoint).toEqual({ x: 150, y: -125 });
+    expect(near(150, -125)).toEqual([id]);
+    expect(near(150, -200)).toEqual([]);
+    expect(s.project.manifest.requiredFeatures).toContain(
+      'connection-curves-v1',
+    );
+    const saved = await importProject(await exportProject(s.project));
+    expect(buildScene(saved.documents[0].pages[0]).connections[0].path).toBe(
+      edge.path,
+    );
+    saved.manifest.requiredFeatures = saved.manifest.requiredFeatures.filter(
+      (f) => f !== 'connection-curves-v1',
+    );
+    expect(() => validateProject(saved)).toThrow();
+    const legacy = saved.documents[0].pages[0].connections[0];
+    delete (
+      legacy.extensions['org.koxora.connection'] as Record<string, unknown>
+    ).cubicControls;
+    validateProject(saved);
+    const old = buildScene(saved.documents[0].pages[0]).connections[0];
+    expect(old.path).toBe('M 0 0 L 0 -200 L 300 -200 L 300 200');
+    expect(old.grips).toBeUndefined();
+    s.travel('undo');
+    expect(s.page.connections[0].waypoints).toEqual([]);
+    s.travel('redo');
+    expect(s.page.connections[0].waypoints).toEqual(edge.grips);
+    s.run({ type: 'bends', id, points: [] });
+    expect(s.page.connections[0].waypoints).toEqual([]);
+    expect(buildScene(s.page).connections[0].path).toBe(
+      'M 0 0 C 150 0 150 200 300 200',
+    );
+  });
+
+  it('keeps bends through endpoint edits and resets them when changing route type', () => {
+    const { s, id } = connector('curved');
+    const points = [
+      { x: 90, y: 0 },
+      { x: 90, y: 100 },
+    ];
+    for (const invalid of [
+      [points[0]],
+      [...points, points[1]],
+      [points[0], { x: Infinity, y: 20 }],
+    ])
+      expect(() => s.run({ type: 'bends', id, points: invalid })).toThrow();
+    s.run({ type: 'bends', id, points });
+    s.run({
+      type: 'updateConnection',
+      id,
+      options: { ...DEFAULT_CONNECTION, routing: 'curved' },
+      style: DEFAULT_APPEARANCE,
+      target: { point: { x: 330, y: 230 } },
+    });
+    expect(s.page.connections[0].waypoints).toEqual(points);
+    s.run({
+      type: 'updateConnection',
+      id,
+      options: DEFAULT_CONNECTION,
+      style: DEFAULT_APPEARANCE,
+    });
+    expect(s.page.connections[0].waypoints).toEqual([]);
+    expect(buildScene(s.page).connections[0].cubic).toBeUndefined();
+    s.run({ type: 'bends', id, points });
+    expect(buildScene(s.page).connections[0].path).toBe(
+      'M 0 0 L 90 0 L 90 100 L 330 230',
+    );
+    s.page.layers[0].locked = true;
+    expect(() => s.run({ type: 'bends', id, points: [] })).toThrow();
+  });
+});
