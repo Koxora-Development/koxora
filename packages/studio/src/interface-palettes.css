@@ -94,8 +94,27 @@ body[data-palette] {
   --primary: #ffed62;
   --primary-ink: #000000;
 }
+:is(
+  [data-palette='forest'],
+  [data-palette='rose'],
+  [data-palette='slate'],
+  [data-palette='custom']
+) {
+  --surface: var(--design-surface);
+  --surface-muted: var(--design-surface-muted);
+  --ink: var(--design-ink);
+  --muted: var(--design-muted);
+  --line: var(--design-line);
+  --accent: var(--design-accent);
+  --accent-soft: var(--design-accent-soft);
+  --cyan: var(--design-cyan);
+  --primary: var(--design-primary);
+  --primary-ink: var(--design-primary-ink);
+}
 :root[data-accessibility='true']
-  body:is([data-palette='amber'], [data-palette='lagoon']) {
+  body[data-palette]:not([data-palette='classic']):not(
+    [data-palette='contrast']
+  ) {
   --line: currentColor;
   --muted: var(--ink);
 }
@@ -197,4 +216,71 @@ body[data-palette] {
   .interface-palette-grid label:has(:checked) {
     border-color: Highlight;
   }
+}
+
+.personal-palette {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, calc(165px * var(--ui-scale, 1))), 1fr)
+  );
+  gap: calc(12px * var(--ui-scale, 1));
+  border-radius: var(--control-radius);
+  background: var(--surface-muted);
+  padding: calc(12px * var(--ui-scale, 1));
+  margin-block: calc(10px * var(--ui-scale, 1));
+}
+.personal-palette label {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  gap: calc(5px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-scale, 1));
+}
+.personal-palette-name,
+.personal-palette .settings-note {
+  grid-column: 1/-1;
+}
+.personal-palette .settings-note {
+  margin: 0;
+}
+.personal-palette .personal-color {
+  grid-template-columns: auto minmax(0, 1fr);
+  cursor: pointer;
+}
+.office-settings-content .personal-color input[type='color'] {
+  width: calc(42px * var(--ui-scale, 1));
+  height: calc(38px * var(--ui-scale, 1));
+  cursor: pointer;
+  padding: 2px;
+}
+.personal-name,
+.personal-color small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  margin-top: 3px;
+}
+.personal-range {
+  grid-template-columns: minmax(0, 1fr) auto;
+  font-variant-numeric: tabular-nums;
+}
+.office-settings-content .personal-range input[type='range'] {
+  grid-column: 1/-1;
+  width: 100%;
+  accent-color: var(--accent);
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.office-settings-categories button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.studio-shell:not([data-ui-small='true'])
+  .office-settings-content:has(.interface-palettes) {
+  max-height: min(76dvh, calc(760px * var(--ui-scale, 1)));
 }

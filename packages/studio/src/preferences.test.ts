@@ -1,3 +1,4 @@
+import { personalDefaults } from './interface-colors';
 import { describe, expect, it } from 'vitest';
 import {
   preferenceKey,
@@ -294,7 +295,11 @@ describe('local interface palette', () => {
   it('round-trips the curated choices without affecting system preferences', () => {
     for (const palette of interfacePalettes) {
       let raw = '';
-      const settings = { ...readPreferences({ getItem: () => null }), palette };
+      const settings = {
+        ...readPreferences({ getItem: () => null }),
+        palette,
+        ...(palette === 'custom' && { customPalette: personalDefaults }),
+      };
       expect(
         writePreferences(
           {
@@ -313,6 +318,7 @@ describe('local interface palette', () => {
       '__proto__',
       'constructor',
       'blue',
+      'custom',
       'url(https://example.org)',
       null,
       ['amber'],

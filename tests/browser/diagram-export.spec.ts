@@ -1238,6 +1238,12 @@ test('interface palette preview and application preserve drawing colors and expo
     .click();
   const dialog = page.getByRole('dialog');
   await dialog
+    .getByRole('button', {
+      name: messages['office.settings.appearance'],
+      exact: true,
+    })
+    .click();
+  await dialog
     .getByRole('radio', { name: messages['palette.contrast'] })
     .check();
   await expect(page.locator('body')).toHaveAttribute(

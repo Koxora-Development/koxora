@@ -193,7 +193,10 @@ test('system defaults track the OS while explicit choices persist', async ({
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.getByLabel('Sprache', { exact: true }).selectOption('en');
-  await page.getByLabel('Appearance', { exact: true }).selectOption('dark');
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page
+    .getByRole('combobox', { name: 'Appearance', exact: true })
+    .selectOption('dark');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

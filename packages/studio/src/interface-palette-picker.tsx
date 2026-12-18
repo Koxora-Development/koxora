@@ -1,30 +1,61 @@
-import { useId, useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
-import { interfacePalettes, type InterfacePalette } from './preferences';
+import {
+  interfacePalettes,
+  type InterfacePalette,
+  type PaletteChoice,
+} from './preferences';
+
+import {
+  paletteVariables,
+  personalDefaults,
+  type PersonalPalette,
+} from './interface-colors';
 
 export interface PaletteControl {
-  saved: InterfacePalette;
-  preview: InterfacePalette | null;
-  onPreview: (palette: InterfacePalette | null) => void;
-  onApply: (palette: InterfacePalette) => void;
+  saved: PaletteChoice;
+  preview: PaletteChoice | null;
+  dark: boolean;
+  onPreview: (palette: PaletteChoice | null) => void;
+  onApply: (palette: PaletteChoice) => void;
   storageFailed: boolean;
 }
 
 export function InterfacePalettePicker({
   locale,
-  control: { saved, preview, onPreview, onApply, storageFailed },
+  control: { saved, preview, dark, onPreview, onApply, storageFailed },
 }: {
   locale: string;
   control: PaletteControl;
 }) {
   const name = useId();
   const hint = useId();
-  const selected = preview ?? saved;
-  const changed = selected !== saved;
+  const selected = preview?.palette ?? saved.palette;
+  const custom =
+    preview?.customPalette ?? saved.customPalette ?? personalDefaults;
+  const savedCustom = saved.customPalette ?? personalDefaults;
+  const edited =
+    custom.name !== savedCustom.name ||
+    custom.accent !== savedCustom.accent ||
+    custom.surface !== savedCustom.surface ||
+    custom.brightness !== savedCustom.brightness ||
+    custom.contrast !== savedCustom.contrast;
+  const changed =
+    selected !== saved.palette || (selected === 'custom' && edited);
+  function edit(changes: Partial<PersonalPalette>) {
+    onPreview({ palette: 'custom', customPalette: { ...custom, ...changes } });
+  }
+  function choose(palette: InterfacePalette) {
+    onPreview(
+      palette === saved.palette && !edited
+        ? null
+        : { palette, customPalette: custom },
+    );
+  }
   const group = useRef<HTMLFieldSetElement>(null);
   const t = (key: MessageKey) => translate(locale, key);
 
-  // Closing the dialog and leaving General both discard an uncommitted preview.
+  // Closing the dialog and leaving Appearance both discard an uncommitted preview.
   useLayoutEffect(() => () => onPreview(null), [onPreview]);
 
   function returnFocus(value: InterfacePalette) {
@@ -50,24 +81,92 @@ export function InterfacePalettePicker({
               name={name}
               value={palette}
               checked={selected === palette}
-              onChange={() => onPreview(palette === saved ? null : palette)}
+              onChange={() => choose(palette)}
             />
-            <span>{t(`palette.${palette}`)}</span>
+            <span>
+              {t(`palette.${palette}`)}
+              {palette === 'custom' && saved.customPalette?.name && (
+                <small className="personal-name">
+                  {saved.customPalette.name}
+                </small>
+              )}
+            </span>
             <span
               className="palette-sample"
               data-palette={palette}
+              style={paletteVariables(palette, custom, dark) as CSSProperties}
               aria-hidden="true"
             />
           </label>
         ))}
       </div>
+      {selected === 'custom' && (
+        <div className="personal-palette">
+          <label className="personal-palette-name">
+            {t('palette.customName')}
+            <input
+              type="text"
+              maxLength={40}
+              value={custom.name}
+              onChange={(event) => edit({ name: event.target.value })}
+            />
+          </label>
+          {(['accent', 'surface'] as const).map((field) => (
+            <label key={field} className="personal-color">
+              <input
+                type="color"
+                value={custom[field]}
+                onChange={(event) => edit({ [field]: event.target.value })}
+              />
+              <span>
+                {t(
+                  field === 'accent'
+                    ? 'palette.accentColor'
+                    : 'palette.surfaceColor',
+                )}
+                <small aria-hidden="true">{custom[field].toUpperCase()}</small>
+              </span>
+            </label>
+          ))}
+          {(['brightness', 'contrast'] as const).map((field) => (
+            <label key={field} className="personal-range">
+              <span>
+                {t(
+                  field === 'brightness'
+                    ? 'palette.brightness'
+                    : 'palette.strength',
+                )}
+              </span>
+              <span aria-hidden="true">{custom[field]}%</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={custom[field]}
+                aria-valuetext={custom[field] + '%'}
+                onChange={(event) =>
+                  edit({ [field]: event.target.valueAsNumber })
+                }
+              />
+            </label>
+          ))}
+          <p className="settings-note">{t('palette.customHint')}</p>
+        </div>
+      )}
       <div className="palette-actions">
         <button
           type="button"
           className="button primary"
           disabled={!changed}
           onClick={() => {
-            onApply(selected);
+            onApply(
+              selected === 'custom'
+                ? {
+                    palette: selected,
+                    customPalette: { ...custom, name: custom.name.trim() },
+                  }
+                : { palette: selected },
+            );
             returnFocus(selected);
           }}
         >
@@ -76,10 +175,10 @@ export function InterfacePalettePicker({
         <button
           type="button"
           className="button"
-          disabled={!changed}
+          disabled={!changed && !edited}
           onClick={() => {
             onPreview(null);
-            returnFocus(saved);
+            returnFocus(saved.palette);
           }}
         >
           {t('palette.cancel')}
@@ -89,7 +188,7 @@ export function InterfacePalettePicker({
           className="button"
           disabled={selected === 'classic'}
           onClick={() => {
-            onPreview(saved === 'classic' ? null : 'classic');
+            choose('classic');
             returnFocus('classic');
           }}
         >

@@ -1,13 +1,13 @@
 # Studio design presets and customization
 
-**Step 1 shipped in v0.2.0 with [PR #124](https://github.com/Koxora-Development/koxora/pull/124).** Personal designs, portable palettes and expanded templates remain future work. This plan complements [element transforms and current interface changes](../development/element-transforms.md).
+**Step 1 shipped in v0.2.0 with [PR #124](https://github.com/Koxora-Development/koxora/pull/124).** PR #127 adds a local personal palette and three more presets. Multiple saved designs, portable palettes and expanded templates remain future work. This plan complements [element transforms and current interface changes](../development/element-transforms.md).
 
 Relevant [catalog](../product/feature-catalog.md) requirements are CORE-001/002/003/004/013/014/015/016 for local, accessible, multilingual UI preferences, and EDIT-008/012 for reusable document styles and local templates. The catalog remains unchanged. Public template browsing and marketplace distribution remain later PLAT-007/010 work.
 
 ## Schedule
 
-- **Late Phase 3.** The chart creation preview landed in PR #119. The [curated palette controls](../development/office-studio.md#interface-palettes) in Settings → General follow that milestone. Continue other data and export improvements on their own tracks.
-- **Early Phase 4.** Build on those controls so users can set accent and surface colors, name their palette and reuse it after restart. Validate contrast, keyboard focus and the existing accessibility settings. The editor must remain usable in a small window at 200% interface scale.
+- **Late Phase 3.** The chart creation preview landed in PR #119. The [curated palette controls](../development/office-studio.md#interface-palettes) are now in Settings → Appearance. Continue other data and export improvements on their own tracks.
+- **Early Phase 4.** The first personal design in #127 supports accent and surface colors, brightness, contrast, a local name and offline reuse after restart. Validate contrast, keyboard focus and the existing accessibility settings. The editor must remain usable in a small window at 200% interface scale.
 - **Later follow-up.** Review panel placement, toolbar density and portable palette files after the first personal designs are in use. The roadmap places the first two steps before Phase 5 AI and plugins. Each step has its own acceptance and no calendar date yet.
 
 ## Proposed delivery sequence

@@ -6,6 +6,7 @@ import './compact.css';
 import './office.css';
 import './gui-scale.css';
 import './interface-palettes.css';
+import './selects.css';
 import './accessibility.css';
 import { native } from './native-core';
 import { useDesktopUpdateStatus } from './desktop-updates';
@@ -17,8 +18,9 @@ import {
   readPreferences,
   writePreferences,
   systemLocale,
-  type InterfacePalette,
+  type PaletteChoice,
 } from './preferences';
+import { paletteVariables } from './interface-colors';
 import { languagePacks } from './language-packs';
 
 // Revalidate local dictionaries before resolving a saved language preference.
@@ -68,7 +70,7 @@ export function Studio() {
     readPreferences({ getItem: (key) => localStorage.getItem(key) }),
   );
   // The live preview never enters a preference write for another control.
-  const [previewPalette, setPreviewPalette] = useState<InterfacePalette | null>(
+  const [previewPalette, setPreviewPalette] = useState<PaletteChoice | null>(
     null,
   );
   const [storageFailed, setStorageFailed] = useState(false);
@@ -104,8 +106,20 @@ export function Studio() {
     document.documentElement.lang = locale;
     document.documentElement.dir = locales[locale].direction;
     document.documentElement.dataset.theme = theme;
-    document.body.dataset.palette = previewPalette ?? preferences.palette;
+    const design = previewPalette ?? preferences;
+    document.body.dataset.palette = design.palette;
+    const variables = paletteVariables(
+      design.palette,
+      design.customPalette,
+      theme === 'dark',
+    );
+    for (const [name, color] of Object.entries(variables))
+      document.body.style.setProperty(name, color);
     document.title = translate(locale, 'app.title', { version });
+    return () => {
+      for (const name of Object.keys(variables))
+        document.body.style.removeProperty(name);
+    };
   }, [preferences, locale, theme, previewPalette, version]);
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
@@ -166,11 +180,12 @@ export function Studio() {
           localePreference={preferences.locale}
           theme={preferences.theme}
           palette={{
-            saved: preferences.palette,
+            saved: preferences,
+            dark: theme === 'dark',
             preview: previewPalette,
             onPreview: setPreviewPalette,
-            onApply: (palette) => {
-              updatePreferences({ ...preferences, palette });
+            onApply: (choice) => {
+              updatePreferences({ ...preferences, ...choice });
               setPreviewPalette(null);
             },
             storageFailed,

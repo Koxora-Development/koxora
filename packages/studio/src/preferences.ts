@@ -1,8 +1,13 @@
+import { readPersonalPalette, type PersonalPalette } from './interface-colors';
 import { locales, preferredLocale } from '@koxora/i18n';
 export const interfacePalettes = [
   'classic',
   'lagoon',
   'amber',
+  'forest',
+  'rose',
+  'slate',
+  'custom',
   'contrast',
 ] as const;
 export type InterfacePalette = (typeof interfacePalettes)[number];
@@ -22,10 +27,13 @@ export function resolveGuiScale(value: unknown): GuiScale {
     ? (value as GuiScale)
     : 100;
 }
-export interface Preferences {
+export interface PaletteChoice {
+  palette: InterfacePalette;
+  customPalette?: PersonalPalette;
+}
+export interface Preferences extends PaletteChoice {
   locale: string;
   theme: Theme;
-  palette: InterfacePalette;
   guiScale: GuiScale;
   accessibility: boolean;
   checkForUpdatesOnStartup: boolean;
@@ -42,6 +50,8 @@ export function readPreferences(
     const value: unknown = JSON.parse(storage.getItem(preferenceKey) ?? 'null');
     if (typeof value === 'object' && value !== null) {
       const data = value as Record<string, unknown>;
+      const customPalette = readPersonalPalette(data.customPalette);
+      const palette = resolvePalette(data.palette);
       return {
         locale:
           typeof data.locale === 'string' && Object.hasOwn(locales, data.locale)
@@ -51,7 +61,8 @@ export function readPreferences(
           data.theme === 'light' || data.theme === 'dark'
             ? data.theme
             : 'system',
-        palette: resolvePalette(data.palette),
+        palette: palette === 'custom' && !customPalette ? 'classic' : palette,
+        ...(customPalette && { customPalette }),
         guiScale: resolveGuiScale(data.guiScale),
         accessibility: data.accessibility === true,
         checkForUpdatesOnStartup: data.checkForUpdatesOnStartup === true,

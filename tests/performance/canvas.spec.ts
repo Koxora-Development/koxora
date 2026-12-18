@@ -106,8 +106,15 @@ test('record reference scene navigation and capture the implemented canvas', asy
         .getByRole('button', { name: 'Fit content', exact: true })
         .click();
       await page
+        .getByRole('button', { name: 'Settings…', exact: true })
+        .click();
+      await page
+        .getByRole('button', { name: 'Appearance', exact: true })
+        .click();
+      await page
         .getByRole('combobox', { name: 'Appearance', exact: true })
         .selectOption('dark');
+      await page.keyboard.press('Escape');
       await expect(
         page.getByText('Saved on this device', { exact: true }),
       ).toBeVisible();
@@ -118,8 +125,15 @@ test('record reference scene navigation and capture the implemented canvas', asy
           fullPage: true,
         });
         await page
+          .getByRole('button', { name: 'Settings…', exact: true })
+          .click();
+        await page
+          .getByRole('button', { name: 'Appearance', exact: true })
+          .click();
+        await page
           .getByRole('combobox', { name: 'Appearance', exact: true })
           .selectOption('light');
+        await page.keyboard.press('Escape');
         await page.screenshot({
           path: 'docs/design/screenshots/phase-2.2/canvas-light.png',
           fullPage: true,
