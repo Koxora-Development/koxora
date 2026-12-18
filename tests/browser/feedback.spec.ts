@@ -422,9 +422,13 @@ test('stacking paints and hits connectors above shapes, restores via keyboard an
   );
   await canvas(page).press('ControlOrMeta+z');
   await page.mouse.dblclick(middle.x, middle.y);
+  await expect(canvas(page)).toHaveAttribute(
+    'data-selection',
+    JSON.stringify([edge]),
+  );
   await expect(
-    page.getByRole('dialog', { name: 'Edit text on canvas', exact: true }),
-  ).toBeVisible();
+    page.getByRole('textbox', { name: 'Label / text', exact: true }),
+  ).toBeFocused();
   await page.keyboard.press('Escape');
   await canvas(page).focus();
   await page.keyboard.press('ControlOrMeta+a');

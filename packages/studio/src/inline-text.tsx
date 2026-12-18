@@ -26,7 +26,7 @@ export function InlineText({
   locale,
   anchor,
   onApply,
-  onCancel,
+  onClose,
   region,
 }: {
   item: Node | Connection;
@@ -34,18 +34,18 @@ export function InlineText({
   locale: string;
   anchor: { x: number; y: number };
   onApply: (command: EditCommand) => boolean;
-  onCancel: () => void;
+  onClose: (restoreFocus: boolean) => void;
   region?: TextRegionTarget | null;
 }) {
   const t = (k: MessageKey) => translate(locale, k),
     ref = useRef<HTMLDialogElement>(null);
   const moveWindow = useFloatingWindow(ref, anchor);
   const historyGroup = useId();
-  const close = useRef(onCancel);
+  const close = useRef(onClose);
   const failure = useRef(false);
   useEffect(() => {
-    close.current = onCancel;
-  }, [onCancel]);
+    close.current = onClose;
+  }, [onClose]);
   const [base] = useState(() => {
     const appearance = resolveAppearance(
       item,
@@ -121,13 +121,13 @@ export function InlineText({
         event.preventDefault();
         event.stopPropagation();
         el.querySelector<HTMLElement>('[role="alert"]')?.focus();
-      } else close.current();
+      } else close.current(false);
     };
     const outsideFocus = (event: FocusEvent) => {
       if (el.contains(event.target as globalThis.Node)) return;
       if (failure.current)
         el.querySelector<HTMLElement>('[role="alert"]')?.focus();
-      else close.current();
+      else close.current(false);
     };
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('focusin', outsideFocus);
@@ -165,17 +165,17 @@ export function InlineText({
       aria-label={t('rich.inlineTitle')}
       onCancel={(e) => {
         e.preventDefault();
-        onCancel();
+        onClose(true);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
-          onCancel();
+          onClose(true);
         }
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           e.preventDefault();
-          if (!failed) onCancel();
+          if (!failed) onClose(true);
         }
       }}
     >
@@ -196,7 +196,7 @@ export function InlineText({
           type="button"
           className="button"
           aria-label={t('office.close')}
-          onClick={onCancel}
+          onClick={() => onClose(true)}
         >
           ×
         </button>

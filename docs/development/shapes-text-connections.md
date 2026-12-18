@@ -7,7 +7,7 @@ Phase 2.3 turns the shared browser/Tauri canvas into a basic diagram editor. See
 ## Creating a diagram
 
 1. Open or create a project. Choose a shape type, activate **Insert shape**, then click the canvas. Repeat for more shapes. The ellipse preset creates a circle; imported ellipses keep their original dimensions.
-2. Press Escape or choose **Navigate**. Click a shape to edit its label and style, or choose **Edit**, select an element and activate the adjacent Edit button. Apply commits the entire dialog as one edit; Cancel discards the draft.
+2. Choose **Select** and click a shape to select it. Press Enter to open **Properties**. Double-click the label or choose **Edit text** to focus the text field there. If the panel is hidden, the editor opens next to the shape. Changes apply immediately. Use Undo to revert them.
 3. Choose **Text** and click, or focus the canvas and press Enter. Enter multiline Unicode text in the dialog.
 4. Choose **Connect**, select Straight, Elbow or Curved, and set Arrowhead. Click the source then the target. The source receives a cyan outline. Keyboard users select each element in the list and activate Use as source/target. Escape abandons the pending connection.
 5. Edit a connection through its visible line or the element list to add a label, change its outline/text style, routing or arrowhead. An explicit routing change replaces retained waypoint routing.

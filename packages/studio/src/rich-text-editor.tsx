@@ -219,6 +219,8 @@ export function FontPicker({
   );
 }
 
+export type TextFocusRequest = { selection: 'all' | 'end' };
+
 export function RichTextEditor({
   value,
   base,
@@ -244,7 +246,7 @@ export function RichTextEditor({
   toolbarContainer?: HTMLElement | null;
   toolbarExtra?: ReactNode;
   embedded?: boolean;
-  focusRequest?: { key: number; selection: 'all' | 'end' };
+  focusRequest?: TextFocusRequest;
 }) {
   const t = (key: MessageKey) => translate(locale, key);
   const host = useRef<HTMLDivElement>(null),
@@ -509,7 +511,8 @@ export function RichTextEditor({
     if (storedMarks) tr.setStoredMarks(storedMarks);
     editor.dispatch(tr);
     editor.focus();
-  }, [focusRequest]);
+    if (!initial.embedded) editor.dom.scrollIntoView({ block: 'nearest' });
+  }, [focusRequest, initial]);
   useEffect(() => {
     const baseChanged =
       JSON.stringify(currentBase.current) !== JSON.stringify(base);

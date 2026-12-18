@@ -1,3 +1,4 @@
+import { hideProperties } from './canvas-layout';
 import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
@@ -634,6 +635,7 @@ test('symbol labels can be moved outside, edited, saved and exported upright', a
     .click();
   await expect(external).toHaveAttribute('data-external-label', 'below');
 
+  await hideProperties(page);
   await run.dblclick();
   const textDialog = page.getByRole('dialog', {
     name: messages['rich.inlineTitle'],
@@ -658,6 +660,7 @@ test('symbol labels can be moved outside, edited, saved and exported upright', a
   await textDialog
     .getByRole('button', { name: messages['office.close'], exact: true })
     .click();
+  await page.locator('.interactive-canvas').press('Enter');
   await properties
     .getByRole('tab', { name: messages['office.property.text'], exact: true })
     .click();

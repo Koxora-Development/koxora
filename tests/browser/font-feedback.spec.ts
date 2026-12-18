@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
-import { waitForCanvasLayout } from './canvas-layout';
+import { hideProperties, waitForCanvasLayout } from './canvas-layout';
 import {
   createProject,
   exportProject,
@@ -80,6 +80,7 @@ async function start(
       buffer: Buffer.from(await exportProject(project)),
     });
   await expect(page.locator('.save-status')).toHaveText(t['project.saved']);
+  if (kind !== 'table') await hideProperties(page);
   const rendered = page.locator(`[data-node-id="${id}"]`);
   const target =
     kind === 'table'

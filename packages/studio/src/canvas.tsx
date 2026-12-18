@@ -229,6 +229,12 @@ export function Canvas({
   const [contextMenu, setContextMenu] = useState<MenuAnchor | null>(null);
   const [, setFormatting] = useState<string[] | null>(null);
   const [objects, setObjects] = useState(false);
+  const [textEdit, setTextEdit] = useState<{
+    id: string;
+    target: 'panel' | 'floating' | 'table';
+    region: TextRegionTarget | null;
+    selection: 'all' | 'end';
+  } | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(
     () => window.innerWidth >= 1000,
   );
@@ -236,8 +242,10 @@ export function Canvas({
     const shell = document.querySelector('.studio-shell');
     if (!shell) return;
     const collapse = () => {
-      if (shell.getAttribute('data-ui-narrow') === 'true')
+      if (shell.getAttribute('data-ui-narrow') === 'true') {
+        setTextEdit((edit) => (edit?.target === 'panel' ? null : edit));
         setInspectorOpen(false);
+      }
     };
     collapse();
     const observer = new MutationObserver(collapse);
@@ -268,6 +276,7 @@ export function Canvas({
       return;
     }
     if (!ids.includes(highlighted.current ?? '')) highlighted.current = null;
+    if (ids.length !== 1 || ids[0] !== selection.current[0]) closeEditing();
     selection.current = ids;
     setSelectedState(ids);
     controls.current?.refresh();
@@ -284,14 +293,31 @@ export function Canvas({
     setSourceState(id);
     controls.current?.refresh();
   }
-  const [editing, setEditing] = useState<string | null>(null);
-  const [inline, setInline] = useState(false);
-  const [textRegion, setTextRegion] = useState<TextRegionTarget | null>(null);
+  const inline =
+    textEdit?.target === 'floating' || textEdit?.target === 'table';
+  const editing = inline ? textEdit.id : null;
+  const textRegion = textEdit?.region ?? null;
   const [textAnchor, setTextAnchor] = useState({ x: 120, y: 240 });
   function closeEditing() {
-    setEditing(null);
-    setInline(false);
-    setTextRegion(null);
+    setTextEdit(null);
+  }
+  function beginText(
+    id: string,
+    region: TextRegionTarget | null,
+    selection: 'all' | 'end' = 'end',
+  ) {
+    const target =
+      region?.type === 'table-cell'
+        ? 'table'
+        : inspectorOpen
+          ? 'panel'
+          : 'floating';
+    setTextEdit({ id, target, region, selection });
+  }
+  function toggleProperties() {
+    if (!prepare()) return;
+    closeEditing();
+    setInspectorOpen((open) => !open);
   }
 
   function prepare() {
@@ -359,8 +385,10 @@ export function Canvas({
   );
   const scene = baseScene;
   const directTable =
-    editing && inline
-      ? page.nodes.find((node) => node.id === editing && node.kind === 'table')
+    textEdit?.target === 'table'
+      ? page.nodes.find(
+          (node) => node.id === textEdit.id && node.kind === 'table',
+        )
       : undefined;
   const directTableRegions = directTable ? readTextRegions(directTable) : null;
   function activate(next: DiagramTool) {
@@ -396,7 +424,11 @@ export function Canvas({
     }
     setEditError(null);
     select([id]);
-    if (direct && item.kind === DATA_CHART_KIND) {
+    if (!direct) {
+      closeEditing();
+      return;
+    }
+    if (item.kind === DATA_CHART_KIND) {
       closeEditing();
       setContextMenu(null);
       onEditChart(id);
@@ -404,15 +436,16 @@ export function Canvas({
     }
     const structured = item.kind === 'container' || item.kind === 'table';
     const sceneNode = scene.nodes.find((n) => n.id === id);
-    setTextRegion(
-      direct && structured
+    beginText(
+      id,
+      structured
         ? ((point && sceneNode ? textRegionAt(sceneNode, point) : null) ??
             (item.kind === 'table'
               ? { type: 'table-cell', row: 0, column: 0 }
               : { type: 'container-body' }))
         : null,
     );
-    setInline(direct);
+    if (inspectorOpen || item.kind === 'table') return;
     const box = host.current?.getBoundingClientRect();
     if (box) {
       const n = scene.nodes.find((n) => n.id === id);
@@ -431,7 +464,6 @@ export function Canvas({
             100,
         });
     }
-    setEditing(id);
   }
   function connectEndpoints(start: LinkEndpoint, target: LinkEndpoint) {
     if (!isDrawing(tool)) return;
@@ -545,7 +577,7 @@ export function Canvas({
     const id = crypto.randomUUID();
     if (onEdit({ type: 'freehand', id, layerId, points, ...ink })) select([id]);
   }
-  function act(point: Point, id?: string, geometry?: Geometry, snap?: boolean) {
+  function insertAt(point: Point, geometry?: Geometry, snap?: boolean) {
     if (tool === 'freehand') return;
     if (
       isDrawing(tool) &&
@@ -589,27 +621,8 @@ export function Canvas({
       ) {
         select([id]);
         if (!repeat) activate('select');
-        if (tool === 'text') {
-          setInline(true);
-          setTextRegion(null);
-          setEditing(id);
-        }
+        if (tool === 'text') beginText(id, null, 'all');
       }
-    } else {
-      let node = pickNode(scene, point, 6 / state.current.camera.zoom);
-      const labelNode = id
-        ? scene.nodes.find(
-            (entry) =>
-              entry.id === id && entry.editable && entry.externalLabelBox,
-          )
-        : undefined;
-      if (labelNode && (!node || labelNode.paintOrder > node.paintOrder))
-        node = labelNode;
-      const edge =
-        id && scene.connections.find((e) => e.id === id && e.editable);
-      if (edge && (!node || edge.paintOrder > node.paintOrder))
-        pick(edge.id, true, point);
-      else if (node) pick(node.id, true, point);
     }
   }
   const editableNodeIds = useMemo(
@@ -900,7 +913,7 @@ export function Canvas({
     options: typeof options;
     drawStroke: typeof drawStroke;
     ink: typeof ink;
-    act: typeof act;
+    insertAt: typeof insertAt;
     link: typeof link;
     connectEndpoints: typeof connectEndpoints;
     candidates: string[];
@@ -917,7 +930,7 @@ export function Canvas({
       options,
       drawStroke,
       ink,
-      act,
+      insertAt,
       link,
       connectEndpoints,
       candidates,
@@ -948,9 +961,7 @@ export function Canvas({
       if (prepare()) palette.current?.browse(mode);
     },
     zoom: (action) => controls.current?.camera(action),
-    toggleProperties: () => {
-      if (prepare()) setInspectorOpen((open) => !open);
-    },
+    toggleProperties,
     showHelp: () => setHelp(true),
     toggleObjects: () => setObjects((value) => !value),
   }));
@@ -1199,12 +1210,16 @@ export function Canvas({
       endpoint?: 'source' | 'target';
       linkStart?: Port;
       single?: string;
-      editText?: boolean;
+      tableCell?: boolean;
       geometries: Record<string, Geometry>;
       geometry?: Geometry;
       snap?: boolean;
     };
     let gesture: Gesture | null = null;
+    // Pointer capture can retarget dblclick to the canvas. Use the actual hits
+    // of both completed clicks, so a drag or a different element cannot edit.
+    let previousHit: string | undefined;
+    let lastHit: string | undefined;
     let keyboardStroke: Point[] | null = null;
     const world = (p: Point) => screenToWorld(p, state.current.camera, size);
     const connectionNodeAt = (point: Point) =>
@@ -1254,6 +1269,8 @@ export function Canvas({
       resetPreview();
     };
     const down = (event: PointerEvent) => {
+      previousHit = lastHit;
+      lastHit = undefined;
       if ((event.target as Element).closest('[data-direct-table]')) return;
       if (event.button !== 0 && event.button !== 1) return;
       event.preventDefault();
@@ -1404,14 +1421,9 @@ export function Canvas({
           port ??
           (drawingHit ? { id: drawingHit.id, anchor: 'auto' } : undefined),
         single: !event.shiftKey || laneMarquee ? hit : undefined,
-        editText:
-          !event.shiftKey &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.altKey &&
-          (!!target.closest('text,foreignObject') ||
-            !!(node && textRegionAt(node, start)) ||
-            (!!node && node === selectedFreehandField)),
+        tableCell:
+          node?.kind === 'table' &&
+          textRegionAt(node, start)?.type === 'table-cell',
         geometries: {},
         ...(kind === 'freehand' ? { points: [start] } : {}),
       };
@@ -1845,8 +1857,16 @@ export function Canvas({
             );
         } else if (done.kind === 'move' && !done.moved && done.single) {
           interaction.current.select([done.single]);
-          if (done.editText)
-            interaction.current.editText(done.single, world(local(event)));
+          if (
+            !event.shiftKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey
+          ) {
+            if (done.tableCell)
+              interaction.current.editText(done.single, world(local(event)));
+            else lastHit = done.single;
+          }
         } else if (done.kind === 'insert') {
           const end = endpointAt(local(event));
           if (
@@ -1864,9 +1884,8 @@ export function Canvas({
               end,
             );
           } else
-            interaction.current.act(
+            interaction.current.insertAt(
               done.start,
-              undefined,
               done.geometry,
               state.current.grid.snap && !event.altKey,
             );
@@ -1997,7 +2016,7 @@ export function Canvas({
               { id: sourceRef.current, anchor: sourceAnchor.current },
               endpointAt(center(), state.current.camera),
             );
-          else if (!sourceRef.current) active.act(state.current.camera);
+          else if (!sourceRef.current) active.insertAt(state.current.camera);
         } else active.command('properties');
         return;
       }
@@ -2100,20 +2119,19 @@ export function Canvas({
       interaction.current.link(null);
     };
     const doubleClick = (event: MouseEvent) => {
-      const target = event.target as Element;
-      if (target.closest('[data-direct-table]')) return;
-      if (interaction.current.tool === 'select')
-        interaction.current.act(
-          world(local(event)),
-          target
-            .closest('[data-connection-id]')
-            ?.getAttribute('data-connection-id') ??
-            target
-              .closest('[data-external-label]')
-              ?.closest('[data-node-id]')
-              ?.getAttribute('data-node-id') ??
-            undefined,
-        );
+      if (
+        interaction.current.tool !== 'select' ||
+        event.button !== 0 ||
+        event.shiftKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        !lastHit ||
+        lastHit !== previousHit ||
+        (event.target as Element).closest('[data-direct-table]')
+      )
+        return;
+      interaction.current.editText(lastHit, world(local(event)));
     };
     const portClick = (event: MouseEvent) => {
       const button = (event.target as Element).closest<HTMLButtonElement>(
@@ -2353,9 +2371,7 @@ export function Canvas({
             properties={inspectorOpen}
             objects={objects}
             onNavigator={onNavigate}
-            onProperties={() => {
-              if (prepare()) setInspectorOpen((value) => !value);
-            }}
+            onProperties={toggleProperties}
             onObjects={() => setObjects((value) => !value)}
             onExpand={() => {
               if (prepare()) setExpanded(false);
@@ -2670,18 +2686,24 @@ export function Canvas({
             {t(editError)}
           </p>
         )}
-        {editing && inline && editingItem && !directTable && (
-          <InlineText
-            key={`${editing}:${JSON.stringify(textRegion)}`}
-            item={editingItem}
-            styles={styles}
-            locale={locale}
-            anchor={textAnchor}
-            region={textRegion}
-            onApply={onEdit}
-            onCancel={closeEditing}
-          />
-        )}
+        {editing &&
+          textEdit?.target === 'floating' &&
+          editingItem &&
+          !inspectorOpen && (
+            <InlineText
+              key={`${editing}:${JSON.stringify(textRegion)}`}
+              item={editingItem}
+              styles={styles}
+              locale={locale}
+              anchor={textAnchor}
+              region={textRegion}
+              onApply={onEdit}
+              onClose={(restoreFocus) => {
+                closeEditing();
+                if (restoreFocus) focusCanvas();
+              }}
+            />
+          )}
         {directTable && directTableRegions?.type === 'table' && (
           <CanvasTableEditor
             key={directTable.id}
@@ -2998,6 +3020,20 @@ export function Canvas({
         <aside
           ref={propertyRoot}
           className="office-properties"
+          onKeyDownCapture={(event) => {
+            // Handle finish shortcuts before the rich-text editor consumes them.
+            if (
+              (event.key === 'Escape' ||
+                (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) &&
+              !event.nativeEvent.isComposing &&
+              event.target instanceof HTMLElement &&
+              event.target.isContentEditable
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              focusCanvas();
+            }
+          }}
           aria-label={t('office.properties')}
         >
           <header>
@@ -3005,9 +3041,7 @@ export function Canvas({
             <button
               className="office-close"
               aria-label={t('office.hideProperties')}
-              onClick={() => {
-                if (prepare()) setInspectorOpen(false);
-              }}
+              onClick={toggleProperties}
             >
               ×
             </button>
@@ -3041,6 +3075,11 @@ export function Canvas({
                 page={page}
                 styles={styles}
                 id={propertyId}
+                focusText={
+                  textEdit?.target === 'panel' && textEdit.id === propertyId
+                    ? textEdit
+                    : undefined
+                }
                 grips={
                   scene.connections.find((e) => e.id === propertyId)?.grips
                 }

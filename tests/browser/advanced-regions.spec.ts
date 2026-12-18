@@ -12,7 +12,7 @@ import {
   TEXT_REGIONS_KEY,
   type RichText,
 } from '../../packages/editor-core/src/index';
-import { waitForCanvasLayout } from './canvas-layout';
+import { hideProperties, waitForCanvasLayout } from './canvas-layout';
 
 const now = '2026-11-14T18:00:00.000Z';
 function fixture(kind: 'container' | 'table') {
@@ -183,7 +183,7 @@ function styledRun(rich: RichText) {
     .flatMap((paragraph) => paragraph.runs)
     .find((run) => run.text === 'carefully');
 }
-async function clickRegion(page: Page, region: Locator) {
+async function clickRegion(page: Page, region: Locator, doubleClick = false) {
   await region.scrollIntoViewIfNeeded();
   const point = await region.evaluate((element) => {
     if (element instanceof SVGGraphicsElement) {
@@ -219,7 +219,8 @@ async function clickRegion(page: Page, region: Locator) {
     const box = element.getBoundingClientRect();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   });
-  await page.mouse.click(point.x, point.y);
+  if (doubleClick) await page.mouse.dblclick(point.x, point.y);
+  else await page.mouse.click(point.x, point.y);
 }
 async function properties(page: Page, id: string) {
   await clickRegion(
@@ -251,14 +252,52 @@ async function reachable(locator: Locator) {
   ).toBe(true);
 }
 
-test('clicking a container title or body edits that exact region with independent rich formatting and live persistence', async ({
+test('double-click focuses the matching title or body in the open properties panel', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const { project, id } = fixture('container');
   await open(page, project);
   const rendered = page.locator(`[data-node-id="${id}"]`);
-  await clickRegion(page, rendered.locator('[data-text-region="title"]'));
+  const title = rendered.locator('[data-text-region="title"]');
+  const body = rendered.locator('[data-text-region="body"]');
+  await waitForCanvasLayout(title);
+  await clickRegion(page, title);
+  await expect(page.locator('.interactive-canvas')).toBeFocused();
+  await expect(dialog(page)).toHaveCount(0);
+  await panel(page).getByRole('tab', { name: 'Format', exact: true }).click();
+  await clickRegion(page, title, true);
+  const fields = panel(page).locator(
+    '[data-property-tab="text"] [contenteditable="true"]',
+  );
+  await expect(fields.first()).toBeFocused();
+  await expect(fields.first()).toHaveText('Section title');
+  await expect(dialog(page)).toHaveCount(0);
+  await fields.first().fill('Title in properties');
+  await fields.first().press('ControlOrMeta+Enter');
+  await expect(page.locator('.interactive-canvas')).toBeFocused();
+  await clickRegion(page, body);
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.locator('.interactive-canvas')).toBeFocused();
+  await clickRegion(page, body, true);
+  await expect(fields.last()).toBeFocused();
+  await expect(fields.last()).toHaveText('Body remains independent');
+  await fields.last().fill('Body in properties');
+  await fields.last().press('Escape');
+  const result = await exported(page);
+  expect(first(result).content.text).toBe('Body in properties');
+  expect(regions(result).title).toBe('Title in properties');
+});
+
+test('with properties closed, double-clicking a container title or body edits that exact region with independent rich formatting and live persistence', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { project, id } = fixture('container');
+  await open(page, project);
+  const rendered = page.locator(`[data-node-id="${id}"]`);
+  await hideProperties(page);
+  await clickRegion(page, rendered.locator('[data-text-region="title"]'), true);
   await expect(dialog(page)).toBeVisible();
   let editor = dialog(page).locator('[contenteditable="true"][role="textbox"]');
   await expect(editor).toHaveText('Section title');
@@ -290,13 +329,13 @@ test('clicking a container title or body edits that exact region with independen
   await expect(span).toHaveCSS('font-weight', '700');
   await expect(span).toHaveCSS('font-style', 'italic');
   await expect(span).toHaveCSS('color', 'rgb(179, 38, 75)');
-  await clickRegion(page, rendered.locator('[data-text-region="body"]'));
+  await clickRegion(page, rendered.locator('[data-text-region="body"]'), true);
   editor = dialog(page).locator('[contenteditable="true"][role="textbox"]');
   await expect(editor).toHaveText('Body remains independent');
   await editor.fill('Body edited live');
   await page.keyboard.press('Escape');
   expect(first(await exported(page)).content.text).toBe('Body edited live');
-  await clickRegion(page, rendered.locator('[data-text-region="body"]'));
+  await clickRegion(page, rendered.locator('[data-text-region="body"]'), true);
   await dialog(page)
     .locator('[contenteditable="true"][role="textbox"]')
     .fill('Body edited directly');
@@ -529,9 +568,11 @@ test('keyboard focus can leave a live text editor and undo its changes without a
   page.on('pageerror', (error) => errors.push(error.message));
   const { project, id } = fixture('container');
   await open(page, project);
+  await hideProperties(page);
   await clickRegion(
     page,
     page.locator(`[data-node-id="${id}"] [data-text-region="title"]`),
+    true,
   );
   const editor = dialog(page).locator(
     '[contenteditable="true"][role="textbox"]',
@@ -553,7 +594,7 @@ test('keyboard focus can leave a live text editor and undo its changes without a
   expect(errors).toEqual([]);
 });
 
-test('clicking an ordinary shape label provides the same direct rich-text controls', async ({
+test('single clicks select labels and double clicks edit them in exactly one place', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -580,19 +621,52 @@ test('clicking an ordinary shape label provides the same direct rich-text contro
     now,
   );
   await open(page, project);
-  await clickRegion(
-    page,
-    page.locator(`[data-node-id="${id}"] [data-text-region="body"]`),
+  const label = page.locator(
+    `[data-node-id="${id}"] [data-text-region="body"]`,
   );
+  const canvas = page.locator('.interactive-canvas');
+  const field = panel(page).locator(
+    '[data-property-tab="text"] [contenteditable="true"]',
+  );
+  await waitForCanvasLayout(label);
+  await clickRegion(page, label);
+  await expect(canvas).toHaveAttribute('data-selection', JSON.stringify([id]));
+  await expect(canvas).toBeFocused();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(field).toBeHidden();
+  await clickRegion(page, label, true);
+  await expect(field).toBeFocused();
+  await expect(dialog(page)).toHaveCount(0);
+  await field.fill('Panel edit');
+  await field.press('Escape');
+  await expect(canvas).toBeFocused();
+  await expect(canvas).toHaveAttribute('data-selection', JSON.stringify([id]));
+  await expect(label).toContainText('Panel edit');
+  await hideProperties(page);
+  await canvas.press('Escape');
+  await clickRegion(page, label);
+  await expect(canvas).toHaveAttribute('data-selection', JSON.stringify([id]));
+  await expect(dialog(page)).toHaveCount(0);
+  await clickRegion(page, label, true);
   await expect(dialog(page)).toBeVisible();
   const editor = dialog(page).locator(
     '[contenteditable="true"][role="textbox"]',
   );
-  await expect(editor).toHaveText('Direct label');
+  await expect(editor).toHaveText('Panel edit');
   await editor.fill('Changed directly');
   await editor.press('ControlOrMeta+a');
   await editor.press('ControlOrMeta+i');
   await closeInline(page);
+  await expect(canvas).toBeFocused();
+  await clickRegion(page, label, true);
+  await expect(dialog(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Properties', exact: true }).click();
+  await expect(panel(page)).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
+  await waitForCanvasLayout(label);
+  await clickRegion(page, label, true);
+  await expect(field).toBeFocused();
+  await expect(dialog(page)).toHaveCount(0);
   const result = await exported(page);
   expect(first(result).content.text).toBe('Changed directly');
   expect(first(result).extensions['org.koxora.rich-text']).toMatchObject({

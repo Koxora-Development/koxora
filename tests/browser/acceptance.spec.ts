@@ -1,3 +1,4 @@
+import { hideProperties } from './canvas-layout';
 import { test, expect, type Page, type Locator } from './download-test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import {
@@ -445,6 +446,7 @@ test('text boxes keep a typed font size when canvas editing closes directly', as
   page,
 }) => {
   await fixture(page);
+  await hideProperties(page);
   await chooseTool(page, 'Text');
   await canvas(page).focus();
   await page.keyboard.press('Enter');
@@ -553,11 +555,16 @@ test('whole-label typography renders on shapes, text, free lines and connectors 
   await chooseTool(page, 'Text');
   await canvas(page).focus();
   await page.keyboard.press('Enter');
-  await page.getByLabel('Label / text', { exact: true }).fill('Text sample');
-  await page
-    .getByRole('dialog', { name: 'Edit text on canvas', exact: true })
-    .getByRole('button', { name: 'Close', exact: true })
-    .click();
+  await expect(page.locator('.canvas-text-dialog')).toHaveCount(0);
+  await expect(
+    page.locator('.office-properties [contenteditable="true"]'),
+  ).toBeFocused();
+  await page.keyboard.type('Text sample');
+  await expect(page.getByLabel('Label / text', { exact: true })).toHaveText(
+    'Text sample',
+  );
+  await page.keyboard.press('Escape');
+  await expect(canvas(page)).toBeFocused();
   const text = (await page
     .locator('[data-node-id]')
     .last()

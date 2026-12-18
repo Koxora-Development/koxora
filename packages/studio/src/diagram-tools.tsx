@@ -22,6 +22,7 @@ import {
   elementDisplayText,
   defaultTextRegions,
   type TextRegions,
+  type TextRegionTarget,
   type LinkTarget,
   validLinkTarget,
   isDrawing,
@@ -53,7 +54,7 @@ import {
   connectionPresetMatches,
   applyConnectionPreset,
 } from './connection-presets';
-import { RichTextEditor } from './rich-text-editor';
+import { RichTextEditor, type TextFocusRequest } from './rich-text-editor';
 import { LabelPositionField } from './label-position-field';
 import { PORT_ANCHORS } from './connection-ports';
 import { ToolOptions } from './tool-options';
@@ -481,12 +482,14 @@ export function ElementDialog({
   onCancel,
   onApply,
   panel = false,
+  focusText,
   onDraftChange,
   onEditChart,
   grips,
 }: {
   grips?: Point[];
   panel?: boolean;
+  focusText?: TextFocusRequest & { region: TextRegionTarget | null };
   onDraftChange?: (dirty: boolean) => void;
   onEditChart: () => void;
   project: Project;
@@ -508,6 +511,12 @@ export function ElementDialog({
   const [tab, setTab] = useState(
     node && ['container', 'table'].includes(node.kind) ? 'text' : 'format',
   );
+  const [lastFocus, setLastFocus] = useState<typeof focusText>();
+  if (lastFocus !== focusText) {
+    setLastFocus(focusText);
+    if (focusText) setTab('text');
+  }
+  const focusTitle = focusText?.region?.type === 'container-title';
   const [textRegions, setTextRegions] = useLiveValue<TextRegions | null>(
     node ? defaultTextRegions(node) : null,
   );
@@ -726,6 +735,7 @@ export function ElementDialog({
           {textRegions && (
             <TextRegionsEditor
               value={textRegions}
+              titleFocus={focusTitle ? focusText : undefined}
               base={appearance}
               locale={locale}
               onChange={(value, field) => {
@@ -764,6 +774,7 @@ export function ElementDialog({
               </legend>
               <RichTextEditor
                 value={richText}
+                focusRequest={focusTitle ? undefined : focusText}
                 base={appearance}
                 locale={locale}
                 onChange={(value) => {

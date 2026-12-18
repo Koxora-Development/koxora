@@ -1,3 +1,4 @@
+import { hideProperties } from './canvas-layout';
 import { expect, test, useProjectDownloads, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
@@ -303,6 +304,7 @@ test('German catalog places both swimlane orientations and groups a step by its 
     'data-selection',
     JSON.stringify([laneId]),
   );
+  await hideProperties(page);
   await chooseMenuAction(
     page,
     messages['office.menu.format'],
