@@ -1,6 +1,6 @@
 # External symbol libraries
 
-Use **Insert → Shapes and symbols…** to search the full catalog. Type the upstream name, for example `heart`, or select a library. Shared names such as Camera also use their existing translations. The compact Shapes strip offers the same library filter. Its default view keeps the enabled first-party categories. The filter leaves those preferences intact. A library arrow is an ordinary diagram node. Use **Connections** for a routed line with attached or floating endpoints.
+**Insert → Shapes and symbols…** and **Browse elements…** show the same complete catalog. Search by upstream name, shared translated name or library. For example, try `heart`, `Feather heart` or `Iconoir`. The Shapes strip searches the same catalog as you type. Clearing its search restores the enabled categories. Selecting an individual library narrows results in each view without changing preferences. A library arrow is an ordinary diagram node. Use **Connections** for a routed line with attached or floating endpoints.
 
 ## What ships
 

@@ -1,20 +1,17 @@
-import { searchText } from './search-text';
-import { useRef, useState } from 'react';
+import {
+  elementSearchLimit,
+  searchElements,
+  type ElementFilter,
+} from './element-search';
+import { useMemo, useRef, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
   externalLibraries,
-  externalLibrary,
-  type ExternalLibrary,
   shapeKinds,
   shapeRegistry,
   isDrawing,
 } from '@koxora/editor-core';
-import {
-  libraryName,
-  allExternalIcons,
-  searchIcons,
-  symbolName,
-} from './external-symbols';
+import { libraryName, symbolName } from './external-symbols';
 import { Dialog } from '@koxora/ui';
 import { ShapePaintGlyph } from './shape-paint-glyph';
 import {
@@ -67,74 +64,41 @@ function ElementGlyph({ kind }: { kind: LibraryElement }) {
 /** A bounded labelled grid scales independently of the compact quick toolbar. */
 export function BrowseElements({
   locale,
-  tools,
-  categories,
   initialQuery,
-  initialProvider,
+  initialFilter = 'all',
   active,
   writable,
-  fullCatalog = false,
+  fromInsert = false,
   onCancel,
   onChoose,
 }: {
   locale: string;
-  tools: readonly LibraryElement[];
-  categories: readonly LibraryCategory[];
   initialQuery: string;
-  initialProvider?: ExternalLibrary;
+  initialFilter?: ElementFilter;
   active: string;
   writable: boolean;
-  fullCatalog?: boolean;
+  fromInsert?: boolean;
   onCancel: () => void;
   onChoose: (kind: LibraryElement) => void;
 }) {
   const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
     translate(locale, key, values);
   const [query, setQuery] = useState(initialQuery);
-  const [category, setCategory] = useState<
-    LibraryCategory | ExternalLibrary | 'all'
-  >(initialProvider ?? 'all');
+  const [category, setCategory] = useState(initialFilter);
   const [limit, setLimit] = useState(48);
   const grid = useRef<HTMLUListElement>(null);
   const resultsScroll = useRef<HTMLDivElement>(null);
-  const search = searchText(locale, query.trim());
-  const provider = externalLibraries.find((id) => id === category);
-  const library =
-    provider || category === 'all'
-      ? null
-      : libraryElementKinds[category as LibraryCategory];
-  const matches: LibraryElement[] = provider
-    ? []
-    : tools.filter(
-        (kind) =>
-          (!library || library.includes(kind)) &&
-          (!search ||
-            searchText(
-              locale,
-              `${t(`shape.${kind}` as MessageKey)} ${translate('en', `shape.${kind}` as MessageKey)} ${kind}`,
-            ).includes(search)),
-      );
-  if (provider)
-    matches.push(...searchIcons(locale, externalLibrary[provider], search));
-  else if (category === 'all' && fullCatalog)
-    matches.push(...searchIcons(locale, allExternalIcons, search));
+  const matches = useMemo(
+    () => searchElements(locale, query, category),
+    [locale, query, category],
+  );
   function resetResults() {
     setLimit(48);
     if (resultsScroll.current) resultsScroll.current.scrollTop = 0;
   }
   const results = (
     <>
-      {!matches.length && (
-        <p>
-          {t(
-            fullCatalog
-              ? 'palette.fullCatalogEmpty'
-              : tools.length
-                ? 'palette.empty'
-                : 'palette.noCategories',
-          )}
-        </p>
-      )}
+      {!matches.length && <p>{t('palette.fullCatalogEmpty')}</p>}
       <ul className="element-browser-grid" ref={grid}>
         {matches.slice(0, limit).map((kind) => (
           <li key={kind}>
@@ -174,22 +138,16 @@ export function BrowseElements({
   );
   return (
     <Dialog
-      className={`element-browser-dialog${fullCatalog ? ' full-catalog-dialog' : ''}`}
-      title={t(
-        fullCatalog ? 'palette.fullCatalogTitle' : 'palette.browseTitle',
-      )}
+      className="element-browser-dialog"
+      title={t(fromInsert ? 'palette.fullCatalogTitle' : 'palette.browseTitle')}
       onCancel={onCancel}
     >
-      {!fullCatalog && (
-        <p className="category-selection-description">
-          {t('palette.browseDescription')}
-        </p>
-      )}
       <div className="element-browser-filters">
         <label className="element-browser-search">
           {t('palette.search')}
           <input
             type="search"
+            maxLength={elementSearchLimit}
             value={query}
             onChange={(event) => {
               setQuery(event.currentTarget.value);
@@ -198,21 +156,18 @@ export function BrowseElements({
           />
         </label>
         <label className="element-browser-search">
-          {t(fullCatalog ? 'palette.fullCatalogLibrary' : 'palette.category')}
+          {t(fromInsert ? 'palette.fullCatalogLibrary' : 'palette.category')}
           <select
             value={category}
             onChange={(event) => {
-              setCategory(
-                event.currentTarget.value as
-                  LibraryCategory | ExternalLibrary | 'all',
-              );
+              setCategory(event.currentTarget.value as ElementFilter);
               resetResults();
             }}
           >
             <option value="all">
-              {t(fullCatalog ? 'palette.allLibraries' : 'palette.category.all')}
+              {t(fromInsert ? 'palette.allLibraries' : 'palette.category.all')}
             </option>
-            {categories.map((id) => (
+            {libraryCategories.map((id) => (
               <option value={id} key={id}>
                 {t(`palette.category.${id}`)}
               </option>
@@ -224,13 +179,9 @@ export function BrowseElements({
       <p role="status" className="category-selection-description">
         {t('palette.results', { count: matches.length })}
       </p>
-      {fullCatalog ? (
-        <div className="element-browser-results" ref={resultsScroll}>
-          {results}
-        </div>
-      ) : (
-        results
-      )}
+      <div className="element-browser-results" ref={resultsScroll}>
+        {results}
+      </div>
       <div className="dialog-actions">
         <button className="button" type="button" onClick={onCancel}>
           {t('office.close')}

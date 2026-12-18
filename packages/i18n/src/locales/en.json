@@ -1143,7 +1143,6 @@
   "palette.rememberFailed": "The selection is available for this session, but it could not be saved on this device.",
   "palette.browseElements": "Browse elements…",
   "palette.browseTitle": "Element library",
-  "palette.browseDescription": "Choose an element from your visible categories. Search by name to find it quickly.",
   "palette.fullCatalogTitle": "Shapes and symbols",
   "palette.fullCatalogLibrary": "Library",
   "palette.allLibraries": "All libraries",

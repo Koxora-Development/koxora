@@ -1143,7 +1143,6 @@
   "palette.rememberFailed": "La sélection est disponible pour cette session, mais n’a pas pu être enregistrée sur cet appareil.",
   "palette.browseElements": "Parcourir les éléments…",
   "palette.browseTitle": "Bibliothèque d’éléments",
-  "palette.browseDescription": "Choisissez un élément dans les catégories visibles. Recherchez-le par nom pour le trouver rapidement.",
   "palette.fullCatalogTitle": "Formes et symboles",
   "palette.fullCatalogLibrary": "Bibliothèque",
   "palette.allLibraries": "Toutes les bibliothèques",

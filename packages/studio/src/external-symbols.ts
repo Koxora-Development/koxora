@@ -41,9 +41,7 @@ export function libraryName(locale: string, id: ExternalLibrary) {
   }
   return names[id];
 }
-export const allExternalIcons = externalLibraries.flatMap(
-  (id) => externalLibrary[id],
-);
+const allExternalIcons = externalLibraries.flatMap((id) => externalLibrary[id]);
 
 // Prefer the existing localized shape name when the slug is shared. Preserve
 // upstream names for the remaining symbols, including brands and variants.
@@ -63,23 +61,44 @@ export function symbolName(locale: string, kind: string) {
 
 export function searchIcons(
   locale: string,
-  icons: readonly ExternalKind[],
   search: string,
-) {
-  if (!search) return icons;
-  const providers = new Set(
-    externalLibraries.filter((id) =>
-      searchText(locale, libraryName(locale, id)).includes(search),
-    ),
-  );
-  const plain = search.replaceAll(' ', '-');
-  return icons.filter((kind) => {
-    const provider = externalIconNames.get(kind)!;
-    if (providers.has(provider) || kind.includes(plain)) return true;
-    const slug = externalIconSlug(kind, provider);
-    return (
-      Object.hasOwn(locales.en.messages, 'shape.' + slug) &&
-      searchText(locale, iconName(locale, slug)).includes(search)
-    );
-  });
+  library?: ExternalLibrary,
+): readonly ExternalKind[] {
+  if (!search) return library ? externalLibrary[library] : allExternalIcons;
+  // Check repeated words only once per symbol, including large pasted text.
+  const terms = [...new Set(search.split(/\s+/))];
+  const exact: ExternalKind[] = [];
+  const related: ExternalKind[] = [];
+  for (const id of library ? [library] : externalLibraries) {
+    // Match the provider once per library so a name and a library work in
+    // either order without constructing 21,819 localized labels per key.
+    const provider = searchText(locale, libraryName(locale, id) + ' ' + id);
+    const words = terms.filter((word) => !provider.includes(word));
+    const phrase = words.join('-');
+    const labelPhrase = words.join(' ');
+    for (const kind of externalLibrary[id]) {
+      const slug = externalIconSlug(kind, id);
+      if (slug === phrase || kind === search) {
+        exact.push(kind);
+        continue;
+      }
+      if (!words.length || words.every((word) => slug.includes(word))) {
+        related.push(kind);
+        continue;
+      }
+      if (Object.hasOwn(locales.en.messages, 'shape.' + slug)) {
+        const label = searchText(locale, iconName(locale, slug));
+        const english =
+          locale === 'en' ? label : searchText(locale, iconName('en', slug));
+        if (
+          words.every((word) => label.includes(word) || english.includes(word))
+        ) {
+          if (label === labelPhrase || english === labelPhrase)
+            exact.push(kind);
+          else related.push(kind);
+        }
+      }
+    }
+  }
+  return exact.concat(related);
 }
