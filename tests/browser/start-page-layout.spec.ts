@@ -256,6 +256,11 @@ for (const locale of ['en', 'de']) {
           .locator('.start-project-row')
           .getByRole('heading', { name: `Reachable ${width}`, exact: true }),
       ).toBeVisible();
+      // A local rename is displayed before autosave can move that row to the
+      // top. Wait for the refreshed list before testing the next window size.
+      await expect(page.locator('.save-status')).toHaveText(
+        translate(locale, 'project.saved'),
+      );
       await noLibraryOverlap(page);
       await navigatorState(page, true, locale);
       await expect(page.locator('.project-sidebar')).toBeVisible();
