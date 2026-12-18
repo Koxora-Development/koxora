@@ -39,6 +39,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { Dialog, Icon } from '@koxora/ui';
 import { ProjectNameField } from './project-title';
@@ -679,13 +680,18 @@ export function Projects({
     if (
       !project ||
       operation ||
+      navigationLock.current ||
       (canvasRef.current && !canvasRef.current.prepare())
     )
       return;
     const current = snapshot();
     if (!current) return;
-    setOperation('saving');
-    setError(null);
+    // This timer runs outside React. Publish the busy state before serialization
+    // so an immediate link activation queues instead of writing the same revision.
+    flushSync(() => {
+      setOperation('saving');
+      setError(null);
+    });
     try {
       const next = await repository.save(current, token);
       setToken(next);
