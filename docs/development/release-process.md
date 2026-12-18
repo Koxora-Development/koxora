@@ -27,18 +27,21 @@ Before publishing, install the matching website release verifier and download UI
 
 ### Signed standalone Flatpak
 
-All three profiles require `Koxora_VERSION_x86_64.flatpak` and the matching binary public key `.flatpak.gpg`. A separate OpenPGP signing subkey signs the OSTree commit on `app/app.koxora.studio/x86_64/stable`. The app, launcher and AppStream entry use the regular release version. A fresh import verifies the pinned primary fingerprint, signed ref and release version. An isolated runner checks the exact draft bytes, installs the package, launches it under Xvfb and confirms the first storage dialog by keyboard. Promotion repeats the signature check before attestation. The approved schema 2 manifest covers both files and the primary fingerprint. The verifier retains schema 1 support for prior releases without Flatpak.
+All three profiles require `Koxora_VERSION_x86_64.flatpak`, its detached signature `.flatpak.asc` and the matching binary public key `.flatpak.gpg`. A separate OpenPGP signing subkey signs the OSTree commit on `app/app.koxora.studio/x86_64/stable`. The app, launcher and AppStream entry use the regular release version. A fresh import verifies the pinned primary fingerprint, signed ref and release version. An isolated runner checks the exact draft bytes, installs the package, launches it under Xvfb and confirms the first storage dialog by keyboard. Promotion repeats the signature check before attestation. The approved schema 2 manifest covers all three files and the primary fingerprint. The verifier retains schema 1 support for prior releases without Flatpak.
 
 Use a separate key pair from APT. Keep the primary key offline. Export only the signing subkey with its primary public certificate. Use a single-line base64 encoding of that export in the protected signing environment. Publish the primary fingerprint independently so users can verify it before installation. If the key is missing or incorrect, stop preparation. Never use a rehearsal key in a release.
 
-For local verification on x86_64 Linux install Flatpak, OSTree, AppStream, desktop-file-utils, GnuPG, jq and the normal Tauri prerequisites. Run from the repository root. This rehearsal uses a disposable, short-lived signing key, checks rejection of an unrelated key and a mismatched release version, then removes the secret material.
+For local verification on x86_64 Linux install Flatpak, OSTree, AppStream, desktop-file-utils, GnuPG, gpgv, jq and the normal Tauri prerequisites. Run from the repository root. This rehearsal uses a disposable, short-lived signing key, checks rejection of an unrelated key and a mismatched release version, then removes the secret material.
 
 ```sh
 pnpm --filter @koxora/studio-desktop exec tauri build --target x86_64-unknown-linux-gnu --no-bundle --ci -- --locked
 bash scripts/release/rehearse-flatpak.sh apps/studio-desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/koxora-desktop rehearsal.flatpak
-flatpak install --user --bundle --gpg-file=./rehearsal.flatpak.gpg ./rehearsal.flatpak
+gpgv --keyring "$PWD/rehearsal.flatpak.gpg" ./rehearsal.flatpak.asc ./rehearsal.flatpak
+flatpak install --user --bundle ./rehearsal.flatpak
 flatpak run --user app.koxora.studio//stable
 ```
+
+Verify the detached signature with the scoped public key before installation. Flatpak uses the embedded public key to verify the OSTree commit. Passing an additional `--gpg-file` can crash Flatpak 1.16.6 on Debian 13 after installation.
 
 Use a disposable profile for the rehearsal. The standalone release targets GNOME Platform 50, which Flatpak can obtain from Flathub. Koxora needs no store listing to sign or distribute the app. Updates are manual until a repository exists. The build grants Wayland, fallback X11, shared IPC and DRI. It uses portal-selected files without a home, host filesystem or network grant. Flatpak uses its own XDG storage and single-instance service. The earlier preview used a different branch with the same application ID. Back up projects before switching and avoid running both branches together.
 

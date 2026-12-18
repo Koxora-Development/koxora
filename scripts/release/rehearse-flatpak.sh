@@ -25,7 +25,15 @@ fi
 "${keygen[@]}" --quick-generate-key 'Untrusted CI <other@example.invalid>' rsa2048 sign 1d
 other=$(gpg --batch --list-keys --with-colons other@example.invalid | awk -F: '$1=="fpr" { print $10 }')
 gpg --batch --export "$other" > "$GNUPGHOME/other.gpg"
-if bash "$scripts/verify-flatpak.sh" "$2" "$GNUPGHOME/other.gpg" "$other" "$version"; then
+# A valid outer signature from an unrelated signer must not mask a mismatch
+# with the signing key of the embedded commit.
+cp "$2" "$GNUPGHOME/wrong.flatpak"
+"${keygen[@]}" --armor --local-user "$other" --detach-sign "$GNUPGHOME/wrong.flatpak"
+if bash "$scripts/verify-flatpak.sh" "$GNUPGHOME/wrong.flatpak" "$GNUPGHOME/other.gpg" "$other" "$version"; then
   echo 'The signed Flatpak passed verification with an unrelated key.' >&2
+  exit 1
+fi
+if bash "$scripts/verify-flatpak.sh" "$2" "$GNUPGHOME/other.gpg" "$other" "$version"; then
+  echo 'The detached Flatpak signature passed verification with an unrelated key.' >&2
   exit 1
 fi

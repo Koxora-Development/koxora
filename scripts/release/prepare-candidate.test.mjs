@@ -28,6 +28,7 @@ const nativeAssets = {
 const publishedData = [
   'Koxora_0.1.0_x86_64.flatpak',
   'Koxora_0.1.0_x86_64.flatpak.gpg',
+  'Koxora_0.1.0_x86_64.flatpak.asc',
   'apt-repository.tar.gz',
   'latest.json',
   'release-notes.md',
@@ -387,6 +388,7 @@ test('collects only labelled standalone test packages and binds them to the Linu
   for (const missing of [
     'Koxora_0.1.0_x86_64.flatpak',
     'Koxora_0.1.0_x86_64.flatpak.gpg',
+    'Koxora_0.1.0_x86_64.flatpak.asc',
   ]) {
     const incomplete = assets.filter((name) => name !== missing);
     for (const extra of [[], ['Koxora_0.1.0_test_x86_64.flatpak']]) {
@@ -429,6 +431,7 @@ test('either Linux profile may follow exact test names but preserves signed upda
     'Koxora_0.1.1_test_universal.dmg',
     'Koxora_0.1.1_x86_64.flatpak',
     'Koxora_0.1.1_x86_64.flatpak.gpg',
+    'Koxora_0.1.1_x86_64.flatpak.asc',
   ];
   for (const extra of [
     null,

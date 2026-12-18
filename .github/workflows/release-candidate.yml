@@ -173,7 +173,7 @@ jobs:
             const data = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
             if (typeof data.body !== "string" || !data.body.trim()) throw new Error("Missing release notes");
             console.log("## Linux Flatpak · x86_64");
-            console.log("The signed standalone bundle uses GNOME Platform 50. Verify the public key fingerprint at https://koxora.app/en/download/ before installing with --gpg-file. Install newer bundles manually.\n");
+            console.log("The signed standalone bundle uses GNOME Platform 50. Verify the public key fingerprint at https://koxora.app/en/download/ and check the .flatpak.asc signature before installation. Install newer bundles manually.\n");
             if (process.env.PROFILE === "linux-with-tests") {
               console.log("## Test builds · manual installation only");
               console.log("Files marked _test_ are unsigned, untested previews: Windows x64 EXE and MSI and macOS Universal DMG (not notarized). They are outside the automatic update feed. Back up projects and keep system protections enabled.\n");
@@ -395,7 +395,7 @@ jobs:
           mkdir "$STAGING"
           gh release download "$CANDIDATE_TAG" --dir "$STAGING" \
             --pattern '*.AppImage' --pattern '*.exe' --pattern '*.msi' --pattern '*.dmg' --pattern '*.app.tar.gz' \
-            --pattern '*.sig' --pattern '*.deb' --pattern '*.flatpak' --pattern '*.flatpak.gpg'
+            --pattern '*.sig' --pattern '*.deb' --pattern '*.flatpak' --pattern '*.flatpak.gpg' --pattern '*.flatpak.asc'
       - name: Verify payloads with the updater public key
         env:
           RELEASE_UPDATER_PUBLIC_KEY: ${{ vars.RELEASE_UPDATER_PUBLIC_KEY }}
@@ -503,7 +503,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
-        run: gh release download "$CANDIDATE_TAG" --dir "$RUNNER_TEMP" --pattern "$BUNDLE" --pattern "$BUNDLE.gpg"
+        run: gh release download "$CANDIDATE_TAG" --dir "$RUNNER_TEMP" --pattern "$BUNDLE" --pattern "$BUNDLE.gpg" --pattern "$BUNDLE.asc"
       - name: Verify the exact bytes and launch Studio
         env:
           FINGERPRINT: ${{ needs.metadata.outputs.flatpak_fingerprint }}

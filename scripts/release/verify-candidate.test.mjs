@@ -41,6 +41,7 @@ async function fixture(t, profile) {
           'Koxora_0.1.1_test_universal.dmg',
           'Koxora_0.1.1_x86_64.flatpak',
           'Koxora_0.1.1_x86_64.flatpak.gpg',
+          'Koxora_0.1.1_x86_64.flatpak.asc',
         ]
       : profile === 'linux'
         ? []

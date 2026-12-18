@@ -40,7 +40,7 @@ export function testPackages(version) {
 }
 export function flatpakFiles(version) {
   const bundle = `Koxora_${version}_x86_64.flatpak`;
-  return [bundle, bundle + '.gpg'];
+  return [bundle, bundle + '.gpg', bundle + '.asc'];
 }
 const APT_INDEX = 'dists/stable/InRelease';
 const MAX_CATALOG_BYTES = 128 * 1024;

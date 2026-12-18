@@ -4,7 +4,7 @@ set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ( $# == 1 || $# == 2 ) && -s $1 ]]
 id=app.koxora.studio
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --user --noninteractive --bundle --gpg-file="$1.gpg" "$1"
+flatpak install --user --noninteractive --bundle "$1"
 flatpak info --user --show-metadata "$id//stable"
 # Check runtime ABI before starting the actual Tauri application. Keep the
 # normal sandbox active and require a mapped window with this build's version.

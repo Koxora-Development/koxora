@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verify the signed commit actually carried by the single-file download.
 set -euo pipefail
-[[ $# == 4 && $4 =~ ^[0-9]+[.][0-9]+[.][0-9]+$ && -s $1 && -s $2 && $3 =~ ^[A-Fa-f0-9]{40}$ ]]
+[[ $# == 4 && $4 =~ ^[0-9]+[.][0-9]+[.][0-9]+$ && -s $1 && -s $1.asc && -s $2 && $3 =~ ^[A-Fa-f0-9]{40}$ ]]
 bundle=$1
 key=$2
 expected=${3^^}
@@ -16,6 +16,7 @@ if [[ $fingerprints != "$expected" ]]; then
   echo 'The Flatpak keyring must contain exactly the expected primary key.' >&2
   exit 1
 fi
+gpgv --keyring "$(realpath "$key")" "$bundle.asc" "$bundle"
 ostree init --mode=archive-z2 --repo="$work/source"
 flatpak build-import-bundle "$work/source" "$bundle"
 test "$(ostree refs --repo="$work/source")" = "$ref"
