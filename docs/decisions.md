@@ -52,7 +52,7 @@
 | O-010 | Infrastructure, operations, budget, backups, retention | Regions, owners, secrets, recovery, SLA only if approved | Cloud pilot |
 | O-011 | Accessibility and performance targets | WCAG 2.2 AA design target; measured budgets and browser matrix | Public beta |
 | O-012 | Translations beyond English/German | Prioritize Spanish/French/Italian/Dutch/Polish/Portuguese etc. | Translation rollout |
-| O-013 | Signing and distribution | Apple/Windows signing, Flatpak/stores, automation | Public desktop releases |
+| O-013 | Remaining signing and distribution decisions | [Linux delivery is active](development/release-process.md). Windows signing awaits the SignPath Foundation decision. Apple signing, notarization and store distribution remain open. | Before enabling the respective signed channels |
 | O-014 | Graphic asset provenance, ownership, and operation | Trademark/license review, fonts/icons | Published brand assets |
 
 ## Decision records

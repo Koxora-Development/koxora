@@ -20,6 +20,12 @@ Versions 0.1/0.3/0.5/0.7/0.9/1.0 and 1.x/2.x are illustrative maturity markers, 
 
 The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 initial engineering-item IDs. No issues, labels, milestones, workflows, or infrastructure are created by these planning tables. Each implementation needs a separate assignment and test evidence.
 
+## Release status on 2026-12-18
+
+[Studio v0.2.0](https://github.com/Koxora-Development/koxora/releases/tag/v0.2.0) includes the installable web editor, language packs, interface palettes and connection editing from [#124](https://github.com/Koxora-Development/koxora/pull/124). Linux delivery includes AppImage, DEB, APT and Koxora's signed Flatpak repository. The separate signing workflow from [#125](https://github.com/Koxora-Development/koxora/pull/125) signs the tested Flatpak input without changing the release source.
+
+Distribution work continues alongside Phase 3. [#16](https://github.com/Koxora-Development/koxora/issues/16) tracks publication and updates, and [#17](https://github.com/Koxora-Development/koxora/issues/17) tracks platform packaging. Windows and macOS remain manual previews. The next Windows step depends on acceptance by SignPath Foundation and a [reviewed signing integration](development/release-process.md#windows-signing-readiness). Apple signing and notarization are separate decisions.
+
 ## Accepted baseline and active editor milestone
 
 Phase 2.3 was accepted and merged at `e2bd42c02ccf146555a48f19650c47d800ad8388`. Subsequent accepted editor milestones are Phase 2.4 interactive editing (#23), Phase 2.5 workbook/rich text (#39), and Phase 2.6 URL/page links (#51). Configurable desktop storage, native project opening, the Office-style workbench and project/element navigation were accepted and merged in #58 (`04e508eb75b5ff326ac366ea153d31fce5ab4cb4`). Element rotation/mirroring, optional enhanced accessibility and library refinements were accepted and merged in #59 (`8c464ed782b7f3473e9cf7ba96eb75f41cfd3f15`). Phase 2.7 simple templates, categorized element discovery, structured text regions, live editing and connection feedback were accepted and merged in #61 on 2026-11-15 (`7efb13538f4bd01934bdc254b271c4109180c874`). These merges do not authorize public releases, and native packaging/distribution acceptance remains separate.
@@ -59,7 +65,7 @@ The 2026-11-13 Product Owner assignment requested continued development in the e
 | PR #93: dataset formula expressions | Merged on 2026-12-16 (`7609721`). [Write arithmetic formulas with parentheses and column references](development/dataset-transformation.md#write-a-formula). Advances DATA-011. |
 | PR #119: chart creation preview | Merged on 2026-12-17 (`8e55083`). Review the [suggested chart and fields](development/data-charts.md) before inserting it. Cancel leaves the project unchanged. |
 | Further Phase 3 data and export | Legacy XLS, other visualization types, further data-source workflows and richer HTML interactions, followed by the planned animation/video experiments. |
-| Late Phase 3: Studio appearance presets | Merged in PR #124 on 2026-12-18. Preview, apply, cancel or reset four local interface palettes independently of system appearance and the drawing. See the [Studio appearance plan](planning/studio-design-customization.md#schedule). |
+| Late Phase 3: Studio appearance presets | Merged in #124 and released in v0.2.0. Preview, apply, cancel or reset four local interface palettes independently of system appearance and the drawing. See the [Studio appearance plan](planning/studio-design-customization.md#schedule). |
 | Phase 4: visualization breadth | Further network/IT families and their ports/metadata/templates, plus the other diagram families in the preserved table above. See [network and IT planning](planning/network-it-diagrams.md). |
 | Early Phase 4: personal Studio designs and embedded images | Add named personal interface palettes after the curated presets. Local image placement is now in review in #127. Continue expanding network symbols. See [embedded images and symbol libraries](planning/network-it-diagrams.md#embedded-images-and-symbol-libraries). |
 
