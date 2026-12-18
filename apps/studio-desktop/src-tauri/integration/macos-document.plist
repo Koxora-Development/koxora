@@ -7,6 +7,13 @@
   <array>
     <string>en</string>
     <string>de</string>
+    <string>es</string>
+    <string>fr</string>
+    <string>it</string>
+    <string>nl</string>
+    <string>pl</string>
+    <string>pt-BR</string>
+    <string>tr</string>
   </array>
   <!-- Tauri replaces these arrays as a whole. Preserve the associations in tauri.conf.json. -->
   <key>CFBundleDocumentTypes</key>

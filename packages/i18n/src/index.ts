@@ -1,6 +1,13 @@
 import { localeMetadata } from './catalog';
 import en from './locales/en.json';
 import de from './locales/de.json';
+import es from './locales/es.json';
+import fr from './locales/fr.json';
+import it from './locales/it.json';
+import nl from './locales/nl.json';
+import pl from './locales/pl.json';
+import ptBR from './locales/pt-BR.json';
+import tr from './locales/tr.json';
 export type MessageKey = keyof typeof en;
 export type Messages = Partial<
   Record<MessageKey | `demo.items.${Intl.LDMLPluralRule}`, string>
@@ -11,10 +18,17 @@ export interface LocaleDefinition {
   messages: Messages;
 }
 type RegisteredLocale = keyof typeof localeMetadata;
-const resources = { en, de } satisfies Record<
-  RegisteredLocale,
-  Record<MessageKey, string>
->;
+const resources = {
+  en,
+  de,
+  es,
+  fr,
+  it,
+  nl,
+  pl,
+  'pt-BR': ptBR,
+  tr,
+} satisfies Record<RegisteredLocale, Record<MessageKey, string>>;
 export const locales: Record<string, LocaleDefinition> = Object.fromEntries(
   (Object.keys(localeMetadata) as RegisteredLocale[]).map((tag) => [
     tag,

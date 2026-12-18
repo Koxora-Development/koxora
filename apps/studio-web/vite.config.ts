@@ -24,6 +24,27 @@ export default defineConfig({
     ),
     'import.meta.env.KOXORA_SOURCE_URL': JSON.stringify(sourceUrl),
   },
+  // Keep the editor and each language independently cacheable. The PWA
+  // precaches all JS chunks so switching languages also works offline.
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              test: /[/\\]packages[/\\]i18n[/\\]src[/\\]locales[/\\][\w-]+\.json$/,
+              name: (id) =>
+                'language-' +
+                id
+                  .split(/[/\\]/)
+                  .pop()!
+                  .replace(/\.json$/, ''),
+            },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),

@@ -198,7 +198,8 @@ it('preserves system preferences and negotiates registered languages in order', 
     accessibility: false,
     checkForUpdatesOnStartup: false,
   });
-  expect(systemLocale(['fr-FR', 'de-DE', 'en-US'])).toBe('de');
+  expect(systemLocale(['fr-FR', 'de-DE', 'en-US'])).toBe('fr');
+  expect(systemLocale(['ja-JP', 'de-DE', 'en-US'])).toBe('de');
   expect(systemLocale(['en-GB', 'de-DE'])).toBe('en');
   expect(systemLocale(['ja-JP'])).toBe('en');
   expect(systemLocale([])).toBe('en');

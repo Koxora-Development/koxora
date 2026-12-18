@@ -1,8 +1,8 @@
 {
   "version": 1,
   "namespace": "studio",
-  "locale": "fr",
-  "label": "Français",
+  "locale": "fr-CA",
+  "label": "Français (Canada)",
   "direction": "ltr",
   "messages": {
     "project.create": "Nouveau projet",

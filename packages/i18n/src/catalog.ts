@@ -9,6 +9,13 @@
 export const localeMetadata = {
   en: { label: 'English', direction: 'ltr' },
   de: { label: 'Deutsch', direction: 'ltr' },
+  es: { label: 'Español', direction: 'ltr' },
+  fr: { label: 'Français', direction: 'ltr' },
+  it: { label: 'Italiano', direction: 'ltr' },
+  nl: { label: 'Nederlands', direction: 'ltr' },
+  pl: { label: 'Polski', direction: 'ltr' },
+  'pt-BR': { label: 'Português (Brasil)', direction: 'ltr' },
+  tr: { label: 'Türkçe', direction: 'ltr' },
 } as const;
 export interface CatalogLocale<Key extends string> {
   label: string;

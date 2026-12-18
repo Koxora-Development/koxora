@@ -181,12 +181,14 @@ test('system defaults track the OS while explicit choices persist', async ({
       });
       window.dispatchEvent(new Event('languagechange'));
     }, languages);
-  await changeLanguage(['fr-CA']);
+  await changeLanguage(['ja-JP']);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByLabel('Language', { exact: true })).toHaveValue(
     'system',
   );
   await changeLanguage(['fr-CA', 'de-AT']);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await changeLanguage(['ja-JP', 'de-AT']);
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
