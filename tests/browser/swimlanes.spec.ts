@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './download-test';
+import { expect, test, useProjectDownloads, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
   applyEdit,
@@ -492,6 +492,7 @@ test('service request previews named lanes and moves a lane with its connected s
 
   const context = await browser.newContext({ baseURL });
   try {
+    await useProjectDownloads(context);
     const fresh = await context.newPage();
     await fresh.goto('/');
     await button(fresh, messages['project.import']).click();
