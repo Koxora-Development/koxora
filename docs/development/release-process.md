@@ -11,6 +11,12 @@ The first stable release requires Product Owner approval and signing configurati
 
 GitHub hosts the installer and updater payloads, signed APT archive, Studio build and release notes under the stable version tag. Use `enhancement`, `feature`, `bug` or `dependencies` to categorize PRs and `skip-changelog` to omit a PR. Studio's interface retains its localized resources. Operator documentation is maintained in the [private website repository](https://github.com/Koxora-Development/koxora-website).
 
+### Linux package compatibility
+
+The current amd64 DEB targets Debian-based distributions with glibc 2.39 or newer, OpenSSL 3, GTK 3 and WebKitGTK 4.1. Tauri adds the GTK and WebKit dependencies. The bundle configuration adds the glibc minimum and accepts both OpenSSL package names. Check the actual binary again when the build image or toolchain changes. Use `readelf --version-info` on the extracted executable and compare its required versions with `dpkg-deb --field <package> Depends`.
+
+The published 0.1.0 DEB requires `GLIBC_2.39` but its package metadata lists only GTK and WebKit. APT can therefore offer that file on Debian 12 even though its glibc 2.36 cannot load the program. The new dependency checks apply to future packages. Leave the published release unchanged. The desktop workflow tests a signed local APT index with the built DEB and simulates installation with missing and compatible runtime libraries.
+
 ## Configure the signing and publication environments
 
 Protect `main` and restrict both environments to it. Add a single branch rule named `main` to each environment. Configure `release-production` with a required Product Owner reviewer, prevent self-review when a separate operator dispatches the workflow, and disable administrator bypass. Enable [GitHub immutable releases](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes) before publishing to protect the release assets and tag. Scope each signing secret to `release-signing` and keep private signing material outside Git.
