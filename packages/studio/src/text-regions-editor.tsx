@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { Dialog } from '@koxora/ui';
 import {
-  FONT_FAMILIES,
+  fontStack,
   evaluateTable,
   calculatedCellRichText,
   tableColumnName,
@@ -99,7 +99,7 @@ function CellPreview({ value }: { value: RichText }) {
               key={i}
               style={{
                 fontFamily: run.style.fontFamily
-                  ? FONT_FAMILIES[run.style.fontFamily]
+                  ? fontStack(run.style.fontFamily)
                   : undefined,
                 fontSize: run.style.fontSize
                   ? `${run.style.fontSize}px`

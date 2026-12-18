@@ -27,11 +27,19 @@ import {
 } from './validation';
 import { safePath } from './zip';
 import {
+  ARTWORK_FEATURE,
+  ARTWORK_KEY,
+  readArtwork,
+  type Artwork,
+} from './artwork';
+import {
   CONNECTION_DECORATIONS_FEATURE,
   hasConnectionDecorations,
   validConnectionDecorations,
 } from './connection-decorations';
 import {
+  EXTERNAL_SYMBOLS_FEATURE,
+  EXTERNAL_SYMBOL_KEY,
   FREEHAND_TEXT_FEATURE,
   FREEHAND_TEXT_KEY,
   isSwimlaneKind,
@@ -69,6 +77,8 @@ import {
   TEXT_REGIONS_FEATURE,
 } from './text-regions';
 export const FEATURES = [
+  EXTERNAL_SYMBOLS_FEATURE,
+  ARTWORK_FEATURE,
   DATA_CHART_FEATURE,
   DATA_CHART_TYPES_FEATURE,
   DATA_CHART_NUMERIC_FEATURE,
@@ -351,6 +361,8 @@ export function validateProject(
         'resource',
       );
     });
+  const assetById = new Map(p.assets.map((asset) => [asset.id, asset]));
+  const checkedArtwork = new Map<string, Artwork>();
   function binding(datasetId: unknown, fieldId: unknown, path: string) {
     id(datasetId, `${path}.datasetId`);
     id(fieldId, `${path}.fieldId`);
@@ -437,6 +449,10 @@ export function validateProject(
       });
       check(page.layers.length > 0, `${at}.layers`, 'emptyLayers');
       hierarchical(page.layers, `${at}.layers`);
+      const displayed = new Set<string>();
+      let pixels = 0,
+        vectorBytes = 0,
+        parts = 0;
       each(page.nodes, `${at}.nodes`, (node, np) => {
         ext(node, np);
         register(node.id, `${np}.id`);
@@ -444,6 +460,8 @@ export function validateProject(
         nodeIds.add(node.id);
         docNodes.add(node.id);
         text(node.kind, `${np}.kind`);
+        if (node.extensions[EXTERNAL_SYMBOL_KEY] !== undefined)
+          check(hasFeature(EXTERNAL_SYMBOLS_FEATURE), np, 'feature');
         if (node.kind === 'junction')
           check(hasFeature(CONNECTION_PORTS_FEATURE), `${np}.kind`, 'feature');
         if (isSwimlaneKind(node.kind))
@@ -518,6 +536,38 @@ export function validateProject(
         if (node.styleId !== undefined)
           ref(node.styleId, styles, `${np}.styleId`);
         array(node.assetIds, `${np}.assetIds`);
+        const artwork = node.extensions[ARTWORK_KEY];
+        if (artwork !== undefined) {
+          record(artwork, np);
+          check(hasFeature(ARTWORK_FEATURE), np, 'feature');
+          check(artwork.version === 1, np, 'artworkVersion', 'unsupported');
+          const asset = assetById.get(node.assetIds[0]);
+          check(
+            node.kind === 'rectangle' && node.assetIds.length === 1 && asset,
+            np,
+            'artworkReference',
+          );
+          const cacheKey = asset.path + ':' + asset.mediaType;
+          const data =
+            checkedArtwork.get(cacheKey) ??
+            readArtwork(asset.mediaType, p.files[asset.path]);
+          checkedArtwork.set(cacheKey, data);
+          if (data.type === 'vector') {
+            vectorBytes += asset.size;
+            parts += data.parts.length;
+          } else if (!displayed.has(asset.path)) {
+            pixels += data.width * data.height;
+            displayed.add(asset.path);
+          }
+          check(
+            pixels <= 33_554_432 &&
+              vectorBytes <= 4 * 1024 * 1024 &&
+              parts <= 8192,
+            np,
+            'artworkBudget',
+            'tooLarge',
+          );
+        }
         node.assetIds.forEach((value, i) =>
           ref(value, assets, `${np}.assetIds[${i}]`),
         );

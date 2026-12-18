@@ -1,3 +1,4 @@
+import { symbolName } from './external-symbols';
 import { searchText } from './search-text';
 import {
   useEffect,
@@ -351,8 +352,8 @@ export function ConnectionPalette({
             type="button"
             className="connection-nav connection-current-tool"
             aria-pressed="true"
-            aria-label={t(`shape.${tool}`)}
-            title={t(`shape.${tool}`)}
+            aria-label={symbolName(locale, tool)}
+            title={symbolName(locale, tool)}
             onClick={() => activate(tool)}
           >
             {definition?.paint ? (

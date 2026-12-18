@@ -1,3 +1,4 @@
+import { FontChoices, FontLabel } from './font-controls';
 import { InfoDisclosure } from './info-disclosure';
 import {
   useEffect,
@@ -16,7 +17,7 @@ import { baseKeymap, splitBlock } from 'prosemirror-commands';
 import { keymap } from 'prosemirror-keymap';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
-  FONT_FAMILIES,
+  fontStack,
   textColor,
   contrastingColor,
   TEXT_ATTRIBUTES,
@@ -122,9 +123,13 @@ export function FontPicker({
         aria-controls={id}
         aria-expanded={open}
         aria-haspopup="dialog"
-        style={{ fontFamily: value ? FONT_FAMILIES[value] : undefined }}
+        style={{ fontFamily: value ? fontStack(value) : undefined }}
       >
-        {value ? t(`text.family.${value}`) : t('format.mixed')}
+        {value ? (
+          <FontLabel locale={locale} value={value} />
+        ) : (
+          t('format.mixed')
+        )}
       </summary>
       <div
         id={id}
@@ -157,7 +162,7 @@ export function FontPicker({
             event.preventDefault();
             const buttons = [
               ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                'button',
+                'button[aria-pressed]',
               ),
             ];
             const index = buttons.indexOf(event.target as HTMLButtonElement);
@@ -186,34 +191,24 @@ export function FontPicker({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <div role="group" aria-label={t('text.family')}>
-          {(Object.keys(FONT_FAMILIES) as Appearance['fontFamily'][])
-            .filter((font) =>
-              t(`text.family.${font}`)
-                .toLocaleLowerCase()
-                .includes(search.toLocaleLowerCase()),
-            )
-            .map((font) => (
-              <button
-                type="button"
-                key={font}
-                style={{ fontFamily: FONT_FAMILIES[font] }}
-                aria-pressed={value === font}
-                onClick={() => {
-                  close();
-                  setSearch('');
-                  // Range controls keep a visible keyboard target; rich editors
-                  // can then return focus to their retained text selection.
-                  details.current
-                    ?.querySelector('summary')
-                    ?.focus({ preventScroll: true });
-                  onChange(font);
-                }}
-              >
-                {t(`text.family.${font}`)}
-              </button>
-            ))}
-        </div>
+        {open && (
+          <FontChoices
+            locale={locale}
+            value={value}
+            search={search}
+            resetSearch={() => setSearch('')}
+            onChange={(font) => {
+              close();
+              setSearch('');
+              // Range controls keep a visible keyboard target. Rich editors
+              // can then return focus to their retained text selection.
+              details.current
+                ?.querySelector('summary')
+                ?.focus({ preventScroll: true });
+              onChange(font);
+            }}
+          />
+        )}
       </div>
     </details>
   );
@@ -797,7 +792,7 @@ export function RichTextEditor({
         ref={host}
         className="rich-text-host"
         style={{
-          fontFamily: FONT_FAMILIES[base.fontFamily],
+          fontFamily: fontStack(base.fontFamily),
           fontSize: base.fontSize,
           fontWeight: base.fontWeight,
           fontStyle: base.fontStyle,

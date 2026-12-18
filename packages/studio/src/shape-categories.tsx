@@ -1,7 +1,20 @@
 import { searchText } from './search-text';
 import { useRef, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
-import { shapeKinds, shapeRegistry, isDrawing } from '@koxora/editor-core';
+import {
+  externalLibraries,
+  externalLibrary,
+  type ExternalLibrary,
+  shapeKinds,
+  shapeRegistry,
+  isDrawing,
+} from '@koxora/editor-core';
+import {
+  libraryName,
+  allExternalIcons,
+  searchIcons,
+  symbolName,
+} from './external-symbols';
 import { Dialog } from '@koxora/ui';
 import { ShapePaintGlyph } from './shape-paint-glyph';
 import {
@@ -10,6 +23,18 @@ import {
   type LibraryCategory,
   type LibraryElement,
 } from './library-preferences';
+
+export function ExternalOptions({ locale }: { locale: string }) {
+  return (
+    <optgroup label={translate(locale, 'palette.externalLibraries')}>
+      {externalLibraries.map((id) => (
+        <option key={id} value={id}>
+          {libraryName(locale, id)}
+        </option>
+      ))}
+    </optgroup>
+  );
+}
 
 function ElementGlyph({ kind }: { kind: LibraryElement }) {
   if (kind !== 'freehand') {
@@ -45,6 +70,7 @@ export function BrowseElements({
   tools,
   categories,
   initialQuery,
+  initialProvider,
   active,
   writable,
   fullCatalog = false,
@@ -55,6 +81,7 @@ export function BrowseElements({
   tools: readonly LibraryElement[];
   categories: readonly LibraryCategory[];
   initialQuery: string;
+  initialProvider?: ExternalLibrary;
   active: string;
   writable: boolean;
   fullCatalog?: boolean;
@@ -64,21 +91,33 @@ export function BrowseElements({
   const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
     translate(locale, key, values);
   const [query, setQuery] = useState(initialQuery);
-  const [category, setCategory] = useState<LibraryCategory | 'all'>('all');
+  const [category, setCategory] = useState<
+    LibraryCategory | ExternalLibrary | 'all'
+  >(initialProvider ?? 'all');
   const [limit, setLimit] = useState(48);
   const grid = useRef<HTMLUListElement>(null);
   const resultsScroll = useRef<HTMLDivElement>(null);
   const search = searchText(locale, query.trim());
-  const library = category === 'all' ? null : libraryElementKinds[category];
-  const matches = tools.filter(
-    (kind) =>
-      (!library || library.includes(kind)) &&
-      (!search ||
-        searchText(
-          locale,
-          `${t(`shape.${kind}` as MessageKey)} ${translate('en', `shape.${kind}` as MessageKey)} ${kind}`,
-        ).includes(search)),
-  );
+  const provider = externalLibraries.find((id) => id === category);
+  const library =
+    provider || category === 'all'
+      ? null
+      : libraryElementKinds[category as LibraryCategory];
+  const matches: LibraryElement[] = provider
+    ? []
+    : tools.filter(
+        (kind) =>
+          (!library || library.includes(kind)) &&
+          (!search ||
+            searchText(
+              locale,
+              `${t(`shape.${kind}` as MessageKey)} ${translate('en', `shape.${kind}` as MessageKey)} ${kind}`,
+            ).includes(search)),
+      );
+  if (provider)
+    matches.push(...searchIcons(locale, externalLibrary[provider], search));
+  else if (category === 'all' && fullCatalog)
+    matches.push(...searchIcons(locale, allExternalIcons, search));
   function resetResults() {
     setLimit(48);
     if (resultsScroll.current) resultsScroll.current.scrollTop = 0;
@@ -107,7 +146,7 @@ export function BrowseElements({
               onClick={() => onChoose(kind)}
             >
               <ElementGlyph kind={kind} />
-              <span>{t(`shape.${kind}` as MessageKey)}</span>
+              <span>{symbolName(locale, kind)}</span>
             </button>
           </li>
         ))}
@@ -162,9 +201,11 @@ export function BrowseElements({
           {t(fullCatalog ? 'palette.fullCatalogLibrary' : 'palette.category')}
           <select
             value={category}
-            disabled={!categories.length}
             onChange={(event) => {
-              setCategory(event.currentTarget.value as LibraryCategory | 'all');
+              setCategory(
+                event.currentTarget.value as
+                  LibraryCategory | ExternalLibrary | 'all',
+              );
               resetResults();
             }}
           >
@@ -176,6 +217,7 @@ export function BrowseElements({
                 {t(`palette.category.${id}`)}
               </option>
             ))}
+            <ExternalOptions locale={locale} />
           </select>
         </label>
       </div>

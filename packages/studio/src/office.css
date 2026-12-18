@@ -699,6 +699,16 @@
   width: min(calc(640px * var(--ui-scale, 1)), calc(100vw - 24px));
   overflow-wrap: anywhere;
 }
+.license-dialog label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  align-items: center;
+}
+.license-dialog select {
+  max-width: 100%;
+  min-width: 0;
+}
 .license-dialog pre {
   margin: 12px 0;
   padding: 12px;

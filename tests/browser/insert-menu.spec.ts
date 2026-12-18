@@ -75,6 +75,8 @@ test('compact Insert chooses a shape outside the enabled libraries without chang
     'Text',
     'Table',
     'Chart…',
+    'Image…',
+    'Custom SVG shape…',
     'Connections…',
     'Freehand pen',
   ]);

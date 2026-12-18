@@ -1,8 +1,28 @@
 /** Shared portable rich-text contract. Font IDs resolve to local fonts in each renderer. */
+export const BUNDLED_FONT_KEYS = [
+  'abril-fatface',
+  'barlow-condensed',
+  'bebas-neue',
+  'bungee',
+  'caveat',
+  'dm-serif-display',
+  'fraunces',
+  'jetbrains-mono',
+  'kalam',
+  'nunito',
+  'outfit',
+  'pacifico',
+  'playfair-display',
+  'raleway',
+  'righteous',
+  'space-grotesk',
+  'space-mono',
+] as const;
 export const TEXT_FONT_KEYS = [
   'sans',
   'serif',
   'mono',
+  ...BUNDLED_FONT_KEYS,
   'arial',
   'helvetica',
   'verdana',
@@ -21,9 +41,24 @@ export const TEXT_FONT_KEYS = [
   'dejavu',
   'liberation',
 ] as const;
+export type LocalFontId = `koxora-font-${string}`;
+export type FontFamily = (typeof TEXT_FONT_KEYS)[number] | LocalFontId;
+
+/** A document can refer to an absent face, but cannot supply a CSS family or URL. */
+export function isLocalFontId(value: unknown): value is LocalFontId {
+  return typeof value === 'string' && /^koxora-font-[a-f0-9]{64}$/.test(value);
+}
+export function isFontFamily(value: unknown): value is FontFamily {
+  return (
+    isLocalFontId(value) ||
+    (typeof value === 'string' &&
+      (TEXT_FONT_KEYS as readonly string[]).includes(value))
+  );
+}
+
 export const MAX_RICH_TEXT = 4096;
 export type TextStyle = {
-  fontFamily: (typeof TEXT_FONT_KEYS)[number];
+  fontFamily: FontFamily;
   fontSize: number;
   fontWeight: 400 | 700;
   fontStyle: 'normal' | 'italic';
@@ -60,11 +95,7 @@ export function fromPlainText(
   };
 }
 export function validTextStyle(key: string, value: unknown): boolean {
-  if (key === 'fontFamily')
-    return (
-      typeof value === 'string' &&
-      (TEXT_FONT_KEYS as readonly string[]).includes(value)
-    );
+  if (key === 'fontFamily') return isFontFamily(value);
   if (key === 'fontSize')
     return (
       typeof value === 'number' &&

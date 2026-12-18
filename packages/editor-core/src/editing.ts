@@ -24,6 +24,10 @@ import {
 } from './stacking';
 import {
   validateProject,
+  EXTERNAL_SYMBOLS_FEATURE,
+  EXTERNAL_SYMBOL_KEY,
+  ARTWORK_FEATURE,
+  ARTWORK_KEY,
   FREEHAND_TEXT_FEATURE,
   FREEHAND_TEXT_KEY,
   CONNECTION_CURVES_FEATURE,
@@ -58,6 +62,8 @@ import {
   DEFAULT_APPEARANCE,
   editableExtension,
   isShapeKind,
+  externalIconNames,
+  supportsSymbolMarker,
   jsonObject,
   layerStates,
   readAppearance,
@@ -128,6 +134,7 @@ export type EditCommand =
       type: 'insert';
       id: string;
       kind: ShapeKind;
+      artworkId?: string;
       position: Point;
       layerId: string;
       text?: string;
@@ -251,6 +258,7 @@ export function assertEditableElement(item: Node | Connection): void {
     )
       throw new EditError('unsupported');
     if (
+      !supportsSymbolMarker(n) ||
       (!isShapeKind(n.kind) &&
         n.kind !== 'freehand' &&
         n.kind !== DATA_CHART_KIND) ||
@@ -763,6 +771,17 @@ export function applyEdit(
       dataBindings: [],
       extensions: { [ELEMENT_KEY]: { version: 1 } },
     };
+    if (externalIconNames.has(command.kind))
+      created.extensions[EXTERNAL_SYMBOL_KEY] = { version: 1 };
+    if (command.artworkId !== undefined) {
+      if (command.kind !== 'rectangle') throw new EditError('invalid');
+      created.assetIds = [command.artworkId];
+      created.extensions[ARTWORK_KEY] = { version: 1 };
+      created.extensions[ELEMENT_KEY] = {
+        version: 1,
+        style: { fill: 'none', strokeWidth: 0, cornerRadius: 0 },
+      };
+    }
     if (command.kind === 'junction')
       created.extensions[ELEMENT_KEY] = {
         version: 1,
@@ -1224,6 +1243,22 @@ export function applyEdit(
           },
     ),
   };
+  if (
+    !next.manifest.requiredFeatures.includes(EXTERNAL_SYMBOLS_FEATURE) &&
+    nodes.some((n) => n.extensions[EXTERNAL_SYMBOL_KEY] !== undefined)
+  )
+    next.manifest.requiredFeatures = [
+      ...next.manifest.requiredFeatures,
+      EXTERNAL_SYMBOLS_FEATURE,
+    ];
+  if (
+    !next.manifest.requiredFeatures.includes(ARTWORK_FEATURE) &&
+    nodes.some((n) => n.extensions[ARTWORK_KEY] !== undefined)
+  )
+    next.manifest.requiredFeatures = [
+      ...next.manifest.requiredFeatures,
+      ARTWORK_FEATURE,
+    ];
   if (
     !next.manifest.requiredFeatures.includes(CONNECTION_CURVES_FEATURE) &&
     connections.some((edge) => readConnection(edge).cubicControls)

@@ -1,8 +1,4 @@
-import {
-  CHART_PALETTES,
-  FONT_FAMILIES,
-  MAX_CHART_ROWS,
-} from '@koxora/editor-core';
+import { CHART_PALETTES, fontStack, MAX_CHART_ROWS } from '@koxora/editor-core';
 import type { Appearance, Bounds, DataChart } from '@koxora/editor-core';
 import { translate } from '@koxora/i18n';
 
@@ -833,7 +829,7 @@ export function appendDataChart(
     'data-chart': type,
     'data-chart-palette': palette,
     'pointer-events': 'none',
-    'font-family': FONT_FAMILIES[appearance.fontFamily],
+    'font-family': fontStack(appearance.fontFamily),
     ...(numeric || type === 'radar'
       ? { role: 'img', 'aria-label': `${title}. ${description.textContent}` }
       : {}),

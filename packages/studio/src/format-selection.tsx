@@ -4,11 +4,11 @@ import {
   rotatedGeometries,
 } from '@koxora/editor-core';
 import { PropertySurface } from './property-surface';
+import { FontSelect } from './font-controls';
 import { FillField } from './fill-field';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { useState } from 'react';
 import {
-  FONT_FAMILIES,
   CONNECTION_KEY,
   resolveAppearance,
   readRichText,
@@ -245,31 +245,13 @@ export function FormatSelection({
             </label>
           ))}
         {applicable('fontFamily').length > 0 && (
-          <label>
-            {t('text.family')}
-            <select
-              aria-label={t('text.family')}
-              value={current('fontFamily') ?? ''}
-              onChange={(e) =>
-                change('fontFamily', e.target.value as Appearance['fontFamily'])
-              }
-            >
-              <option value="" disabled>
-                {t('format.mixed')}
-              </option>
-              {(Object.keys(FONT_FAMILIES) as Appearance['fontFamily'][]).map(
-                (f) => (
-                  <option
-                    key={f}
-                    value={f}
-                    style={{ fontFamily: FONT_FAMILIES[f] }}
-                  >
-                    {t(`text.family.${f}`)}
-                  </option>
-                ),
-              )}
-            </select>
-          </label>
+          <FontSelect
+            locale={locale}
+            value={
+              current('fontFamily') as Appearance['fontFamily'] | undefined
+            }
+            onChange={(font) => change('fontFamily', font)}
+          />
         )}
         {(['bold', 'italic', 'underline'] as const).map((k) => {
           const key =

@@ -1,5 +1,9 @@
 import {
   isSwimlaneKind,
+  EXTERNAL_SYMBOL_KEY,
+  isLocalFontId,
+  isFontFamily,
+  type FontFamily,
   type Json,
   type Node,
   type Layer,
@@ -22,6 +26,19 @@ import {
   isometricUps,
   type IsometricDevice,
 } from './isometric-devices';
+import {
+  externalIconDefinitions,
+  externalIconNames,
+  type ExternalKind,
+} from './external-icons';
+export {
+  externalIconNames,
+  externalLibrary,
+  externalIconSlug,
+  externalLibraries,
+  type ExternalKind,
+  type ExternalLibrary,
+} from './external-icons';
 import { tablerDeviceIcons } from './tabler-device-icons';
 import type { Bounds, Point } from './viewport';
 
@@ -156,13 +173,30 @@ export const shapeKinds = [
   ...isometricDeviceKinds,
   ...tablerDeviceKinds,
 ] as const;
-export type ShapeKind = (typeof shapeKinds)[number];
+export type ShapeKind = (typeof shapeKinds)[number] | ExternalKind;
 export type Geometry = Node['geometry'];
 /** Only local, fixed font stacks cross the rendering boundary. Stored values are tokens. */
 export const FONT_FAMILIES = {
   sans: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   serif: 'Georgia, "Times New Roman", serif',
   mono: 'ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace',
+  'abril-fatface': '"Abril Fatface", serif',
+  'barlow-condensed': '"Barlow Condensed", sans-serif',
+  'bebas-neue': '"Bebas Neue", sans-serif',
+  bungee: '"Bungee", sans-serif',
+  caveat: '"Caveat", cursive',
+  'dm-serif-display': '"DM Serif Display", serif',
+  fraunces: '"Fraunces", serif',
+  'jetbrains-mono': '"JetBrains Mono", monospace',
+  kalam: '"Kalam", cursive',
+  nunito: '"Nunito", sans-serif',
+  outfit: '"Outfit", sans-serif',
+  pacifico: '"Pacifico", cursive',
+  'playfair-display': '"Playfair Display", serif',
+  raleway: '"Raleway", sans-serif',
+  righteous: '"Righteous", sans-serif',
+  'space-grotesk': '"Space Grotesk", sans-serif',
+  'space-mono': '"Space Mono", monospace',
   arial: 'Arial, Helvetica, "Liberation Sans", sans-serif',
   helvetica: 'Helvetica, Arial, "Liberation Sans", sans-serif',
   verdana: 'Verdana, Geneva, "DejaVu Sans", sans-serif',
@@ -183,6 +217,14 @@ export const FONT_FAMILIES = {
   dejavu: '"DejaVu Sans", Verdana, sans-serif',
   liberation: '"Liberation Sans", Arial, Helvetica, sans-serif',
 } as const;
+
+/** Local files use only a SHA-256 token. Browser fallback also covers other profiles. */
+export function fontStack(font: unknown): string {
+  if (!isFontFamily(font)) return FONT_FAMILIES.sans;
+  return isLocalFontId(font)
+    ? `"${font}", ${FONT_FAMILIES.sans}`
+    : FONT_FAMILIES[font];
+}
 export type LabelPosition = 'above' | 'center' | 'below';
 export type DeviceStyle = 'color' | 'outline';
 
@@ -193,7 +235,7 @@ export interface Appearance {
   opacity: number;
   textColor: string;
   fontSize: number;
-  fontFamily: keyof typeof FONT_FAMILIES;
+  fontFamily: FontFamily;
   fontWeight: 400 | 700;
   fontStyle: 'normal' | 'italic';
   textDecoration: 'none' | 'underline';
@@ -225,8 +267,19 @@ export const jsonObject = (v: Json | undefined): Record<string, Json> =>
 export function editableExtension(v: Json | undefined): boolean {
   return v === undefined || jsonObject(v).version === 1;
 }
+const knownShapes = new Set<string>(shapeKinds);
 export function isShapeKind(kind: string): kind is ShapeKind {
-  return shapeKinds.includes(kind as ShapeKind);
+  return knownShapes.has(kind) || externalIconNames.has(kind);
+}
+// An unmarked legacy node with the same string, or a future marker version,
+// must keep the opaque fallback used for unknown nodes.
+export function supportsSymbolMarker(
+  node: Pick<Node, 'kind' | 'extensions'>,
+): boolean {
+  const marker = node.extensions[EXTERNAL_SYMBOL_KEY];
+  return externalIconNames.has(node.kind)
+    ? jsonObject(marker).version === 1
+    : marker === undefined;
 }
 export function supportsLabelPosition(kind: string): boolean {
   return (
@@ -264,11 +317,9 @@ export function readAppearance(
         ? 'auto'
         : color(properties.textColor, d.textColor),
     fontSize: number(properties.fontSize, d.fontSize, 8, 96),
-    fontFamily:
-      typeof properties.fontFamily === 'string' &&
-      Object.hasOwn(FONT_FAMILIES, properties.fontFamily)
-        ? (properties.fontFamily as Appearance['fontFamily'])
-        : d.fontFamily,
+    fontFamily: isFontFamily(properties.fontFamily)
+      ? properties.fontFamily
+      : d.fontFamily,
     fontWeight: properties.fontWeight === 700 ? 700 : 400,
     fontStyle: properties.fontStyle === 'italic' ? 'italic' : 'normal',
     textDecoration:
@@ -404,11 +455,17 @@ export function geometryBounds(g: Geometry, padding = 0): Bounds {
   };
 }
 export interface ShapePaintLayer {
+  fillRule?: 'evenodd';
+  linecap?: 'butt';
+  linejoin?: 'miter';
+  strokeWidth?: number;
+  dash?: string;
   d: string;
   fill: string;
   stroke?: string;
 }
 export interface ShapePaint {
+  layersOnly?: boolean;
   appearance: Pick<Appearance, 'fill' | 'stroke'> &
     Partial<Pick<Appearance, 'strokeWidth'>>;
   layers: (
@@ -420,6 +477,7 @@ export interface ShapePaint {
 }
 export interface ShapeDefinition {
   labelBox?: (width: number, height: number) => Bounds;
+  portDirections?: (width: number, height: number) => Point[];
   rayBoundary?: (toward: Point, width: number, height: number) => Point;
   paint?: ShapePaint;
   width: number;
@@ -759,7 +817,9 @@ const tablerDeviceDefinitions = Object.fromEntries(
 ) as Record<TablerDeviceKind, ShapeDefinition>;
 
 /** Trusted built-in registry; imported kind strings never load code. */
-export const shapeRegistry: Readonly<Record<ShapeKind, ShapeDefinition>> = {
+const builtinShapes: Readonly<
+  Record<(typeof shapeKinds)[number], ShapeDefinition>
+> = {
   ...isometricDeviceDefinitions,
   ...tablerDeviceDefinitions,
   'network-switch': deviceSymbol(
@@ -2445,6 +2505,16 @@ export const shapeRegistry: Readonly<Record<ShapeKind, ShapeDefinition>> = {
     ]),
   },
 };
+// Keep external symbols out of the default ribbon and resolve their artwork lazily.
+export const shapeRegistry: Readonly<Record<ShapeKind, ShapeDefinition>> =
+  Object.assign(
+    externalIconDefinitions(
+      deviceSymbol(deviceBox, '', [0.1, 0.3, 0.8, 0.4], 96, 96),
+      iconPath,
+    ),
+    builtinShapes,
+  );
+
 /** Reflect in element-local axes, before rotation. Reflection is its own inverse. */
 export function reflectPoint(p: Point, g: Geometry): Point {
   const c = shapeCenter(g);
@@ -2556,8 +2626,16 @@ export function connectionPortsForNode(
     ['line', 'arrow', 'freehand'].includes(node.kind)
   )
     return [];
-  const anchors: Anchor[] = ['north', 'east', 'south', 'west'];
   const { width, height } = node.geometry;
+  const directions = isShapeKind(node.kind)
+    ? shapeRegistry[node.kind].portDirections
+    : undefined;
+  if (directions)
+    return directions(width, height).map((anchor) => ({
+      anchor,
+      point: anchorPoint(node, center, anchor, radius),
+    }));
+  const anchors: Anchor[] = ['north', 'east', 'south', 'west'];
   if (node.kind === 'triangle') {
     const vertices = [
       { x: 0.5, y: 0 },

@@ -1,5 +1,7 @@
 import { StorageGate } from './storage-settings';
 import './phase25.css';
+import './bundled-fonts.css';
+import { restoreLocalFonts } from './local-fonts';
 import './compact.css';
 import './office.css';
 import './gui-scale.css';
@@ -21,6 +23,7 @@ import { languagePacks } from './language-packs';
 
 // Revalidate local dictionaries before resolving a saved language preference.
 languagePacks.restore();
+void restoreLocalFonts();
 
 function preferredLanguage() {
   return systemLocale(

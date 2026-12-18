@@ -1,5 +1,6 @@
 import {
   assertEditableElement,
+  fontStack,
   buildScene,
   layerStates,
   LINK_KEY,
@@ -7,12 +8,22 @@ import {
   type Bounds,
   type Scene,
 } from '@koxora/editor-core';
-import type { Dataset, Document, Page, Style } from '@koxora/project';
+import {
+  ARTWORK_KEY,
+  BUNDLED_FONT_KEYS,
+  isLocalFontId,
+  type Dataset,
+  type Document,
+  type Page,
+  type Project,
+  type Style,
+} from '@koxora/project';
 import {
   convertExportRichText,
   DiagramExportTextLimit,
   positionExportText,
 } from './diagram-export-text';
+import { restoreLocalFonts } from './local-fonts';
 import { renderStaticScene } from './svg-renderer';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
@@ -81,6 +92,7 @@ export function planDiagramExport(
   styles: Style[],
   datasets: readonly Dataset[],
   interactions?: Pick<Document, 'actions' | 'animations'>,
+  resources?: Pick<Project, 'assets' | 'files'>,
 ): DiagramExportPlan {
   const layers = layerStates(page.layers);
   const visibleNodes = page.nodes.filter(
@@ -96,12 +108,15 @@ export function planDiagramExport(
   if (visibleNodes.length + visibleConnections.length > maxElements)
     throw new DiagramExportError('limit');
 
-  const scene = buildScene(page, styles, datasets);
+  const scene = buildScene(page, styles, datasets, resources);
   const bounds = exportedBounds(scene);
   let geometryUnits = 0;
   let textUnits = 0;
   let richText = false;
+  let artworkBytes = 0;
   for (const node of scene.nodes) {
+    if (node.artwork?.type === 'png') artworkBytes += node.artwork.url.length;
+    if (artworkBytes > maxSvgBytes) throw new DiagramExportError('limit');
     textUnits += node.label.length;
     geometryUnits += node.strokePoints?.length ?? 0;
     const regions = node.textRegions;
@@ -166,7 +181,10 @@ export function planDiagramExport(
     interactions?.animations.some(({ targetId }) =>
       renderedIds.has(targetId),
     ) ||
-    visibleNodes.some(({ assetIds }) => assetIds.length) ||
+    visibleNodes.some(
+      ({ assetIds, extensions }) =>
+        assetIds.length && (!resources || !extensions[ARTWORK_KEY]),
+    ) ||
     Object.keys(page.presentation).length
   )
     warnings.push('content');
@@ -199,6 +217,7 @@ function checkRasterSize(width: number, height: number) {
 }
 
 const tags = new Set([
+  'image',
   'svg',
   'g',
   'path',
@@ -319,6 +338,15 @@ function portableSvg(
     }
     for (const attribute of Array.from(element.attributes)) {
       const { name, value, namespaceURI } = attribute;
+      if (!namespaceURI && name === 'href' && element.localName === 'image') {
+        if (
+          !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(
+            value,
+          )
+        )
+          throw new DiagramExportError('encoding');
+        continue;
+      }
       if (
         namespaceURI === xmlNamespace &&
         name === 'xml:space' &&
@@ -410,11 +438,170 @@ export function createDiagramSvg(
 }
 
 export function serializeDiagramSvg(root: SVGSVGElement) {
+  // HTML also reuses this DOM after serialization. Keep profile identifiers
+  // out of both forms of the portable drawing.
+  for (const element of root.querySelectorAll('[font-family]')) {
+    if (isLocalFontId(firstFamily(element)))
+      element.setAttribute('font-family', fontStack('sans'));
+  }
   const bytes = new TextEncoder().encode(
     new XMLSerializer().serializeToString(root),
   );
   if (bytes.byteLength > maxSvgBytes) throw new DiagramExportError('limit');
   return bytes;
+}
+
+const bundledNames = new Map(
+  BUNDLED_FONT_KEYS.map((key) => [
+    fontStack(key).split(',')[0].replaceAll('"', ''),
+    key,
+  ]),
+);
+
+function firstFamily(element: Element | null) {
+  return element
+    ?.getAttribute('font-family')
+    ?.split(',')[0]
+    .replaceAll('"', '')
+    .trim();
+}
+
+function rasterFamily(label: SVGTextElement) {
+  // Charts set the family on the enclosing SVG, rich text on each text run.
+  const family = firstFamily(label.closest('[font-family]'));
+  return family && (bundledNames.has(family) || isLocalFontId(family))
+    ? family
+    : undefined;
+}
+
+/** Load only faces used in this page, before measuring the final line layout. */
+export async function prepareRasterFonts(root: SVGSVGElement) {
+  const samples = new Map<string, string[]>();
+  for (const label of root.querySelectorAll('text')) {
+    const family = rasterFamily(label);
+    if (!family || !label.textContent) continue;
+    const values = samples.get(family) ?? [];
+    values.push(label.textContent);
+    samples.set(family, values);
+  }
+  if (!samples.size) return false;
+  await restoreLocalFonts();
+  await Promise.all(
+    [...samples].map(([family, values]) =>
+      document.fonts.load(`16px "${family}"`, values.join('')),
+    ),
+  );
+  return true;
+}
+
+/**
+ * An SVG loaded into an Image has its own font set. Paint affected lines with
+ * the live document's faces first. Only temporary PNG pixels cross that
+ * boundary. Never read or serialize the underlying font file here.
+ */
+export function paintRasterFonts(root: SVGSVGElement, density: number) {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) throw new DiagramExportError('encoding');
+  const scale = Math.max(1, Math.min(32, density));
+  let pixels = 0,
+    encoded = 0,
+    count = 0;
+  try {
+    for (const label of root.querySelectorAll('text')) {
+      const family = rasterFamily(label);
+      const text = label.textContent;
+      if (!family || !text) continue;
+      const attr = (name: string) => label.getAttribute(name);
+      const size = parseFloat(attr('font-size') ?? '16');
+      const font = `${attr('font-style') ?? 'normal'} ${attr('font-weight') ?? '400'} ${size}px ${fontStack(bundledNames.get(family) ?? family)}`;
+      const direction = attr('direction') === 'rtl' ? 'rtl' : 'ltr';
+      context.font = font;
+      context.direction = direction;
+      context.textAlign = 'left';
+      const metrics = context.measureText(text);
+      const anchor = attr('text-anchor');
+      const start =
+        anchor === 'middle'
+          ? metrics.width / 2
+          : (anchor === 'end') !== (direction === 'rtl')
+            ? metrics.width
+            : 0;
+      const central = attr('dominant-baseline') === 'central';
+      const offset = central
+        ? (metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2
+        : 0;
+      const stroke = attr('stroke');
+      const lineWidth = Number(attr('stroke-width'));
+      const pad = 2 + lineWidth / 2;
+      const left = Math.floor(
+        -Math.max(0, metrics.actualBoundingBoxLeft) - pad,
+      );
+      const top = Math.floor(
+        -Math.max(0, metrics.actualBoundingBoxAscent) - pad,
+      );
+      const width = Math.ceil(
+        Math.max(metrics.width, metrics.actualBoundingBoxRight) + pad - left,
+      );
+      const height = Math.ceil(
+        Math.max(size * 0.2, metrics.actualBoundingBoxDescent) + pad - top,
+      );
+      const w = Math.ceil(width * scale),
+        h = Math.ceil(height * scale);
+      checkRasterSize(w, h);
+      pixels += w * h;
+      if (++count > 4096 || pixels > maxRasterPixels)
+        throw new DiagramExportError('limit');
+      canvas.width = w;
+      canvas.height = h;
+      context.scale(w / width, h / height);
+      context.font = font;
+      context.direction = direction;
+      context.textAlign = 'left';
+      context.fillStyle = attr('fill') ?? '#000000';
+      if (stroke && stroke !== 'none' && lineWidth > 0) {
+        context.lineJoin = 'round';
+        context.strokeStyle = stroke;
+        context.lineWidth = lineWidth;
+        context.strokeText(text, -left, -top);
+      }
+      context.fillText(text, -left, -top);
+      if (attr('text-decoration') === 'underline')
+        context.fillRect(
+          -left,
+          size * 0.08 - top,
+          metrics.width,
+          Math.max(0.5, size / 16),
+        );
+      const url = canvas.toDataURL('image/png');
+      if (!url.startsWith('data:image/png;base64,'))
+        throw new DiagramExportError('encoding');
+      encoded += url.length;
+      if (encoded > maxSvgBytes) throw new DiagramExportError('limit');
+      const image = document.createElementNS(svgNamespace, 'image');
+      image.setAttribute('href', url);
+      image.setAttribute('preserveAspectRatio', 'none');
+      image.setAttribute('x', String(Number(attr('x')) - start + left));
+      image.setAttribute(
+        'y',
+        String(
+          Number(attr('y')) +
+            (Number.isFinite(offset) ? offset : size * 0.35) +
+            top,
+        ),
+      );
+      image.setAttribute('width', String(width));
+      image.setAttribute('height', String(height));
+      for (const name of ['transform', 'clip-path', 'opacity']) {
+        const value = attr(name);
+        if (value) image.setAttribute(name, value);
+      }
+      label.replaceWith(image);
+    }
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 function dataUrl(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
@@ -503,11 +690,13 @@ export async function createDiagramExport(
       format === 'jpeg' && options.background === 'transparent'
         ? 'white'
         : options.background;
-    const root = createDiagramSvg(
-      plan,
-      { ...options, background },
-      format === 'svg',
-    );
+    const settings = { ...options, background };
+    let root = createDiagramSvg(plan, settings, format === 'svg');
+    if (format !== 'svg' && (await prepareRasterFonts(root))) {
+      // The final layout is measured with loaded faces and explicit line positions.
+      root = createDiagramSvg(plan, settings, true);
+      paintRasterFonts(root, scale);
+    }
     const source = serializeDiagramSvg(root);
     const { extension, mimeType } = imageFormats[format];
     return {

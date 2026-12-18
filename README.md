@@ -36,6 +36,8 @@ Koxora Studio's first-party source code, including the browser editor, desktop a
 
 Koxora branding and logos are outside this source license. Third-party components and assets retain their own licenses, including the [Tabler icons](apps/studio-web/public/licenses/tabler-icons.txt). Creating a diagram in Studio does not place your own work under the MPL.
 
+Studio also includes [external symbol libraries](docs/development/external-symbols.md), [additional font families and local font import](docs/development/custom-fonts.md), and [image and SVG import](docs/development/custom-artwork.md). See the [symbol notices](apps/studio-web/public/licenses/external-icons.txt) and the individual licenses in the same folder.
+
 ## Product and planning
 
 The [PRD](docs/product/prd.md), [178-entry catalog](docs/product/feature-catalog.md), [CSV](docs/product/feature-catalog.csv), [vision](docs/product/vision.md), [decision register](docs/decisions.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [Phase 0 acceptance](docs/phase-0.md) remain the authoritative planning baseline. Historical technology proposals describe long-term possibilities; the implemented foundation and project-storage choices are documented in their ADRs and remain subject to the stated review status.

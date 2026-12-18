@@ -11,6 +11,8 @@ import {
   DiagramExportError,
   diagramExportFilename,
   planDiagramExport,
+  prepareRasterFonts,
+  paintRasterFonts,
   rasterizeDiagramSvg,
   serializeDiagramSvg,
   type DiagramExportPlan,
@@ -130,6 +132,7 @@ function printPage(
       source.styles,
       project.datasets,
       source.document,
+      project,
     );
   } catch (error) {
     if (
@@ -233,7 +236,11 @@ export async function createPdfExport(
     let rasterBytes = 0;
     for (const [index, page] of pages.entries()) {
       pdf.setPage(index + 1);
-      const { plan, root, layout } = printPage(
+      const {
+        plan,
+        root: initial,
+        layout,
+      } = printPage(
         project,
         job,
         page,
@@ -242,15 +249,27 @@ export async function createPdfExport(
         selection.scope !== 'page',
       );
       if (!plan) continue;
-      const raster = [...root.querySelectorAll('text')].some((text) => {
-        const decoration = text.getAttribute('text-decoration');
-        return (
-          !winAnsi.test(text.textContent ?? '') ||
-          Boolean(decoration && decoration !== 'none')
-        );
-      });
+      const useFonts = await prepareRasterFonts(initial);
+      const root = useFonts
+        ? createPrintPageSvg(plan, selection, locale).root
+        : initial;
+      const raster =
+        useFonts ||
+        !!root.querySelector('image') ||
+        [...root.querySelectorAll('text')].some((text) => {
+          const decoration = text.getAttribute('text-decoration');
+          return (
+            !winAnsi.test(text.textContent ?? '') ||
+            Boolean(decoration && decoration !== 'none')
+          );
+        });
       const size = raster ? printRasterSize(paperWidth, paperHeight) : null;
       if (size) {
+        if (useFonts)
+          paintRasterFonts(
+            root,
+            (size.width / paperWidth) * (layout.artwork?.scale ?? 1),
+          );
         root.setAttribute('width', String(size.width));
         root.setAttribute('height', String(size.height));
       } else prepareVectorText(root);

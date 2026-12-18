@@ -373,6 +373,7 @@ export function Canvas({
         },
         styles,
         project.datasets,
+        { assets: project.assets, files: project.files },
       ),
     [
       page.nodes,
@@ -381,6 +382,8 @@ export function Canvas({
       page.extensions,
       styles,
       project.datasets,
+      project.assets,
+      project.files,
     ],
   );
   const scene = baseScene;
@@ -1540,6 +1543,7 @@ export function Canvas({
           },
           styles,
           project.datasets,
+          { assets: project.assets, files: project.files },
         );
       } else if (
         gesture.kind === 'endpoint' &&
@@ -1581,6 +1585,7 @@ export function Canvas({
             },
             styles,
             project.datasets,
+            { assets: project.assets, files: project.files },
           );
         }
       } else if (gesture.kind === 'move') {
@@ -2191,7 +2196,16 @@ export function Canvas({
       ports.clear();
     };
     // Content transactions replace the scene; navigation retains the current scene.
-  }, [content, scene, locale, layerId, styles, project.datasets]);
+  }, [
+    content,
+    scene,
+    locale,
+    layerId,
+    styles,
+    project.datasets,
+    project.assets,
+    project.files,
+  ]);
   useEffect(() => {
     if (!focusTarget) return;
     if (focusTarget.selectOnly) {

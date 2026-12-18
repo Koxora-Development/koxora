@@ -32,6 +32,16 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              debugName: 'External icon libraries',
+              test: /[/\\]editor-core[/\\]src[/\\]artwork[/\\][\w-]+\.json$/,
+              name: (id) =>
+                'icons-' +
+                id
+                  .split(/[/\\]/)
+                  .pop()!
+                  .replace(/\.json$/, ''),
+            },
+            {
               debugName: 'Studio languages',
               test: /[/\\]packages[/\\]i18n[/\\]src[/\\]locales[/\\][\w-]+\.json$/,
               name: (id) =>
@@ -86,7 +96,11 @@ export default defineConfig({
             },
             workbox: {
               clientsClaim: true,
-              globPatterns: ['**/*.{js,css,html,svg,png}', 'licenses/*.txt'],
+              globPatterns: [
+                '**/*.{js,css,html,svg,png}',
+                'licenses/*.txt',
+                'fonts/*.woff2',
+              ],
               navigateFallbackDenylist: [/^\/api\//],
             },
           }),

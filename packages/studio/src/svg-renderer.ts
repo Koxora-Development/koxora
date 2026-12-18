@@ -17,7 +17,7 @@ import {
   type RichText,
   type EndpointMarker,
   type Appearance,
-  FONT_FAMILIES,
+  fontStack,
   isDrawing,
   lineEndpoints,
   resizeHandles,
@@ -479,6 +479,13 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
           d: layer.d,
           fill: layer.fill,
           stroke: layer.stroke ?? 'none',
+          ...(layer.strokeWidth !== undefined
+            ? { 'stroke-width': layer.strokeWidth }
+            : {}),
+          ...(layer.fillRule ? { 'fill-rule': layer.fillRule } : {}),
+          ...(layer.dash ? { 'stroke-dasharray': layer.dash } : {}),
+          ...(layer.linecap ? { 'stroke-linecap': layer.linecap } : {}),
+          ...(layer.linejoin ? { 'stroke-linejoin': layer.linejoin } : {}),
         }),
       );
     group.append(artwork);
@@ -493,10 +500,12 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     'stroke-linejoin': 'round',
     transform: reflection,
     class: 'scene-node',
-    fill: paint ? 'none' : fill,
-    ...(laneHeader ? { 'pointer-events': 'all' } : {}),
+    fill: paint || node.artwork?.type === 'vector' ? 'none' : fill,
+    ...(laneHeader || paint?.layersOnly ? { 'pointer-events': 'all' } : {}),
     stroke:
-      node.kind === 'text' || node.textRegions?.type === 'table'
+      paint?.layersOnly ||
+      node.kind === 'text' ||
+      node.textRegions?.type === 'table'
         ? 'none'
         : s.stroke,
     'stroke-width': s.strokeWidth,
@@ -506,6 +515,35 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
   if (transparent && !paint && isShapeKind(node.kind) && node.kind !== 'text')
     path.style.pointerEvents = 'all';
   group.append(path);
+  if (node.artwork) {
+    const art = node.artwork;
+    const frame = {
+      width: g.width,
+      height: g.height,
+      transform: reflection,
+      opacity: s.opacity,
+      'pointer-events': 'none',
+      preserveAspectRatio: 'none',
+    };
+    if (art.type === 'png') {
+      group.append(svg('image', { ...frame, href: art.url }));
+    } else {
+      const drawing = svg('svg', {
+        ...frame,
+        viewBox: art.viewBox.join(' '),
+        overflow: 'hidden',
+      });
+      // Only normalized primitives cross this boundary, never SVG source.
+      for (const { tag, attributes } of art.parts) {
+        const part = svg(tag, attributes);
+        if (!transparent && attributes.fill !== 'none')
+          part.setAttribute('fill', fill);
+        drawing.append(part);
+      }
+      group.append(drawing);
+    }
+    path.style.pointerEvents = 'all';
+  }
   if (node.chart) {
     path.style.pointerEvents = 'all';
     appendDataChart(group, node.chart, g.width, g.height, s, locale, svg);
@@ -711,7 +749,7 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
         : 'scene-label',
     fill: s.textColor,
     'font-size': s.fontSize,
-    'font-family': FONT_FAMILIES[s.fontFamily],
+    'font-family': fontStack(s.fontFamily),
     'font-weight': s.fontWeight,
     'font-style': s.fontStyle,
     'text-decoration': s.textDecoration,
@@ -780,7 +818,7 @@ function renderPlainRegion(
     'clip-path': `url(#${id})`,
     fill: style.textColor,
     'font-size': style.fontSize,
-    'font-family': FONT_FAMILIES[style.fontFamily],
+    'font-family': fontStack(style.fontFamily),
     'font-weight': style.fontWeight,
     'font-style': style.fontStyle,
     'text-decoration': style.textDecoration,
@@ -906,7 +944,7 @@ function renderEdge(edge: SceneConnection): SVGElement {
       y: edge.labelPoint.y - 8,
       fill: s.textColor,
       'font-size': s.fontSize,
-      'font-family': FONT_FAMILIES[s.fontFamily],
+      'font-family': fontStack(s.fontFamily),
       'font-weight': s.fontWeight,
       'font-style': s.fontStyle,
       'text-decoration': s.textDecoration,
@@ -1028,7 +1066,7 @@ function renderRich(
     overflowWrap: 'break-word',
     wordBreak: 'normal',
     whiteSpace: 'pre-wrap',
-    fontFamily: FONT_FAMILIES[base.fontFamily],
+    fontFamily: fontStack(base.fontFamily),
     fontSize: `${base.fontSize}px`,
     lineHeight: '1.25',
     color: textColor(base.textColor),
@@ -1051,7 +1089,7 @@ function renderRich(
       );
       const a = { ...base, ...r.style };
       Object.assign(span.style, {
-        fontFamily: FONT_FAMILIES[a.fontFamily],
+        fontFamily: fontStack(a.fontFamily),
         fontSize: `${a.fontSize}px`,
         fontWeight: String(a.fontWeight),
         fontStyle: a.fontStyle,

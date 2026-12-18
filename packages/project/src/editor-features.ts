@@ -1,5 +1,9 @@
 import type { Document, Project } from './types';
 
+/** A dedicated marker avoids reserving arbitrary kind strings in older projects. */
+export const EXTERNAL_SYMBOLS_FEATURE = 'external-symbols-v1';
+export const EXTERNAL_SYMBOL_KEY = 'org.koxora.external-symbol';
+
 /** Older readers omit freehand labels and must not silently display an incomplete drawing. */
 export const FREEHAND_TEXT_FEATURE = 'freehand-text-v1';
 export const FREEHAND_TEXT_KEY = 'org.koxora.freehand-text';

@@ -21,6 +21,7 @@ import { NavigationContext } from './navigation-context';
 import { ProjectTree, type ProjectAction } from './project-tree';
 import { ProjectData } from './project-data';
 import { ChartInsertDialog, ChartSettingsDialog } from './chart-settings';
+import { importArtwork } from './artwork-import';
 import {
   DiagramExportDialog,
   type DiagramExportSelection,
@@ -175,6 +176,8 @@ export function Projects({
     [saved, setSaved] = useState<Project | null>(null),
     [token, setToken] = useState<string | null>(null);
   const projectRef = useRef<Project | null>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const vectorInput = useRef<HTMLInputElement>(null);
   const setProject = useCallback(
     (next: Project | null | ((current: Project | null) => Project | null)) => {
       const value =
@@ -1327,7 +1330,7 @@ export function Projects({
       setOperation(null);
     }
   }
-  function preparePageExport(): PageExportSource | undefined {
+  function capturePage(): PageExportSource | undefined {
     if (
       !activePage ||
       !activeDocument ||
@@ -1347,14 +1350,61 @@ export function Projects({
       return { project, document, page, loadVersion };
   }
 
+  async function insertArtwork(input: HTMLInputElement, vector: boolean) {
+    const file = input.files?.[0];
+    input.value = '';
+    const source = capturePage();
+    const canvas = canvasRef.current;
+    if (!source || !file || !canvas) return;
+    const { project, document, page, loadVersion } = source;
+    const id = crypto.randomUUID();
+    const position = canvas.snapshot().camera;
+    const layerId = canvas.insertionLayer();
+    const isCurrent = () =>
+      session.current === loadVersion && workspacePageRef.current === page.id;
+    const canCommit = () =>
+      isCurrent() && projectRef.current === project && !navigationLock.current;
+    try {
+      const data = await importArtwork(file, vector);
+      if (!canCommit()) throw new ProjectError('conflict');
+      const next = await history.insertArtwork(
+        project,
+        document.id,
+        page.id,
+        { ...data, id, assetId: crypto.randomUUID(), position, layerId },
+        new Date().toISOString(),
+        canCommit,
+      );
+      setProject(next);
+      setFocusTarget({ id, nonce: Date.now(), selectOnly: true });
+      setError(null);
+      setPendingNavigation(false);
+    } catch (error) {
+      if (!isCurrent()) return;
+      setErrorPath(null);
+      if (error instanceof ProjectError && error.code === 'conflict')
+        setError('artwork.conflict');
+      else if (error instanceof ProjectError && error.code === 'tooLarge')
+        setError('artwork.limit');
+      else if (error instanceof EditError && error.code === 'layer')
+        setError('diagram.error.layer');
+      else setError(vector ? 'artwork.invalidSvg' : 'artwork.invalidImage');
+    }
+  }
   function beginPageImageExport() {
-    const source = preparePageExport();
+    const source = capturePage();
     if (!source) return;
     const { project, document, page, loadVersion } = source;
     let plan: DiagramExportPlan | null = null;
     let planError: MessageKey | null = null;
     try {
-      plan = planDiagramExport(page, renderStyles, project.datasets, document);
+      plan = planDiagramExport(
+        page,
+        renderStyles,
+        project.datasets,
+        document,
+        project,
+      );
     } catch (error) {
       planError =
         error instanceof DiagramExportError
@@ -1370,11 +1420,11 @@ export function Projects({
     });
   }
   function beginPrint() {
-    const source = preparePageExport();
+    const source = capturePage();
     if (source) setPrintTarget(source);
   }
   function beginHtmlExport() {
-    const source = preparePageExport();
+    const source = capturePage();
     if (source) setHtmlTarget(source);
   }
   function currentExportPage(
@@ -1993,6 +2043,16 @@ export function Projects({
           action: beginChartInsert,
           disabled: insertDisabled,
         },
+        {
+          label: t('artwork.image'),
+          action: () => imageInput.current?.click(),
+          disabled: insertDisabled,
+        },
+        {
+          label: t('artwork.svg'),
+          action: () => vectorInput.current?.click(),
+          disabled: insertDisabled,
+        },
         { label: '', separator: true },
         {
           label: t('office.menu.insertConnections'),
@@ -2146,6 +2206,22 @@ export function Projects({
       }}
     >
       <OfficeMenubar label={t('office.menu.label')} menus={menus} />
+      <input
+        hidden
+        ref={imageInput}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+        aria-label={t('artwork.image')}
+        onChange={(event) => void insertArtwork(event.currentTarget, false)}
+      />
+      <input
+        hidden
+        ref={vectorInput}
+        type="file"
+        accept=".svg,image/svg+xml"
+        aria-label={t('artwork.svg')}
+        onChange={(event) => void insertArtwork(event.currentTarget, true)}
+      />
       {licenseOpen && (
         <LicenseDialog locale={locale} onClose={() => setLicenseOpen(false)} />
       )}

@@ -15,6 +15,10 @@ import {
 } from './interaction';
 import { jsonObject } from './shapes';
 import {
+  ARTWORK_KEY,
+  readArtwork,
+  type VectorArtwork,
+  type Project,
   DATA_CHART_KIND,
   type Dataset,
   type Node,
@@ -31,6 +35,7 @@ import {
   appearanceResolver,
   CONNECTION_KEY,
   supportsLabelPosition,
+  supportsSymbolMarker,
   type Appearance,
   type Geometry,
 } from './shapes';
@@ -57,6 +62,7 @@ export interface SceneNode {
   richText?: RichText;
   textRegions?: TextRegions;
   chart?: DataChart;
+  artwork?: VectorArtwork | { type: 'png'; url: string };
   style: Appearance;
   editable: boolean;
   layerOrder: number;
@@ -120,17 +126,46 @@ function supported(item: Parameters<typeof assertEditableElement>[0]): boolean {
     return false;
   }
 }
+// Portable binary files are immutable. Reuse the same decoded drawing or data
+// URL across scenes and duplicates without keeping closed projects alive.
+const artworkCache = new WeakMap<
+  Uint8Array,
+  NonNullable<SceneNode['artwork']>
+>();
+function sceneArtwork(bytes: Uint8Array, mediaType: string) {
+  const cached = artworkCache.get(bytes);
+  if (cached) return cached;
+  const data = readArtwork(mediaType, bytes);
+  if (data.type === 'vector') {
+    artworkCache.set(bytes, data);
+    return data;
+  }
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += 8192)
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+  const result = {
+    type: 'png' as const,
+    url: 'data:image/png;base64,' + btoa(chunks.join('')),
+  };
+  artworkCache.set(bytes, result);
+  return result;
+}
 /** Only safe, bounded geometry and declarative appearance cross into the renderer. Originals are retained. */
 export function buildScene(
   page: Pick<Page, 'nodes' | 'connections' | 'layers'> &
     Partial<Pick<Page, 'extensions'>>,
   styles: Style[] = [],
   datasets: readonly Dataset[] = [],
+  resources?: Pick<Project, 'assets' | 'files'>,
 ): Scene {
+  const assets = new Map(resources?.assets.map((asset) => [asset.id, asset]));
   const layers = layerStates(page.layers);
   const appearance = appearanceResolver(styles);
   const order = new Map(orderedElements(page).map((n, i) => [n.id, i]));
-  const nodes: SceneNode[] = page.nodes
+  const displayNodes = page.nodes.map((node) =>
+    supportsSymbolMarker(node) ? node : { ...node, kind: 'unsupported' },
+  );
+  const nodes: SceneNode[] = displayNodes
     .flatMap((node) => {
       const layer = layers.get(node.layerId),
         g = node.geometry;
@@ -149,6 +184,10 @@ export function buildScene(
           : null;
       const chart =
         node.kind === DATA_CHART_KIND ? buildDataChart(node, datasets) : null;
+      const asset =
+        jsonObject(node.extensions[ARTWORK_KEY]).version === 1
+          ? assets.get(node.assetIds[0])
+          : undefined;
       return [
         {
           id: node.id,
@@ -171,6 +210,14 @@ export function buildScene(
           label: label ?? node.kind.slice(0, 120),
           textRegions: readTextRegions(node) ?? undefined,
           ...(chart ? { chart } : {}),
+          ...(asset && resources
+            ? {
+                artwork: sceneArtwork(
+                  resources.files[asset.path],
+                  asset.mediaType,
+                ),
+              }
+            : {}),
           style,
           editable: layer.editable && supported(node),
           layerOrder: layer.order,
@@ -180,7 +227,7 @@ export function buildScene(
     })
     .sort((a, b) => a.paintOrder - b.paintOrder);
   const visible = new Map(nodes.map((n) => [n.id, n]));
-  const byId = new Map(page.nodes.map((n) => [n.id, n]));
+  const byId = new Map(displayNodes.map((n) => [n.id, n]));
   const connections: SceneConnection[] = page.connections
     .flatMap((edge) => {
       const endpoints = readConnectionEndpoints(edge),

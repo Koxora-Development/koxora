@@ -11,6 +11,10 @@ import {
 } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
+  externalLibraries,
+  externalLibrary,
+  externalIconNames,
+  type ExternalLibrary,
   shapeKinds,
   shapeRegistry,
   isShapeKind,
@@ -28,7 +32,12 @@ import {
   type LibraryCategory,
   type LibraryElement,
 } from './library-preferences';
-import { BrowseElements, ShapeCategories } from './shape-categories';
+import { searchIcons, symbolName } from './external-symbols';
+import {
+  BrowseElements,
+  ShapeCategories,
+  ExternalOptions,
+} from './shape-categories';
 import { ShapePaintGlyph } from './shape-paint-glyph';
 
 let sessionSelection: LibraryCategory[] | null = null;
@@ -119,9 +128,9 @@ export function ShapePalette({
     }),
     [writable],
   );
-  const [quickCategory, setQuickCategory] = useState<LibraryCategory | 'all'>(
-    'all',
-  );
+  const [quickCategory, setQuickCategory] = useState<
+    LibraryCategory | ExternalLibrary | 'all'
+  >('all');
   const [pageAnchor, setPageAnchor] = useState(0);
   const [capacity, setCapacity] = useState(16);
   const strip = useRef<HTMLDivElement>(null);
@@ -172,13 +181,21 @@ export function ShapePalette({
           ).includes(search)),
     );
   };
-  const currentCategory = categories.includes(quickCategory as LibraryCategory)
-    ? quickCategory
-    : 'all';
-  const matches = filtered(
-    currentCategory === 'all' ? categories : [currentCategory],
-    query,
-  );
+  const provider = externalLibraries.find((id) => id === quickCategory);
+  const currentCategory =
+    categories.find((id) => id === quickCategory) ?? 'all';
+  const matches: readonly LibraryElement[] = provider
+    ? searchIcons(
+        locale,
+        externalLibrary[provider],
+        searchText(locale, query.trim()),
+      )
+    : filtered(
+        currentCategory === 'all' ? categories : [currentCategory],
+        query,
+      );
+  const toolName = (item: DiagramTool) =>
+    externalIconNames.has(item) ? symbolName(locale, item) : t(toolKey(item));
   // Reserve a current-tool slot so arming a shape cannot shift page boundaries.
   const pinTool =
     tool !== 'select' &&
@@ -307,7 +324,15 @@ export function ShapePalette({
       tool !== 'pan' &&
       mode === 'shapes' &&
       !connectionActive &&
-      !filtered(nextCategories, nextQuery).includes(tool)
+      !(
+        provider
+          ? (searchIcons(
+              locale,
+              externalLibrary[provider],
+              searchText(locale, nextQuery.trim()),
+            ) as readonly LibraryElement[])
+          : filtered(nextCategories, nextQuery)
+      ).includes(tool)
     )
       activate('select');
   };
@@ -404,7 +429,7 @@ export function ShapePalette({
         {mode === 'shapes' && connectionActive && (
           <span className="ribbon-active-label" role="status">
             {translate(locale, 'ribbon.activeTool' as MessageKey, {
-              tool: t(toolKey(tool)),
+              tool: toolName(tool),
             })}
           </span>
         )}
@@ -446,9 +471,12 @@ export function ShapePalette({
           <label className="quick-library-filter">
             {t('palette.quickCategory')}
             <select
-              value={currentCategory}
+              value={provider ?? currentCategory}
               onChange={(event) => {
-                setQuickCategory(event.target.value as LibraryCategory | 'all');
+                setQuickCategory(
+                  event.target.value as
+                    LibraryCategory | ExternalLibrary | 'all',
+                );
                 setPage(0);
               }}
             >
@@ -458,6 +486,7 @@ export function ShapePalette({
                   {t(`palette.category.${category}`)}
                 </option>
               ))}
+              <ExternalOptions locale={locale} />
             </select>
           </label>
           <span className="element-results" role="status">
@@ -522,7 +551,7 @@ export function ShapePalette({
             }}
           >
             {tools.map((item) => {
-              const name = t(toolKey(item));
+              const name = toolName(item);
               const definition = isShapeKind(item)
                 ? shapeRegistry[item]
                 : undefined;
@@ -620,6 +649,7 @@ export function ShapePalette({
           }
           categories={browser === 'catalog' ? libraryCategories : categories}
           initialQuery={browser === 'catalog' ? '' : query}
+          initialProvider={browser === 'catalog' ? undefined : provider}
           fullCatalog={browser === 'catalog'}
           active={tool}
           writable={writable}
