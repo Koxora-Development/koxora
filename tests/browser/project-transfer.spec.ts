@@ -151,7 +151,9 @@ test('a concurrent destination edit cancels both writes', async ({
   await dialog.press('Escape');
   await expect(row).toBeVisible();
   await row.press('Shift+F10');
-  await page
+  const menu = page.getByRole('menu', { name: 'Page actions: Launch' });
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await menu
     .getByRole('menuitem', { name: 'Move to another project…' })
     .click();
   await expect(

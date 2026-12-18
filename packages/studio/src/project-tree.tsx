@@ -242,17 +242,29 @@ export function ProjectTree({
       }),
     ];
   });
+  const pendingFocus = useRef<number | null>(null);
+  function cancelFocus() {
+    if (pendingFocus.current !== null)
+      cancelAnimationFrame(pendingFocus.current);
+    pendingFocus.current = null;
+  }
   const focus = (id: string) => {
+    cancelFocus();
     setFocused(id);
-    requestAnimationFrame(() =>
+    pendingFocus.current = requestAnimationFrame(() => {
+      pendingFocus.current = null;
+      if (document.activeElement?.closest('dialog[open], [role="menu"]'))
+        return;
       (
-        root.current?.querySelector<HTMLElement>(`[data-tree-id="${id}"]`) ??
+        root.current?.querySelector<HTMLElement>(
+          '[data-tree-id="' + id + '"]',
+        ) ??
         root.current?.querySelector<HTMLElement>(
           '[role=treeitem][aria-selected=true]',
         ) ??
         root.current?.querySelector<HTMLButtonElement>('button')
-      )?.focus(),
-    );
+      )?.focus();
+    });
   };
   function toggle(row: Row, open = !row.expanded) {
     if (row.kind === 'project') {
@@ -286,6 +298,9 @@ export function ProjectTree({
     if (id) focus(rows.some((r) => r.id === id) ? id : (pageId ?? rows[0]?.id));
   }
   function context(row: Row, anchor: MenuAnchor) {
+    // Escape followed by Shift+F10 can arrive before the focus restoration
+    // requested by the closing transfer dialog. The new menu owns focus.
+    cancelFocus();
     setMenu({ row, anchor });
   }
   function newPage(documentId: string) {
