@@ -470,6 +470,12 @@
   font-size: calc(11px * var(--ui-scale, 1));
   color: var(--ink);
 }
+/* Leave room for translated routing and port labels, then stack the
+   select under the label when the panel cannot fit both columns. */
+.office-property-form .element-fields > label:has(> select) {
+  grid-template-columns: repeat(auto-fit, minmax(min(11em, 100%), 1fr));
+  overflow-wrap: anywhere;
+}
 .office-property-form input:not([type='checkbox']),
 .office-property-form select,
 .office-property-scroll .batch-fields input:not([type='checkbox']),

@@ -430,9 +430,7 @@ for (const locale of ['en', 'de'])
     });
   });
 
-test('two draggable connection grips support keyboard input, undo and reset', async ({
-  page,
-}) => {
+function curvedConnection() {
   const initial = createProject('Bends', () => crypto.randomUUID(), now);
   const sheet = sheetOf(initial);
   const id = crypto.randomUUID();
@@ -456,6 +454,41 @@ test('two draggable connection grips support keyboard input, undo and reset', as
     },
     now,
   );
+  return { project, id };
+}
+
+test('German connection labels stay clear of their property controls', async ({
+  page,
+}) => {
+  const { project, id } = curvedConnection();
+  const { t } = await open(page, 'de', project);
+  await selectObject(page, t, id);
+  const dock = page.locator('.office-property-form');
+  for (const key of ['diagram.routing', 'ports.source', 'ports.target']) {
+    const field = dock.getByRole('combobox', { name: t[key], exact: true });
+    await expect(field).toBeVisible();
+    const overlap = await field.evaluate((select) => {
+      const label = select.closest('label')!;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      range.setEndBefore(select);
+      const box = select.getBoundingClientRect();
+      return Array.from(range.getClientRects()).some(
+        (line) =>
+          line.right > box.left &&
+          line.left < box.right &&
+          line.bottom > box.top &&
+          line.top < box.bottom,
+      );
+    });
+    expect(overlap, t[key]).toBe(false);
+  }
+});
+
+test('two draggable connection grips support keyboard input, undo and reset', async ({
+  page,
+}) => {
+  const { project, id } = curvedConnection();
   const { t } = await open(page, 'en', project);
   await selectObject(page, t, id);
   const grips = page.locator('[data-connection-grip-id]');
