@@ -29,6 +29,10 @@ if [[ $operation == prepare ]]; then
   gh release download --repo "$GITHUB_REPOSITORY" "$tag" --dir "$assets" --pattern '*'
 fi
 node "$tool_dir/verify-candidate.mjs" verify "$assets" "$APPROVED_SHA256" "$CANDIDATE_TAG" "$CANDIDATE_ID" > "$work/approved.json"
+if [[ $draft == true ]]; then
+  jq -e '.schemaVersion == 2' "$work/approved.json" >/dev/null ||
+    { echo 'A new release needs the reviewed Linux runtime input.' >&2; exit 1; }
+fi
 version=$(jq -er .version "$work/approved.json")
 release_tag=$(jq -er .releaseTag "$work/approved.json")
 source_commit=$(jq -er .sourceCommit "$work/approved.json")
@@ -69,11 +73,6 @@ jq --arg manifestSha256 "$APPROVED_SHA256" \
   "$work/approved.json" > "$work/approval.json"
 
 if [[ $operation == prepare ]]; then
-  if [[ $(jq -er .schemaVersion "$work/approved.json") == 2 ]]; then
-    bundle="$assets/Koxora_${version}_x86_64.flatpak"
-    fingerprint=$(jq -er .flatpakFingerprint "$work/approved.json")
-    bash "$tool_dir/verify-flatpak.sh" "$bundle" "$bundle.gpg" "$fingerprint" "$version"
-  fi
   mkdir -- "$work/apt" "$work/studio" "$work/gpg"
   tar -xzf "$assets/apt-repository.tar.gz" -C "$work/apt" --no-same-owner --no-same-permissions
   tar -xzf "$assets/studio-web.tar.gz" -C "$work/studio" --no-same-owner --no-same-permissions

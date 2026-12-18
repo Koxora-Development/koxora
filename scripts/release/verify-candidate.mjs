@@ -23,24 +23,13 @@ const PACKAGE_SUFFIXES = [
   '.app.tar.gz',
 ];
 const SIGNED_SUFFIXES = ['.AppImage', '.exe', '.msi', '.app.tar.gz'];
-const DOWNLOAD_SUFFIXES = [
-  '.AppImage',
-  '.deb',
-  '.msi',
-  '.exe',
-  '.dmg',
-  '.flatpak',
-];
+const DOWNLOAD_SUFFIXES = ['.AppImage', '.deb', '.msi', '.exe', '.dmg'];
 
 // This exact list is the only exception to the signed full profile.
 // The candidate manifest and its release attestation cover all three files.
 export function testPackages(version) {
   const prefix = `Koxora_${version}_test_`;
   return [prefix + 'x64.exe', prefix + 'x64.msi', prefix + 'universal.dmg'];
-}
-export function flatpakFiles(version) {
-  const bundle = `Koxora_${version}_x86_64.flatpak`;
-  return [bundle, bundle + '.gpg', bundle + '.asc'];
 }
 const APT_INDEX = 'dists/stable/InRelease';
 const MAX_CATALOG_BYTES = 128 * 1024;
@@ -164,13 +153,16 @@ export async function verifyCandidate(
   for (const file of REQUIRED_FILES)
     assert(declared.has(file), `Candidate is missing ${file}`);
   const withTests = candidate.profile === 'linux-with-tests';
-  const signedFlatpak = candidate.schemaVersion === 2;
+  const input = candidate.flatpakInput;
   assert(
-    signedFlatpak
-      ? typeof candidate.flatpakFingerprint === 'string' &&
-          /^[0-9A-F]{40}$/.test(candidate.flatpakFingerprint)
-      : candidate.flatpakFingerprint === undefined && !withTests,
-    'Invalid Flatpak signing metadata or candidate schema',
+    candidate.schemaVersion === 2
+      ? input &&
+          Object.keys(input).length === 2 &&
+          [input.sha256, input.commit].every(
+            (value) => typeof value === 'string' && SHA256.test(value),
+          )
+      : input === undefined && !withTests,
+    'Invalid Flatpak test input or candidate schema',
   );
   const packageSuffixes =
     candidate.profile === 'linux' || withTests
@@ -184,12 +176,6 @@ export async function verifyCandidate(
     'Unexpected test package name or release profile',
   );
   const packageNames = new Set(REQUIRED_FILES);
-  if (signedFlatpak) {
-    for (const name of flatpakFiles(candidate.version)) {
-      assert(declared.has(name), `Missing signed Flatpak asset: ${name}`);
-      packageNames.add(name);
-    }
-  }
   for (const suffix of packageSuffixes) {
     const matches = [...declared].filter((name) => name.endsWith(suffix));
     assert(
@@ -311,9 +297,6 @@ function downloadMetadata(version, { candidate, aptIndex, fingerprint }) {
     size,
     sha256,
     ...(tests.includes(name) && { test: true }),
-    ...(name === flatpakFiles(version)[0] && {
-      flatpakFingerprint: candidate.flatpakFingerprint,
-    }),
   }));
   assert(
     downloads.length > 0 &&

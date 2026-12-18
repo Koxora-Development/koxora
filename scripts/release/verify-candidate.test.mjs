@@ -39,9 +39,6 @@ async function fixture(t, profile) {
           'Koxora_0.1.1_test_x64.exe',
           'Koxora_0.1.1_test_x64.msi',
           'Koxora_0.1.1_test_universal.dmg',
-          'Koxora_0.1.1_x86_64.flatpak',
-          'Koxora_0.1.1_x86_64.flatpak.gpg',
-          'Koxora_0.1.1_x86_64.flatpak.asc',
         ]
       : profile === 'linux'
         ? []
@@ -74,7 +71,7 @@ async function fixture(t, profile) {
   const manifest = {
     schemaVersion: profile === 'linux-with-tests' ? 2 : 1,
     ...(profile === 'linux-with-tests' && {
-      flatpakFingerprint: 'B'.repeat(40),
+      flatpakInput: { sha256: 'a'.repeat(64), commit: 'b'.repeat(64) },
     }),
     version: '0.1.1',
     sourceCommit: 'a'.repeat(40),
@@ -269,7 +266,7 @@ test('test downloads remain separate from stable packages and the updater', asyn
     },
   );
   const [entry] = JSON.parse(await readFile(catalog, 'utf8')).releases;
-  assert.equal(entry.downloads.length, 6);
+  assert.equal(entry.downloads.length, 5);
   assert.deepEqual(
     entry.downloads
       .filter((item) => item.test)
@@ -281,20 +278,18 @@ test('test downloads remain separate from stable packages and the updater', asyn
       'Koxora_0.1.1_test_x64.msi',
     ],
   );
-  assert.deepEqual(
-    entry.downloads.find((item) => item.name.endsWith('.flatpak')),
-    {
-      ...manifest.assets.find((item) => item.name.endsWith('.flatpak')),
-      flatpakFingerprint: 'B'.repeat(40),
-    },
-  );
   await rm(catalog);
-  for (const flatpakFingerprint of [undefined, 'not-a-key', 'B'.repeat(39)]) {
-    const invalid = JSON.stringify({ ...manifest, flatpakFingerprint });
+  for (const flatpakInput of [
+    undefined,
+    {},
+    { sha256: 'a'.repeat(64), commit: 'bad' },
+    { sha256: ['a'.repeat(64)], commit: 'b'.repeat(64) },
+  ]) {
+    const invalid = JSON.stringify({ ...manifest, flatpakInput });
     await writeFile(join(directory, 'candidate.json'), invalid);
     await assert.rejects(
       verifyCandidate(directory, digest(invalid), candidateTag, releaseId),
-      /Flatpak signing/,
+      /Flatpak test input/,
     );
   }
   const changedFeed = Buffer.from(

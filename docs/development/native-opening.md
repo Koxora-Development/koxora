@@ -24,7 +24,7 @@ For packaged acceptance on Linux AppImage, Windows and macOS, save a `.koxora` c
 
 Tauri's `fileAssociations` declares `application/x-koxora`, `.koxora` and macOS exported UTType `app.koxora.project` conforming to `public.zip-archive`, with Editor role and Alternate rank. macOS Finder cold/warm file-open events are consumed. On Windows, both the EXE and MSI installers add Koxora to Open With and leave default-app selection to the user.
 
-Linux DEB includes the MIME XML in `/usr/share/mime/packages` and a desktop entry with `%F`. Packaging supplies the icon and executable. Package-manager database triggers own MIME cache refresh. The DEB must be tested on Debian; do not install it on CachyOS. The [signed standalone Flatpak](release-process.md#signed-standalone-flatpak) exports its own desktop entry and MIME definition. Opening and saving through desktop portals still require manual desktop acceptance.
+Linux DEB includes the MIME XML in `/usr/share/mime/packages` and a desktop entry with `%F`. Packaging supplies the icon and executable. Package-manager database triggers own MIME cache refresh. The DEB must be tested on Debian; do not install it on CachyOS. The [standalone Flatpak](release-process.md#standalone-linux-runtime-check) exports its own desktop entry and MIME definition. Opening and saving through desktop portals still require manual desktop acceptance.
 
 A standalone **AppImage does not install itself in Open With**. The Linux review artifact includes `integration/appimage-integration.py`, MIME XML, application icon and project-file SVG icon. Users may explicitly register a stable AppImage path, without sudo:
 

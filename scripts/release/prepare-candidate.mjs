@@ -10,7 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
-import { flatpakFiles, testPackages } from './verify-candidate.mjs';
+import { testPackages } from './verify-candidate.mjs';
 
 const versionPattern = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,4})$/;
 const commitPattern = /^[a-f0-9]{40}$/;
@@ -188,16 +188,6 @@ async function verifySigningConfiguration(env, profile = 'full') {
       APPLE_API_KEY: null,
       APPLE_API_ISSUER: null,
     }),
-    RELEASE_FLATPAK_GPG_FINGERPRINT(value) {
-      if (
-        !/^[0-9a-f]{40}$/i.test(value) ||
-        value.toUpperCase() === env.RELEASE_APT_GPG_FINGERPRINT?.toUpperCase()
-      ) {
-        throw new Error(
-          'Provide a separate 40-digit RELEASE_FLATPAK_GPG_FINGERPRINT',
-        );
-      }
-    },
     RELEASE_APT_GPG_FINGERPRINT(value) {
       if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value)) {
         throw new Error('Provide the full RELEASE_APT_GPG_FINGERPRINT');
@@ -207,7 +197,6 @@ async function verifySigningConfiguration(env, profile = 'full') {
   const requiredSecrets = [
     'TAURI_SIGNING_PRIVATE_KEY',
     'RELEASE_APT_GPG_PRIVATE_KEY_BASE64',
-    'RELEASE_FLATPAK_GPG_PRIVATE_KEY_BASE64',
   ];
   if (profile === 'full')
     requiredSecrets.push(
@@ -352,11 +341,15 @@ async function writeManifest(
   ) {
     throw new Error('Invalid GitHub draft release ID');
   }
-  const flatpakFingerprint =
-    process.env.RELEASE_FLATPAK_GPG_FINGERPRINT?.toUpperCase();
-  if (!flatpakFingerprint || !/^[0-9A-F]{40}$/.test(flatpakFingerprint))
-    throw new Error('Expected the verified Flatpak primary fingerprint');
-  const required = [...publishedData, ...flatpakFiles(version)];
+  const flatpakInput = {
+    sha256: process.env.FLATPAK_INPUT_SHA256,
+    commit: process.env.FLATPAK_COMMIT,
+  };
+  if (
+    !Object.values(flatpakInput).every((value) => /^[a-f0-9]{64}$/.test(value))
+  )
+    throw new Error('Expected the tested Flatpak input digest and commit');
+  const required = publishedData;
   const files = (await readdir(directory)).sort();
   const bundles =
     profile === 'full'
@@ -393,7 +386,7 @@ async function writeManifest(
   }
   const manifest = {
     schemaVersion: 2,
-    flatpakFingerprint,
+    flatpakInput,
     profile,
     version,
     sourceCommit,

@@ -97,12 +97,12 @@ jobs:
         env:
           KOXORA_APT_TEST_DEB_DIR: apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb
         run: python3 -m unittest discover -s tests/native -p test_apt_repository.py -k fresh_install -v
-      - name: Verify Flatpak signing and reject an unrelated key
+      - name: Build the standalone Linux runtime test input
         if: runner.os == 'Linux' && !inputs.source_commit
         run: |
           set -euo pipefail
           release=apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release
-          bash scripts/release/rehearse-flatpak.sh "$release/koxora-desktop" "$RUNNER_TEMP/rehearsal.flatpak"
+          bash scripts/release/build-flatpak.sh "$release/koxora-desktop" "$RUNNER_TEMP/rehearsal.flatpak"
       - name: Stage the labelled Windows and macOS previews
         if: matrix.bundles && runner.os != 'Linux'
         shell: bash
@@ -110,7 +110,7 @@ jobs:
           node scripts/release/prepare-candidate.mjs collect-tests "${{ matrix.platform }}" \
             "apps/studio-desktop/src-tauri/target/${{ matrix.bundle_target || matrix.target }}/release/bundle" \
             "$RUNNER_TEMP/test-downloads" "$(node -p "require('./package.json').version")"
-      - name: Install and launch the signed rehearsal in its runtime
+      - name: Install and launch the Linux runtime test input
         if: runner.os == 'Linux' && !inputs.source_commit
         run: xvfb-run -a dbus-run-session -- bash scripts/release/test-flatpak.sh "$RUNNER_TEMP/rehearsal.flatpak"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
