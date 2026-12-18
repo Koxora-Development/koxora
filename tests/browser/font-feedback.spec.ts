@@ -189,6 +189,8 @@ for (const locale of ['en', 'de']) {
   test(`all font choices escape the table toolbar and retain mixed text ${locale}`, async ({
     page,
   }) => {
+    // Exercise every family through the real popover, including all 17 new faces.
+    test.slow();
     const { t, rendered } = await start(page, locale);
     const editor = page.locator('.canvas-cell-input [contenteditable]');
     await expect(editor).toHaveText('Alpha Beta');
