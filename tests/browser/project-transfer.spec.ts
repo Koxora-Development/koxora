@@ -108,7 +108,9 @@ test('dropping a document needs confirmation, supports cancel and keeps all page
   await dialog.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(doc).toBeFocused();
-  await doc.dragTo(drop, { steps: 10 });
+  // Start the native drag at the row and enter the destination directly.
+  await doc.dragTo(drop);
+  await expect(dialog).toContainText('blank document');
   await dialog.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(nameField(page)).toHaveValue('Archive');
   await expect(doc).toBeVisible();

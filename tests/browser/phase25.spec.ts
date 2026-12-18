@@ -582,6 +582,8 @@ test('all local font choices render offline, preserve text and make no external 
   page,
   context,
 }) => {
+  // The full offline picker journey selects and verifies all 37 families.
+  test.slow();
   const project = await setup(page);
   const id = project.documents[0].pages[0].nodes[0].id;
   const remote: string[] = [];
@@ -591,6 +593,14 @@ test('all local font choices render offline, preserve text and make no external 
   });
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller)
+      await new Promise<void>((resolve) =>
+        navigator.serviceWorker.addEventListener(
+          'controllerchange',
+          () => resolve(),
+          { once: true },
+        ),
+      );
   });
   await context.setOffline(true);
   await expect(
