@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { importProject } from '../../packages/project/src/index';
 
 test('standalone Studio has install icons and starts offline with its manifest', async ({
@@ -166,7 +167,14 @@ test('Save as uses a fresh browser picker, respects cancellation and never downl
   await page
     .getByRole('menuitem', { name: 'Download project', exact: true })
     .click();
-  expect((await downloaded).suggestedFilename()).toBe('Retry Ω.koxora');
+  const copy = await downloaded;
+  // WebKit can substitute an underscore for a space in a download name.
+  // The actual project title must survive in every browser.
+  expect(copy.suggestedFilename()).toMatch(/^Retry[ _]Ω\.koxora$/);
+  const reopened = await importProject(
+    new Uint8Array(readFileSync((await copy.path())!)),
+  );
+  expect(reopened.manifest.title).toBe('Retry Ω');
   await page
     .getByRole('button', { name: 'Local projects', exact: false })
     .click();
