@@ -459,6 +459,9 @@ test('text boxes keep a typed font size when canvas editing closes directly', as
     exact: true,
   });
   const size = dialog.getByLabel('Text size', { exact: true });
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('First draft');
+  await expect(editor).toHaveText('First draft');
   await editor.fill('');
   await expect(
     dialog.getByRole('combobox', { name: 'Label position', exact: true }),

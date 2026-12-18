@@ -2696,6 +2696,7 @@ export function Canvas({
               styles={styles}
               locale={locale}
               anchor={textAnchor}
+              focusRequest={textEdit}
               region={textRegion}
               onApply={onEdit}
               onClose={(restoreFocus) => {

@@ -653,6 +653,8 @@ test('single clicks select labels and double clicks edit them in exactly one pla
     '[contenteditable="true"][role="textbox"]',
   );
   await expect(editor).toHaveText('Panel edit');
+  await page.keyboard.type(' continued');
+  await expect(editor).toHaveText('Panel edit continued');
   await editor.fill('Changed directly');
   await editor.press('ControlOrMeta+a');
   await editor.press('ControlOrMeta+i');

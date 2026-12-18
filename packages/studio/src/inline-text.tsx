@@ -15,7 +15,7 @@ import {
   type EditCommand,
 } from '@koxora/editor-core';
 import type { Connection, Node, Style } from '@koxora/project';
-import { RichTextEditor } from './rich-text-editor';
+import { RichTextEditor, type TextFocusRequest } from './rich-text-editor';
 import { LabelPositionField } from './label-position-field';
 import { TableTextEditor } from './text-regions-editor';
 import { useFloatingWindow } from './floating-window';
@@ -26,6 +26,7 @@ export function InlineText({
   locale,
   anchor,
   onApply,
+  focusRequest,
   onClose,
   region,
 }: {
@@ -34,6 +35,7 @@ export function InlineText({
   locale: string;
   anchor: { x: number; y: number };
   onApply: (command: EditCommand) => boolean;
+  focusRequest: TextFocusRequest;
   onClose: (restoreFocus: boolean) => void;
   region?: TextRegionTarget | null;
 }) {
@@ -114,7 +116,6 @@ export function InlineText({
       : 4096;
   useEffect(() => {
     const el = ref.current!;
-    el.querySelector<HTMLElement>('[contenteditable]')?.focus();
     const outside = (event: PointerEvent) => {
       if (el.contains(event.target as globalThis.Node)) return;
       if (failure.current) {
@@ -237,7 +238,7 @@ export function InlineText({
           base={base}
           locale={locale}
           onChange={change}
-          autoFocus
+          focusRequest={focusRequest}
           label={label}
           maxLength={maxLength}
           toolbarExtra={

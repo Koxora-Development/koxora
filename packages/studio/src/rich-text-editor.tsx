@@ -226,7 +226,6 @@ export function RichTextEditor({
   base,
   locale,
   onChange,
-  autoFocus = false,
   onPreview,
   label,
   maxLength = 4096,
@@ -239,7 +238,6 @@ export function RichTextEditor({
   base: Appearance;
   locale: string;
   onChange: (value: RichText) => void;
-  autoFocus?: boolean;
   onPreview?: (value: RichText) => void;
   label?: string;
   maxLength?: number;
@@ -266,7 +264,6 @@ export function RichTextEditor({
   const [initial] = useState({
     value,
     base,
-    autoFocus,
     locale,
     label,
     embedded,
@@ -492,13 +489,14 @@ export function RichTextEditor({
     });
     view.current = editor;
     editor.dispatch(editor.state.tr);
-    if (initial.autoFocus) editor.focus();
     return () => {
       editor.destroy();
       view.current = null;
     };
   }, [initial]);
-  useLayoutEffect(() => {
+  // The floating dialog opens in its parent's layout effect. Wait until it is
+  // visible before placing the DOM selection and moving keyboard focus.
+  useEffect(() => {
     const editor = view.current;
     if (!editor || !focusRequest) return;
     const { doc, storedMarks } = editor.state;
