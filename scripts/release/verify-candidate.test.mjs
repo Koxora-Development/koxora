@@ -39,7 +39,8 @@ async function fixture(t, profile) {
           'Koxora_0.1.1_test_x64.exe',
           'Koxora_0.1.1_test_x64.msi',
           'Koxora_0.1.1_test_universal.dmg',
-          'Koxora_0.1.1_test_x86_64.flatpak',
+          'Koxora_0.1.1_x86_64.flatpak',
+          'Koxora_0.1.1_x86_64.flatpak.gpg',
         ]
       : profile === 'linux'
         ? []
@@ -70,7 +71,10 @@ async function fixture(t, profile) {
     entries.push({ name, sha256: digest(bytes), size: bytes.byteLength });
   }
   const manifest = {
-    schemaVersion: 1,
+    schemaVersion: profile === 'linux-with-tests' ? 2 : 1,
+    ...(profile === 'linux-with-tests' && {
+      flatpakFingerprint: 'B'.repeat(40),
+    }),
     version: '0.1.1',
     sourceCommit: 'a'.repeat(40),
     candidateTag,
@@ -274,10 +278,24 @@ test('test downloads remain separate from stable packages and the updater', asyn
       'Koxora_0.1.1_test_universal.dmg',
       'Koxora_0.1.1_test_x64.exe',
       'Koxora_0.1.1_test_x64.msi',
-      'Koxora_0.1.1_test_x86_64.flatpak',
     ],
   );
+  assert.deepEqual(
+    entry.downloads.find((item) => item.name.endsWith('.flatpak')),
+    {
+      ...manifest.assets.find((item) => item.name.endsWith('.flatpak')),
+      flatpakFingerprint: 'B'.repeat(40),
+    },
+  );
   await rm(catalog);
+  for (const flatpakFingerprint of [undefined, 'not-a-key', 'B'.repeat(39)]) {
+    const invalid = JSON.stringify({ ...manifest, flatpakFingerprint });
+    await writeFile(join(directory, 'candidate.json'), invalid);
+    await assert.rejects(
+      verifyCandidate(directory, digest(invalid), candidateTag, releaseId),
+      /Flatpak signing/,
+    );
+  }
   const changedFeed = Buffer.from(
     JSON.stringify({
       version: '0.1.1',

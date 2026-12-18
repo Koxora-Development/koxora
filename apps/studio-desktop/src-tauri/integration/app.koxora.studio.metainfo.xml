@@ -3,12 +3,12 @@
   <id>app.koxora.studio</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MPL-2.0</project_license>
-  <name>Koxora Studio (Test)</name>
+  <name>Koxora Studio</name>
   <summary>Draw diagrams and explore data offline</summary>
   <summary xml:lang="de">Diagramme zeichnen und Daten offline auswerten</summary>
   <description>
-    <p>Create diagrams, import data and export charts. This test bundle keeps projects in its own local storage. Install newer bundles manually.</p>
-    <p xml:lang="de">Erstelle Diagramme, importiere Daten und exportiere Grafiken. Dieses Testpaket speichert Projekte in einem eigenen lokalen Ordner. Installiere neuere Pakete manuell.</p>
+    <p>Create diagrams, import data and export charts. This Flatpak keeps projects in its own local storage. Install newer bundles manually.</p>
+    <p xml:lang="de">Erstelle Diagramme, importiere Daten und exportiere Grafiken. Dieses Flatpak speichert Projekte in einem eigenen lokalen Ordner. Installiere neuere Pakete manuell.</p>
   </description>
   <launchable type="desktop-id">app.koxora.studio.desktop</launchable>
   <url type="homepage">https://koxora.app/</url>

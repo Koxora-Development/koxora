@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       profile:
-        description: Signed desktop targets and optional unsigned test downloads
+        description: Signed Linux packages including Flatpak, plus Windows and macOS options
         required: true
         type: choice
         default: linux-with-tests
@@ -124,6 +124,8 @@ jobs:
           APPLE_API_KEY: ${{ vars.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ vars.APPLE_API_ISSUER }}
           RELEASE_APT_GPG_FINGERPRINT: ${{ vars.RELEASE_APT_GPG_FINGERPRINT }}
+          RELEASE_FLATPAK_GPG_FINGERPRINT: ${{ vars.RELEASE_FLATPAK_GPG_FINGERPRINT }}
+          HAS_RELEASE_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.RELEASE_FLATPAK_GPG_PRIVATE_KEY_BASE64 != '' }}
           HAS_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
           HAS_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
@@ -170,9 +172,11 @@ jobs:
           node -e '
             const data = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
             if (typeof data.body !== "string" || !data.body.trim()) throw new Error("Missing release notes");
+            console.log("## Linux Flatpak · x86_64");
+            console.log("The signed standalone bundle uses GNOME Platform 50. Verify the public key fingerprint at https://koxora.app/en/download/ before installing with --gpg-file. Install newer bundles manually.\n");
             if (process.env.PROFILE === "linux-with-tests") {
               console.log("## Test builds · manual installation only");
-              console.log("Files marked _test_ are unsigned, untested previews: Windows x64 EXE and MSI, macOS Universal DMG (not notarized), and Linux x86_64 Flatpak. They are outside the automatic update feed. Back up projects and keep system protections enabled.\n");
+              console.log("Files marked _test_ are unsigned, untested previews: Windows x64 EXE and MSI and macOS Universal DMG (not notarized). They are outside the automatic update feed. Back up projects and keep system protections enabled.\n");
             }
             process.stdout.write(data.body);
           ' "$RUNNER_TEMP/generated-notes.json" > "$RUNNER_TEMP/release-notes.md"
@@ -230,7 +234,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+          sudo apt-get -o Acquire::Retries=3 install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf flatpak ostree appstream desktop-file-utils gnupg
       - run: pnpm install --frozen-lockfile
       - name: Configure the signed updater and platform signer
         shell: bash
@@ -309,6 +313,17 @@ jobs:
         run: |
           node scripts/release/prepare-candidate.mjs collect-native "$PLATFORM" \
             "apps/studio-desktop/src-tauri/target/$TARGET/release/bundle" "$RUNNER_TEMP/native-release"
+      - name: Sign the stable Flatpak from the production Linux binary
+        if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ needs.source.outputs.version }}
+          RELEASE_FLATPAK_GPG_FINGERPRINT: ${{ vars.RELEASE_FLATPAK_GPG_FINGERPRINT }}
+          RELEASE_FLATPAK_GPG_PRIVATE_KEY_BASE64: ${{ secrets.RELEASE_FLATPAK_GPG_PRIVATE_KEY_BASE64 }}
+          RELEASE_FLATPAK_GPG_PASSPHRASE: ${{ secrets.RELEASE_FLATPAK_GPG_PASSPHRASE }}
+        run: |
+          bash scripts/release/build-flatpak.sh \
+            "apps/studio-desktop/src-tauri/target/$TARGET/release/koxora-desktop" \
+            "$RUNNER_TEMP/native-release/Koxora_${VERSION}_x86_64.flatpak"
       - name: Upload signed packages to the draft
         shell: bash
         env:
@@ -348,7 +363,7 @@ jobs:
         run: gh release upload "$CANDIDATE_TAG" "$RUNNER_TEMP/studio-web.tar.gz"
 
   metadata:
-    name: Verify updater signatures and sign the APT snapshot
+    name: Verify updater and Flatpak signatures and sign the APT snapshot
     needs: [source, draft, desktop]
     permissions:
       contents: write
@@ -356,6 +371,8 @@ jobs:
     environment: release-signing
     outputs:
       verified_assets_sha256: ${{ steps.verified_assets.outputs.sha256 }}
+      flatpak_fingerprint: ${{ steps.flatpak.outputs.fingerprint }}
+      flatpak_sha256: ${{ steps.flatpak.outputs.sha256 }}
     env:
       VERSION: ${{ needs.source.outputs.version }}
       PROFILE: ${{ needs.source.outputs.profile }}
@@ -378,7 +395,7 @@ jobs:
           mkdir "$STAGING"
           gh release download "$CANDIDATE_TAG" --dir "$STAGING" \
             --pattern '*.AppImage' --pattern '*.exe' --pattern '*.msi' --pattern '*.dmg' --pattern '*.app.tar.gz' \
-            --pattern '*.sig' --pattern '*.deb'
+            --pattern '*.sig' --pattern '*.deb' --pattern '*.flatpak' --pattern '*.flatpak.gpg'
       - name: Verify payloads with the updater public key
         env:
           RELEASE_UPDATER_PUBLIC_KEY: ${{ vars.RELEASE_UPDATER_PUBLIC_KEY }}
@@ -405,7 +422,17 @@ jobs:
       - name: Install Debian signing prerequisites
         run: |
           sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y dpkg-dev gnupg
+          sudo apt-get -o Acquire::Retries=3 install -y dpkg-dev gnupg flatpak ostree
+      - name: Check the downloaded Flatpak against the pinned primary key
+        id: flatpak
+        env:
+          RELEASE_FLATPAK_GPG_FINGERPRINT: ${{ vars.RELEASE_FLATPAK_GPG_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          bundle="$STAGING/Koxora_${VERSION}_x86_64.flatpak"
+          bash scripts/release/verify-flatpak.sh "$bundle" "$bundle.gpg" "$RELEASE_FLATPAK_GPG_FINGERPRINT" "$VERSION"
+          printf 'sha256=%s\n' "$(sha256sum "$bundle" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          printf 'fingerprint=%s\n' "${RELEASE_FLATPAK_GPG_FINGERPRINT^^}" >> "$GITHUB_OUTPUT"
       - name: Verify DEB metadata and sign the APT snapshot
         env:
           RELEASE_APT_GPG_PRIVATE_KEY_BASE64: ${{ secrets.RELEASE_APT_GPG_PRIVATE_KEY_BASE64 }}
@@ -455,12 +482,47 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$CANDIDATE_TAG" "$STAGING/latest.json" "$STAGING/apt-repository.tar.gz"
 
+  flatpak-runtime:
+    name: Install the verified draft Flatpak on a clean desktop
+    needs: [source, draft, metadata]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Reading an unpublished draft requires push access. Only the download
+    # step receives this token. The app runs without the signing environment.
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      BUNDLE: Koxora_${{ needs.source.outputs.version }}_x86_64.flatpak
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Fetch only the draft Flatpak and verification key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
+        run: gh release download "$CANDIDATE_TAG" --dir "$RUNNER_TEMP" --pattern "$BUNDLE" --pattern "$BUNDLE.gpg"
+      - name: Verify the exact bytes and launch Studio
+        env:
+          FINGERPRINT: ${{ needs.metadata.outputs.flatpak_fingerprint }}
+          DIGEST: ${{ needs.metadata.outputs.flatpak_sha256 }}
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y flatpak ostree gnupg xvfb xauth xdotool dbus-x11
+          BUNDLE="$RUNNER_TEMP/$BUNDLE"
+          printf '%s  %s\n' "$DIGEST" "$BUNDLE" | sha256sum --check
+          bash scripts/release/verify-flatpak.sh "$BUNDLE" "$BUNDLE.gpg" "$FINGERPRINT" "$VERSION"
+          xvfb-run -a dbus-run-session -- bash scripts/release/test-flatpak.sh "$BUNDLE" "$VERSION"
+
   finalize:
     name: Record and verify the complete candidate
-    needs: [source, draft, web, metadata, test-packages]
+    needs: [source, draft, web, metadata, flatpak-runtime, test-packages]
     if: >-
       ${{ !cancelled() && needs.source.result == 'success' && needs.draft.result == 'success' &&
-          needs.web.result == 'success' && needs.metadata.result == 'success' &&
+          needs.web.result == 'success' && needs.metadata.result == 'success' && needs.flatpak-runtime.result == 'success' &&
           (needs.test-packages.result == 'success' ||
            (needs.source.outputs.profile != 'linux-with-tests' && needs.test-packages.result == 'skipped')) }}
     runs-on: ubuntu-24.04
@@ -474,6 +536,7 @@ jobs:
       STAGING: ${{ github.workspace }}/candidate-release
       CANDIDATE_TAG: ${{ needs.draft.outputs.tag }}
       RELEASE_ID: ${{ needs.draft.outputs.id }}
+      RELEASE_FLATPAK_GPG_FINGERPRINT: ${{ needs.metadata.outputs.flatpak_fingerprint }}
       VERIFIED_ASSETS_SHA256: ${{ needs.metadata.outputs.verified_assets_sha256 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -515,7 +578,7 @@ jobs:
           # Only take previews from the same run's read-only builds. Add them
           # after comparing the complete signed payload set with the signing job.
           if [[ "$PROFILE" == linux-with-tests ]]; then
-            for platform in linux windows macos; do
+            for platform in windows macos; do
               folder="$RUNNER_TEMP/tests-$platform"
               gh run download "$GITHUB_RUN_ID" --name "test-downloads-$platform" --dir "$folder"
               cp -n "$folder"/Koxora_"${VERSION}"_test_* "$STAGING/"
@@ -544,5 +607,6 @@ jobs:
             printf -- '- Draft release ID: `%s`\n' "$RELEASE_ID"
             printf -- '- Source commit: `%s`\n' "$SOURCE_COMMIT"
             printf -- '- Desktop package profile: `%s`\n' "$PROFILE"
+            printf -- '- Flatpak GPG fingerprint: `%s`\n' "$RELEASE_FLATPAK_GPG_FINGERPRINT"
             printf -- '- Candidate manifest SHA-256: `%s`\n' "$manifest_digest"
           } >> "$GITHUB_STEP_SUMMARY"

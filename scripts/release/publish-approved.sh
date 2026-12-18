@@ -69,6 +69,11 @@ jq --arg manifestSha256 "$APPROVED_SHA256" \
   "$work/approved.json" > "$work/approval.json"
 
 if [[ $operation == prepare ]]; then
+  if [[ $(jq -er .schemaVersion "$work/approved.json") == 2 ]]; then
+    bundle="$assets/Koxora_${version}_x86_64.flatpak"
+    fingerprint=$(jq -er .flatpakFingerprint "$work/approved.json")
+    bash "$tool_dir/verify-flatpak.sh" "$bundle" "$bundle.gpg" "$fingerprint" "$version"
+  fi
   mkdir -- "$work/apt" "$work/studio" "$work/gpg"
   tar -xzf "$assets/apt-repository.tar.gz" -C "$work/apt" --no-same-owner --no-same-permissions
   tar -xzf "$assets/studio-web.tar.gz" -C "$work/studio" --no-same-owner --no-same-permissions

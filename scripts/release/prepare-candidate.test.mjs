@@ -26,6 +26,8 @@ const nativeAssets = {
   macos: ['Koxora.app.tar.gz', 'Koxora.app.tar.gz.sig'],
 };
 const publishedData = [
+  'Koxora_0.1.0_x86_64.flatpak',
+  'Koxora_0.1.0_x86_64.flatpak.gpg',
   'apt-repository.tar.gz',
   'latest.json',
   'release-notes.md',
@@ -45,6 +47,8 @@ const signingSettings = {
   APPLE_API_KEY: 'test-key-id',
   APPLE_API_ISSUER: 'test-key-issuer',
   RELEASE_APT_GPG_FINGERPRINT: 'a'.repeat(40),
+  RELEASE_FLATPAK_GPG_FINGERPRINT: 'b'.repeat(40),
+  HAS_RELEASE_FLATPAK_GPG_PRIVATE_KEY_BASE64: 'true',
   HAS_TAURI_SIGNING_PRIVATE_KEY: 'true',
   HAS_APPLE_CERTIFICATE: 'true',
   HAS_APPLE_CERTIFICATE_PASSWORD: 'true',
@@ -73,7 +77,11 @@ async function staged(t, names = expected) {
 }
 
 function manifest(folder, tag = 'candidate-0.1.0-10-2', ...profile) {
-  return cli(['manifest', folder, '0.1.0', commit, tag, '123', ...profile]);
+  return cli(
+    ['manifest', folder, '0.1.0', commit, tag, '123', ...profile],
+    root,
+    { RELEASE_FLATPAK_GPG_FINGERPRINT: 'b'.repeat(40) },
+  );
 }
 
 test('candidate manifest binds the approved version, source, draft and exact bytes', async (t) => {
@@ -87,7 +95,8 @@ test('candidate manifest binds the approved version, source, draft and exact byt
   );
   const data = JSON.parse(bytes);
   assert.deepEqual(data, {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    flatpakFingerprint: 'B'.repeat(40),
     profile: 'full',
     version: '0.1.0',
     sourceCommit: commit,
@@ -103,7 +112,7 @@ test('candidate manifest binds the approved version, source, draft and exact byt
   assert.notEqual(manifest(folder).status, 0);
 });
 
-test('Linux candidate requires exactly the signed AppImage and DEB alongside the web and update data', async (t) => {
+test('Linux candidate requires AppImage, DEB and signed Flatpak alongside the web and update data', async (t) => {
   const names = [
     ...nativeAssets.appimage,
     ...nativeAssets.deb,
@@ -299,6 +308,15 @@ test('Linux signing preflight requires APT and Tauri settings without Apple or W
     HAS_APPLE_CERTIFICATE_PASSWORD: 'false',
     HAS_APPLE_API_KEY_CONTENT: 'false',
   };
+  for (const fingerprint of ['a'.repeat(40), 'invalid']) {
+    assert.notEqual(
+      cli(['verify-signing', 'linux'], root, {
+        ...env,
+        RELEASE_FLATPAK_GPG_FINGERPRINT: fingerprint,
+      }).status,
+      0,
+    );
+  }
   const preview = cli(['verify-signing', 'linux-with-tests'], root, env);
   assert.equal(preview.status, 0, preview.stderr);
   const result = cli(['verify-signing', 'linux'], root, env);
@@ -309,6 +327,7 @@ test('Linux signing preflight requires APT and Tauri settings without Apple or W
   for (const name of [
     'HAS_TAURI_SIGNING_PRIVATE_KEY',
     'HAS_RELEASE_APT_GPG_PRIVATE_KEY_BASE64',
+    'HAS_RELEASE_FLATPAK_GPG_PRIVATE_KEY_BASE64',
   ]) {
     const missing = cli(['verify-signing', 'linux'], root, {
       ...env,
@@ -343,7 +362,12 @@ test('collects only labelled standalone test packages and binds them to the Linu
     for (const name of files)
       await writeFile(join(folder, directory, name), name);
   }
-  for (const platform of ['windows', 'macos', 'linux']) {
+  assert.notEqual(
+    cli(['collect-tests', 'linux', folder, join(folder, 'linux-test'), '0.1.0'])
+      .status,
+    0,
+  );
+  for (const platform of ['windows', 'macos']) {
     const target = join(folder, platform + '-test');
     const result = cli(['collect-tests', platform, folder, target, '0.1.0']);
     assert.equal(result.status, 0, result.stderr);
@@ -353,7 +377,6 @@ test('collects only labelled standalone test packages and binds them to the Linu
     'Koxora_0.1.0_test_universal.dmg',
     'Koxora_0.1.0_test_x64.exe',
     'Koxora_0.1.0_test_x64.msi',
-    'Koxora_0.1.0_test_x86_64.flatpak',
   ]);
   const assets = [
     ...nativeAssets.appimage,
@@ -361,6 +384,22 @@ test('collects only labelled standalone test packages and binds them to the Linu
     ...publishedData,
     ...stagedDownloads,
   ];
+  for (const missing of [
+    'Koxora_0.1.0_x86_64.flatpak',
+    'Koxora_0.1.0_x86_64.flatpak.gpg',
+  ]) {
+    const incomplete = assets.filter((name) => name !== missing);
+    for (const extra of [[], ['Koxora_0.1.0_test_x86_64.flatpak']]) {
+      assert.notEqual(
+        manifest(
+          await staged(t, [...incomplete, ...extra]),
+          undefined,
+          'linux-with-tests',
+        ).status,
+        0,
+      );
+    }
+  }
   const complete = await staged(t, assets);
   const result = manifest(complete, undefined, 'linux-with-tests');
   assert.equal(result.status, 0, result.stderr);
@@ -388,7 +427,8 @@ test('either Linux profile may follow exact test names but preserves signed upda
     'Koxora_0.1.1_test_x64.exe',
     'Koxora_0.1.1_test_x64.msi',
     'Koxora_0.1.1_test_universal.dmg',
-    'Koxora_0.1.1_test_x86_64.flatpak',
+    'Koxora_0.1.1_x86_64.flatpak',
+    'Koxora_0.1.1_x86_64.flatpak.gpg',
   ];
   for (const extra of [
     null,

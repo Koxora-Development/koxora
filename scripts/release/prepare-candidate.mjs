@@ -10,7 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
-import { testPackages } from './verify-candidate.mjs';
+import { flatpakFiles, testPackages } from './verify-candidate.mjs';
 
 const versionPattern = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,4})$/;
 const commitPattern = /^[a-f0-9]{40}$/;
@@ -188,6 +188,16 @@ async function verifySigningConfiguration(env, profile = 'full') {
       APPLE_API_KEY: null,
       APPLE_API_ISSUER: null,
     }),
+    RELEASE_FLATPAK_GPG_FINGERPRINT(value) {
+      if (
+        !/^[0-9a-f]{40}$/i.test(value) ||
+        value.toUpperCase() === env.RELEASE_APT_GPG_FINGERPRINT?.toUpperCase()
+      ) {
+        throw new Error(
+          'Provide a separate 40-digit RELEASE_FLATPAK_GPG_FINGERPRINT',
+        );
+      }
+    },
     RELEASE_APT_GPG_FINGERPRINT(value) {
       if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value)) {
         throw new Error('Provide the full RELEASE_APT_GPG_FINGERPRINT');
@@ -197,6 +207,7 @@ async function verifySigningConfiguration(env, profile = 'full') {
   const requiredSecrets = [
     'TAURI_SIGNING_PRIVATE_KEY',
     'RELEASE_APT_GPG_PRIVATE_KEY_BASE64',
+    'RELEASE_FLATPAK_GPG_PRIVATE_KEY_BASE64',
   ];
   if (profile === 'full')
     requiredSecrets.push(
@@ -295,11 +306,9 @@ async function collectNative(platform, input, output, testVersion) {
   const bundles =
     testVersion === undefined
       ? nativeBundles[platform]
-      : platform === 'linux'
-        ? [['flatpak', '.flatpak']]
-        : nativeBundles[platform].filter(([, suffix]) =>
-            ['.exe', '.msi', '.dmg'].includes(suffix),
-          );
+      : nativeBundles[platform].filter(([, suffix]) =>
+          ['.exe', '.msi', '.dmg'].includes(suffix),
+        );
   await mkdir(output);
   for (const [directory, suffix] of bundles) {
     const source = join(input, directory);
@@ -343,6 +352,11 @@ async function writeManifest(
   ) {
     throw new Error('Invalid GitHub draft release ID');
   }
+  const flatpakFingerprint =
+    process.env.RELEASE_FLATPAK_GPG_FINGERPRINT?.toUpperCase();
+  if (!flatpakFingerprint || !/^[0-9A-F]{40}$/.test(flatpakFingerprint))
+    throw new Error('Expected the verified Flatpak primary fingerprint');
+  const required = [...publishedData, ...flatpakFiles(version)];
   const files = (await readdir(directory)).sort();
   const bundles =
     profile === 'full'
@@ -351,15 +365,14 @@ async function writeManifest(
   const tests = profile === 'linux-with-tests' ? testPackages(version) : [];
   const nativeSuffixes = bundles.map(([, suffix]) => suffix);
   if (
-    files.length !==
-      nativeSuffixes.length + publishedData.length + tests.length ||
+    files.length !== nativeSuffixes.length + required.length + tests.length ||
     tests.some((name) => !files.includes(name)) ||
     files.some((name) => name.includes('_test_') && !tests.includes(name)) ||
     new Set(files.map((name) => name.toLowerCase())).size !== files.length ||
     nativeSuffixes.some(
       (suffix) => files.filter((name) => name.endsWith(suffix)).length !== 1,
     ) ||
-    publishedData.some((name) => !files.includes(name))
+    required.some((name) => !files.includes(name))
   )
     throw new Error(
       'The staging directory must contain exactly the expected release assets',
@@ -379,7 +392,8 @@ async function writeManifest(
     assets.push({ name, sha256: digest.digest('hex'), size });
   }
   const manifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    flatpakFingerprint,
     profile,
     version,
     sourceCommit,
@@ -409,7 +423,9 @@ try {
     await desktopConfig(...args);
   else if (
     ((command === 'collect-native' && args.length === 3) ||
-      (command === 'collect-tests' && args.length === 4)) &&
+      (command === 'collect-tests' &&
+        args.length === 4 &&
+        ['windows', 'macos'].includes(args[0]))) &&
     Object.hasOwn(nativeBundles, args[0])
   )
     await collectNative(...args);
