@@ -792,7 +792,14 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
       'koxora.languages.v1',
       JSON.stringify([JSON.stringify(custom)]),
     );
+    const key = 'koxora.preferences.v1';
+    const preferences = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...preferences, guiScale: 200, accessibility: true }),
+    );
   });
+  await page.setViewportSize({ width: 390, height: 600 });
   await page.reload();
   await page
     .getByRole('menubar')
@@ -804,6 +811,13 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
   await expect(page.locator('.market-tile [role=status]')).toContainText(
     'different',
   );
+  const preview = page.locator('.market-style');
+  await expect(preview).toBeVisible();
+  expect(
+    await preview.evaluate(
+      (element) => element.scrollWidth - element.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(1);
   await expect(
     page.locator('.market-tile:has(.market-sample) button'),
   ).toHaveCount(0);
