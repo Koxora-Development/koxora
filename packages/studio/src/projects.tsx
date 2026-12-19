@@ -211,6 +211,7 @@ export function Projects({
   const settingsOpen = settingsCategory !== null;
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [settingsBusy, setSettingsBusy] = useState(false);
+  const manualWebCheck = useRef<() => void>(() => {});
   const updates = useDesktopUpdates(
     native?.invoke,
     checkForUpdatesOnStartup,
@@ -2203,6 +2204,14 @@ export function Projects({
           label: t('license.title'),
           action: () => setLicenseOpen(true),
         },
+        ...(serviceWorker
+          ? [
+              {
+                label: t('updates.check'),
+                action: () => manualWebCheck.current(),
+              },
+            ]
+          : []),
         ...webLegal,
       ],
     },
@@ -2367,6 +2376,7 @@ export function Projects({
         )}
         {serviceWorker && (
           <WebUpdateNotice
+            manualCheck={manualWebCheck}
             workers={serviceWorker}
             locale={locale}
             blocked={

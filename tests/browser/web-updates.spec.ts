@@ -79,6 +79,7 @@ test('first install is quiet and a live update respects drawing, autosave, dialo
   await expect(reload).toHaveCount(0);
   await button(page, 'New project').click();
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await page.locator('[data-ribbon-tab="drawing"]').click();
   await button(page, 'Freehand pen').click();
   const canvas = page.locator('.interactive-canvas');
   await canvas.focus();
@@ -147,4 +148,28 @@ test('the desktop shell ignores a waiting browser worker', async ({ page }) => {
     page.getByRole('menuitem', { name: 'License and source code' }),
   ).toBeVisible();
   await expect(page.getByRole('menu').locator('a[href]')).toHaveCount(0);
+});
+
+test('Help checks the controlling build and lets a disconnected user retry', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await controlled(page);
+  async function check() {
+    await page.getByRole('menuitem', { name: 'Help', exact: true }).click();
+    await page
+      .getByRole('menuitem', { name: 'Check for updates' })
+      .press('Enter');
+  }
+  const notice = page.locator('.web-update-notice');
+  await check();
+  await expect(notice).toContainText('up to date');
+  await button(page, 'Close').click();
+  await context.setOffline(true);
+  await check();
+  await expect(notice).toContainText('Offline');
+  await context.setOffline(false);
+  await button(page, 'Check for updates').click();
+  await expect(notice).toContainText('up to date');
 });

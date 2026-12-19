@@ -1,3 +1,4 @@
+import retainPreviousAssets from './previous-assets.ts';
 import { spawnSync } from 'node:child_process';
 import manifest from './package.json' with { type: 'json' };
 import { defineConfig } from 'vite';
@@ -62,6 +63,25 @@ export default defineConfig({
     ...(process.env.KOXORA_DESKTOP
       ? []
       : [
+          {
+            name: 'studio-worker-entry',
+            apply: 'build' as const,
+            generateBundle(_options, bundle) {
+              const entry = Object.values(bundle).find(
+                (file) => file.type === 'chunk' && file.isEntry,
+              );
+              if (!entry) throw new Error('Missing Studio entry');
+              this.emitFile({
+                type: 'asset',
+                fileName: 'sw-entry.js',
+                source: `(${retainPreviousAssets.toString()})(${JSON.stringify(entry.fileName)},${JSON.stringify(Object.keys(bundle).filter((file) => file.startsWith('assets/')))});
+                self.addEventListener('message', event => {
+                  if (event.data?.type === 'KOXORA_ENTRY')
+                    event.ports[0]?.postMessage(${JSON.stringify('/' + entry.fileName)});
+                });`,
+              });
+            },
+          } satisfies import('vite').Plugin,
           VitePWA({
             registerType: 'prompt',
             includeManifestIcons: false,
@@ -96,6 +116,7 @@ export default defineConfig({
             },
             workbox: {
               clientsClaim: true,
+              importScripts: ['sw-entry.js'],
               globPatterns: [
                 '**/*.{js,css,html,svg,png}',
                 'licenses/*.txt',
