@@ -177,6 +177,9 @@ async function dragDivider(
   delta: number,
 ) {
   const divider = grid.locator(`.canvas-table-resize.${axis}`).first();
+  // The contextual toolbar can reflow the grid after opening it. Wait for
+  // a stable, hit-testable handle before measuring its pointer coordinates.
+  await divider.hover();
   const box = (await divider.boundingBox())!;
   const x = box.x + box.width / 2,
     y = box.y + box.height / 2;
@@ -384,7 +387,6 @@ for (const locale of ['en', 'de'])
   }) => {
     const { toolbar, grid, t, id } = await open(page, locale);
     await dragDivider(page, grid, 'column', 60);
-    await dragDivider(page, grid, 'row', 35);
     const rendered = page.locator(`[data-node-id="${id}"]`);
     await expect
       .poll(async () =>
@@ -396,6 +398,10 @@ for (const locale of ['en', 'de'])
         ),
       )
       .toBeCloseTo(180);
+    await dragDivider(page, grid, 'row', 35);
+    await expect(
+      rendered.locator('.scene-table-header').first(),
+    ).toHaveAttribute('width', '180');
     await expect
       .poll(async () =>
         Number(
