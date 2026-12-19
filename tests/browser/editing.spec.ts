@@ -309,12 +309,37 @@ test('Escape, capture cancellation and blur discard previews; navigation never i
   for (const cancel of ['Escape', 'pointercancel', 'blur']) {
     const a = await point(page, 0, 0);
     await page.mouse.move(a.x, a.y);
+    // Mouse pointer IDs differ between engines. Cancel only the active drag.
+    const pressed = await page.evaluateHandle(() => {
+      const state = { pointerId: -1 };
+      window.addEventListener(
+        'pointerdown',
+        (event) => {
+          state.pointerId = event.pointerId;
+        },
+        { capture: true, once: true },
+      );
+      return state;
+    });
     await page.mouse.down();
     await page.mouse.move(a.x + 80, a.y + 20);
     if (cancel === 'Escape') await page.keyboard.press('Escape');
     else if (cancel === 'blur')
       await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-    else await canvas(page).dispatchEvent('pointercancel', { pointerId: 1 });
+    else {
+      const pointerId = await pressed.evaluate((state) => state.pointerId);
+      expect(pointerId).toBeGreaterThanOrEqual(0);
+      await canvas(page).evaluate((element, id) => {
+        element.dispatchEvent(
+          new PointerEvent('pointercancel', {
+            pointerId: id,
+            pointerType: 'mouse',
+            bubbles: true,
+          }),
+        );
+      }, pointerId);
+    }
+    await pressed.dispose();
     await page.mouse.up();
     await expect(node).toHaveAttribute('transform', original!);
   }

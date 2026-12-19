@@ -70,6 +70,8 @@ async function penSamples(page: Page, y: number) {
             );
           }
         }
+        // Supply consistent angles for engines that derive tilt from altitude.
+        const tiltX = [10, 40, 75, 75][i];
         element.dispatchEvent(
           new PointerEvent(type, {
             bubbles: true,
@@ -79,7 +81,10 @@ async function penSamples(page: Page, y: number) {
             button: 0,
             buttons: i === 3 ? 0 : 1,
             pressure: [0.1, 0.5, 1, 0][i],
-            tiltX: [0, 40, 75, 0][i],
+            tiltX,
+            tiltY: 0,
+            altitudeAngle: ((90 - tiltX) * Math.PI) / 180,
+            azimuthAngle: 0,
             clientX: b.x + b.width / 2 + (Math.min(i, 2) - 1) * 100,
             clientY: b.y + b.height / 2 + y,
           }),
@@ -157,17 +162,20 @@ test('editing samples supports pointer, keyboard, touch controls, cancellation a
     )
     .toBeLessThan(2);
   const { x, y } = await center();
-  await page.mouse.move(x, y);
+  // Mouse input may be rounded to whole CSS pixels, unlike SVG coordinates.
+  const targetY = Math.round(y) + 65;
+  const offset = targetY - y;
+  await page.mouse.move(Math.round(x), Math.round(y));
   await page.mouse.down();
-  await page.mouse.move(x, y + 65, { steps: 4 });
+  await page.mouse.move(Math.round(x), targetY, { steps: 4 });
   await page.mouse.up();
   await expect(handle).toBeVisible();
-  await expect.poll(async () => (await center()).y - y).toBeCloseTo(65, 0);
+  await expect.poll(async () => (await center()).y - y).toBeCloseTo(offset, 0);
   const moved = (await archive(page)).documents[0].pages[0].nodes[0];
   const positions = readFreehand(moved)!.map((p) =>
     strokePosition(p, moved.geometry),
   );
-  expect(positions[1].y - positions[0].y).toBeCloseTo(65, 0);
+  expect(positions[1].y - positions[0].y).toBeCloseTo(offset, 0);
   expect(positions[0].y).toBeCloseTo(positions[2].y, 4);
   await canvas(page).press('Shift+ArrowUp');
   await page.getByRole('button', { name: 'Insert midpoint' }).click();
@@ -195,7 +203,7 @@ test('editing samples supports pointer, keyboard, touch controls, cancellation a
   expect(samples).toHaveLength(3);
   expect(
     strokePosition(samples[1], node.geometry).y - positions[0].y,
-  ).toBeCloseTo(55, 0);
+  ).toBeCloseTo(offset - 10, 0);
   expect(node.extensions[BRUSH_KEY]).toBeUndefined();
 });
 test('drawing controls remain reachable at 390px and 200% in German', async ({
