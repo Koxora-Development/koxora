@@ -20,7 +20,18 @@ Versions 0.1/0.3/0.5/0.7/0.9/1.0 and 1.x/2.x are illustrative maturity markers, 
 
 The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 initial engineering-item IDs. No issues, labels, milestones, workflows, or infrastructure are created by these planning tables. Each implementation needs a separate assignment and test evidence.
 
-## Release status on 2026-12-18
+## Release status on 2026-12-19
+
+[Studio v0.3.1](https://github.com/Koxora-Development/koxora/releases/tag/v0.3.1) is the released baseline for this work. It includes pressure and tilt brushes, point editing, an eraser, the initial web update notice and eleven interface languages.
+
+### In development after v0.3.1
+
+- Editor and distribution, #129–#133. Verify explicit update checks and safe activation, independent project expansion with positioned moves, the Draw and Shapes tools, palette-aware workspaces and category navigation at high scale. Check mixed font sizes across wrapped paragraphs in the editor and export.
+- Phase 3 adds [line-delimited JSON](development/json-and-clipboard-import.md) and [chart value tables](development/data-charts.md) with an opt-in [offline HTML view](development/html-export.md). Live data connections and general HTML filtering remain open.
+- Phase 4 adds three isometric network and server shapes and contour-based connection choices. Technical port metadata, topology checks and device templates remain separate work.
+- See the [unreleased changes](../CHANGELOG.md). Release numbering, production signing and rollout require their own decisions.
+
+### Distribution history
 
 [Studio v0.2.0](https://github.com/Koxora-Development/koxora/releases/tag/v0.2.0) includes the installable web editor, language packs, interface palettes and connection editing from [#124](https://github.com/Koxora-Development/koxora/pull/124). Linux delivery includes AppImage, DEB, APT and Koxora's signed Flatpak repository. The separate signing workflow from [#125](https://github.com/Koxora-Development/koxora/pull/125) signs the tested Flatpak input without changing the release source.
 
@@ -38,10 +49,10 @@ The 2026-11-13 Product Owner assignment requested continued development in the e
 | PR #62: windows, libraries, tables and connections | Accepted and merged on 2026-11-23. [Window/library/table improvements](development/window-library-tables.md), [individual table dimensions and formulas](development/table-calculations.md), [direct canvas table editing](development/direct-table-editing.md), and [adaptive ports and junctions](development/connection-ports-junctions.md). Includes a compact tabbed symbol ribbon, more IT/arrow/line shapes and layout corrections. |
 | PR #64: user-saved local templates | Accepted and merged on 2026-11-23. [Save projects as reusable snapshots](development/local-templates.md), find them under My templates, and use them to create independent projects. Covers the local save and apply workflow for EDIT-012. |
 | PR #65: automatic layout and workbench follow-up | Accepted and merged on 2026-11-24 (`10baa38`). [Preview and arrange connected shapes](development/hierarchy-layout.md) vertically or horizontally in one undoable step. The approval-process starter demonstrates decisions, rejoining paths and a rework loop. The [compact Insert menu](development/office-studio.md#compact-insert-menu) gives direct access to common tools and a searchable visual shape chooser. |
-| PR #127: project navigation | In review. [Move a page or a whole document to another local project](development/project-transfers.md) from the navigator with confirmation, offline storage and link preservation. |
-| PR #127: shapes and connectors | In review for EDIT-005 and EDIT-015. Search [16 offline libraries](development/external-symbols.md), insert a graphic and attach real connections at contour-based points. [Imported SVGs](development/custom-artwork.md#connecting-custom-shapes) use the drawing contour. Raster images use their placement frame. |
-| PR #127: fonts and artwork | In review for CORE-020, EDIT-015, DIAG-026 and IO-015. Choose [bundled or local fonts](development/custom-fonts.md) and [insert local images or static SVGs](development/custom-artwork.md). Check portability, export fidelity and rejection of unsafe inputs. |
-| PR #127: seven additional languages | In review. [Select any of nine Studio languages](product/internationalization.md#studio-language-selection) and restart offline. Native-language review and desktop acceptance remain open. |
+| PR #127: project navigation | Released in v0.3.0. [Move a page or a whole document to another local project](development/project-transfers.md) from the navigator with confirmation, offline storage and link preservation. |
+| PR #127: shapes and connectors | Released in v0.3.0 for EDIT-005 and EDIT-015. Search [16 offline libraries](development/external-symbols.md), insert a graphic and attach real connections at contour-based points. [Imported SVGs](development/custom-artwork.md#connecting-custom-shapes) use the drawing contour. Raster images use their placement frame. |
+| PR #127: fonts and artwork | Released in v0.3.0 for CORE-020, EDIT-015, DIAG-026 and IO-015. Choose [bundled or local fonts](development/custom-fonts.md) and [insert local images or static SVGs](development/custom-artwork.md). Check portability, export fidelity and rejection of unsafe inputs. |
+| PR #127: seven additional languages | Released in v0.3.0. [Select any of eleven Studio languages as of v0.3.1](product/internationalization.md#studio-language-selection) and restart offline. Native-language review and desktop acceptance remain open. |
 | PR #66: swimlane authoring | Accepted and merged on 2026-11-25 (`1b123b8`). [Use named horizontal or vertical lanes](development/swimlanes.md) for process steps and cross-lane connections. The service-request starter demonstrates the workflow. |
 | Remaining Phase 2 diagram workflows | Further diagram semantics require implementation and acceptance evidence before Editor alpha is complete. |
 | PR #67: local CSV and TSV import | Accepted and merged on 2026-11-26 (`4e6f0fd`). [Preview, import and inspect typed project datasets](development/delimited-data-import.md) for DATA-001 and the first DATA-007 and DATA-016 workflows. |

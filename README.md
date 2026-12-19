@@ -1,6 +1,6 @@
 # Koxora
 
-A local-first visualization studio. The shared browser/desktop shell supports nine [interface languages](docs/product/internationalization.md#studio-language-selection), persistent preferences, and light/dark themes. Versioned projects, local saves, `.koxora` import/export and previous-save recovery support an interactive canvas with direct shape insertion, selection, movement, resizing and undo/redo.
+A local-first visualization studio. The shared browser/desktop shell supports eleven [interface languages](docs/product/internationalization.md#studio-language-selection), persistent preferences, and light/dark themes. Versioned projects, local saves, `.koxora` import/export and previous-save recovery support an interactive canvas with direct shape insertion, selection, movement, resizing and undo/redo.
 
 [Download Studio](https://koxora.app/en/download/) · [Release notes](https://github.com/Koxora-Development/koxora/releases) · [Code signing policy](CODE_SIGNING.md)
 

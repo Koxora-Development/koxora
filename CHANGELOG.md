@@ -1,0 +1,14 @@
+# Studio changes
+
+## Unreleased after v0.3.1
+
+- **Web updates (#133).** Check automatically on startup or use Help → Check for updates. Defer a waiting build, then apply it after saving. Each tab controls its own reload. The previous build’s scripts and styles remain available offline for one generation.
+- **Projects (#132).** Expand several projects at once, drag pages or documents to a marked gap and confirm the exact position. Keyboard users can choose the same position in the move dialog. A conflicting save stops the transfer.
+- **Drawing and text (#129).** Text comes first in Shapes. Use the pen in Draw and the highlighted arrow to return to selection. Existing strokes keep their settings. Wrapped paragraphs with mixed sizes keep their full line heights inside, above and below shapes, including image export. Enlarge the shape if its text area is full.
+- **Workspace (#130, #131).** Interface palettes, including personal designs, tint the workspace and grid without changing the drawing or export. The category list scrolls independently of its Close button.
+- **Data and charts.** Import JSON Lines and NDJSON as local snapshots. Inspect chart values in the preview and optionally include expandable tables in a standalone HTML export. Only visible charts contribute plotted values. Tables are off by default.
+- **Network diagrams.** Add a modem, media converter or blade chassis in colour or outline. Connect at points on the projected device contour. Saved connector anchors retain their geometry.
+
+The project format version stays unchanged. Keep editable originals and use this build to reopen new shapes. Earlier versions may not recognise them. No production release or upgrade is implied.
+
+[Published release history](https://github.com/Koxora-Development/koxora/releases)

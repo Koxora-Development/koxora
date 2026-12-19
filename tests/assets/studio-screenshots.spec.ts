@@ -434,6 +434,24 @@ async function capture(page: Page, locale: Locale) {
   await settle(page);
   await shoot(page, `docs-templates-${locale}`);
   await page.getByRole('button', { name: ui.back, exact: true }).click();
+  const archive = createProject(
+    content.archive,
+    () => crypto.randomUUID(),
+    now,
+  );
+  const reference = archive.documents[0];
+  reference.title = locale === 'de' ? 'Entwürfe' : 'Drafts';
+  reference.pages[0].title = locale === 'de' ? 'Skizzen' : 'Sketches';
+  await page.getByRole('button', { name: ui.import, exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByLabel(ui.import, { exact: true })
+    .setInputFiles({
+      name: 'archive.koxora',
+      mimeType: 'application/zip',
+      buffer: Buffer.from(await exportProject(archive)),
+    });
+  await expect(page.locator('.save-status')).toHaveText(ui.saved);
   const { project, ids } = build(locale);
   await page.getByRole('button', { name: ui.import, exact: true }).click();
   await page
@@ -480,7 +498,11 @@ async function capture(page: Page, locale: Locale) {
   const reopen = async (viewport: { width: number; height: number }) => {
     await page.setViewportSize(viewport);
     await page.reload();
-    await page.getByRole('button', { name: ui.open, exact: true }).click();
+    await page
+      .locator('.project-card')
+      .filter({ hasText: content.project })
+      .getByRole('button', { name: ui.open, exact: true })
+      .click();
     await expect(page.locator('[data-node-id]').first()).toBeVisible();
     await fit();
   };
@@ -524,17 +546,25 @@ async function capture(page: Page, locale: Locale) {
   await expect(
     page.getByRole('region', { name: ui.properties, exact: true }),
   ).toHaveCount(0);
-  // The navigator beside the sheet tabs: one project, its documents and
-  // pages, and the actions a page offers.
-  await page
-    .getByRole('button', {
-      name: `${ui.pageActions}${content.overview}`,
-      exact: true,
-    })
-    .click();
-  await expect(page.getByRole('menu')).toBeVisible();
-  await snap(`docs-navigator-${locale}`, false);
-  await page.keyboard.press('Escape');
+  // Expand a second project without leaving the current page.
+  const second = page.locator(
+    '[data-tree-id="' + archive.manifest.projectId + '"]',
+  );
+  await second.press('ArrowRight');
+  const folder = page.locator(
+    '[data-tree-id="' + archive.manifest.projectId + ':' + reference.id + '"]',
+  );
+  await folder.press('ArrowRight');
+  await expect(
+    page.locator(
+      '[data-tree-id="' +
+        archive.manifest.projectId +
+        ':' +
+        reference.pages[0].id +
+        '"]',
+    ),
+  ).toBeVisible();
+  await snap(`docs-navigator-${locale}`);
   await page
     .getByRole('menubar')
     .getByRole('menuitem', { name: ui.help, exact: true })
@@ -636,6 +666,8 @@ async function capture(page: Page, locale: Locale) {
   await expect(
     dialog.getByRole('img', { name: ui.preview, exact: true }),
   ).toBeVisible();
+  await dialog.locator('.chart-values summary').click();
+  await expect(dialog.locator('.chart-values tbody tr')).toHaveCount(6);
   await snap(`docs-chart-${locale}`);
 }
 test('capture studio screenshots for the website', async ({ browser }) => {
