@@ -235,6 +235,37 @@ test('expands without activating and drops at the chosen gap, including from the
   ).toHaveAttribute('data-tree-id', doc.pages[0].id);
 });
 
+test('a centre drop takes the sibling position in either direction and edges select gaps', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1500, height: 1100 });
+  await page.goto('/');
+  let project = makeProject('Order');
+  const documentId = project.documents[0].id;
+  for (const title of ['Second', 'Third'])
+    project = applyWorkbook(
+      project,
+      { type: 'newPage', documentId, title },
+      randomUUID,
+      now,
+    );
+  await open(page, project);
+  const rows = page.locator('.tree-row[data-kind="page"] .tree-item');
+  const names = rows.locator('.tree-name');
+  const [first, second, third] = project.documents[0].pages.map((p) => p.title);
+  await rows.nth(0).dragTo(rows.nth(1));
+  await expect(names).toHaveText([second, first, third]);
+  await rows.nth(1).dragTo(rows.nth(0));
+  await expect(names).toHaveText([first, second, third]);
+  await rows.nth(0).dragTo(rows.nth(2), { targetPosition: { x: 40, y: 3 } });
+  await expect(names).toHaveText([second, first, third]);
+  const box = await rows.nth(0).boundingBox();
+  await rows.nth(2).dragTo(rows.nth(0), {
+    targetPosition: { x: 40, y: box!.height - 3 },
+  });
+  await expect(names).toHaveText([second, third, first]);
+});
+
 test('drops a whole document before a specific sibling and reopens the saved order', async ({
   page,
 }) => {

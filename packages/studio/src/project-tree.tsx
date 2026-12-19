@@ -276,7 +276,7 @@ export function ProjectTree({
   function destination(
     source: Row | null,
     row: Row,
-    after: boolean,
+    position: number,
   ): Drop | null {
     if (
       !source ||
@@ -306,13 +306,21 @@ export function ProjectTree({
       row.kind === 'document'
         ? target.documents
         : target.documents.find((d) => d.id === row.parent)?.pages;
-    const at = siblings?.findIndex((s) => s.id === row.id) ?? -1;
+    if (!siblings) return null;
+    const at = siblings.findIndex((s) => s.id === row.id);
     if (at < 0) return null;
+    const start =
+      source.projectId === id && source.parent === row.parent
+        ? siblings.findIndex((s) => s.id === source.id)
+        : -1;
+    // Dropping on a sibling's centre keeps the original reorder gesture:
+    // take its position in either direction. The edges select an exact gap.
+    const after =
+      start >= 0 && position >= 0.4 && position <= 0.6
+        ? start < at
+        : position > 0.5;
     let index = at + Number(after);
-    if (source.projectId === id && source.parent === row.parent) {
-      const start = siblings!.findIndex((s) => s.id === source.id);
-      if (start < index) index--;
-    }
+    if (start >= 0 && start < index) index--;
     return {
       id,
       key,
@@ -673,7 +681,7 @@ export function ProjectTree({
               const next = destination(
                 dragged.current,
                 row,
-                e.clientY > box.top + box.height / 2,
+                (e.clientY - box.top) / box.height,
               );
               setDrop(next);
               if (next) {
@@ -694,7 +702,7 @@ export function ProjectTree({
               const next = destination(
                 source,
                 row,
-                e.clientY > box.top + box.height / 2,
+                (e.clientY - box.top) / box.height,
               );
               if (!source || !next || !project) return;
               if (source.projectId !== row.projectId) {
