@@ -975,21 +975,38 @@ export function Projects({
     (id: string) => repository.open(id),
     [repository],
   );
+  const loadDestination = useCallback(
+    async (id: string) => {
+      if (project?.manifest.projectId === id && token)
+        return { project, token, recovered: false };
+      return repository.open(id);
+    },
+    [project, token, repository],
+  );
   function transfer(
     command: ProjectTransfer,
     target: OpenProject,
     name: string,
+    origin?: OpenProject,
   ) {
     return preserveAndRun(async (latest) => {
       const current = projectRef.current;
       if (!current || !latest) throw new ProjectError('missing');
+      const toCurrent =
+        target.project.manifest.projectId === current.manifest.projectId;
+      if (
+        target.recovered ||
+        origin?.recovered ||
+        (toCurrent && target.token !== token)
+      )
+        throw new ProjectError('conflict');
       const {
         source,
         destination,
         pageId: movedPage,
       } = transferToProject(
-        current,
-        target.project,
+        origin?.project ?? current,
+        toCurrent ? current : target.project,
         command,
         {
           page: t('tabs.newPageName', { number: 1 }),
@@ -1000,9 +1017,9 @@ export function Projects({
       );
       const next = await repository.saveTransfer(
         source,
-        latest,
+        origin?.token ?? latest,
         destination,
-        target.token,
+        toCurrent ? latest : target.token,
       );
       enter(destination);
       setPageId(movedPage);
@@ -1101,7 +1118,11 @@ export function Projects({
     const timer = window.setTimeout(() => resumeFollow(), 0);
     return () => window.clearTimeout(timer);
   }, [queuedFollow, busy, navigationBusy, dialogOpen, propertyDraft]);
-  function openFromTree(id: string) {
+  function openFromTree(id: string, page?: string) {
+    if (page) {
+      followTarget({ type: 'project', projectId: id, pageId: page });
+      return;
+    }
     if (id === projectRef.current?.manifest.projectId) {
       setFocusTarget(null);
       setView('workspace');
@@ -1802,7 +1823,8 @@ export function Projects({
       onProjectAction={projectAction}
       onPreparePurge={prepareProjectPurge}
       onTransferDialog={setChoosingTarget}
-      loadTarget={loadTransferTarget}
+      loadBranch={loadTransferTarget}
+      loadTarget={loadDestination}
       onTransfer={transfer}
       onHistory={travel}
     />

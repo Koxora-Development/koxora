@@ -1,15 +1,20 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Dialog, Icon } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import type { Project } from '@koxora/project';
-import type { ProjectSummary } from '@koxora/persistence';
+import type { ProjectSummary, OpenProject } from '@koxora/persistence';
 import type { WorkbookCommand } from '@koxora/editor-core';
 import { ContextMenu } from './context-menu';
 import { menuAnchor, type MenuAnchor } from './menu-anchor';
-import { TransferDialog, type TransferActions } from './transfer-dialog';
+import {
+  TransferDialog,
+  type TransferActions,
+  type TransferDestination,
+} from './transfer-dialog';
 import './navigator.css';
 
 type Row = {
+  projectId: string;
   kind: 'project' | 'document' | 'page';
   id: string;
   title: string;
@@ -18,6 +23,16 @@ type Row = {
   expanded?: boolean;
   dirty?: boolean;
 };
+// Copies can share every document and page ID. Scope focus, selection and
+// disclosure by project while keeping the portable IDs for editor commands.
+const keyOf = (row: Row) =>
+  row.kind === 'project' ? row.id : row.projectId + ':' + row.id;
+
+type Drop = TransferDestination & {
+  key: string;
+  edge: 'before' | 'after' | 'inside';
+};
+
 type Action =
   | 'rename'
   | 'move'
@@ -44,6 +59,7 @@ export function ProjectTree({
   onProjectAction,
   onPreparePurge,
   onTransferDialog,
+  loadBranch,
   loadTarget,
   onTransfer,
   onHistory,
@@ -57,7 +73,8 @@ export function ProjectTree({
   locked: boolean;
   locale: string;
   error: MessageKey | null;
-  onOpen: (id: string) => void;
+  loadBranch: TransferActions['loadTarget'];
+  onOpen: (id: string, page?: string) => void;
   onCreate: () => void;
   onHistory: (direction: 'undo' | 'redo') => boolean;
   onSelect: (documentId: string, pageId: string) => void;
@@ -80,12 +97,19 @@ export function ProjectTree({
   );
   const [transfer, setTransfer] = useState<{
     row: Row & { kind: 'page' | 'document' };
-    initial?: string;
+    initial?: TransferDestination;
+    origin?: OpenProject;
   } | null>(null);
-  function showTransfer(row: Row, initial?: string) {
+  function showTransfer(row: Row, initial?: TransferDestination) {
     if (row.kind === 'project') return;
     setMenu(null);
-    setTransfer({ row: { ...row, kind: row.kind }, initial });
+    const origin = inactive(row) ? previews.get(row.projectId) : undefined;
+    if (inactive(row) && !origin) return;
+    setTransfer({
+      row: { ...row, kind: row.kind },
+      initial,
+      origin: origin ?? undefined,
+    });
   }
   const [dialog, setDialog] = useState<{ action: Action; row: Row } | null>(
     null,
@@ -95,6 +119,7 @@ export function ProjectTree({
     [position, setPosition] = useState(1);
   const [failed, setFailed] = useState(false),
     [submitting, setSubmitting] = useState(false);
+  const [drop, setDrop] = useState<Drop | null>(null);
   const dragged = useRef<Row | null>(null);
   const trashSummary = useRef<HTMLElement>(null);
   const purgePending = useRef(false);
@@ -181,9 +206,13 @@ export function ProjectTree({
     );
     setExpanded(
       (old) =>
-        new Set([...old, project.manifest.projectId, ...(doc ? [doc.id] : [])]),
+        new Set([
+          ...old,
+          project.manifest.projectId,
+          ...(doc ? [project.manifest.projectId + ':' + doc.id] : []),
+        ]),
     );
-    setFocused(pageId ?? project.manifest.projectId);
+    setFocused(pageId ? branch : project.manifest.projectId);
   }
   const local = [...items];
   if (project && !local.some((p) => p.id === project.manifest.projectId))
@@ -191,64 +220,187 @@ export function ProjectTree({
       id: project.manifest.projectId,
       title: project.manifest.title,
     });
-  const canReceive = (row: Row) =>
-    row.kind === 'project' &&
-    row.id !== project?.manifest.projectId &&
-    items.some((item) => item.id === row.id && item.title !== null);
+  const activeId = project?.manifest.projectId;
+  const inactive = (row: Row) =>
+    row.kind !== 'project' && row.projectId !== activeId;
+  const [previews, setPreviews] = useState(
+    new Map<string, OpenProject | null>(),
+  );
+  // Keep the exact revision used to preview a drop. Loading another
+  // project or opening a document must not restart pending reads.
+  const loading = useRef(new Map<string, Promise<OpenProject>>());
+  useEffect(() => {
+    const ids = new Set(
+      items
+        .filter(
+          (item) =>
+            item.title !== null &&
+            item.id !== activeId &&
+            expanded.has(item.id),
+        )
+        .map((item) => item.id),
+    );
+    const pending = loading.current;
+    for (const id of pending.keys()) if (!ids.has(id)) pending.delete(id);
+    for (const id of ids) {
+      if (previews.has(id) || pending.has(id)) continue;
+      const request = loadBranch(id);
+      pending.set(id, request);
+      const complete = (result: OpenProject | null) => {
+        if (pending.get(id) !== request) return;
+        pending.delete(id);
+        setPreviews((old) => new Map(old).set(id, result));
+      };
+      void request.then(
+        (result) =>
+          complete(
+            result.recovered || result.project.manifest.projectId !== id
+              ? null
+              : result,
+          ),
+        () => complete(null),
+      );
+    }
+  }, [items, activeId, expanded, loadBranch, previews]);
+  useEffect(() => {
+    const pending = loading.current;
+    return () => pending.clear();
+  }, [loadBranch]);
+  const [lastActive, setLastActive] = useState(activeId);
+  if (lastActive !== activeId) {
+    setLastActive(activeId);
+    setPreviews(new Map());
+  }
+  function destination(
+    source: Row | null,
+    row: Row,
+    after: boolean,
+  ): Drop | null {
+    if (
+      !source ||
+      locked ||
+      !project ||
+      source.kind === 'project' ||
+      keyOf(source) === keyOf(row) ||
+      (source.projectId === row.projectId && inactive(source))
+    )
+      return null;
+    const id = row.projectId,
+      key = keyOf(row);
+    if (row.kind === 'project')
+      return source.projectId !== id &&
+        items.some((p) => p.id === id && p.title !== null) &&
+        previews.get(id) !== null
+        ? { id, key, edge: 'inside' }
+        : null;
+    const preview = previews.get(id);
+    const target = id === activeId ? project : preview?.project;
+    if (!target) return null;
+    const token = id === activeId ? undefined : preview?.token;
+    if (source.kind === 'page' && row.kind === 'document')
+      return { id, key, edge: 'inside', documentId: row.id, token };
+    if (source.kind !== row.kind) return null;
+    const siblings =
+      row.kind === 'document'
+        ? target.documents
+        : target.documents.find((d) => d.id === row.parent)?.pages;
+    const at = siblings?.findIndex((s) => s.id === row.id) ?? -1;
+    if (at < 0) return null;
+    let index = at + Number(after);
+    if (source.projectId === id && source.parent === row.parent) {
+      const start = siblings!.findIndex((s) => s.id === source.id);
+      if (start < index) index--;
+    }
+    return {
+      id,
+      key,
+      index,
+      documentId: row.kind === 'page' ? row.parent : undefined,
+      edge: after ? 'after' : 'before',
+      token,
+    };
+  }
   const rows: Row[] = local.flatMap((item) => {
     const active = item.id === project?.manifest.projectId;
     const row: Row = {
       kind: 'project',
+      projectId: item.id,
       id: item.id,
       title: active
         ? project!.manifest.title
         : (item.title ?? t('project.unreadable')),
       level: 1,
-      expanded: active && expanded.has(item.id),
+      expanded: item.title !== null && expanded.has(item.id),
       dirty: active && project !== saved,
     };
-    if (!active || !row.expanded) return [row];
+    const model = active ? project : previews.get(item.id)?.project;
+    if (!model || !row.expanded) return [row];
     return [
       row,
-      ...project!.documents.flatMap((doc, index) => {
+      ...model.documents.flatMap((doc, index) => {
         const old = saved?.documents.find((d) => d.id === doc.id);
         const parent: Row = {
           kind: 'document',
+          projectId: item.id,
           id: doc.id,
           title: doc.title,
           parent: item.id,
           level: 2,
-          expanded: expanded.has(doc.id),
+          expanded: expanded.has(item.id + ':' + doc.id),
           dirty:
-            old?.title !== doc.title || saved?.documents[index]?.id !== doc.id,
+            active &&
+            (old?.title !== doc.title ||
+              saved?.documents[index]?.id !== doc.id),
         };
         return [
           parent,
           ...(parent.expanded
             ? doc.pages.map((page, index): Row => ({
                 kind: 'page',
+                projectId: item.id,
                 id: page.id,
                 title: page.title,
                 parent: doc.id,
                 level: 3,
                 dirty:
-                  old?.pages[index]?.id !== page.id ||
-                  (old?.pages.find((p) => p.id === page.id) !== page &&
-                    JSON.stringify(old?.pages.find((p) => p.id === page.id)) !==
-                      JSON.stringify(page)),
+                  active &&
+                  (old?.pages[index]?.id !== page.id ||
+                    (old?.pages.find((p) => p.id === page.id) !== page &&
+                      JSON.stringify(
+                        old?.pages.find((p) => p.id === page.id),
+                      ) !== JSON.stringify(page))),
               }))
             : []),
         ];
       }),
     ];
   });
+  const duplicateNames = new Set<string>();
+  const seenNames = new Set<string>();
+  for (const row of rows) {
+    const key = row.parent + ':' + row.projectId + ':' + row.title;
+    const name = row.kind === 'project' ? row.title : key;
+    if (seenNames.has(name)) duplicateNames.add(name);
+    seenNames.add(name);
+  }
+  const displayName = (row: Row) =>
+    duplicateNames.has(
+      row.kind === 'project'
+        ? row.title
+        : row.parent + ':' + row.projectId + ':' + row.title,
+    )
+      ? row.title + ' · ' + row.id.slice(-8)
+      : row.title;
   const pendingFocus = useRef<number | null>(null);
   function cancelFocus() {
     if (pendingFocus.current !== null)
       cancelAnimationFrame(pendingFocus.current);
     pendingFocus.current = null;
   }
-  const focus = (id: string) => {
+  const focus = (raw: string) => {
+    const id = rows.some((row) => keyOf(row) === raw)
+      ? raw
+      : activeId + ':' + raw;
     cancelFocus();
     setFocused(id);
     pendingFocus.current = requestAnimationFrame(() => {
@@ -257,7 +409,7 @@ export function ProjectTree({
         return;
       (
         root.current?.querySelector<HTMLElement>(
-          '[data-tree-id="' + id + '"]',
+          '[data-tree-key="' + CSS.escape(id) + '"]',
         ) ??
         root.current?.querySelector<HTMLElement>(
           '[role=treeitem][aria-selected=true]',
@@ -267,14 +419,17 @@ export function ProjectTree({
     });
   };
   function toggle(row: Row, open = !row.expanded) {
-    if (row.kind === 'project') {
-      onOpen(row.id);
-      if (row.id !== project?.manifest.projectId) return;
+    if (row.kind === 'project' && !open) {
+      setPreviews((previous) => {
+        const next = new Map(previous);
+        next.delete(keyOf(row));
+        return next;
+      });
     }
     setExpanded((old) => {
       const next = new Set(old);
-      if (open) next.add(row.id);
-      else next.delete(row.id);
+      if (open) next.add(keyOf(row));
+      else next.delete(keyOf(row));
       return next;
     });
   }
@@ -349,7 +504,26 @@ export function ProjectTree({
     setMenu(null);
   }
   function key(event: KeyboardEvent<HTMLButtonElement>, row: Row) {
-    if (locked) return;
+    if (
+      locked &&
+      (event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        ![
+          'ArrowRight',
+          'ArrowLeft',
+          'ArrowUp',
+          'ArrowDown',
+          'Home',
+          'End',
+        ].includes(event.key))
+    )
+      return;
+    if (
+      inactive(row) &&
+      (event.key === 'F2' || event.altKey || event.ctrlKey || event.metaKey)
+    )
+      return;
     if (
       (event.ctrlKey || event.metaKey) &&
       ['z', 'y'].includes(event.key.toLowerCase())
@@ -377,33 +551,38 @@ export function ProjectTree({
       move(row, event.key === 'ArrowUp' ? -1 : 1);
     } else if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
       event.preventDefault();
-      const index = rows.findIndex((r) => r.id === row.id);
+      const index = rows.indexOf(row);
       focus(
-        rows[
-          event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? rows.length - 1
-              : Math.max(
-                  0,
-                  Math.min(
-                    rows.length - 1,
-                    index + (event.key === 'ArrowUp' ? -1 : 1),
-                  ),
-                )
-        ].id,
+        keyOf(
+          rows[
+            event.key === 'Home'
+              ? 0
+              : event.key === 'End'
+                ? rows.length - 1
+                : Math.max(
+                    0,
+                    Math.min(
+                      rows.length - 1,
+                      index + (event.key === 'ArrowUp' ? -1 : 1),
+                    ),
+                  )
+          ],
+        ),
       );
     } else if (event.key === 'ArrowRight' && row.kind !== 'page') {
       event.preventDefault();
       if (!row.expanded) toggle(row, true);
       else {
         const next = rows[rows.indexOf(row) + 1];
-        if (next) focus(next.id);
+        if (next?.level === row.level + 1) focus(keyOf(next));
       }
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault();
       if (row.expanded) toggle(row, false);
-      else if (row.parent) focus(row.parent);
+      else if (row.parent)
+        focus(
+          row.kind === 'page' ? row.projectId + ':' + row.parent : row.parent,
+        );
     }
   }
   const moveInvalid =
@@ -474,45 +653,61 @@ export function ProjectTree({
       >
         {rows.map((row) => (
           <div
-            key={row.id}
+            key={keyOf(row)}
             role="none"
             className="tree-row"
             data-kind={row.kind}
+            data-project-id={row.projectId}
+            data-drop={drop?.key === keyOf(row) ? drop.edge : undefined}
             data-current={
-              row.id === pageId ||
-              (row.kind === 'project' && row.id === project?.manifest.projectId)
+              row.projectId === activeId &&
+              (row.id === pageId || row.kind === 'project')
                 ? 'true'
                 : undefined
             }
             style={{ paddingInlineStart: (row.level - 1) * 14 }}
             onDragOver={(e) => {
-              if (
-                dragged.current &&
-                (row.kind !== 'project' || canReceive(row))
-              ) {
+              const box = e.currentTarget.getBoundingClientRect();
+              const next = destination(
+                dragged.current,
+                row,
+                e.clientY > box.top + box.height / 2,
+              );
+              setDrop(next);
+              if (next) {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
               }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                setDrop(null);
             }}
             onDrop={(e) => {
               e.preventDefault();
               const source = dragged.current;
               dragged.current = null;
-              if (!source || !project || locked) return;
-              if (canReceive(row)) {
-                showTransfer(source, row.id);
+              setDrop(null);
+              const box = e.currentTarget.getBoundingClientRect();
+              const next = destination(
+                source,
+                row,
+                e.clientY > box.top + box.height / 2,
+              );
+              if (!source || !next || !project) return;
+              if (source.projectId !== row.projectId) {
+                showTransfer(source, next);
                 return;
               }
-              if (source.kind === 'document' && row.kind === 'document')
+              if (source.kind === 'document' && next.index !== undefined)
                 onCommand({
                   type: 'moveDocument',
                   documentId: source.id,
-                  index: project.documents.findIndex((d) => d.id === row.id),
+                  index: next.index,
                 });
-              else if (source.kind === 'page' && row.kind !== 'project') {
+              else if (source.kind === 'page' && next.documentId) {
                 const doc = project.documents.find(
-                  (d) =>
-                    d.id === (row.kind === 'document' ? row.id : row.parent),
+                  (d) => d.id === next.documentId,
                 );
                 if (doc)
                   onCommand({
@@ -520,24 +715,50 @@ export function ProjectTree({
                     pageId: source.id,
                     documentId: doc.id,
                     index:
-                      row.kind === 'page'
-                        ? doc.pages.findIndex((p) => p.id === row.id)
-                        : doc.pages.length,
+                      next.index ??
+                      doc.pages.length - Number(source.parent === doc.id),
                   });
               }
               focus(source.id);
             }}
           >
+            {row.kind === 'project' && (
+              <button
+                type="button"
+                className="tree-disclosure"
+                tabIndex={-1}
+                aria-label={displayName(row)}
+                aria-expanded={row.expanded}
+                disabled={
+                  !local.some(
+                    (item) => item.id === row.id && item.title !== null,
+                  )
+                }
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => toggle(row)}
+              >
+                <span
+                  className={
+                    row.expanded
+                      ? 'navigator-chevron expanded'
+                      : 'navigator-chevron'
+                  }
+                />
+              </button>
+            )}
             <button
               type="button"
               role="treeitem"
-              className={`tree-item ${row.id === pageId ? 'active' : ''}`}
-              data-tree-id={row.id}
-              data-page-id={row.kind === 'page' ? row.id : undefined}
-              aria-label={row.title}
+              className={`tree-item ${!inactive(row) && row.id === pageId ? 'active' : ''}`}
+              data-tree-id={inactive(row) ? keyOf(row) : row.id}
+              data-tree-key={keyOf(row)}
+              data-page-id={
+                !inactive(row) && row.kind === 'page' ? row.id : undefined
+              }
+              aria-label={displayName(row)}
               aria-level={row.level}
               aria-expanded={row.expanded}
-              aria-selected={row.id === pageId}
+              aria-selected={!inactive(row) && row.id === pageId}
               title={`${row.title}${row.dirty ? ` · ${t('project.unsaved')}` : ''}`}
               aria-disabled={
                 locked ||
@@ -546,8 +767,10 @@ export function ProjectTree({
                   row.id !== project?.manifest.projectId)
               }
               tabIndex={
-                row.id ===
-                (rows.some((r) => r.id === focused) ? focused : rows[0]?.id)
+                keyOf(row) ===
+                (rows.some((r) => keyOf(r) === focused)
+                  ? focused
+                  : keyOf(rows[0]))
                   ? 0
                   : -1
               }
@@ -559,38 +782,45 @@ export function ProjectTree({
               }}
               onDragEnd={() => {
                 dragged.current = null;
+                setDrop(null);
               }}
-              onFocus={() => setFocused(row.id)}
+              onPointerDown={(event) => {
+                if (
+                  row.kind === 'document' &&
+                  document.activeElement?.closest('.interactive-canvas')
+                )
+                  event.preventDefault();
+              }}
+              onFocus={() => setFocused(keyOf(row))}
               onKeyDown={(e) => key(e, row)}
-              onClick={() =>
-                locked ||
-                (busy &&
-                  row.kind === 'project' &&
-                  row.id !== project?.manifest.projectId)
-                  ? undefined
-                  : row.kind === 'page'
-                    ? onSelect(row.parent!, row.id)
-                    : toggle(row)
-              }
+              onClick={() => {
+                if (row.kind === 'document') return toggle(row);
+                if (locked || (busy && row.projectId !== activeId)) return;
+                if (row.kind === 'project') onOpen(row.id);
+                else if (inactive(row)) onOpen(row.projectId, row.id);
+                else onSelect(row.parent!, row.id);
+              }}
               onDoubleClick={() => {
-                if (!locked) show('rename', row);
+                if (!locked && !inactive(row)) show('rename', row);
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
                 if (!locked) context(row, menuAnchor(e.currentTarget, e));
               }}
             >
-              <span aria-hidden="true" className="tree-disclosure">
-                {row.kind !== 'page' && (
-                  <span
-                    className={
-                      row.expanded
-                        ? 'navigator-chevron expanded'
-                        : 'navigator-chevron'
-                    }
-                  />
-                )}
-              </span>
+              {row.kind !== 'project' && (
+                <span aria-hidden="true" className="tree-disclosure">
+                  {row.kind === 'document' && (
+                    <span
+                      className={
+                        row.expanded
+                          ? 'navigator-chevron expanded'
+                          : 'navigator-chevron'
+                      }
+                    />
+                  )}
+                </span>
+              )}
               <span aria-hidden="true" className="navigator-kind">
                 <Icon
                   name={
@@ -603,8 +833,20 @@ export function ProjectTree({
                 />
               </span>
               <span dir="auto" className="tree-name">
-                {row.title}
+                {displayName(row)}
               </span>
+              {row.kind === 'project' &&
+                row.expanded &&
+                row.id !== activeId &&
+                !previews.get(row.id) && (
+                  <span role="status">
+                    {t(
+                      previews.has(row.id)
+                        ? 'project.unreadable'
+                        : 'operation.loading',
+                    )}
+                  </span>
+                )}
               {row.dirty && (
                 <span className="tree-dirty" aria-hidden="true">
                   •
@@ -767,63 +1009,34 @@ export function ProjectTree({
           label={t(`tree.${menu.row.kind}Actions`, { name: menu.row.title })}
           onClose={() => setMenu(null)}
         >
-          <button role="menuitem" onClick={() => show('rename', menu.row)}>
-            {t('tabs.rename')}
-          </button>
-          {menu.row.kind === 'project' ? (
-            <>
-              <button
-                role="menuitem"
-                disabled={busy && menu.row.id !== project?.manifest.projectId}
-                onClick={() => {
-                  onOpen(menu.row.id);
-                  setMenu(null);
-                }}
-              >
-                {t('project.open')}
-              </button>
-              <button
-                role="menuitem"
-                disabled={busy}
-                onClick={() => {
-                  void onProjectAction('duplicate', menu.row.id);
-                  setMenu(null);
-                }}
-              >
-                {t('tabs.duplicate')}
-              </button>
-              <button
-                role="menuitem"
-                disabled={busy}
-                onClick={() => show('deleteProject', menu.row)}
-              >
-                {t('tree.deleteProject')}
-              </button>
-            </>
+          {inactive(menu.row) ? (
+            <button role="menuitem" onClick={() => showTransfer(menu.row)}>
+              {t('tree.transfer')}
+            </button>
           ) : (
             <>
-              <button
-                role="menuitem"
-                onClick={() =>
-                  newPage(
-                    menu.row.kind === 'document'
-                      ? menu.row.id
-                      : menu.row.parent!,
-                  )
-                }
-              >
-                {t('tabs.newPage')}
+              <button role="menuitem" onClick={() => show('rename', menu.row)}>
+                {t('tabs.rename')}
               </button>
-              {menu.row.kind === 'page' && (
+              {menu.row.kind === 'project' ? (
                 <>
                   <button
                     role="menuitem"
+                    disabled={
+                      busy && menu.row.id !== project?.manifest.projectId
+                    }
                     onClick={() => {
-                      onCommand({
-                        type: 'duplicatePage',
-                        pageId: menu.row.id,
-                        title: t('tabs.copyName', { name: menu.row.title }),
-                      });
+                      onOpen(menu.row.id);
+                      setMenu(null);
+                    }}
+                  >
+                    {t('project.open')}
+                  </button>
+                  <button
+                    role="menuitem"
+                    disabled={busy}
+                    onClick={() => {
+                      void onProjectAction('duplicate', menu.row.id);
                       setMenu(null);
                     }}
                   >
@@ -831,44 +1044,88 @@ export function ProjectTree({
                   </button>
                   <button
                     role="menuitem"
-                    onClick={() => show('move', menu.row)}
+                    disabled={busy}
+                    onClick={() => show('deleteProject', menu.row)}
                   >
-                    {t('tabs.move')}
+                    {t('tree.deleteProject')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    role="menuitem"
+                    onClick={() =>
+                      newPage(
+                        menu.row.kind === 'document'
+                          ? menu.row.id
+                          : menu.row.parent!,
+                      )
+                    }
+                  >
+                    {t('tabs.newPage')}
+                  </button>
+                  {menu.row.kind === 'page' && (
+                    <>
+                      <button
+                        role="menuitem"
+                        onClick={() => {
+                          onCommand({
+                            type: 'duplicatePage',
+                            pageId: menu.row.id,
+                            title: t('tabs.copyName', { name: menu.row.title }),
+                          });
+                          setMenu(null);
+                        }}
+                      >
+                        {t('tabs.duplicate')}
+                      </button>
+                      <button
+                        role="menuitem"
+                        onClick={() => show('move', menu.row)}
+                      >
+                        {t('tabs.move')}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    role="menuitem"
+                    onClick={() => showTransfer(menu.row)}
+                  >
+                    {t('tree.transfer')}
+                  </button>
+                  <button
+                    role="menuitem"
+                    disabled={!canMove(menu.row, -1)}
+                    onClick={() => move(menu.row, -1)}
+                  >
+                    {t('tree.moveUp')}
+                  </button>
+                  <button
+                    role="menuitem"
+                    disabled={!canMove(menu.row, 1)}
+                    onClick={() => move(menu.row, 1)}
+                  >
+                    {t('tree.moveDown')}
+                  </button>
+                  <button
+                    role="menuitem"
+                    onClick={() =>
+                      show(
+                        menu.row.kind === 'page'
+                          ? 'deletePage'
+                          : 'deleteDocument',
+                        menu.row,
+                      )
+                    }
+                  >
+                    {t(
+                      menu.row.kind === 'page'
+                        ? 'tabs.delete'
+                        : 'tree.deleteDocument',
+                    )}
                   </button>
                 </>
               )}
-              <button role="menuitem" onClick={() => showTransfer(menu.row)}>
-                {t('tree.transfer')}
-              </button>
-              <button
-                role="menuitem"
-                disabled={!canMove(menu.row, -1)}
-                onClick={() => move(menu.row, -1)}
-              >
-                {t('tree.moveUp')}
-              </button>
-              <button
-                role="menuitem"
-                disabled={!canMove(menu.row, 1)}
-                onClick={() => move(menu.row, 1)}
-              >
-                {t('tree.moveDown')}
-              </button>
-              <button
-                role="menuitem"
-                onClick={() =>
-                  show(
-                    menu.row.kind === 'page' ? 'deletePage' : 'deleteDocument',
-                    menu.row,
-                  )
-                }
-              >
-                {t(
-                  menu.row.kind === 'page'
-                    ? 'tabs.delete'
-                    : 'tree.deleteDocument',
-                )}
-              </button>
             </>
           )}
         </ContextMenu>
@@ -876,17 +1133,21 @@ export function ProjectTree({
       {transfer && project && (
         <TransferDialog
           {...transfer}
-          source={project}
+          source={transfer.origin?.project ?? project}
           items={items}
           busy={busy || locked}
           locale={locale}
           error={error}
           onTransferDialog={onTransferDialog}
           loadTarget={loadTarget}
-          onTransfer={onTransfer}
+          onTransfer={async (...args) => {
+            const moved = await onTransfer(...args);
+            if (moved || transfer.origin) setPreviews(new Map());
+            return moved;
+          }}
           onClose={() => {
             setTransfer(null);
-            focus(transfer.row.id);
+            focus(keyOf(transfer.row));
           }}
         />
       )}

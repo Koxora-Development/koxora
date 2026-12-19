@@ -15,8 +15,8 @@ import { readDatasetTransformRecipe } from './dataset-transform-recipe';
 import { WorkbookError } from './workbook';
 
 export type ProjectTransfer =
-  | { kind: 'page'; id: string; documentId: string }
-  | { kind: 'document'; id: string };
+  | { kind: 'page'; id: string; documentId: string; index?: number }
+  | { kind: 'document'; id: string; index?: number };
 
 function conflict(): never {
   throw new WorkbookError('references');
@@ -261,8 +261,14 @@ export function transferToProject(
     item.actions = item.actions.filter(stays);
     item.animations = item.animations.filter(stays);
   }
-  if (command.kind === 'document') destination.documents.push(doc);
-  else owner.pages.push(...pages);
+  const length =
+    command.kind === 'document'
+      ? destination.documents.length
+      : owner.pages.length;
+  const index = command.index ?? length;
+  if (!Number.isSafeInteger(index) || index < 0 || index > length) conflict();
+  if (command.kind === 'document') destination.documents.splice(index, 0, doc);
+  else owner.pages.splice(index, 0, ...pages);
   copyResources(source, destination, pages, owner, command.kind === 'document');
   function emptyDocument() {
     const empty = createProject(blank.page, makeId, now).documents[0];
