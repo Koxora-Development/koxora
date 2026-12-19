@@ -91,10 +91,21 @@ test('first install is quiet and a live update respects drawing, autosave, dialo
   await button(page, 'Update available').click();
   await reload.click();
   await expect(canvas).toBeFocused();
-  await page.keyboard.press('Shift+ArrowDown');
-  await page.keyboard.press('Enter');
-  await expect(canvas.locator('[data-node-id]')).toHaveCount(1);
-  await expect(reload).toBeDisabled();
+  // Hold the autosave delay while checking the dirty state. On a busy
+  // runner the first locator poll can otherwise arrive after the write.
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  try {
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.clock.runFor(64);
+    await expect(canvas.locator('[data-node-id]')).toHaveCount(1);
+    await expect(page.locator('.save-status')).toHaveClass(/pending/);
+    await expect(reload).toBeDisabled();
+  } finally {
+    await page.clock.resume();
+  }
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await expect(reload).toBeEnabled();
 
   await button(page, 'Settings…').click();
