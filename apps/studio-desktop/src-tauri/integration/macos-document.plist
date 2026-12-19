@@ -14,6 +14,8 @@
     <string>pl</string>
     <string>pt-BR</string>
     <string>tr</string>
+    <string>sv</string>
+    <string>cs</string>
   </array>
   <!-- Tauri replaces these arrays as a whole. Preserve the associations in tauri.conf.json. -->
   <key>CFBundleDocumentTypes</key>

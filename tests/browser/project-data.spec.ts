@@ -547,6 +547,8 @@ test('reopens and reruns ordered calculated columns without replacing the saved 
   browser,
   baseURL,
 }) => {
+  // This round trip opens a second browser context and imports the full archive.
+  test.setTimeout(60_000);
   const messages = messagesFor('en');
   const label = (key: string) => ({
     name: messages[`data.transform.${key}`],

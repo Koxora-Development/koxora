@@ -7,6 +7,7 @@ import './office.css';
 import './gui-scale.css';
 import './interface-palettes.css';
 import './selects.css';
+import { useStudioSelects } from './studio-selects';
 import './accessibility.css';
 import { native } from './native-core';
 import { useDesktopUpdateStatus } from './desktop-updates';
@@ -25,16 +26,21 @@ import { languagePacks } from './language-packs';
 import { BUNDLED_FONT_KEYS } from '@koxora/project';
 import { FONT_FAMILIES } from '@koxora/editor-core';
 
+function webWorkers() {
+  if (!import.meta.env.PROD || native) return;
+  try {
+    return navigator.serviceWorker;
+  } catch {
+    // Private browsing policies can deny access to the container itself.
+    return;
+  }
+}
+const serviceWorker = webWorkers();
+
 // A stylesheet opened before the first service worker takes control can still
 // need the network for deferred font requests in WebKit. Load both Latin
 // subsets during that initial visit. Controlled pages and desktop stay lazy.
-if (
-  import.meta.env.PROD &&
-  !native &&
-  'serviceWorker' in navigator &&
-  !navigator.serviceWorker.controller &&
-  document.fonts
-) {
+if (serviceWorker && !serviceWorker.controller && document.fonts) {
   void Promise.allSettled(
     BUNDLED_FONT_KEYS.map((key) =>
       document.fonts.load(`16px ${FONT_FAMILIES[key]}`, 'AŁ'),
@@ -52,6 +58,7 @@ function preferredLanguage() {
   );
 }
 export function Studio() {
+  useStudioSelects();
   useEffect(() => {
     const contextMenu = (event: MouseEvent) => {
       // Keep native text editing actions; navigation menus have no role in the workbench.
@@ -195,6 +202,7 @@ export function Studio() {
         onLocale={(locale) => updatePreferences({ ...preferences, locale })}
       >
         <Projects
+          serviceWorker={serviceWorker}
           locale={locale}
           localePreference={preferences.locale}
           theme={preferences.theme}

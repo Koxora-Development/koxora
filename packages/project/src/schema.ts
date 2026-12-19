@@ -76,7 +76,15 @@ import {
   TEXT_REGIONS_KEY,
   TEXT_REGIONS_FEATURE,
 } from './text-regions';
+import {
+  BRUSH_KEY,
+  BRUSH_FEATURE,
+  FREEHAND_KEY,
+  strokeCoordinates,
+  validBrush,
+} from './freehand';
 export const FEATURES = [
+  BRUSH_FEATURE,
   EXTERNAL_SYMBOLS_FEATURE,
   ARTWORK_FEATURE,
   DATA_CHART_FEATURE,
@@ -483,6 +491,23 @@ export function validateProject(
           }
         }
         record(node.content, `${np}.content`);
+        const brush = node.extensions[BRUSH_KEY];
+        if (brush !== undefined) {
+          check(
+            hasFeature(BRUSH_FEATURE),
+            `${np}.extensions.${BRUSH_KEY}`,
+            'feature',
+          );
+          check(
+            node.kind === 'freehand' &&
+              validBrush(
+                brush,
+                strokeCoordinates(node.extensions[FREEHAND_KEY])?.length ?? 0,
+              ),
+            `${np}.extensions.${BRUSH_KEY}`,
+            'brush',
+          );
+        }
         if (node.extensions[FREEHAND_TEXT_KEY] !== undefined) {
           check(
             hasFeature(FREEHAND_TEXT_FEATURE),

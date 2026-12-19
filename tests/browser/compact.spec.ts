@@ -96,7 +96,8 @@ test('menubar toggles its current menu and uses one keyboard tab stop', async ({
   expect(
     await bar.evaluate(
       (element) =>
-        element.querySelectorAll(':scope > button[tabindex="0"]').length,
+        element.querySelectorAll('button[role="menuitem"][tabindex="0"]')
+          .length,
     ),
   ).toBe(1);
   await page.keyboard.press('ArrowDown');
@@ -114,16 +115,17 @@ test('menubar toggles its current menu and uses one keyboard tab stop', async ({
       .getByRole('toolbar', { name: 'File and editing tools' })
       .getByRole('button', { name: 'New project', exact: true }),
   ).toBeFocused();
-  await file.click();
-  await expect(
-    fileMenu.getByRole('menuitem', { name: 'Settings…', exact: true }),
-  ).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(fileMenu).toHaveCount(0);
   const edit = bar.getByRole('menuitem', { name: 'Edit', exact: true });
   await edit.click();
-  await page
-    .getByRole('menu', { name: 'Edit', exact: true })
+  const editMenu = page.getByRole('menu', { name: 'Edit', exact: true });
+  await expect(editMenu).toBeVisible();
+  await expect(
+    editMenu.getByRole('menuitem', { name: 'Settings…', exact: true }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(editMenu).toHaveCount(0);
+  await file.click();
+  await fileMenu
     .getByRole('menuitem', { name: 'Settings…', exact: true })
     .click();
   await page
@@ -137,7 +139,7 @@ test('menubar toggles its current menu and uses one keyboard tab stop', async ({
   await expect(
     page
       .getByRole('menubar')
-      .getByRole('menuitem', { name: 'Bearbeiten', exact: true }),
+      .getByRole('menuitem', { name: 'Datei', exact: true }),
   ).toBeFocused();
 });
 

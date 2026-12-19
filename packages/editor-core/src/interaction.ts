@@ -116,7 +116,7 @@ export function segmentDistance(p: Point, a: Point, b: Point): number {
 }
 
 // Clip the segment's parameter interval against each axis of the selection.
-function crossesBox(a: Point, b: Point, box: Bounds): boolean {
+function segmentInterval(a: Point, b: Point, box: Bounds) {
   let enter = 0,
     leave = 1;
   for (const axis of ['x', 'y'] as const) {
@@ -124,16 +124,33 @@ function crossesBox(a: Point, b: Point, box: Bounds): boolean {
       high = low + (axis === 'x' ? box.width : box.height);
     const delta = b[axis] - a[axis];
     if (delta === 0) {
-      if (a[axis] < low || a[axis] > high) return false;
+      if (a[axis] < low || a[axis] > high) return null;
       continue;
     }
     const s = (low - a[axis]) / delta,
       t = (high - a[axis]) / delta;
     enter = Math.max(enter, Math.min(s, t));
     leave = Math.min(leave, Math.max(s, t));
-    if (enter > leave) return false;
+    if (enter > leave) return null;
   }
-  return true;
+  return { enter, leave };
+}
+
+function crossesBox(a: Point, b: Point, box: Bounds): boolean {
+  return segmentInterval(a, b, box) !== null;
+}
+export function clippedSegment(
+  a: Point,
+  b: Point,
+  box: Bounds,
+): [Point, Point] | null {
+  const interval = segmentInterval(a, b, box);
+  if (!interval) return null;
+  const at = (t: number) => ({
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+  });
+  return [at(interval.enter), at(interval.leave)];
 }
 
 const midpoint = (a: Point, b: Point) => ({

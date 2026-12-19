@@ -21,7 +21,7 @@
     summary,
     input:not([type='checkbox'], [type='radio'], [type='file'])
   ),
-:root[data-accessibility='true'] .context-menu button {
+:root[data-accessibility='true'] .context-menu :is(button, a) {
   min-height: max(44px, calc(30px * var(--ui-scale, 1))) !important;
   min-width: 44px !important;
 }
@@ -37,14 +37,14 @@
 }
 .studio-shell[data-accessibility='true']
   :is(
-    .office-menubar,
+    .office-menu-scroll,
     .office-quickbar,
     .workbook-sheet-tabs,
     .office-property-scroll
   ) {
   scrollbar-width: auto;
 }
-.studio-shell[data-accessibility='true'] .office-menubar > button {
+.studio-shell[data-accessibility='true'] .office-menubar button {
   align-self: flex-start;
 }
 .studio-shell[data-accessibility='true'] .office-properties > header {

@@ -158,7 +158,7 @@ test('dragging a blank lane body snaps its heading and adjacent seam while foreg
     'aria-pressed',
     'false',
   );
-  const drawing = canvas.locator('svg.canvas-svg > g');
+  const drawing = canvas.locator('svg.canvas-svg > g[transform]');
   const screenPoint = (x: number, y: number) =>
     drawing.evaluate(
       (element, point) => {

@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { activateOfficeMenu } from '../browser/office-menu-path';
+import { hideProperties } from '../browser/canvas-layout';
 import { createProject, exportProject } from '../../packages/project/src/index';
 import {
   applyEdit,
@@ -56,8 +57,9 @@ const names = {
     pageActions: 'Page actions: ',
     editText: 'Edit text on canvas',
     pen: 'Freehand pen',
-    outline: 'Outline',
-    outlineWidth: 'Outline width',
+    draw: 'Draw',
+    hex: 'Hex color code',
+    brushSize: 'Brush size',
     undo: 'Undo',
     insert: 'Insert',
     browse: 'Shapes and symbols…',
@@ -96,8 +98,9 @@ const names = {
     pageActions: 'Seitenaktionen: ',
     editText: 'Text auf der Zeichenfläche bearbeiten',
     pen: 'Freihandstift',
-    outline: 'Kontur',
-    outlineWidth: 'Konturstärke',
+    draw: 'Zeichnen',
+    hex: 'Hex-Farbcode',
+    brushSize: 'Pinselgröße',
     undo: 'Rückgängig',
     insert: 'Einfügen',
     browse: 'Formen und Symbole…',
@@ -540,8 +543,9 @@ async function capture(page: Page, locale: Locale) {
   await expect(page.getByRole('dialog')).toBeVisible();
   await snap(localized('docs-shortcuts'), false);
   await page.keyboard.press('Escape');
-  // A click on a label opens the text editor beside it.
-  await page.locator(`[data-node-id="${ids.research}"]`).first().click();
+  // When Properties is hidden, double-clicking opens the floating text editor.
+  await hideProperties(page);
+  await page.locator(`[data-node-id="${ids.research}"]`).first().dblclick();
   const editor = page.getByRole('dialog', { name: ui.editText, exact: true });
   await expect(editor).toBeVisible();
   await expect(editor.locator('[contenteditable]')).toContainText(
@@ -550,9 +554,14 @@ async function capture(page: Page, locale: Locale) {
   await snap(`docs-rich-text-${locale}`, false);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: ui.draw, exact: true }).click();
   await page.getByRole('button', { name: ui.pen, exact: true }).click();
-  await page.getByLabel(ui.outline, { exact: true }).fill('#e9a83b');
-  await page.getByLabel(ui.outlineWidth, { exact: true }).fill('5');
+  await page
+    .getByRole('textbox', { name: ui.hex, exact: true })
+    .fill('#e9a83b');
+  await page
+    .getByRole('spinbutton', { name: ui.brushSize, exact: true })
+    .fill('5');
   // The stroke goes through the free band between two rows of the diagram,
   // measured from where the studio actually drew them.
   const drawn = async (id: string) =>

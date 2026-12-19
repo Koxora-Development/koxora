@@ -4,6 +4,7 @@ import {
   gridStep,
   rotatePoint,
   shapeCenter,
+  brushPath,
   freehandPath,
   freehandTextBox,
   textColor,
@@ -53,6 +54,9 @@ export class SvgRenderer {
     private grid: SVGRectElement,
     private locale = 'en',
   ) {}
+  hasNode(id: string) {
+    return this.elements.has(`node:${id}`);
+  }
   render(
     scene: Scene,
     state: CanvasState,
@@ -490,9 +494,12 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
       );
     group.append(artwork);
   }
+  const brush = node.strokePoints?.[0]?.width !== undefined;
   const path = svg('path', {
     d: node.strokePoints
-      ? freehandPath(node.strokePoints, g)
+      ? brush
+        ? brushPath(node.strokePoints, g, s.strokeWidth)
+        : freehandPath(node.strokePoints, g)
       : node.textRegions?.type === 'table'
         ? shapeRegistry.rectangle.path(g.width, g.height, 0)
         : definition.path(g.width, g.height, s.cornerRadius),
@@ -500,9 +507,14 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     'stroke-linejoin': 'round',
     transform: reflection,
     class: 'scene-node',
-    fill: paint || node.artwork?.type === 'vector' ? 'none' : fill,
+    fill: brush
+      ? s.stroke
+      : paint || node.artwork?.type === 'vector'
+        ? 'none'
+        : fill,
     ...(laneHeader || paint?.layersOnly ? { 'pointer-events': 'all' } : {}),
     stroke:
+      brush ||
       paint?.layersOnly ||
       node.kind === 'text' ||
       node.textRegions?.type === 'table'
@@ -563,6 +575,10 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
   }
   if (node.kind === 'freehand') {
     const hit = path.cloneNode() as SVGElement;
+    if (brush && node.strokePoints) {
+      hit.setAttribute('d', freehandPath(node.strokePoints, g));
+      hit.setAttribute('fill', 'none');
+    }
     hit.setAttribute('stroke', 'transparent');
     hit.setAttribute('stroke-width', String(Math.max(12, s.strokeWidth)));
     hit.setAttribute('class', 'stroke-hit');

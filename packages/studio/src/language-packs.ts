@@ -15,9 +15,9 @@ const builtIn = new Set(Object.keys(locales));
 // Keep identity, external actions, recovery and the path back to Settings
 // under the control of Studio even for a community-supplied language.
 const destructive =
-  /purge|transfer|restore|trash|delete|overwrite|discard|replace|confirm|remove/i;
+  /erase|purge|transfer|restore|trash|delete|overwrite|discard|replace|confirm|remove/i;
 const reserved =
-  /^(?:packs|app|storage|updates|license|opening|integration|confirmation|links|export|import)\.|^office\.(?:settings|version|testVersion|windowTitle)|^preferences\.language$|^project\.(?:error|discard|recover|confirm|cancel)/;
+  /^(?:packs|app|storage|updates|legal|license|opening|integration|confirmation|links|export|import)\.|^office\.(?:menu\.(?:file|help)$|settings|version|testVersion|windowTitle)|^preferences\.language$|^project\.(?:error|discard|recover|confirm|cancel)/;
 export type PackFailure =
   'invalid' | 'duplicate' | 'storage' | 'limit' | 'changed';
 export class PackError extends Error {

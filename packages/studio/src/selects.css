@@ -1,5 +1,3 @@
-/* Keep real selects and native keyboard, form and assistive semantics.
-   The system picker remains available on touch screens and older WebViews. */
 .studio-shell select:not([multiple]) {
   color: var(--ink);
   background-color: var(--surface);
@@ -7,12 +5,13 @@
   border-radius: var(--control-radius);
   text-overflow: ellipsis;
 }
-.studio-shell select:not(:disabled):hover {
+.studio-shell select:not(:disabled):hover,
+.studio-shell select[aria-expanded='true'] {
   border-color: var(--accent);
 }
 .studio-shell select:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 .studio-shell select:disabled {
   cursor: default;
@@ -28,74 +27,119 @@
   color: var(--muted);
 }
 
-@supports (appearance: base-select) and selector(::picker(select)) {
-  @media (pointer: fine) and (forced-colors: none) {
-    .studio-shell select:not([multiple], [size]),
-    .studio-shell select:not([multiple], [size])::picker(select) {
-      appearance: base-select;
-    }
-    .studio-shell select:not([multiple], [size]) {
-      align-items: center;
-      gap: 0.55em;
-      min-inline-size: 0;
-      max-inline-size: 100%;
-    }
-    .studio-shell select:not([multiple], [size])::picker-icon {
-      content: '';
-      width: 0.48em;
-      height: 0.48em;
-      flex-shrink: 0;
-      border-right: 1.6px solid currentColor;
-      border-bottom: 1.6px solid currentColor;
-      transform: translateY(-0.1em) rotate(45deg);
-      margin-inline: auto 0.28em;
-      color: var(--accent);
-    }
-    .studio-shell select:not([multiple], [size]):open::picker-icon {
-      transform: translateY(0.12em) rotate(225deg);
-    }
-    .studio-shell select::picker(select) {
-      padding: 0.25em;
-      border: 1px solid var(--line);
-      border-radius: var(--control-radius);
-      color: var(--ink);
-      background: var(--surface);
-      box-shadow: 0 6px 20px #0002;
-      max-height: min(50dvh, 26em);
-      max-width: calc(100vw - 16px);
-      margin-block: 3px;
-      overflow: auto;
-      overscroll-behavior: contain;
-      font: inherit;
-    }
-    .studio-shell select:not([multiple], [size]) option {
-      padding: 0.48em 0.62em;
-      min-height: 2.2em;
-      gap: 0.6em;
-      align-items: center;
-      border-radius: calc(var(--control-radius) * 0.7);
-      white-space: normal;
-      overflow-wrap: anywhere;
-      cursor: pointer;
-    }
-    .studio-shell select option:not(:disabled):is(:hover, :focus-visible) {
-      background: var(--surface-muted);
-      color: var(--ink);
-    }
-    .studio-shell select option:not(:disabled):checked {
-      background: var(--accent-soft);
-      color: var(--accent);
-      font-weight: 600;
-    }
-    .studio-shell select option:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: -2px;
-    }
-    .studio-shell select option:disabled {
-      cursor: default;
-    }
-    :root[data-accessibility='true'] .studio-shell select option {
-      min-height: max(44px, 2.4em);
-    }
+/* Avoid platform menu-list insets clipping labels in compact property fields.
+   Keep the OS arrow and picker together in forced colors. */
+@media not (forced-colors: active) {
+  .studio-shell select:not([multiple]):is(:not([size]), [size='1']) {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-inline-end: 1.95em;
+    line-height: 1.4;
+    --select-arrow: var(--accent);
+    background-image: conic-gradient(
+      from -45deg at 50% 100%,
+      var(--select-arrow) 90deg,
+      transparent 90deg
+    );
+    background-repeat: no-repeat;
+    background-position: right 0.6em center;
+    background-size: 0.8em 0.4em;
+  }
+  .studio-shell select:not([multiple]):dir(rtl) {
+    background-position: left 0.6em center;
+  }
+  .studio-shell select:not([multiple]):disabled {
+    --select-arrow: var(--muted);
+    opacity: 1;
+    -webkit-text-fill-color: currentColor;
+  }
+  .studio-shell select:not([multiple])[aria-expanded='true'] {
+    background-image: conic-gradient(
+      from 135deg at 50% 0,
+      var(--select-arrow) 90deg,
+      transparent 90deg
+    );
+  }
+}
+
+.studio-select-list {
+  position: fixed;
+  inset: auto;
+  z-index: 100;
+  box-sizing: border-box;
+  width: max-content;
+  margin: 0;
+  padding: 0.25em;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 6px 20px #0003;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: inherit;
+  font-size: calc(0.8125rem * var(--ui-scale, 1));
+  font-weight: normal;
+  line-height: 1.4;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.studio-shell .studio-select-list:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.studio-select-heading {
+  padding: 0.5em 0.65em;
+  color: var(--muted);
+  font-weight: 600;
+}
+.studio-select-list [role='option'] {
+  display: grid;
+  grid-template-columns: 1em minmax(0, 1fr);
+  align-items: center;
+  gap: 0.55em;
+  padding: 0.45em 0.65em;
+  min-height: 2.3em;
+  border-radius: calc(var(--control-radius) * 0.7);
+  cursor: pointer;
+}
+.studio-select-list [role='option']::before {
+  content: '';
+}
+.studio-select-list [aria-selected='true'] {
+  color: var(--accent);
+  background-color: var(--accent-soft);
+  font-weight: 600;
+}
+.studio-select-list [aria-selected='true']::before {
+  width: 0.45em;
+  height: 0.8em;
+  margin-inline: auto;
+  border-right: 0.15em solid;
+  border-bottom: 0.15em solid;
+  transform: translateY(-0.1em) rotate(45deg);
+}
+.studio-select-list [aria-disabled='true'] {
+  cursor: default;
+  background-color: var(--surface-muted);
+  color: var(--muted);
+}
+.studio-select-list [role='option']:not([aria-disabled]):hover {
+  background-color: var(--surface-muted);
+  color: var(--ink);
+}
+.studio-select-list [role='option'][data-active] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+:root[data-accessibility='true'] .studio-select-list [role='option'] {
+  min-height: max(44px, 2.4em);
+}
+@media (pointer: coarse) {
+  .studio-select-list [role='option'] {
+    min-height: max(44px, 2.4em);
   }
 }

@@ -749,9 +749,9 @@ test('keyboard menu navigation reveals actions in short windows', async ({
   await page.setViewportSize({ width: 800, height: 320 });
   const trigger = page
     .getByRole('menubar')
-    .getByRole('menuitem', { name: 'Edit', exact: true });
+    .getByRole('menuitem', { name: 'File', exact: true });
   await trigger.click();
-  const menu = page.getByRole('menu', { name: 'Edit', exact: true });
+  const menu = page.getByRole('menu', { name: 'File', exact: true });
   await expect(menu).toBeVisible();
   await page.keyboard.press('End');
   const last = menu.getByRole('menuitem', { name: 'Settings…', exact: true });

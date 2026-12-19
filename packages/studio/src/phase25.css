@@ -261,7 +261,7 @@
   color: var(--ink);
   box-shadow: 0 8px 28px #0004;
 }
-.context-menu button {
+.context-menu :is(button, a) {
   border: 0;
   background: none;
   color: inherit;
@@ -270,8 +270,8 @@
   border-radius: 6px;
   min-height: 40px;
 }
-.context-menu button:hover,
-.context-menu button:focus-visible {
+.context-menu :is(button, a):hover,
+.context-menu :is(button, a):focus-visible {
   background: var(--accent-soft);
 }
 .context-menu button:disabled {

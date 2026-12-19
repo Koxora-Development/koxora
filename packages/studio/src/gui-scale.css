@@ -19,12 +19,14 @@
 .studio-dialog p {
   font-size: calc(0.82rem * var(--ui-scale, 1));
 }
-.office-menubar {
+.office-menu-scroll {
+  display: flex;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
   white-space: nowrap;
 }
-.office-menubar > button {
+.office-menubar button {
   flex-shrink: 0;
 }
 .storage-location-row {
@@ -192,7 +194,7 @@
   min-width: min(calc(208px * var(--ui-scale, 1)), calc(100vw - 16px));
   max-width: calc(100vw - 16px);
 }
-.context-menu button {
+.context-menu :is(button, a) {
   min-width: 0;
   white-space: normal;
 }
