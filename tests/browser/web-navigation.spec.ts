@@ -112,3 +112,54 @@ test('Help opens the privacy policy in a separate tab and keeps the editor open'
   await expect(page.locator('.interactive-canvas')).toBeVisible();
   await expect(page.getByRole('menu')).toHaveCount(0);
 });
+
+test('Help remains in reach without covering the focused menu at 200% in Polish', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'pl', guiScale: 200, accessibility: true }),
+    ),
+  );
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto('/');
+  const bar = page.getByRole('menubar');
+  const help = bar.getByRole('menuitem', {
+    name: translate('pl', 'office.menu.help'),
+    exact: true,
+  });
+  await expect(help).toBeInViewport({ ratio: 0.98 });
+  await help.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  const view = bar.getByRole('menuitem', {
+    name: translate('pl', 'office.menu.view'),
+    exact: true,
+  });
+  await expect(view).toBeFocused();
+  await expect(view).toBeInViewport({ ratio: 0.98 });
+  await expect(help).toBeInViewport({ ratio: 0.98 });
+  await expect
+    .poll(async () =>
+      view.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(
+            rect.x + rect.width / 2,
+            rect.y + rect.height / 2,
+          ),
+        );
+      }),
+    )
+    .toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(
+    page.getByRole('menu', { name: translate('pl', 'office.menu.view') }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await help.click();
+  await expect(
+    page.getByRole('menuitem', { name: translate('pl', 'legal.privacy') }),
+  ).toBeInViewport();
+});

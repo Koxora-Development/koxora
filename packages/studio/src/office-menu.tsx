@@ -256,9 +256,7 @@ export function OfficeMenubar({
     : focused;
   function show(index: number) {
     const button =
-      root.current?.querySelectorAll<HTMLButtonElement>(':scope > button')[
-        index
-      ];
+      root.current?.querySelectorAll<HTMLButtonElement>('button')[index];
     if (button && !button.disabled) {
       setFocused(index);
       setOpened({ index, anchor: menuAnchor(button) });
@@ -266,7 +264,7 @@ export function OfficeMenubar({
   }
   function traverse(direction: number) {
     const buttons = [
-      ...root.current!.querySelectorAll<HTMLButtonElement>(':scope > button'),
+      ...root.current!.querySelectorAll<HTMLButtonElement>('button'),
     ];
     let index =
       opened?.index ??
@@ -281,6 +279,32 @@ export function OfficeMenubar({
       }
     }
   }
+  // Help stays visible while the preceding commands scroll at high UI scales.
+  const triggers = menus.map((menu, index) => (
+    <button
+      key={index}
+      type="button"
+      role="menuitem"
+      aria-haspopup="menu"
+      aria-expanded={opened?.index === index}
+      disabled={menu.disabled}
+      tabIndex={activeIndex === index ? 0 : -1}
+      onFocus={(event) => {
+        setFocused(index);
+        if (event.currentTarget.matches(':focus-visible'))
+          event.currentTarget.scrollIntoView({
+            block: 'nearest',
+            inline: 'nearest',
+          });
+      }}
+      onPointerEnter={(event) => {
+        if (opened && event.pointerType === 'mouse') show(index);
+      }}
+      onClick={() => (opened?.index === index ? setOpened(null) : show(index))}
+    >
+      {menu.label}
+    </button>
+  ));
   return (
     <>
       <nav
@@ -297,7 +321,7 @@ export function OfficeMenubar({
             event.preventDefault();
             const buttons = [
               ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                ':scope > button',
+                'button',
               ),
             ];
             const index =
@@ -311,34 +335,18 @@ export function OfficeMenubar({
           if (['ArrowDown', 'Enter', ' '].includes(event.key)) {
             event.preventDefault();
             show(
-              [...event.currentTarget.children].indexOf(
-                document.activeElement!,
+              [...event.currentTarget.querySelectorAll('button')].indexOf(
+                document.activeElement as HTMLButtonElement,
               ),
             );
           }
           if (event.key === 'Escape') setOpened(null);
         }}
       >
-        {menus.map((menu, index) => (
-          <button
-            key={index}
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={opened?.index === index}
-            disabled={menu.disabled}
-            tabIndex={activeIndex === index ? 0 : -1}
-            onFocus={() => setFocused(index)}
-            onPointerEnter={(event) => {
-              if (opened && event.pointerType === 'mouse') show(index);
-            }}
-            onClick={() =>
-              opened?.index === index ? setOpened(null) : show(index)
-            }
-          >
-            {menu.label}
-          </button>
-        ))}
+        <div className="office-menu-scroll" role="presentation">
+          {triggers.slice(0, -1)}
+        </div>
+        {triggers.at(-1)}
       </nav>
       {opened && (
         <ContextMenu

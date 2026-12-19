@@ -37,14 +37,14 @@
 }
 .studio-shell[data-accessibility='true']
   :is(
-    .office-menubar,
+    .office-menu-scroll,
     .office-quickbar,
     .workbook-sheet-tabs,
     .office-property-scroll
   ) {
   scrollbar-width: auto;
 }
-.studio-shell[data-accessibility='true'] .office-menubar > button {
+.studio-shell[data-accessibility='true'] .office-menubar button {
   align-self: flex-start;
 }
 .studio-shell[data-accessibility='true'] .office-properties > header {

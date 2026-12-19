@@ -19,13 +19,14 @@
 .studio-dialog p {
   font-size: calc(0.82rem * var(--ui-scale, 1));
 }
-.office-menubar {
+.office-menu-scroll {
+  display: flex;
+  min-width: 0;
   overflow-x: auto;
-  scroll-padding-inline-end: calc(76px * var(--ui-scale, 1));
   scrollbar-width: none;
   white-space: nowrap;
 }
-.office-menubar > button {
+.office-menubar button {
   flex-shrink: 0;
 }
 .storage-location-row {
