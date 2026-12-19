@@ -24,12 +24,13 @@ The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 ini
 
 [Studio v0.3.1](https://github.com/Koxora-Development/koxora/releases/tag/v0.3.1) is the released baseline for this work. It includes pressure and tilt brushes, point editing, an eraser, the initial web update notice and eleven interface languages.
 
-### In development after v0.3.1
+### Studio v0.4.0 in development
 
 - Editor and distribution, #129–#133. Verify explicit update checks and safe activation, independent project expansion with positioned moves, the Draw and Shapes tools, palette-aware workspaces and category navigation at high scale. Check mixed font sizes across wrapped paragraphs in the editor and export.
 - Phase 3 adds [line-delimited JSON](development/json-and-clipboard-import.md) and [chart value tables](development/data-charts.md) with an opt-in [offline HTML view](development/html-export.md). Live data connections and general HTML filtering remain open.
 - Phase 4 adds three isometric network and server shapes and contour-based connection choices. Technical port metadata, topology checks and device templates remain separate work.
-- See the [unreleased changes](../CHANGELOG.md). Release numbering, production signing and rollout require their own decisions.
+- The optional website milestone for v0.4.0 is a public Marketplace gallery (SITE-011) with Koxora language templates. It needs separate review and deployment. Studio can import local JSON dictionaries without it. Community publishing, moderation, plugins and payments remain later work.
+- See the [unreleased changes](../CHANGELOG.md). Production signing, publication and rollout each require approval.
 
 ### Distribution history
 
