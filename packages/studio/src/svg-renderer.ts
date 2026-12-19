@@ -1096,6 +1096,8 @@ function renderRich(
       'p',
     );
     paragraph.style.margin = '0';
+    // Shrinking a paragraph moves the next one over its wrapped or larger lines.
+    paragraph.style.flex = 'none';
     paragraph.style.textAlign = p.align;
     paragraph.style.minHeight = '1.25em';
     for (const r of p.runs) {

@@ -1257,3 +1257,107 @@ test('interface palette preview and application preserve drawing colors and expo
   expect(await drawing()).toEqual(colors);
   expect((await exportPage()).equals(original)).toBe(true);
 });
+
+test('mixed-size paragraphs retain their line boxes inside, above and below crowded shapes', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  let project = createProject('Text layout', id, now);
+  const doc = project.documents[0],
+    sheet = doc.pages[0];
+  const positions = ['center', 'above', 'below'] as const;
+  const ids = positions.map(() => id());
+  for (const [index, labelPosition] of positions.entries()) {
+    const geometry = {
+      x: index * 250 - 350,
+      y: -49,
+      width: 200,
+      height: 98,
+      rotation: 0,
+    };
+    const node = ids[index];
+    const commands: EditCommand[] = [
+      {
+        type: 'insert',
+        id: node,
+        kind: 'rectangle',
+        geometry,
+        position: geometry,
+        layerId: sheet.layers[0].id,
+      },
+      { type: 'format', ids: [node], patch: { labelPosition } },
+      {
+        type: 'richText',
+        id: node,
+        value: {
+          version: 1,
+          paragraphs: [
+            {
+              align: 'center',
+              runs: [{ text: 'Header', style: { fontSize: 42 } }],
+            },
+            {
+              align: 'center',
+              runs: [{ text: 'Subtitle', style: { fontSize: 18 } }],
+            },
+            {
+              align: 'left',
+              runs: [
+                {
+                  text: 'A long line that must wrap to the next line. '.repeat(
+                    24,
+                  ),
+                  style: { fontSize: 24 },
+                },
+              ],
+            },
+            {
+              align: 'right',
+              runs: [{ text: 'Last', style: { fontSize: 32 } }],
+            },
+          ],
+        },
+      },
+    ];
+    for (const command of commands)
+      project = applyEdit(project, doc.id, sheet.id, command, now);
+  }
+  await page.setViewportSize({ width: 1640, height: 1000 });
+  await openProject(page, messages, project);
+  async function checkLayout() {
+    for (const node of ids) {
+      const label = page.locator(
+        '[data-node-id="' + node + '"] .scene-rich-label',
+      );
+      await expect(label.locator('p')).toHaveCount(4);
+      const bounds = await label.locator('p').evaluateAll((ps) =>
+        ps.map((p) => {
+          const text = p.querySelector('span')!.getBoundingClientRect();
+          return [text.top, text.bottom];
+        }),
+      );
+      for (let i = 1; i < bounds.length; i++)
+        expect(bounds[i][0]).toBeGreaterThanOrEqual(bounds[i - 1][1] - 1);
+    }
+  }
+  await checkLayout();
+  const dialog = await openImageDialog(page, messages);
+  const svg = (await exportImage(page, dialog, messages, 'svg')).toString(
+    'utf8',
+  );
+  const gaps = await page.evaluate((source) => {
+    const xml = new DOMParser().parseFromString(source, 'image/svg+xml');
+    const text = Array.from(xml.querySelectorAll('text'));
+    return text
+      .filter((el) => el.textContent === 'Header')
+      .map((el) => {
+        const next = text[text.indexOf(el) + 1];
+        return Number(next.getAttribute('y')) - Number(el.getAttribute('y'));
+      });
+  }, svg);
+  expect(gaps).toHaveLength(3);
+  for (const gap of gaps) expect(gap).toBeGreaterThan(18);
+  await page.reload();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await checkLayout();
+});
