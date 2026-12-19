@@ -1,0 +1,285 @@
+import { packByteLimit } from '@koxora/i18n';
+import { parseLanguagePack } from './language-packs';
+import { readPersonalPalette, type PersonalPalette } from './interface-colors';
+
+const root = 'https://koxora.app/marketplace/';
+const catalogFile = 'studio-0.4.json';
+
+interface Asset {
+  file: string;
+  bytes: number;
+  sha256: string;
+}
+interface Publisher {
+  id: string;
+  name: string;
+  status: 'official' | 'verified' | 'community';
+}
+export type Offer = Asset & { id: string; publisher: Publisher } & (
+    | { kind: 'project'; locale: string; title: string; preview: Asset }
+    | { kind: 'language'; locale: string; count: number; preview: string }
+    | { kind: 'appearance'; preview: PersonalPalette }
+  );
+export type Catalog = { items: Offer[] };
+
+function invalid(): never {
+  throw new Error('Invalid Marketplace data');
+}
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+function label(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= 100 &&
+    !!value.trim() &&
+    !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value)
+  );
+}
+function asset(value: unknown, suffix: string, max: number): Asset {
+  if (!record(value)) return invalid();
+  const { file, bytes, sha256 } = value;
+  if (
+    typeof file !== 'string' ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,95}$/.test(file) ||
+    !file.endsWith(suffix) ||
+    file.includes('..') ||
+    typeof bytes !== 'number' ||
+    !Number.isSafeInteger(bytes) ||
+    bytes < 1 ||
+    bytes > max ||
+    typeof sha256 !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(sha256)
+  )
+    return invalid();
+  return { file, bytes, sha256 };
+}
+
+export function parseAppearance(input: unknown) {
+  const appearance = readPersonalPalette(input);
+  if (
+    !appearance ||
+    !label(appearance.name) ||
+    !record(input) ||
+    Object.keys(input).length !== 6
+  )
+    return invalid();
+  return appearance;
+}
+
+// The feed may add or remove items, but cannot supply URLs, markup, commands
+// or arbitrary file formats. Every asset is a single filename on our host.
+export function parseCatalog(payload: unknown): Offer[] {
+  if (
+    !record(payload) ||
+    payload.schema !== 1 ||
+    !Array.isArray(payload.items) ||
+    payload.items.length > 80
+  )
+    return invalid();
+  // The trusted site assigns publishers independently of the files.
+  // Never infer a badge from a workbook, title, display name or file name.
+  if (!Array.isArray(payload.publishers) || payload.publishers.length > 80)
+    return invalid();
+  const publishers = new Map<string, Publisher>();
+  for (const author of payload.publishers) {
+    if (!record(author)) return invalid();
+    const { id, name, status } = author;
+    if (
+      typeof id !== 'string' ||
+      !/^[a-z][a-z0-9-]{0,39}$/.test(id) ||
+      publishers.has(id) ||
+      !label(name) ||
+      name.length > 60 ||
+      (status !== 'official' &&
+        status !== 'verified' &&
+        status !== 'community') ||
+      (status === 'official'
+        ? id !== 'koxora' || name !== 'Koxora'
+        : id === 'koxora' ||
+          name.trim().normalize('NFKC').toLowerCase() === 'koxora')
+    )
+      return invalid();
+    publishers.set(id, { id, name, status });
+  }
+  const seen = new Set<string>();
+  return payload.items.map((row: unknown): Offer => {
+    if (!record(row)) return invalid();
+    const { id, locale, kind, preview, title, count } = row;
+    const publisher =
+      typeof row.publisher === 'string' && publishers.get(row.publisher);
+    if (!publisher || 'badge' in row || 'verified' in row || 'official' in row)
+      return invalid();
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(id))
+      return invalid();
+    if (kind === 'appearance') {
+      const key = 'appearance/' + publisher.id + '/' + id;
+      if (seen.has(key)) return invalid();
+      seen.add(key);
+      return {
+        publisher,
+        id,
+        kind,
+        preview: parseAppearance(preview),
+        ...asset(row, '.appearance.json', 2048),
+      };
+    }
+    if (
+      typeof locale !== 'string' ||
+      locale.length > 32 ||
+      !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale) ||
+      new Intl.Locale(locale).baseName !== locale
+    )
+      return invalid();
+    const key =
+      kind === 'project'
+        ? 'project/' + publisher.id + '/' + id + '/' + locale
+        : 'language/' + locale;
+    if (seen.has(key)) return invalid();
+    seen.add(key);
+    if (kind === 'project' && label(title))
+      return {
+        publisher,
+        id,
+        locale,
+        kind,
+        title,
+        preview: asset(preview, '.png', 256 * 1024),
+        ...asset(row, '.template.koxora', 4 * 1024 * 1024),
+      };
+    if (
+      kind === 'language' &&
+      label(preview) &&
+      typeof count === 'number' &&
+      Number.isSafeInteger(count) &&
+      count > 0 &&
+      count <= 2048
+    )
+      return {
+        publisher,
+        id,
+        locale,
+        kind,
+        count,
+        preview,
+        ...asset(row, '.json', packByteLimit),
+      };
+    return invalid();
+  });
+}
+
+export async function fetchCatalog(signal: AbortSignal): Promise<Catalog> {
+  const bytes = await requestFile(catalogFile, 64 * 1024, signal);
+  return {
+    items: parseCatalog(
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+    ),
+  };
+}
+
+async function sameFile(file: Asset, bytes: Uint8Array<ArrayBuffer>) {
+  if (bytes.length !== file.bytes) return false;
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return (
+    Array.from(new Uint8Array(hash), (x) =>
+      x.toString(16).padStart(2, '0'),
+    ).join('') === file.sha256
+  );
+}
+
+// Reconstruct the site's canonical JSON from the effective, validated
+// dictionary. A matching locale alone does not establish its provenance.
+export function sameLanguage(
+  offer: Extract<Offer, { kind: 'language' }>,
+  dictionary: unknown,
+) {
+  return sameFile(
+    offer,
+    new TextEncoder().encode(JSON.stringify(dictionary, null, 2) + '\n'),
+  );
+}
+
+async function verified(file: Asset, signal?: AbortSignal) {
+  const bytes = await requestFile(file.file, file.bytes, signal);
+  if (!(await sameFile(file, bytes))) return invalid();
+  return bytes;
+}
+export async function downloadOffer(offer: Offer) {
+  const bytes = await verified(offer);
+  if (offer.kind === 'project') return { kind: offer.kind, bytes };
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  if (offer.kind === 'appearance') {
+    const appearance = parseAppearance(JSON.parse(text));
+    if (JSON.stringify(offer.preview) !== JSON.stringify(appearance))
+      return invalid();
+    return { kind: offer.kind, appearance };
+  }
+  const pack = parseLanguagePack(text);
+  if (
+    pack.locale !== offer.locale ||
+    !(await sameLanguage(offer, pack)) ||
+    Object.keys(pack.messages).length !== offer.count ||
+    pack.messages['project.create'] !== offer.preview
+  )
+    return invalid();
+  return { kind: offer.kind, text, pack };
+}
+
+export async function previewImage(asset: Asset, signal: AbortSignal) {
+  const bytes = await verified(asset, signal);
+  const view = new DataView(bytes.buffer);
+  if (
+    bytes.length < 24 ||
+    view.getUint32(0) !== 0x89504e47 ||
+    view.getUint32(4) !== 0x0d0a1a0a ||
+    view.getUint32(12) !== 0x49484452 ||
+    !view.getUint32(16) ||
+    !view.getUint32(20) ||
+    view.getUint32(16) > 1600 ||
+    view.getUint32(20) > 800
+  )
+    return invalid();
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return 'data:image/png;base64,' + btoa(binary);
+}
+
+async function requestFile(
+  filename: string,
+  limit: number,
+  signal?: AbortSignal,
+) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) return invalid();
+  signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, filename === catalogFile ? 6000 : 15000);
+  try {
+    const response = await fetch(root + filename, {
+      mode: 'cors',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      redirect: 'error',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok || !response.body) return invalid();
+    // Bound decoded bytes even for compressed or chunked transfers.
+    const buffer = new Uint8Array(limit);
+    const reader = response.body.getReader();
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.length > limit - size) return invalid();
+      buffer.set(value, size);
+      size += value.length;
+    }
+    return buffer.slice(0, size);
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    clearTimeout(timer);
+    controller.abort();
+  }
+}

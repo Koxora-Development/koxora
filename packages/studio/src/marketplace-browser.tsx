@@ -1,0 +1,482 @@
+import { useEffect, useState, useRef, type Ref } from 'react';
+import { locales, translate, type MessageKey } from '@koxora/i18n';
+import { Icon } from '@koxora/ui';
+import {
+  fetchCatalog,
+  sameLanguage,
+  previewImage,
+  type Catalog,
+  type Offer,
+} from './marketplace';
+import { interfaceColors, type PersonalPalette } from './interface-colors';
+import { openExternalLink } from './external-links';
+import './marketplace-browser.css';
+
+type ProjectOffer = Extract<Offer, { kind: 'project' }>;
+function ProjectPreview({ item }: { item: ProjectOffer }) {
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void previewImage(item.preview, controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setSrc(value);
+      })
+      .catch(() => {
+        /* The listing and verified file still work without artwork. */
+      });
+    return () => controller.abort();
+  }, [item]);
+  return (
+    <div className="market-art">
+      {src ? (
+        <img src={src} width="800" height="400" alt="" />
+      ) : (
+        <Icon name="layers" />
+      )}
+    </div>
+  );
+}
+
+function InstalledLanguage({
+  item,
+  locale,
+  busy,
+  onActivate,
+  name,
+}: {
+  item: Extract<Offer, { kind: 'language' }>;
+  locale: string;
+  busy: boolean;
+  onActivate: (tag: string) => void;
+  name: string;
+}) {
+  const dictionary = locales[item.locale];
+  const [matches, setMatches] = useState<boolean>();
+  useEffect(() => {
+    let current = true;
+    void sameLanguage(item, dictionary)
+      .catch(() => false)
+      .then((match) => {
+        if (current) setMatches(match);
+      });
+    return () => {
+      current = false;
+    };
+  }, [dictionary, item]);
+  if (matches === false)
+    return (
+      <small role="status">{translate(locale, 'marketplace.conflict')}</small>
+    );
+  const active = item.locale === locale;
+  const label = translate(
+    locale,
+    active ? 'marketplace.installed' : 'marketplace.activate',
+  );
+  return (
+    <button
+      type="button"
+      className="button market-get"
+      aria-label={label + ' · ' + name}
+      disabled={busy || active || !matches}
+      onClick={() => onActivate(item.locale)}
+    >
+      {matches ? label : '…'}
+    </button>
+  );
+}
+
+type Filter = 'all' | 'projects' | 'languages' | 'appearances';
+export function MarketplaceBrowser({
+  locale,
+  busy,
+  flatpak,
+  appearance,
+  dark,
+  onImport,
+  titleRef,
+  onGet,
+  onActivate,
+  onLocal,
+  onBack,
+}: {
+  locale: string;
+  busy: boolean;
+  flatpak: boolean;
+  appearance?: PersonalPalette;
+  dark: boolean;
+  onImport: (file: File) => void;
+  titleRef: Ref<HTMLHeadingElement>;
+  onActivate: (locale: string) => void;
+  onGet: (item: Offer) => void;
+  onLocal: () => void;
+  onBack: () => void;
+}) {
+  const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
+    translate(locale, key, values);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [failed, setFailed] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const [revision, setRevision] = useState(0);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [linkFailed, setLinkFailed] = useState(false);
+  const languageNames = new Intl.DisplayNames(locale, { type: 'language' });
+  const base = locale.split('-')[0];
+  const german = base === 'de';
+  const web = 'https://koxora.app/' + (german ? 'de' : 'en') + '/marketplace/';
+  useEffect(() => {
+    if (flatpak) return;
+    const controller = new AbortController();
+    void fetchCatalog(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setCatalog(result);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [revision, flatpak]);
+  const data = flatpak ? null : catalog;
+  const variants = new Map<string, ProjectOffer>();
+  const appearances: Extract<Offer, { kind: 'appearance' }>[] = [];
+  const languages: Extract<Offer, { kind: 'language' }>[] = [];
+  for (const item of data?.items ?? []) {
+    if (item.kind === 'appearance') {
+      appearances.push(item);
+      continue;
+    }
+    if (item.kind === 'language') {
+      languages.push(item);
+      continue;
+    }
+    const projectKey = item.publisher.id + '/' + item.id;
+    const prior = variants.get(projectKey);
+    if (
+      !prior ||
+      item.locale === locale ||
+      (item.locale === base && prior.locale !== locale) ||
+      (item.locale === 'en' && prior.locale !== locale && prior.locale !== base)
+    )
+      variants.set(projectKey, item);
+  }
+  const terms = query.trim().toLocaleLowerCase(locale).split(/\s+/);
+  const matches = (text: string) =>
+    terms.every((term) => text.toLocaleLowerCase(locale).includes(term));
+  const projects =
+    filter !== 'all' && filter !== 'projects'
+      ? []
+      : [...variants.values()].filter((item) =>
+          matches(item.title + ' ' + item.locale + ' ' + item.publisher.name),
+        );
+  const packs =
+    filter !== 'all' && filter !== 'languages'
+      ? []
+      : languages
+          .filter((item) =>
+            matches(
+              [
+                item.locale,
+                languageNames.of(item.locale),
+                item.preview,
+                item.publisher.name,
+              ].join(' '),
+            ),
+          )
+          .sort(
+            (a, b) =>
+              Number(b.locale.split('-')[0] === base) -
+              Number(a.locale.split('-')[0] === base),
+          );
+  const styles =
+    filter === 'all' || filter === 'appearances'
+      ? appearances.filter((item) =>
+          matches(item.preview.name + ' ' + item.publisher.name),
+        )
+      : [];
+  function attribution(item: Offer) {
+    const { name, status } = item.publisher;
+    return (
+      <details className="market-credit">
+        <summary>
+          <bdi>{t('marketplace.by', { name })}</bdi>
+          {status !== 'community' && (
+            <span className="market-badge" data-status={status}>
+              <Icon name="shield" />
+              {t(`marketplace.${status}`)}
+            </span>
+          )}
+          <Icon name="info" />
+        </summary>
+        <p>{t(`marketplace.${status}Info`)}</p>
+        <small>
+          <bdi>{item.file}</bdi>
+          {' · '}
+          {item.bytes.toLocaleString(locale)}
+          {' B'}
+        </small>
+      </details>
+    );
+  }
+  function action(item: Offer, name: string) {
+    if (item.kind === 'language' && Object.hasOwn(locales, item.locale)) {
+      return (
+        <InstalledLanguage
+          key={item.sha256}
+          item={item}
+          name={name}
+          locale={locale}
+          busy={busy}
+          onActivate={onActivate}
+        />
+      );
+    }
+    const installed =
+      item.kind === 'appearance' &&
+      JSON.stringify(appearance) === JSON.stringify(item.preview);
+    const label = t(
+      installed
+        ? 'marketplace.installed'
+        : item.kind === 'project'
+          ? 'marketplace.getProject'
+          : item.kind === 'language'
+            ? 'marketplace.install'
+            : 'marketplace.apply',
+    );
+    return (
+      <button
+        type="button"
+        className="button market-get"
+        aria-label={label + ' · ' + name}
+        disabled={busy || installed}
+        onClick={() => onGet(item)}
+      >
+        {!installed && <Icon name="import" />}
+        {label}
+      </button>
+    );
+  }
+  return (
+    <div className="market-browser">
+      <header className="market-title">
+        <div>
+          <h1 tabIndex={-1} ref={titleRef}>
+            {t('marketplace.title')}
+          </h1>
+          <button
+            className="market-source"
+            onClick={() => {
+              void openExternalLink(web).catch(() => setLinkFailed(true));
+            }}
+          >
+            {new URL(web).hostname} <Icon name="arrow" />
+          </button>
+        </div>
+        <div className="market-tools">
+          <label className="market-search">
+            <Icon name="search" />
+            <input
+              type="search"
+              aria-label={t('marketplace.search')}
+              placeholder={t('marketplace.search')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          {!flatpak && (
+            <button
+              className="icon-button"
+              disabled={busy || (!catalog && !failed)}
+              title={t('marketplace.refresh')}
+              aria-label={t('marketplace.refresh')}
+              onClick={() => {
+                setCatalog(null);
+                setFailed(false);
+                setRevision((n) => n + 1);
+              }}
+            >
+              <Icon name="refresh" />
+            </button>
+          )}
+        </div>
+      </header>
+      <div className="market-toolbar">
+        <div role="group" aria-label={t('templates.category')}>
+          {(['all', 'projects', 'languages', 'appearances'] as const).map(
+            (key) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={key === filter}
+                onClick={() => setFilter(key)}
+              >
+                {t(`marketplace.${key}`)}
+              </button>
+            ),
+          )}
+        </div>
+        <button className="market-library" disabled={busy} onClick={onLocal}>
+          <Icon name="layers" />
+          {t('templates.category.local')}
+        </button>
+      </div>
+      {linkFailed && <p role="alert">{t('marketplace.failed')}</p>}
+      {flatpak || failed ? (
+        <p className="market-status" role="status">
+          {t(flatpak ? 'marketplace.offline' : 'marketplace.fallback')}
+        </p>
+      ) : !data ? (
+        <p role="status">{t('marketplace.loading')}</p>
+      ) : (
+        <>
+          {!!projects.length && (
+            <section>
+              <h2>{t('marketplace.projects')}</h2>
+              <div className="market-grid">
+                {projects.map((item) => (
+                  <article
+                    key={item.publisher.id + '/' + item.id}
+                    className="market-tile"
+                  >
+                    <ProjectPreview key={item.preview.sha256} item={item} />
+                    <div className="market-info">
+                      <div>
+                        <h3>
+                          <bdi>{item.title}</bdi>
+                        </h3>
+                        <small>
+                          {t('marketplace.details', {
+                            locale: item.locale.toUpperCase(),
+                            size: Math.ceil(item.bytes / 1024),
+                          })}
+                        </small>
+                      </div>
+                      {action(item, item.title)}
+                    </div>
+                    {attribution(item)}
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+          {!!packs.length && (
+            <section>
+              <h2>{t('marketplace.languages')}</h2>
+              <div className="market-grid market-packs">
+                {packs.map((item) => {
+                  const name = languageNames.of(item.locale) ?? item.locale;
+                  return (
+                    <article className="market-tile" key={item.locale}>
+                      <div className="market-sample" lang={item.locale}>
+                        <span>{item.locale}</span>
+                        <bdi>{item.preview}</bdi>
+                      </div>
+                      <div className="market-info">
+                        <div>
+                          <h3>{name}</h3>
+                          <small>
+                            {t('marketplace.messages', {
+                              count: item.count.toLocaleString(locale),
+                            })}
+                          </small>
+                        </div>
+                        {action(item, name)}
+                      </div>
+                      {attribution(item)}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+          {!!styles.length && (
+            <section>
+              <h2>{t('marketplace.appearances')}</h2>
+              <div className="market-grid market-packs">
+                {styles.map((item) => {
+                  const colors = interfaceColors(item.preview, dark);
+                  return (
+                    <article
+                      className="market-tile"
+                      key={item.publisher.id + '/' + item.id}
+                    >
+                      <div
+                        className="market-style"
+                        aria-hidden="true"
+                        style={{
+                          background: colors.surface,
+                          color: colors.accent,
+                        }}
+                      >
+                        <div
+                          style={{
+                            background: colors['surface-muted'],
+                            borderColor: colors.line,
+                          }}
+                        >
+                          <i />
+                          <i />
+                          <i />
+                          <span style={{ background: colors['accent-soft'] }}>
+                            <Icon name="layers" />
+                          </span>
+                          <span
+                            style={{
+                              background: colors.accent,
+                              color: colors['primary-ink'],
+                            }}
+                          >
+                            <Icon name="plus" />
+                          </span>
+                        </div>
+                      </div>
+                      <div className="market-info">
+                        <h3>
+                          <bdi>{item.preview.name}</bdi>
+                        </h3>
+                        {action(item, item.preview.name)}
+                      </div>
+                      {attribution(item)}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+          {!projects.length && !packs.length && !styles.length && (
+            <p role="status">{t('marketplace.empty')}</p>
+          )}
+        </>
+      )}
+      <footer>
+        <input
+          type="file"
+          hidden
+          ref={picker}
+          accept=".json,.koxora"
+          aria-label={t('marketplace.fromFile')}
+          disabled={busy}
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            if (file) onImport(file);
+          }}
+        />
+        <button
+          className="button subtle"
+          disabled={busy}
+          onClick={() => picker.current?.click()}
+        >
+          <Icon name="import" />
+          {t('marketplace.fromFile')}
+        </button>
+        <button
+          className="button subtle market-back"
+          disabled={busy}
+          onClick={onBack}
+        >
+          {t('templates.back')}
+        </button>
+      </footer>
+    </div>
+  );
+}

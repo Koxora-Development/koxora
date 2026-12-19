@@ -30,6 +30,9 @@ export function InterfacePalettePicker({
 }) {
   const name = useId();
   const hint = useId();
+  const choices: readonly InterfacePalette[] = saved.marketplacePalette
+    ? [...interfacePalettes, 'marketplace']
+    : interfacePalettes;
   const selected = preview?.palette ?? saved.palette;
   const custom =
     preview?.customPalette ?? saved.customPalette ?? personalDefaults;
@@ -74,7 +77,7 @@ export function InterfacePalettePicker({
         {t('palette.hint')}
       </p>
       <div className="interface-palette-grid">
-        {interfacePalettes.map((palette) => (
+        {choices.map((palette) => (
           <label key={palette}>
             <input
               type="radio"
@@ -84,7 +87,9 @@ export function InterfacePalettePicker({
               onChange={() => choose(palette)}
             />
             <span>
-              {t(`palette.${palette}`)}
+              {palette === 'marketplace'
+                ? saved.marketplacePalette?.name
+                : t(`palette.${palette}`)}
               {palette === 'custom' && saved.customPalette?.name && (
                 <small className="personal-name">
                   {saved.customPalette.name}
@@ -94,7 +99,13 @@ export function InterfacePalettePicker({
             <span
               className="palette-sample"
               data-palette={palette}
-              style={paletteVariables(palette, custom, dark) as CSSProperties}
+              style={
+                paletteVariables(
+                  palette,
+                  palette === 'marketplace' ? saved.marketplacePalette : custom,
+                  dark,
+                ) as CSSProperties
+              }
               aria-hidden="true"
             />
           </label>

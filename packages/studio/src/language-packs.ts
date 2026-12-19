@@ -17,7 +17,7 @@ const builtIn = new Set(Object.keys(locales));
 const destructive =
   /erase|purge|transfer|restore|trash|delete|overwrite|discard|replace|confirm|remove/i;
 const reserved =
-  /^(?:packs|app|storage|updates|legal|license|opening|integration|confirmation|links|export|import)\.|^office\.(?:menu\.(?:file|help)$|settings|version|testVersion|windowTitle)|^preferences\.language$|^project\.(?:error|discard|recover|confirm|cancel)/;
+  /^(?:marketplace|packs|app|storage|updates|legal|license|opening|integration|confirmation|links|export|import)\.|^office\.(?:menu\.(?:file|help)$|settings|version|testVersion|windowTitle)|^preferences\.language$|^project\.(?:error|discard|recover|confirm|cancel)/;
 export type PackFailure =
   'invalid' | 'duplicate' | 'storage' | 'limit' | 'changed';
 export class PackError extends Error {
@@ -26,7 +26,7 @@ export class PackError extends Error {
   }
 }
 
-function parse(raw: string) {
+export function parseLanguagePack(raw: string) {
   try {
     const pack = readTranslationPack(raw, 'studio', base);
     if (builtIn.has(pack.locale)) throw new PackError('duplicate');
@@ -60,7 +60,7 @@ export function languagePackStore(
       for (const entry of data) {
         if (typeof entry !== 'string') continue;
         try {
-          const pack = parse(entry);
+          const pack = parseLanguagePack(entry);
           if (Object.hasOwn(registry, pack.locale)) continue;
           registry[pack.locale] = pack;
           files.set(pack.locale, entry);
@@ -91,7 +91,7 @@ export function languagePackStore(
     }
   }
   function install(raw: string) {
-    const pack = parse(raw);
+    const pack = parseLanguagePack(raw);
     if (Object.hasOwn(registry, pack.locale)) throw new PackError('duplicate');
     const entry = JSON.stringify(pack);
     persist([...files.values(), entry]);

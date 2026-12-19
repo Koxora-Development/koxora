@@ -10,7 +10,8 @@ export const interfacePalettes = [
   'custom',
   'contrast',
 ] as const;
-export type InterfacePalette = (typeof interfacePalettes)[number];
+export type InterfacePalette =
+  (typeof interfacePalettes)[number] | 'marketplace';
 export function resolvePalette(value: unknown): InterfacePalette {
   return interfacePalettes.find((palette) => palette === value) ?? 'classic';
 }
@@ -30,6 +31,7 @@ export function resolveGuiScale(value: unknown): GuiScale {
 export interface PaletteChoice {
   palette: InterfacePalette;
   customPalette?: PersonalPalette;
+  marketplacePalette?: PersonalPalette;
 }
 export interface Preferences extends PaletteChoice {
   locale: string;
@@ -51,7 +53,11 @@ export function readPreferences(
     if (typeof value === 'object' && value !== null) {
       const data = value as Record<string, unknown>;
       const customPalette = readPersonalPalette(data.customPalette);
-      const palette = resolvePalette(data.palette);
+      const marketplacePalette = readPersonalPalette(data.marketplacePalette);
+      const palette =
+        data.palette === 'marketplace' && marketplacePalette
+          ? 'marketplace'
+          : resolvePalette(data.palette);
       return {
         locale:
           typeof data.locale === 'string' && Object.hasOwn(locales, data.locale)
@@ -63,6 +69,7 @@ export function readPreferences(
             : 'system',
         palette: palette === 'custom' && !customPalette ? 'classic' : palette,
         ...(customPalette && { customPalette }),
+        ...(marketplacePalette && { marketplacePalette }),
         guiScale: resolveGuiScale(data.guiScale),
         accessibility: data.accessibility === true,
         checkForUpdatesOnStartup: data.checkForUpdatesOnStartup === true,
@@ -87,6 +94,50 @@ export function writePreferences(
   try {
     storage.setItem(preferenceKey, JSON.stringify(preferences));
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Merge just the changed fields into the most recent stored preferences.
+ * Another window may have saved a personal palette during a download.
+ * Conflicting edits stay in this session, like other failed writes. */
+export function savePreferenceChange(
+  storage: PreferenceStorage,
+  previous: Preferences,
+  change: Partial<Preferences>,
+): boolean {
+  try {
+    const raw = storage.getItem(preferenceKey);
+    const latest = readPreferences({ getItem: () => raw });
+    if (raw !== null) {
+      let current: unknown;
+      try {
+        current = JSON.parse(raw);
+      } catch {
+        /* Recover an unreadable record on the next explicit change. */
+      }
+      if (!current || typeof current !== 'object' || Array.isArray(current))
+        return (
+          storage.getItem(preferenceKey) === raw &&
+          writePreferences(storage, { ...previous, ...change })
+        );
+      for (const field of Object.keys(change) as (keyof Preferences)[]) {
+        const value =
+          field === 'locale' && 'locale' in current
+            ? current.locale
+            : latest[field];
+        if (
+          JSON.stringify(previous[field]) !== JSON.stringify(value) &&
+          JSON.stringify(change[field]) !== JSON.stringify(value)
+        )
+          return false;
+      }
+      // A language installed by another tab may be unknown to this one.
+      if ('locale' in current && typeof current.locale === 'string')
+        latest.locale = current.locale;
+    }
+    return writePreferences(storage, { ...latest, ...change });
   } catch {
     return false;
   }

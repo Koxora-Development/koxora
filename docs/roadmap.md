@@ -29,8 +29,12 @@ The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 ini
 - Editor and distribution, #129–#133. Verify explicit update checks and safe activation, independent project expansion with positioned moves, the Draw and Shapes tools, palette-aware workspaces and category navigation at high scale. Check mixed font sizes across wrapped paragraphs in the editor and export.
 - Phase 3 adds [line-delimited JSON](development/json-and-clipboard-import.md) and [chart value tables](development/data-charts.md) with an opt-in [offline HTML view](development/html-export.md). Live data connections and general HTML filtering remain open.
 - Phase 4 adds three isometric network and server shapes and contour-based connection choices. Technical port metadata, topology checks and device templates remain separate work.
-- The optional website milestone for v0.4.0 is a public Marketplace gallery (SITE-011) with Koxora language templates. It needs separate review and deployment. Studio can import local JSON dictionaries without it. Community publishing, moderation, plugins and payments remain later work.
+- [Local template exchange](development/local-templates.md) extends EDIT-012 with confirmed imports and exports. The Marketplace (SITE-011, PLAT-007) has a dedicated Studio tab with a versioned catalog hosted on koxora.app. The first items are editable projects, regional languages and interface palettes. The website and assets require separate review and deployment. Flatpak users import files from the website. Executable plugins depend on the planned sandbox.
 - See the [unreleased changes](../CHANGELOG.md). Production signing, publication and rollout each require approval.
+
+### After v0.4.0
+
+Maintenance releases in the v0.4.x series can follow as needed. From v0.5.0 the first planned use of an account is to submit content on koxora.app. Publication, moderation and account management belong to the website. Studio stays usable without an account and has no publishing client. Public browsing and downloads remain anonymous. Whether any optional AI service requires an account is an open decision. No account system or external AI service ships with this work.
 
 ### Distribution history
 
@@ -83,4 +87,4 @@ The 2026-11-13 Product Owner assignment requested continued development in the e
 
 The Product Owner's long-term goal is to cover the element and template breadth of competing tools and add further useful content. Maintain a categorized implementation inventory with provenance and actual support evidence; do not advertise complete competitor parity without verification. Element-library expansion maps to EDIT-015 and remains incremental.
 
-The Phase 2.7 catalog is the first built-in template slice of EDIT-012. Local user templates extend it with save and apply. Shared templates follow the local editor work. Studio appearance and document templates have separate delivery steps in the [customization plan](planning/studio-design-customization.md).
+The Phase 2.7 catalog is the first built-in template slice of EDIT-012. Local user templates extend it with save, apply, import and export. Community uploads remain a separate website milestone. Studio appearance and document templates have separate delivery steps in the [customization plan](planning/studio-design-customization.md).

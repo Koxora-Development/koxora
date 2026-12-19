@@ -8,6 +8,8 @@ export type IconName =
   | 'plus'
   | 'import'
   | 'export'
+  | 'store'
+  | 'search'
   | 'grid'
   | 'file'
   | 'arrow'
@@ -40,6 +42,9 @@ const paths: Record<IconName, string> = {
   plus: 'M12 5v14M5 12h14',
   import: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
   export: 'M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4',
+  store:
+    'M3 9 5 4h14l2 5v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM5 13v7h14v-7M9 10l1-6m5 6-1-6M10 20v-5h4v5',
+  search: 'M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0',
   grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   file: 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6',
   arrow: 'M5 12h14m-6-6 6 6-6 6',

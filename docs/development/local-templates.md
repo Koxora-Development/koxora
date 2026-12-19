@@ -8,7 +8,7 @@ The Product Owner accepted this Phase 2 slice and it was merged in [PR #64](http
 2. Open **Templates**, select **My templates** in the category filter, and search by name. Use a template to create a separate editable project. The usual protection for unsaved changes still applies when switching projects.
 3. To remove a local template, choose Delete and confirm. The original project and projects already created from the template remain available.
 
-The shared Studio interface provides the workflow in English and German on the web and in the desktop app. The template library works offline after Studio is available offline.
+The web and desktop editors share the same workflow in all eleven bundled languages. The template library works offline after Studio is available offline.
 
 ## Storage and project identity
 
@@ -16,7 +16,32 @@ Each template is a complete snapshot of the workbook, including documents, pages
 
 Applying a template creates a new project ID and timestamps. Document, page, layer, and element IDs are scoped to the project and are preserved along with their references. Recognized version 2 self-project links on nodes and connections follow the new project ID, including those in embedded template documents. Links to other projects retain their destinations. Opaque data and ambiguous combinations of legacy actions and link extensions are preserved unchanged.
 
-Templates live in IndexedDB for the current browser or desktop app profile independently of the configured desktop project folder. Moving a project folder or exporting a `.koxora` project does not move the template library. Browser and desktop profiles each have their own library. Template import, export and synchronization are outside this slice.
+Templates live in IndexedDB for the current browser or desktop app profile independently of the configured desktop project folder. Moving a project folder or exporting a `.koxora` project does not move the template library. Browser and desktop profiles each have their own library. Template files let you transfer individual snapshots manually. There is no automatic synchronization.
+
+## Transfer a template in v0.4.0
+
+1. Choose **Templates → My templates** and **Export template** on the saved copy. Review the disclosure before continuing. A template includes the entire workbook, including hidden pages or layers, embedded files, datasets and link targets. Remove sensitive content in a separate project before sharing it.
+2. Transfer the resulting `.template.koxora` file to another device. It is an ordinary portable project. You can also use an existing `.koxora` file as a starter.
+3. Choose **Templates → Import template**, review the name and document and page counts, and select **Save template**. Studio validates the archive with the same limits and resource checks as a project. It writes a new record under a fresh identity, including when a name already exists. The open project and file are untouched. Cancel to leave the library unchanged.
+
+Opening a template file through the normal project opener opens a project. Use the template browser to add the file to the template library. The export contains one snapshot. It does not contain your library, account data or undo history.
+
+## Marketplace
+
+Open **Marketplace** in the sidebar or choose **File → Marketplace**. Search and filter the catalog locally. Use **Refresh catalog** for the latest offers. The local **Templates** tab and the rest of the editor work without visiting the Marketplace.
+
+- Select a project template and confirm the workbook name and size of the document tree. Choose **My templates** to start a new project from your copy. Adding a template leaves an unsaved project open.
+- Choose **Install** on a regional language pack. After confirmation Studio adds the pack to your profile and selects it. Studio checks the installed dictionary against the published file before offering to activate it. A different local pack with the same language tag stays in place. Switch between installed languages or remove a pack under **Settings → Custom languages**. Protected text, including Marketplace confirmations, uses the trusted English fallback for custom languages.
+- Choose **Apply palette** to use an appearance. Confirm to replace the Marketplace palette. Your personal palette remains a separate choice under **Settings → Appearance**. Document colors and exports stay the same.
+- For a file obtained from the website, choose **Import from file** on the Marketplace tab. This works offline and in the Flatpak, which has no network permission. Select a workbook, a language pack or an appearance file, then review and confirm the change. Installed content continues to work after restarting offline.
+
+Each card names its publisher. Expand the byline to see what the badge means, the filename and exact byte count. **Official** is reserved for Koxora content. **Verified** describes an independent publisher whose identity Koxora has checked. Community listings have no badge. Studio resolves the publisher through the website catalog. A local file cannot award itself a badge. These labels describe provenance and do not guarantee the security of a file.
+
+Opening or refreshing Marketplace requests `https://koxora.app/marketplace/studio-0.4.json` and the visible project previews. A selected item is fetched on demand. Requests omit credentials and referrers, reject redirects and send no project data. The versioned feed can change independently of Studio. Only plain filenames on that host are accepted. The catalog limit is 64 KiB, 80 offers and six seconds. File requests have a 15 second deadline and decoded byte limits of 256 KiB for PNGs, 4 MiB for project templates, 192 KiB for language packs and 2 KiB for palettes.
+
+Studio checks the size and SHA-256 from the HTTPS feed to detect inconsistent delivery. These values are supplied by the same server and do not authenticate a publisher independently. The normal project importer and language parser validate content. A palette contains only a name, two colors and bounded numeric adjustments. Studio does not load executable extensions. If the catalog is unavailable, retry or import files locally. No catalog is packaged with Studio.
+
+Browsing and downloading need no account. Studio has no upload or sign-in flow. The [roadmap](../roadmap.md) tracks possible future submissions on the website.
 
 ## Acceptance scenarios
 
@@ -24,3 +49,5 @@ Templates live in IndexedDB for the current browser or desktop app profile indep
 - Create two projects from the same snapshot. Check project identities, page and element references, assets, and explicit self-project and cross-project navigation. Edit one generated project and verify the original and next generated instance still match their respective saved versions.
 - Cancel switching projects with unsaved work, then apply the template when ready. Cancel template deletion once, confirm it on the next attempt, and verify generated projects still open.
 - Repeat the primary workflow offline in each supported interface language. Check keyboard access in the template overview and the save and deletion dialogs.
+- Export a saved snapshot, cancel an import and then import it twice. Confirm both copies have independent identities and still work offline. Test corrupt and oversized files, an unavailable Marketplace download and a modified response. Check that project autosave remains available.
+- Cancel a language installation and an appearance change. Confirm both, restart offline and check the new language and palette. Confirm a personal palette is still available. Repeat file import with the network disabled in Flatpak.

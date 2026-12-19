@@ -6,6 +6,10 @@ import {
 } from './browser-save';
 import { StartPage } from './start-page';
 import { TemplateBrowser } from './template-browser';
+import { MarketplaceBrowser } from './marketplace-browser';
+import { languagePacks, parseLanguagePack, PackError } from './language-packs';
+import { type PersonalPalette } from './interface-colors';
+import { downloadOffer, parseAppearance, type Offer } from './marketplace';
 import { WorkbenchControls } from './workbench-controls';
 import { WorkbookTabs } from './workbook-tabs';
 import { StorageSettings } from './storage-settings';
@@ -47,7 +51,7 @@ import {
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { translate, type MessageKey } from '@koxora/i18n';
+import { packByteLimit, translate, type MessageKey } from '@koxora/i18n';
 import { Dialog, Icon } from '@koxora/ui';
 import { ProjectNameField } from './project-title';
 import {
@@ -171,6 +175,8 @@ export function Projects({
   );
   const [localTemplatesLoading, setLocalTemplatesLoading] = useState(false);
   const [templateListFailed, setTemplateListFailed] = useState(false);
+  const [localOnly, setLocalOnly] = useState(false);
+  const [templateError, setTemplateError] = useState<MessageKey | null>(null);
   const [templateName, setTemplateName] = useState<string | null>(null);
   const [templateSaveError, setTemplateSaveError] = useState<MessageKey | null>(
     null,
@@ -197,9 +203,9 @@ export function Projects({
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [items, setItems] = useState<ProjectSummary[]>([]),
     [operation, setOperation] = useState<Operation | null>('loading');
-  const [view, setView] = useState<'dashboard' | 'workspace' | 'templates'>(
-      'dashboard',
-    ),
+  const [view, setView] = useState<
+      'dashboard' | 'workspace' | 'templates' | 'marketplace'
+    >('dashboard'),
     [pageId, setPageId] = useState<string | null>(null);
   const [dropped, setDropped] = useState<File[]>([]);
   const dropRunning = useRef(false);
@@ -804,11 +810,19 @@ export function Projects({
     setError(null);
   }
   function showTemplates() {
+    showGallery('templates');
+  }
+  function showMarketplace() {
+    showGallery('marketplace');
+  }
+  function showGallery(target: 'marketplace' | 'templates', local = false) {
     if (busy || propertyDraft || navigationLock.current) return;
     if (canvasRef.current && !canvasRef.current.prepare()) return;
     snapshot();
-    setView('templates');
-    void loadLocalTemplates();
+    setTemplateError(null);
+    setLocalOnly(local);
+    setView(target);
+    if (target === 'templates') void loadLocalTemplates();
     if (window.innerWidth < 1000 * (guiScale / 100)) setNavigatorVisible(false);
     setFocusVersion((n) => n + 1);
   }
@@ -874,6 +888,150 @@ export function Projects({
       setError(null);
     } catch (error) {
       report(error);
+    }
+  }
+  async function addTemplate(source: Project, showAdded?: () => void) {
+    if (busy || navigationLock.current) return;
+    setOperation('saving');
+    try {
+      const item = await templateRepository.save(
+        copyTemplateProject(
+          source,
+          () => crypto.randomUUID(),
+          new Date().toISOString(),
+        ),
+      );
+      setLocalTemplates((items) => [item, ...items]);
+      showAdded?.();
+      setNotice(t('templates.saved'));
+    } catch (error) {
+      setTemplateError(
+        error instanceof ProjectError
+          ? `project.error.${error.code}`
+          : 'templates.storageError',
+      );
+    } finally {
+      setOperation(null);
+    }
+  }
+  function confirmLanguage(text: string) {
+    const pack = parseLanguagePack(text);
+    setConfirmation({
+      title: 'marketplace.languages',
+      message: 'marketplace.useLanguage',
+      values: { name: pack.label, locale: pack.locale },
+      confirmLabel: 'marketplace.install',
+      action: () => {
+        try {
+          const tag = languagePacks.install(text);
+          onLocale(tag);
+          setNotice(translate(tag, 'packs.added'));
+        } catch (error) {
+          setTemplateError(
+            error instanceof PackError
+              ? `packs.${error.reason}`
+              : 'packs.invalid',
+          );
+        }
+      },
+    });
+  }
+  function confirmAppearance(appearance: PersonalPalette) {
+    setConfirmation({
+      title: 'marketplace.appearances',
+      message: 'marketplace.useAppearance',
+      values: { name: appearance.name },
+      confirmLabel: 'marketplace.apply',
+      action: () =>
+        palette.onApply({
+          palette: 'marketplace',
+          marketplacePalette: appearance,
+        }),
+    });
+  }
+  async function importLibraryItem(
+    source: File | Offer,
+    showAdded?: () => void,
+    fromMarketplace = false,
+  ) {
+    if (busy || localTemplatesLoading || navigationLock.current) return;
+    setOperation('importing');
+    setTemplateError(null);
+    setNotice(null);
+    try {
+      let bytes: Uint8Array<ArrayBuffer>;
+      if ('kind' in source) {
+        const file = await downloadOffer(source);
+        if (file.kind === 'language') return confirmLanguage(file.text);
+        if (file.kind === 'appearance')
+          return confirmAppearance(file.appearance);
+        bytes = file.bytes;
+      } else if (fromMarketplace && /\.json$/i.test(source.name)) {
+        if (source.size > packByteLimit) throw new ProjectError('tooLarge');
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(
+          await source.arrayBuffer(),
+        );
+        const value: unknown = JSON.parse(text);
+        if (typeof value === 'object' && value && 'namespace' in value)
+          return confirmLanguage(text);
+        if (source.size > 2048) throw new ProjectError('tooLarge');
+        return confirmAppearance(parseAppearance(value));
+      } else {
+        if (source.size > MAX_BYTES) throw new ProjectError('tooLarge');
+        if (!/\.koxora$/i.test(source.name)) throw new ProjectError('invalid');
+        bytes = new Uint8Array(await source.arrayBuffer());
+      }
+      const workbook = await importProject(bytes);
+      setConfirmation({
+        title: 'marketplace.import',
+        message: 'marketplace.add',
+        values: {
+          title: workbook.manifest.title,
+          structure: t('marketplace.structure', {
+            documents: workbook.documents.length,
+            pages: workbook.documents.reduce(
+              (count, document) => count + document.pages.length,
+              0,
+            ),
+          }),
+        },
+        confirmLabel: 'marketplace.save',
+        action: () => void addTemplate(workbook, showAdded),
+      });
+    } catch (error) {
+      setTemplateError(
+        error instanceof ProjectError
+          ? `project.error.${error.code}`
+          : error instanceof PackError
+            ? `packs.${error.reason}`
+            : 'kind' in source
+              ? 'marketplace.failed'
+              : fromMarketplace
+                ? 'marketplace.invalid'
+                : 'project.error.invalid',
+      );
+    } finally {
+      setOperation(null);
+    }
+  }
+  async function exportTemplate(id: string) {
+    if (busy || navigationLock.current) return;
+    setOperation('exporting');
+    setTemplateError(null);
+    setNotice(null);
+    try {
+      const template = await templateRepository.open(id);
+      const name =
+        projectFilename(template.manifest.title).slice(0, -7) + '.template';
+      await writeProjectFile(name, await exportProject(template));
+    } catch (error) {
+      setTemplateError(
+        error instanceof ProjectError
+          ? `project.error.${error.code}`
+          : 'templates.storageError',
+      );
+    } finally {
+      setOperation(null);
     }
   }
   async function createLocalTemplate(id: string) {
@@ -1286,6 +1444,27 @@ export function Projects({
         dropRunning.current = false;
       });
   });
+  async function writeProjectFile(title: string, bytes: Uint8Array) {
+    if (native) {
+      await native.invoke<string | null>('project_export', {
+        suggestedName: title,
+        bytes: Array.from(bytes),
+        labels: {
+          title: t('export.dialogTitle'),
+          filter: t('export.fileType'),
+          overwriteTitle: t('export.overwriteTitle'),
+          overwriteMessage: t('export.overwriteMessage'),
+          overwrite: t('export.replace'),
+          cancel: t('project.cancel'),
+        },
+      });
+    } else {
+      downloadFile(
+        projectFilename(title),
+        new Blob([new Uint8Array(bytes)], { type: 'application/zip' }),
+      );
+    }
+  }
   async function exportFile(download = false) {
     if (
       !project ||
@@ -1327,25 +1506,7 @@ export function Projects({
     setNotice(null);
     try {
       const bytes = await exportProject(current);
-      if (native) {
-        await native.invoke<string | null>('project_export', {
-          suggestedName: current.manifest.title,
-          bytes: Array.from(bytes),
-          labels: {
-            title: t('export.dialogTitle'),
-            filter: t('export.fileType'),
-            overwriteTitle: t('export.overwriteTitle'),
-            overwriteMessage: t('export.overwriteMessage'),
-            overwrite: t('export.replace'),
-            cancel: t('project.cancel'),
-          },
-        });
-      } else {
-        downloadFile(
-          projectFilename(current.manifest.title),
-          new Blob([new Uint8Array(bytes)], { type: 'application/zip' }),
-        );
-      }
+      await writeProjectFile(current.manifest.title, bytes);
     } catch (error) {
       report(
         typeof error === 'string'
@@ -1882,6 +2043,11 @@ export function Projects({
         {
           label: t('templates.heading'),
           action: showTemplates,
+          disabled: busy || propertyDraft,
+        },
+        {
+          label: t('marketplace.title'),
+          action: showMarketplace,
           disabled: busy || propertyDraft,
         },
         {
@@ -2542,6 +2708,7 @@ export function Projects({
         <button
           className={`nav-item ${view === 'dashboard' ? 'selected' : ''}`}
           aria-current={view === 'dashboard' ? 'page' : undefined}
+          disabled={busy || propertyDraft}
           onClick={() => {
             if (canvasRef.current && !canvasRef.current.prepare()) return;
             snapshot();
@@ -2563,6 +2730,15 @@ export function Projects({
         >
           <Icon name="layers" />
           {t('templates.heading')}
+        </button>
+        <button
+          className={`nav-item ${view === 'marketplace' ? 'selected' : ''}`}
+          aria-current={view === 'marketplace' ? 'page' : undefined}
+          disabled={busy || propertyDraft}
+          onClick={showMarketplace}
+        >
+          <Icon name="store" />
+          {t('marketplace.title')}
         </button>
         {!expanded && navigation}
         <div className="sidebar-bottom">
@@ -2739,7 +2915,40 @@ export function Projects({
             </button>
           </div>
         )}
-        {view === 'templates' ? (
+        {(view === 'marketplace' || view === 'templates') && templateError && (
+          <div className="notification error" role="alert">
+            <span>{t(templateError)}</span>
+            <button
+              className="icon-button"
+              aria-label={t('feedback.dismiss')}
+              onClick={() => setTemplateError(null)}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+        )}
+        {view === 'marketplace' ? (
+          <MarketplaceBrowser
+            locale={locale}
+            titleRef={titleRef}
+            busy={busy || propertyDraft || localTemplatesLoading}
+            flatpak={updateStatus?.mode === 'flatpak'}
+            onActivate={onLocale}
+            onGet={(item) => void importLibraryItem(item)}
+            onImport={(file) => void importLibraryItem(file, undefined, true)}
+            dark={palette.dark}
+            appearance={
+              palette.saved.palette === 'marketplace'
+                ? palette.saved.marketplacePalette
+                : undefined
+            }
+            onLocal={() => showGallery('templates', true)}
+            onBack={() => {
+              setView('dashboard');
+              setFocusVersion((n) => n + 1);
+            }}
+          />
+        ) : view === 'templates' ? (
           <>
             {templateListFailed && (
               <div className="notification error" role="alert">
@@ -2753,6 +2962,8 @@ export function Projects({
               </div>
             )}
             <TemplateBrowser
+              key={String(localOnly)}
+              initialLocal={localOnly}
               locale={locale}
               busy={busy || propertyDraft}
               titleRef={titleRef}
@@ -2766,6 +2977,18 @@ export function Projects({
               onBlank={() => replace(create)}
               onUse={(id, title) => replace(() => createTemplate(id, title))}
               onUseLocal={(id) => replace(() => void createLocalTemplate(id))}
+              onImport={(source, showAdded) =>
+                void importLibraryItem(source, showAdded)
+              }
+              onExport={(item) =>
+                setConfirmation({
+                  title: 'marketplace.export',
+                  message: 'marketplace.shareConfirm',
+                  values: { title: item.title },
+                  confirmLabel: 'marketplace.export',
+                  action: () => void exportTemplate(item.id),
+                })
+              }
               onRemoveLocal={confirmRemoveTemplate}
             />
           </>

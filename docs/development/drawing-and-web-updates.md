@@ -24,3 +24,7 @@ Web Studio links to the website’s legal notice and privacy policy directly und
 ## Controls
 
 Use **File → Settings** or the toolbar gear. Verify the opened list and resting value in Text alignment and Link type under Properties, including the installed Debian package tracked by [#123](https://github.com/Koxora-Development/koxora/issues/123). Test Escape, Tab, Home, End, typing, touch, dialog positioning, zoom, forced colors and editor shortcut isolation. Swedish and Czech must remain selectable offline at 200% interface scale.
+
+## Installed Debian acceptance for [#123](https://github.com/Koxora-Development/koxora/issues/123)
+
+On 2026-12-19 the published amd64 DEB for Studio 0.3.1 matched the release manifest and was installed in an isolated Debian 13.8 environment. The packaged application ran under Xvfb with Openbox, WebKitGTK 2.54.3, a German locale and the dark theme. The resting values were readable in the rectangle text alignment control, both container text sections and Link type. Alt+Down opened each list. Arrow keys and Enter changed the alignment from centred to right and the link type from none to external URL. The two container sections showed left and right independently. This covers the released DEB under X11. It does not establish Wayland or other package results.

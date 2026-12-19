@@ -98,6 +98,7 @@ body[data-palette] {
   [data-palette='forest'],
   [data-palette='rose'],
   [data-palette='slate'],
+  [data-palette='marketplace'],
   [data-palette='custom']
 ) {
   --surface: var(--design-surface);

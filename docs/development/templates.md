@@ -43,7 +43,7 @@ Each application of a template creates fresh project, document, page, layer, ele
 
 Generated template content uses the portable project format and ordinary editor extensions. Applying a starter adds no special semantic domain model. Element-registry additions require their own verified compatibility behavior rather than silently rewriting imported content. Native export/import, save/reopen and offline editing must preserve the generated content as they do an ordinary project. Existing imported semantic models retain their established compatibility behavior; the template catalog does not reinterpret or rewrite them.
 
-[User-saved local templates](local-templates.md) extend the catalog's EDIT-012 foundation. Template import/export, sharing, public catalogs and marketplace distribution remain future work. More elaborate examples await the functions and element families needed to make their contents fully editable and useful.
+[User-saved local templates](local-templates.md) extend the catalog's EDIT-012 foundation. Studio v0.4.0 adds local template exchange and downloads from the curated Marketplace. Community publishing remains future work. More elaborate examples await the functions and element families needed to make their contents fully editable and useful.
 
 ## Acceptance scenarios
 

@@ -30,6 +30,11 @@ test.beforeEach(async ({ page }) => {
             command: string,
             args: Record<string, unknown> = {},
           ) => {
+            if (
+              command === 'desktop_update_status' &&
+              sessionStorage.getItem('mockFlatpak')
+            )
+              return { mode: 'flatpak', version: '0.4.0' };
             if (command === 'appimage_integration') return { available: false };
             if (command === 'storage_status')
               return { directory: '/test/projects-v1', firstRun: false };
@@ -359,4 +364,43 @@ test('native dataset export retries after cancellation and sends the selected CS
   await page.evaluate(() => window.nativeTest.finish('/chosen/results.csv'));
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+});
+
+test('Flatpak imports Marketplace files offline and exports local templates through the native dialog', async ({
+  page,
+}) => {
+  const remote: string[] = [];
+  await page.route('https://koxora.app/**', async (route) => {
+    remote.push(route.request().url());
+    await route.abort();
+  });
+  await page.evaluate(() => sessionStorage.setItem('mockFlatpak', 'true'));
+  await page.reload();
+  await activateOfficeMenu(page, 'File', 'Marketplace');
+  await expect(page.locator('.market-status')).toContainText('Flatpak');
+  await page
+    .locator('.market-browser input[type=file]')
+    .setInputFiles('tests/assets/marketplace/office-1-en.template.koxora');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Save template' })
+    .click();
+  await page.getByRole('button', { name: 'My templates', exact: true }).click();
+  await page.getByRole('button', { name: /Export template/ }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Export template' })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => window.nativeTest.calls.length))
+    .toBe(1);
+  const next = await page.evaluate(() => window.nativeTest.calls[0]);
+  expect(next.command).toBe('project_export');
+  expect(next.suggestedName).toBe('Office network.template');
+  expect(
+    (await importProject(new Uint8Array(next.bytes))).documents[0].pages[0]
+      .nodes,
+  ).toHaveLength(5);
+  await page.evaluate(() => window.nativeTest.finish(null));
+  expect(remote).toEqual([]);
 });

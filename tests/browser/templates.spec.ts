@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   expect,
   test,
@@ -45,7 +46,7 @@ function card(page: Page, title: string) {
     .locator('.template-card')
     .filter({ has: page.getByRole('heading', { name: title, exact: true }) });
 }
-async function restartOffline(page: Page, context: BrowserContext) {
+async function waitForOfflineSupport(page: Page) {
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller)
@@ -57,6 +58,9 @@ async function restartOffline(page: Page, context: BrowserContext) {
         ),
       );
   });
+}
+async function restartOffline(page: Page, context: BrowserContext) {
+  await waitForOfflineSupport(page);
   await context.setOffline(true);
   await page.reload();
 }
@@ -512,3 +516,298 @@ for (const locale of ['en', 'de'])
       await expect(page.getByRole('alert')).toHaveCount(0);
     });
   }
+
+test('template files round-trip offline without replacing the open project or a namesake', async ({
+  page,
+  context,
+}) => {
+  const file = 'tests/assets/marketplace/office-1-en.template.koxora';
+  const original = await importProject(new Uint8Array(readFileSync(file)));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  const projectName = page.getByRole('textbox', {
+    name: 'Project name',
+    exact: true,
+  });
+  await projectName.fill('Keep this project');
+  await projectName.press('Enter');
+  await saved(page);
+  await gallery(page);
+  await waitForOfflineSupport(page);
+  await context.setOffline(true);
+  const input = page.locator('.template-exchange input[type=file]');
+  const dialog = page.getByRole('dialog', { name: 'Import template' });
+  const copies = page.locator('.template-local .template-card');
+  await input.setInputFiles(file);
+  await expect(dialog).toContainText('Office network');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(copies).toHaveCount(0);
+  await input.setInputFiles({
+    name: 'invalid.koxora',
+    mimeType: 'application/zip',
+    buffer: Buffer.from('bad'),
+  });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(copies).toHaveCount(0);
+  for (const count of [1, 2]) {
+    await input.setInputFiles(file);
+    await dialog.getByRole('button', { name: 'Save template' }).click();
+    await expect(copies).toHaveCount(count);
+  }
+  const exportButton = copies
+    .first()
+    .getByRole('button', { name: /Export template/ });
+  await exportButton.click();
+  const confirm = page.getByRole('dialog', { name: 'Export template' });
+  await expect(confirm).toContainText('embedded files');
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await exportButton.click();
+  const pending = page.waitForEvent('download');
+  await confirm.getByRole('button', { name: 'Export template' }).click();
+  const result = await pending;
+  expect(result.suggestedFilename()).toBe('Office network.template.koxora');
+  const bytes = readFileSync((await result.path())!);
+  const snapshot = await importProject(new Uint8Array(bytes));
+  expect(snapshot.documents).toEqual(original.documents);
+  expect(snapshot.manifest.projectId).not.toBe(original.manifest.projectId);
+  await input.setInputFiles({
+    name: result.suggestedFilename(),
+    mimeType: 'application/zip',
+    buffer: bytes,
+  });
+  await dialog.getByRole('button', { name: 'Save template' }).click();
+  await expect(copies).toHaveCount(3);
+  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Keep this project', exact: true }),
+  ).toBeVisible();
+  await restartOffline(page, context);
+  await gallery(page);
+  await expect(copies).toHaveCount(3);
+  await copies
+    .first()
+    .getByRole('button', { name: /Use template/ })
+    .click();
+  const newProject = await exported(page);
+  expect(newProject.manifest.projectId).not.toBe(snapshot.manifest.projectId);
+  expect(newProject.documents[0].pages[0].connections).toHaveLength(4);
+});
+
+test('Marketplace downloads only selected public files, verifies their bytes and asks before adding a project', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  let altered = true;
+  await page.route('https://koxora.app/marketplace/**', async (route) => {
+    const req = route.request();
+    expect(req.method()).toBe('GET');
+    expect(req.postData()).toBeNull();
+    expect(req.headers().referer).toBeUndefined();
+    const name = new URL(req.url()).pathname.split('/').pop()!;
+    requests.push(name);
+    const body =
+      name === 'studio-0.4.json'
+        ? readFileSync('tests/assets/marketplace/catalog.json')
+        : name.endsWith('.png')
+          ? readFileSync('tests/assets/marketplace/' + name)
+          : altered
+            ? Buffer.from('modified')
+            : readFileSync('tests/assets/marketplace/' + name);
+    await route.fulfill({
+      body,
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    });
+  });
+  await page.goto('/');
+  await gallery(page);
+  expect(requests).toEqual([]);
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: 'File', exact: true })
+    .click();
+  await page
+    .getByRole('menuitem', { name: 'Marketplace', exact: true })
+    .click();
+  await expect(page.locator('.market-art img')).toHaveCount(2);
+  expect(requests[0]).toBe('studio-0.4.json');
+  expect(requests).toHaveLength(3);
+  const publisher = page.locator('.market-credit').first();
+  await expect(publisher.locator('summary')).toContainText('By Koxora');
+  await expect(publisher.locator('.market-badge')).toHaveText('Official');
+  await publisher.locator('summary').press('Enter');
+  await expect(publisher.locator('small')).toContainText(
+    'office-1-en.template.koxora',
+  );
+  await publisher.locator('summary').press('Enter');
+  const search = page.getByRole('searchbox', { name: 'Search Marketplace' });
+  await search.fill('server');
+  await expect(page.locator('.market-tile')).toHaveCount(1);
+  const offer = page.getByRole('button', { name: /Server network/ });
+  await offer.click();
+  await expect(page.getByRole('alert')).toContainText('verify');
+  await expect(page.locator('.template-local')).toHaveCount(0);
+  altered = false;
+  await offer.click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Save template' })
+    .click();
+  await page.getByRole('button', { name: 'My templates', exact: true }).click();
+  await expect(page.locator('.template-local')).toContainText('Server network');
+  expect(requests.filter((name) => name.endsWith('.koxora'))).toEqual([
+    'servers-1-en.template.koxora',
+    'servers-1-en.template.koxora',
+  ]);
+});
+
+test('Marketplace handles an unavailable feed, picks up server changes, and applies languages and appearances only on confirmation', async ({
+  page,
+}) => {
+  const style = {
+    version: 1,
+    name: 'Ocean',
+    accent: '#536ad4',
+    surface: '#64cccc',
+    brightness: 66,
+    contrast: 44,
+  };
+  const lang = readFileSync('docs/examples/language-pack.fr-CA.json');
+  const files = new Map([
+    ['ocean.appearance.json', Buffer.from(JSON.stringify(style))],
+    ['fr-CA.json', lang],
+  ]);
+  function descriptor(file: string) {
+    const bytes = files.get(file)!;
+    return {
+      file,
+      bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    };
+  }
+  const catalog = {
+    schema: 1,
+    publishers: [
+      { id: 'one', name: 'First artist', status: 'community' },
+      { id: 'two', name: 'Second artist', status: 'verified' },
+    ],
+    items: [
+      {
+        ...descriptor('ocean.appearance.json'),
+        publisher: 'one',
+        kind: 'appearance',
+        id: 'ocean',
+        preview: style,
+      },
+      {
+        ...descriptor('fr-CA.json'),
+        publisher: 'two',
+        kind: 'language',
+        id: 'fr-ca',
+        locale: 'fr-CA',
+        count: 6,
+        preview: 'Nouveau projet',
+      },
+    ],
+  };
+  let available = false;
+  await page.route('https://koxora.app/marketplace/**', async (route) => {
+    if (!available) return route.abort();
+    const name = new URL(route.request().url()).pathname.split('/').pop()!;
+    await route.fulfill({
+      body:
+        name === 'studio-0.4.json' ? JSON.stringify(catalog) : files.get(name),
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    });
+  });
+  await page.goto('/');
+  const personal = { ...style, name: 'Keep me', brightness: 1 };
+  await page.evaluate(
+    (customPalette) =>
+      localStorage.setItem(
+        'koxora.preferences.v1',
+        JSON.stringify({ palette: 'custom', customPalette }),
+      ),
+    personal,
+  );
+  await page.reload();
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: 'File', exact: true })
+    .click();
+  await page
+    .getByRole('menuitem', { name: 'Marketplace', exact: true })
+    .click();
+  await expect(page.locator('.market-status')).toContainText('unavailable');
+  await expect(page.locator('.market-tile')).toHaveCount(0);
+  available = true;
+  await page.getByRole('button', { name: 'Refresh catalog' }).click();
+  await expect(page.locator('.market-tile')).toHaveCount(2);
+  await expect(page.locator('.market-credit .market-badge')).toHaveText(
+    'Verified',
+  );
+  await expect(
+    page
+      .locator('.market-credit')
+      .filter({ hasText: 'First artist' })
+      .locator('.market-badge'),
+  ).toHaveCount(0);
+  const apply = page.getByRole('button', { name: /Apply palette.*Ocean/ });
+  await apply.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-palette', 'custom');
+  await apply.click();
+  await dialog.getByRole('button', { name: 'Apply palette' }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-palette',
+    'marketplace',
+  );
+  const install = page.locator('.market-packs .market-get').first();
+  await install.click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await install.click();
+  await dialog.getByRole('button', { name: 'Install' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr-CA');
+  await expect(install).toBeDisabled();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr-CA');
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-palette',
+    'marketplace',
+  );
+  await expect(
+    page.getByRole('button', { name: 'Nouveau projet', exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('koxora.preferences.v1')!),
+    ),
+  ).toMatchObject({ customPalette: personal, marketplacePalette: style });
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('koxora.languages.v1')!);
+    const custom = JSON.parse(data[0]);
+    custom.messages['project.create'] = 'Projet local';
+    localStorage.setItem(
+      'koxora.languages.v1',
+      JSON.stringify([JSON.stringify(custom)]),
+    );
+  });
+  await page.reload();
+  await page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: 'File', exact: true })
+    .click();
+  await page
+    .getByRole('menuitem', { name: 'Marketplace', exact: true })
+    .click();
+  await expect(page.locator('.market-tile [role=status]')).toContainText(
+    'different',
+  );
+  await expect(
+    page.locator('.market-tile:has(.market-sample) button'),
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(() => localStorage.getItem('koxora.languages.v1')),
+  ).toContain('Projet local');
+});

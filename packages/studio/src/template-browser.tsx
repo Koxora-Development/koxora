@@ -1,4 +1,4 @@
-import { useId, useState, type Ref } from 'react';
+import { useId, useRef, useState, type Ref } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
   templateCatalog,
@@ -154,6 +154,7 @@ function TemplatePreview({
 }
 
 export function TemplateBrowser({
+  initialLocal,
   locale,
   busy,
   localTemplates,
@@ -164,10 +165,13 @@ export function TemplateBrowser({
   onBlank,
   onUse,
   onUseLocal,
+  onImport,
+  onExport,
   onRemoveLocal,
 }: {
   locale: string;
   busy: boolean;
+  initialLocal: boolean;
   localTemplates: LocalTemplateSummary[];
   localTemplatesLoading: boolean;
   localTemplatesUnavailable: boolean;
@@ -176,16 +180,25 @@ export function TemplateBrowser({
   onBlank: () => void;
   onUse: (id: string, title: string) => void;
   onUseLocal: (id: string) => void;
+  onImport: (source: File, showAdded: () => void) => void;
+  onExport: (item: LocalTemplateSummary) => void;
   onRemoveLocal: (item: LocalTemplateSummary) => void;
 }) {
   const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
     translate(locale, key, values);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<TemplateCategory | 'all' | 'local'>(
-    'all',
+    initialLocal ? 'local' : 'all',
   );
   const [preview, setPreview] = useState<BuiltInTemplate | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const localHeading = useId();
+  function showAdded() {
+    setQuery('');
+    setCategory('local');
+  }
+  const importingDisabled =
+    busy || localTemplatesLoading || localTemplatesUnavailable;
   const categories = [
     'local',
     'mindmap',
@@ -231,7 +244,7 @@ export function TemplateBrowser({
     <div className="studio-start template-browser">
       <header className="start-heading">
         <div>
-          <button className="button subtle" onClick={onBack}>
+          <button className="button subtle" disabled={busy} onClick={onBack}>
             <Icon name="arrow" />
             {t('templates.back')}
           </button>
@@ -240,10 +253,33 @@ export function TemplateBrowser({
           </h1>
           <p className="start-description">{t('templates.description')}</p>
         </div>
-        <button className="button" onClick={onBlank} disabled={busy}>
-          <Icon name="plus" />
-          {t('templates.blank')}
-        </button>
+        <div className="template-exchange">
+          <input
+            hidden
+            ref={picker}
+            type="file"
+            accept=".koxora"
+            aria-label={t('marketplace.import')}
+            disabled={importingDisabled}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) onImport(file, showAdded);
+            }}
+          />
+          <button
+            className="button"
+            disabled={importingDisabled}
+            onClick={() => picker.current?.click()}
+          >
+            <Icon name="import" />
+            {t('marketplace.import')}
+          </button>
+          <button className="button" onClick={onBlank} disabled={busy}>
+            <Icon name="plus" />
+            {t('templates.blank')}
+          </button>
+        </div>
       </header>
       <div className="template-filters">
         <label>
@@ -272,7 +308,9 @@ export function TemplateBrowser({
           <p role="status">
             {loading
               ? t('templates.loadingLocal')
-              : t('templates.results', { count: matchCount })}
+              : matchCount === 1
+                ? t('marketplace.single')
+                : t('templates.results', { count: matchCount })}
           </p>
         )}
       </div>
@@ -295,22 +333,25 @@ export function TemplateBrowser({
       {localMatches.length > 0 && (
         <section className="template-local" aria-labelledby={localHeading}>
           <h2 id={localHeading}>{t('templates.category.local')}</h2>
-          <ul className="template-grid">
+          <ul className="template-grid local-template-list">
             {localMatches.map((item) => (
               <li className="template-card" key={item.id}>
-                <h3>{item.title}</h3>
-                <p className="template-local-meta">
-                  {t('project.structure', {
-                    documents: item.documents,
-                    pages: item.pages,
-                  })}
-                  <br />
-                  <time dateTime={item.updatedAt}>
-                    {t('templates.savedOn', {
-                      date: formatSavedTime.format(new Date(item.updatedAt)),
+                <Icon name="file" />
+                <div>
+                  <h3>{item.title}</h3>
+                  <p className="template-local-meta">
+                    {t('project.structure', {
+                      documents: item.documents,
+                      pages: item.pages,
                     })}
-                  </time>
-                </p>
+                    <br />
+                    <time dateTime={item.updatedAt}>
+                      {t('templates.savedOn', {
+                        date: formatSavedTime.format(new Date(item.updatedAt)),
+                      })}
+                    </time>
+                  </p>
+                </div>
                 <div className="template-card-actions">
                   <button
                     aria-label={t('templates.useNamed', { title: item.title })}
@@ -321,14 +362,26 @@ export function TemplateBrowser({
                     {t('templates.use')}
                   </button>
                   <button
+                    className="button"
+                    disabled={busy || localTemplatesLoading}
+                    aria-label={t('marketplace.exportNamed', {
+                      title: item.title,
+                    })}
+                    onClick={() => onExport(item)}
+                  >
+                    <Icon name="export" />
+                    {t('marketplace.export')}
+                  </button>
+                  <button
                     aria-label={t('templates.removeNamed', {
                       title: item.title,
                     })}
-                    className="button"
+                    className="icon-button"
+                    title={t('templates.removeTitle')}
                     disabled={busy || localTemplatesLoading}
                     onClick={() => onRemoveLocal(item)}
                   >
-                    {t('templates.removeTitle')}
+                    <Icon name="trash" />
                   </button>
                 </div>
               </li>
