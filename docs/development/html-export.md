@@ -4,6 +4,8 @@ Open **File → Export HTML…** and choose the active page, its document, or th
 
 The file includes rendered drawings and charts as inline SVG. Use **Fit**, **100%** or **200%** on each drawing, and scroll the drawing area when zoomed. Text can be selected in the browser. Multi-page exports contain a table of contents and retain blank pages in document order. Follow a link on a shape or connection with the pointer or keyboard. An internal link works when its destination page and any target element are included and visible. Whole-project export can include links between documents. External HTTP, HTTPS and email links use the same URL validation as Studio and open after user activation.
 
+To share plotted values, enable **Include tables of plotted values for visible charts**. The option starts off for each export. Recipients can expand a chart’s table below the page using the keyboard or pointer, with scripts disabled. Review values and field names before sharing. Only the plotted projection of visible charts is included, within the same file size limit.
+
 The HTML contains rendered artwork and link destinations. Editable project data, hidden elements, cross-project links and other interactions such as animations and filters stay in Studio. Rich-text placement and unsupported elements or artwork have the same limits as page image export. Continue using `.koxora` for editable projects. [Page image export](page-image-export.md)
 
 This continues [Issue #24](https://github.com/Koxora-Development/koxora/issues/24) and advances IO-005, IO-014, IO-016 and IO-017.

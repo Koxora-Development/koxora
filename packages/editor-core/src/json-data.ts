@@ -169,12 +169,42 @@ function describeTable(path: string, records: JsonRecord[]): JsonDatasetTable {
   };
 }
 
-export function openJsonData(bytes: Uint8Array): JsonDataFile {
-  let value: unknown;
-  try {
-    value = parseJson(bytes, '$', jsonLimits, undefined, {
+// Share the array import's resource budget across all records, including
+// the enclosing array. Split on LF bytes before decoding to keep UTF-8 strict.
+function parseLines(bytes: Uint8Array) {
+  if (bytes.length > MAX_JSON_DATA_BYTES) throw new JsonDataError('limit');
+  const records: JsonRecord[] = [];
+  const values = { left: jsonLimits.values - 1 };
+  const limits = { ...jsonLimits, depth: jsonLimits.depth - 1 };
+  for (let start = 0; start < bytes.length;) {
+    const newline = bytes.indexOf(10, start);
+    const end = newline === -1 ? bytes.length : newline;
+    const line = bytes.subarray(start, end);
+    start = end + 1;
+    if (line.every((byte) => byte === 32 || byte === 9 || byte === 13))
+      continue;
+    if (records.length >= maxRows) throw new JsonDataError('limit');
+    const record = parseJson(line, '$', limits, values, {
       rejectRoundedNumbers: true,
     });
+    if (!isRecord(record)) throw new JsonDataError('jsonShape');
+    records.push(record);
+  }
+  return records;
+}
+
+export function openJsonData(
+  bytes: Uint8Array,
+  format: 'json' | 'lines' = 'json',
+): JsonDataFile {
+  let value: unknown;
+  try {
+    value =
+      format === 'lines'
+        ? parseLines(bytes)
+        : parseJson(bytes, '$', jsonLimits, undefined, {
+            rejectRoundedNumbers: true,
+          });
   } catch (error) {
     if (!(error instanceof ProjectError)) throw error;
     if (error.code === 'tooLarge') throw new JsonDataError('limit');

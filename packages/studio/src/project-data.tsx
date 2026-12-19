@@ -492,6 +492,7 @@ export function ProjectData({
   const [cellEditing, setCellEditing] = useState(false);
   const [issue, setIssue] = useState<Issue | null>(null);
   const request = useRef(0);
+  const formatsId = useId();
   const filePicker = useRef<HTMLInputElement>(null);
   const pasteInput = useRef<HTMLTextAreaElement>(null);
   const chooseFileButton = useRef<HTMLButtonElement>(null);
@@ -677,7 +678,11 @@ export function ProjectData({
 
   async function readFile(file: File) {
     const generation = ++request.current;
-    const format = /\.(xlsx|ods|json)$/i.exec(file.name)?.[1].toLowerCase();
+    const format = /\.(xlsx|ods|json|jsonl|ndjson)$/i
+      .exec(file.name)?.[1]
+      .toLowerCase();
+    const jsonFile =
+      format === 'json' || format === 'jsonl' || format === 'ndjson';
     const spreadsheet =
       format === 'xlsx'
         ? { open: openXlsx, bytes: MAX_XLSX_BYTES }
@@ -691,15 +696,18 @@ export function ProjectData({
     setHeader(refreshTarget?.source.header !== false);
     resetMapping();
     if (!refreshing)
-      setTitle(file.name.replace(/\.(csv|tsv|tab|xlsx|ods|json)$/i, '').trim());
-    if (refreshing && format === 'json') {
+      setTitle(
+        file.name
+          .replace(/\.(csv|tsv|tab|xlsx|ods|json|jsonl|ndjson)$/i, '')
+          .trim(),
+      );
+    if (refreshing && jsonFile) {
       setIssue({ key: 'data.error.refreshSchema' });
       return;
     }
-    const maxFileBytes =
-      format === 'json'
-        ? MAX_JSON_DATA_BYTES
-        : (spreadsheet?.bytes ?? MAX_DELIMITED_BYTES);
+    const maxFileBytes = jsonFile
+      ? MAX_JSON_DATA_BYTES
+      : (spreadsheet?.bytes ?? MAX_DELIMITED_BYTES);
     if (file.size > maxFileBytes) {
       setIssue({ key: 'data.error.limit' });
       return;
@@ -725,8 +733,8 @@ export function ProjectData({
             workbook,
             worksheetId: (priorWorksheet ?? workbook.worksheets[0]).id,
           });
-      } else if (format === 'json') {
-        const file = openJsonData(bytes);
+      } else if (jsonFile) {
+        const file = openJsonData(bytes, format === 'json' ? 'json' : 'lines');
         setSource({
           ...details,
           kind: 'json',
@@ -1084,12 +1092,15 @@ export function ProjectData({
               </p>
             )}
             <div className="project-data-field project-data-file">
-              <span>{t(refreshing ? 'data.file' : 'data.importFile')}</span>
+              <span id={formatsId}>
+                {refreshing ? t('data.file') : t('data.importFormats')}
+              </span>
               <div className="project-data-file-actions">
                 <button
                   type="button"
                   className="button"
                   ref={chooseFileButton}
+                  aria-describedby={formatsId}
                   disabled={saving}
                   onClick={() => filePicker.current?.click()}
                 >
@@ -1112,10 +1123,11 @@ export function ProjectData({
                 ref={filePicker}
                 hidden
                 aria-label={t(refreshing ? 'data.file' : 'data.importFile')}
+                aria-describedby={formatsId}
                 accept={
                   refreshing
                     ? workbookFileTypes
-                    : `${workbookFileTypes},.json,application/json`
+                    : `${workbookFileTypes},.json,.jsonl,.ndjson,application/json,application/x-ndjson`
                 }
                 disabled={saving}
                 onChange={(event) => {

@@ -15,12 +15,16 @@ export function HtmlExportDialog({
 }: {
   locale: string;
   pageCounts: Record<HtmlExportScope, number>;
-  onExport: (scope: HtmlExportScope) => Promise<boolean>;
+  onExport: (
+    scope: HtmlExportScope,
+    includeValues: boolean,
+  ) => Promise<boolean>;
   onClose: () => void;
 }) {
   const t = (key: MessageKey, values?: Record<string, string>) =>
     translate(locale, key, values);
   const [scope, setScope] = useState<HtmlExportScope>('page');
+  const [includeValues, setIncludeValues] = useState(false);
   const [working, setWorking] = useState(false);
   const [feedback, setFeedback] = useState<MessageKey | null>(null);
   const submitting = useRef(false);
@@ -43,7 +47,7 @@ export function HtmlExportDialog({
     setWorking(true);
     setFeedback(null);
     try {
-      if (await onExport(scope)) onClose();
+      if (await onExport(scope, includeValues)) onClose();
     } catch (error) {
       setFeedback(
         error instanceof DiagramExportError
@@ -100,6 +104,17 @@ export function HtmlExportDialog({
               {t('htmlExport.pageCount', { count: numbers.format(count) })}
             </p>
           )}
+          <label>
+            <input
+              type="checkbox"
+              checked={includeValues}
+              disabled={working}
+              onChange={(event) =>
+                setIncludeValues(event.currentTarget.checked)
+              }
+            />{' '}
+            {t('htmlExport.chartValues')}
+          </label>
           <p className="project-data-meta">{t('htmlExport.contentsNote')}</p>
         </div>
         {(tooManyPages || feedback) && (

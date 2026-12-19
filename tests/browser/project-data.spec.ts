@@ -196,6 +196,15 @@ test('JSON import maps a nested record array into a typed dataset with selected 
   );
   await expect(importButton.and(dialog.locator(':enabled'))).toHaveCount(0);
 
+  for (const suffix of ['jsonl', 'NDJSON']) {
+    await file.setInputFiles({
+      name: 'orders.' + suffix,
+      mimeType: 'application/x-ndjson',
+      buffer: Buffer.from('{"name":"Köln"}\r\n{"name":"Berlin"}'),
+    });
+    await expect(dialog.getByRole('cell', { name: 'Köln' })).toBeVisible();
+    await expect(importButton).toBeEnabled();
+  }
   await file.setInputFiles({
     name: 'orders.json',
     mimeType: 'application/json',

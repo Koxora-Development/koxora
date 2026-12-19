@@ -1549,7 +1549,7 @@ export function Projects({
       selection.scope === 'page' ? page.title : document.title,
     );
   }
-  async function exportHtml(scope: HtmlExportScope) {
+  async function exportHtml(scope: HtmlExportScope, includeValues: boolean) {
     if (!htmlTarget || !htmlOpen) throw new DiagramExportError('encoding');
     const { project, document, page, loadVersion } = htmlTarget;
     const stillCurrent = () =>
@@ -1562,6 +1562,7 @@ export function Projects({
       page.id,
       scope,
       locale,
+      includeValues,
     );
     if (!stillCurrent()) throw new DiagramExportError('encoding');
     const title =

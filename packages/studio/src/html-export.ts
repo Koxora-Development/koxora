@@ -5,6 +5,7 @@ import {
   type Bounds,
   type LinkTarget,
 } from '@koxora/editor-core';
+import { chartTable } from './chart-table';
 import { locales, resolveLocale, translate } from '@koxora/i18n';
 import {
   safeExternalUrl,
@@ -41,6 +42,12 @@ const viewerCss = `
   nav ol { padding-inline-start: 1.75rem; margin-block: .5rem; }
   section { margin-block-start: 1.25rem; scroll-margin-block: 1rem; }
   section:target { border-color: #2353c4; }
+  .chart-values { margin-block: .75rem; }
+  .chart-values summary { cursor: pointer; color: #21499f; }
+  .chart-values div { max-height: 24rem; overflow: auto; }
+  .chart-values table { border-collapse: collapse; inline-size: 100%; }
+  .chart-values :is(th,td) { text-align: start; padding: .5rem; border: 1px solid #d5dbe6; font-variant-numeric: tabular-nums; }
+  .chart-values th { background: #f3f5f8; }
   .document-title { color: #4a5167; margin: 0; }
   .diagram { --viewport-height: min(65vh, 44rem); margin-block-end: 1rem; }
   .diagram-zoom { display: flex; flex-wrap: wrap; gap: .25rem .75rem; min-inline-size: 0; padding: 0; margin: 0 0 .75rem; border: 0; }
@@ -345,6 +352,7 @@ export async function createHtmlExport(
   pageId: string,
   scope: HtmlExportScope,
   locale: string,
+  includeValues = false,
 ): Promise<{
   bytes: Uint8Array<ArrayBuffer>;
   filename: string;
@@ -432,6 +440,15 @@ export async function createHtmlExport(
         section.append(
           diagramViewport(output, svg, page, plan.bounds, viewLocale),
         );
+        if (includeValues) {
+          for (const node of plan.scene.nodes) {
+            if (!node.chart || !groups.has(node.id)) continue;
+            const table = chartTable(output, node.chart, viewLocale);
+            if (!table) continue;
+            consume(table.outerHTML);
+            section.append(table);
+          }
+        }
         for (const item of [...plan.scene.nodes, ...plan.scene.connections]) {
           const group = groups.get(item.id);
           if (!group) continue;
