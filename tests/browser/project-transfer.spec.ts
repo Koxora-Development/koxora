@@ -234,3 +234,74 @@ test('expands without activating and drops at the chosen gap, including from the
     page.locator('.tree-row[data-kind="page"] .tree-item').first(),
   ).toHaveAttribute('data-tree-id', doc.pages[0].id);
 });
+
+test('drops a whole document before a specific sibling and reopens the saved order', async ({
+  page,
+}) => {
+  const { source, destination } = await setup(page);
+  const project = item(page, destination.manifest.projectId);
+  await project.press('ArrowLeft');
+  await project.press('ArrowRight');
+  const sibling = destination.documents[1];
+  const before = item(page, destination.manifest.projectId + ':' + sibling.id);
+  await expect(before).toBeVisible();
+  await page.locator('.interactive-canvas').focus();
+  await item(page, source.documents[0].id).dragTo(before, {
+    targetPosition: { x: 38, y: 3 },
+  });
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Position')).toHaveValue('1');
+  await expect(dialog.locator('option:checked').last()).toContainText(
+    'Before Reference',
+  );
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(nameField(page)).toHaveValue('Archive');
+  const documents = page.locator(
+    '.tree-row[data-kind="document"][data-project-id="' +
+      destination.manifest.projectId +
+      '"] .tree-item',
+  );
+  const order = [destination.documents[0].title, 'Planning', 'Reference'];
+  await expect(documents).toHaveText(order);
+  await page.reload();
+  await page
+    .locator('.project-card')
+    .filter({ hasText: 'Archive' })
+    .getByRole('button', { name: 'Open project', exact: true })
+    .click();
+  await expect(documents).toHaveText(order);
+});
+
+test('disclosing another project and document preserves an unfinished keyboard stroke', async ({
+  page,
+}) => {
+  const { destination } = await setup(page);
+  const project = item(page, destination.manifest.projectId);
+  await project.press('ArrowLeft');
+  await page.locator('[data-ribbon-tab="drawing"]').click();
+  await page.getByRole('button', { name: 'Freehand pen', exact: true }).click();
+  const canvas = page.locator('.interactive-canvas');
+  await canvas.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page
+    .locator(
+      '.tree-row[data-project-id="' +
+        destination.manifest.projectId +
+        '"] > button.tree-disclosure',
+    )
+    .click();
+  await expect(canvas).toBeFocused();
+  await item(
+    page,
+    destination.manifest.projectId + ':' + destination.documents[0].id,
+  ).click();
+  await expect(canvas).toBeFocused();
+  await expect(nameField(page)).toHaveValue('Work');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(
+    canvas.locator('[data-node-id]:not([data-node-id="preview"])'),
+  ).toHaveCount(1);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+});

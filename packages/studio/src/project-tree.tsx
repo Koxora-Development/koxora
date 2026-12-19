@@ -53,6 +53,7 @@ export function ProjectTree({
   locale,
   error,
   onOpen,
+  hasPendingInput,
   onCreate,
   onSelect,
   onCommand,
@@ -75,6 +76,7 @@ export function ProjectTree({
   error: MessageKey | null;
   loadBranch: TransferActions['loadTarget'];
   onOpen: (id: string, page?: string) => void;
+  hasPendingInput: () => boolean;
   onCreate: () => void;
   onHistory: (direction: 'undo' | 'redo') => boolean;
   onSelect: (documentId: string, pageId: string) => void;
@@ -785,9 +787,12 @@ export function ProjectTree({
                 setDrop(null);
               }}
               onPointerDown={(event) => {
+                // Only preserve canvas focus for unfinished input. Suppressing
+                // every pointerdown would also suppress the native drag.
                 if (
                   row.kind === 'document' &&
-                  document.activeElement?.closest('.interactive-canvas')
+                  document.activeElement?.closest('.interactive-canvas') &&
+                  hasPendingInput()
                 )
                   event.preventDefault();
               }}

@@ -1818,6 +1818,7 @@ export function Projects({
       locale={locale}
       error={error}
       onOpen={openFromTree}
+      hasPendingInput={() => !!canvasRef.current?.hasPendingInput()}
       onCreate={createFromTree}
       onSelect={switchPage}
       onCommand={workbook}
