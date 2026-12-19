@@ -46,7 +46,7 @@ Studio also includes [external symbol libraries](docs/development/external-symbo
 
 The [PRD](docs/product/prd.md), [178-entry catalog](docs/product/feature-catalog.md), [CSV](docs/product/feature-catalog.csv), [vision](docs/product/vision.md), [decision register](docs/decisions.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [Phase 0 acceptance](docs/phase-0.md) remain the authoritative planning baseline. Historical technology proposals describe long-term possibilities; the implemented foundation and project-storage choices are documented in their ADRs and remain subject to the stated review status.
 
-Studio initially follows system language and appearance. English is the fallback language. You can choose English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish or Turkish independently of the system. All technical work remains English. See [internationalization](docs/product/internationalization.md), [agent instructions](AGENTS.md), [contributing](CONTRIBUTING.md), and [security reporting](SECURITY.md).
+Studio initially follows system language and appearance. English is the fallback language. You can choose English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Turkish, Swedish or Czech independently of the system. All technical work remains English. See [internationalization](docs/product/internationalization.md), [agent instructions](AGENTS.md), [contributing](CONTRIBUTING.md), and [security reporting](SECURITY.md).
 
 The [licensing and business model](docs/product/pricing-and-licensing.md) describes the scope of the Studio license. Branding, Windows and macOS signing, cloud, AI, collaboration, and marketplace decisions remain open.
 

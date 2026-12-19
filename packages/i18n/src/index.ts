@@ -7,6 +7,8 @@ import it from './locales/it.json' with { type: 'json' };
 import nl from './locales/nl.json' with { type: 'json' };
 import pl from './locales/pl.json' with { type: 'json' };
 import ptBR from './locales/pt-BR.json' with { type: 'json' };
+import sv from './locales/sv.json' with { type: 'json' };
+import cs from './locales/cs.json' with { type: 'json' };
 import tr from './locales/tr.json' with { type: 'json' };
 export type MessageKey = keyof typeof en;
 export type Messages = Partial<
@@ -28,6 +30,8 @@ const resources = {
   pl,
   'pt-BR': ptBR,
   tr,
+  sv,
+  cs,
 } satisfies Record<RegisteredLocale, Record<MessageKey, string>>;
 export const locales: Record<string, LocaleDefinition> = Object.fromEntries(
   (Object.keys(localeMetadata) as RegisteredLocale[]).map((tag) => [

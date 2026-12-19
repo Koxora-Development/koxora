@@ -11,6 +11,7 @@ import { menuAnchor, type MenuAnchor } from './menu-anchor';
 export type OfficeMenuItem = {
   label: string;
   action?: () => void;
+  href?: `https://koxora.app/${'de' | 'en'}/${'legal-notice' | 'privacy-policy'}/`;
   disabled?: boolean;
   checked?: boolean;
   shortcut?: string;
@@ -20,7 +21,7 @@ export type OfficeMenuItem = {
 };
 const menuItems = (root: HTMLElement) =>
   [
-    ...root.querySelectorAll<HTMLButtonElement>(
+    ...root.querySelectorAll<HTMLElement>(
       '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)',
     ),
   ].filter(
@@ -144,9 +145,7 @@ export function Submenu({
             event.preventDefault();
             event.stopPropagation();
             const items = menuItems(event.currentTarget),
-              index = items.indexOf(
-                document.activeElement as HTMLButtonElement,
-              );
+              index = items.indexOf(document.activeElement as HTMLElement);
             items[
               event.key === 'Home'
                 ? 0
@@ -170,6 +169,24 @@ function Entry({ item, close }: { item: OfficeMenuItem; close: () => void }) {
     preview.current = item.preview;
   }, [item.preview]);
   useEffect(() => () => preview.current?.(false), []);
+  if (item.href)
+    return (
+      <a
+        role="menuitem"
+        href={item.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={close}
+        onKeyDown={(event) => {
+          if (event.key === ' ') {
+            event.preventDefault();
+            event.currentTarget.click();
+          }
+        }}
+      >
+        {item.label}
+      </a>
+    );
   return (
     <button
       type="button"

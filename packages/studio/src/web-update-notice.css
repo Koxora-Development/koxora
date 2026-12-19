@@ -1,0 +1,50 @@
+/* A fixed notice keeps the canvas viewport stable while drawing. */
+.web-update-notice {
+  --update-inset: min(calc(12px + 2 * var(--tools-height)), 20dvh);
+  position: fixed;
+  inset-inline-end: 12px;
+  inset-block-end: var(--update-inset);
+  z-index: 26;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: calc(8px * var(--ui-scale, 1));
+  width: min(calc(324px * var(--ui-scale, 1)), 100vw - 24px);
+  max-height: calc(100dvh - 12px - var(--update-inset));
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: calc(12px * var(--ui-scale, 1));
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 18px #0002;
+}
+.web-update-message {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: calc(8px * var(--ui-scale, 1));
+  flex: 1 0 100%;
+}
+.web-update-message .icon {
+  color: var(--accent);
+  width: calc(16px * var(--ui-scale, 1));
+  height: calc(16px * var(--ui-scale, 1));
+}
+.web-update-message p {
+  grid-column: 2;
+  margin-block-start: calc(4px * var(--ui-scale, 1));
+}
+.web-update-collapsed {
+  flex-shrink: 0;
+}
+.studio-shell[data-ui-narrow='true'] .web-update-collapsed {
+  order: -1;
+}
+@media (pointer: coarse) {
+  .web-update-notice .button {
+    min-height: 44px;
+  }
+}

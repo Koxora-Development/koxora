@@ -21,6 +21,7 @@
 }
 .office-menubar {
   overflow-x: auto;
+  scroll-padding-inline-end: calc(76px * var(--ui-scale, 1));
   scrollbar-width: none;
   white-space: nowrap;
 }
@@ -192,7 +193,7 @@
   min-width: min(calc(208px * var(--ui-scale, 1)), calc(100vw - 16px));
   max-width: calc(100vw - 16px);
 }
-.context-menu button {
+.context-menu :is(button, a) {
   min-width: 0;
   white-space: normal;
 }

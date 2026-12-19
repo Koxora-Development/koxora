@@ -39,6 +39,7 @@ export * from './connection-decorations';
 export * from './connection-ports';
 export * from './data-charts';
 export * from './editor-features';
+export * from './freehand';
 import { parseProject as parseLegacy } from './legacy';
 export * from './types';
 export * from './text-regions';

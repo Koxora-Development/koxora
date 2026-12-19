@@ -1,5 +1,5 @@
 import { readRichText, type RichText } from './rich-text';
-import { readFreehand, freehandContains } from './freehand';
+import { readFreehand, freehandContains, type StrokePoint } from './freehand';
 import { orderedElements } from './stacking';
 import { assertEditableElement } from './editing';
 import {
@@ -66,7 +66,7 @@ export interface SceneNode {
   editable: boolean;
   layerOrder: number;
   paintOrder: number;
-  strokePoints?: Point[];
+  strokePoints?: StrokePoint[];
   startArrow?: boolean;
   endArrow?: boolean;
 }
@@ -328,7 +328,8 @@ export function pickNode(
               n.strokePoints,
               n.geometry,
               point,
-              tolerance + n.style.strokeWidth / 2,
+              tolerance,
+              n.style.strokeWidth,
             ) ||
             (!!n.label &&
               containsShape(

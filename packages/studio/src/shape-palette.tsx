@@ -4,6 +4,7 @@ import {
   type ElementFilter,
 } from './element-search';
 import {
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
@@ -48,9 +49,10 @@ const toolKey = (item: DiagramTool) =>
   (isShapeKind(item) || item === 'freehand'
     ? `shape.${item}`
     : `diagram.${item}`) as MessageKey;
-type PaletteMode = 'shapes' | 'connections';
+const tabs = ['shapes', 'drawing', 'connections'] as const;
+type PaletteMode = (typeof tabs)[number];
 export interface ShapePaletteHandle {
-  browse: (mode: PaletteMode) => void;
+  browse: (mode: 'shapes' | 'connections') => void;
 }
 
 /** Categories filter the shared registry; imported kind strings never load assets or code. */
@@ -63,6 +65,8 @@ export function ShapePalette({
   writable,
   repeat,
   setRepeat,
+  inkControls,
+  drawingTools,
   connectionTools,
   connectionActive = false,
 }: {
@@ -74,6 +78,8 @@ export function ShapePalette({
   writable: boolean;
   repeat: boolean;
   setRepeat: (value: boolean) => void;
+  inkControls?: ReactNode;
+  drawingTools?: ReactNode;
   connectionTools?: (
     query: string,
     actionsContainer: HTMLDivElement | null,
@@ -103,8 +109,21 @@ export function ShapePalette({
   if (tool !== seenTool) {
     setSeenTool(tool);
     if (connectionActive) setMode('connections');
-    else if (isShapeKind(tool) || tool === 'freehand') setMode('shapes');
+    else if (isShapeKind(tool) || (tool === 'freehand' && mode !== 'drawing'))
+      setMode('shapes');
   }
+  const changeTab = useCallback(
+    (next: PaletteMode) => {
+      if (
+        mode !== next &&
+        ((mode === 'drawing' && tool === 'freehand') ||
+          (next === 'drawing' && tool !== 'freehand' && tool !== 'select'))
+      )
+        activate('select');
+      setMode(next);
+    },
+    [mode, tool, activate],
+  );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [connectionActions, setConnectionActions] =
     useState<HTMLDivElement | null>(null);
@@ -120,13 +139,13 @@ export function ShapePalette({
         if (!writable) return;
         if (next === 'shapes') setBrowser('catalog');
         else {
-          setMode('connections');
+          changeTab('connections');
           setConnectionQuery('');
-          searchInput.current?.focus();
+          requestAnimationFrame(() => searchInput.current?.focus());
         }
       },
     }),
-    [writable],
+    [writable, changeTab],
   );
   const [quickCategory, setQuickCategory] = useState<ElementFilter>('all');
   const [pageAnchor, setPageAnchor] = useState(0);
@@ -355,15 +374,19 @@ export function ShapePalette({
               )
                 return;
               event.preventDefault();
+              const index = tabs.indexOf(mode);
               const next =
                 event.key === 'Home'
-                  ? 'shapes'
+                  ? tabs[0]
                   : event.key === 'End'
-                    ? 'connections'
-                    : mode === 'shapes'
-                      ? 'connections'
-                      : 'shapes';
-              setMode(next);
+                    ? tabs[2]
+                    : tabs[
+                        (index +
+                          (event.key === 'ArrowRight' ? 1 : -1) +
+                          tabs.length) %
+                          tabs.length
+                      ];
+              changeTab(next);
               requestAnimationFrame(() =>
                 ribbon.current
                   ?.querySelector<HTMLButtonElement>(
@@ -373,7 +396,7 @@ export function ShapePalette({
               );
             }}
           >
-            {(['shapes', 'connections'] as const).map((value) => (
+            {tabs.map((value) => (
               <button
                 type="button"
                 role="tab"
@@ -384,7 +407,7 @@ export function ShapePalette({
                 aria-selected={mode === value}
                 tabIndex={mode === value ? 0 : -1}
                 onClick={() => {
-                  setMode(value);
+                  changeTab(value);
                 }}
               >
                 {t(`ribbon.${value}`)}
@@ -392,7 +415,7 @@ export function ShapePalette({
             ))}
           </div>
         )}
-        <label className="ribbon-repeat">
+        <label className="ribbon-repeat" hidden={mode === 'drawing'}>
           <input
             type="checkbox"
             checked={repeat}
@@ -400,7 +423,7 @@ export function ShapePalette({
           />
           {t('editing.repeat')}
         </label>
-        <label className="ribbon-search">
+        <label className="ribbon-search" hidden={mode === 'drawing'}>
           <span className="sr-only">{t('palette.search')}</span>
           <input
             ref={searchInput}
@@ -619,6 +642,18 @@ export function ShapePalette({
           })}
         </p>
       </div>
+      {drawingTools && (
+        <div
+          role="tabpanel"
+          id={`${ribbonId}-drawing-panel`}
+          aria-labelledby={`${ribbonId}-drawing-tab`}
+          hidden={mode !== 'drawing'}
+        >
+          {mode === 'drawing' && drawingTools}
+        </div>
+      )}
+      {(mode === 'drawing' || (mode === 'shapes' && tool === 'freehand')) &&
+        inkControls}
       {connectionTools && (
         <div
           role="tabpanel"

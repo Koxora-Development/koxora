@@ -20,7 +20,7 @@ Use the default `linux-with-tests` profile for signed Linux delivery plus three 
 - `Koxora_VERSION_test_universal.dmg` for Apple Silicon and Intel, without Developer ID signing or notarization
 
 
-The MSI setup wizard uses English. Both Windows installers include the same Studio languages. Select a language at first launch or later in **Edit → Settings → General → Language**. An explicit choice survives offline restarts.
+The MSI setup wizard uses English. Both Windows installers include the same Studio languages. Select a language at first launch or later in **File → Settings → General → Language**. An explicit choice survives offline restarts.
 
 The public release notes identify manual test builds. Their bytes, sizes and SHA-256 digests are part of the reviewed manifest and attestation. The only updater in this profile is the signed x64 AppImage. The APT snapshot still contains the DEB alone. Keep the existing full release profile for signed Windows and macOS updates. Neither Linux profile can supersede an existing signed Windows or macOS release.
 

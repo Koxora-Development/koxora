@@ -1,0 +1,167 @@
+.studio-shell .drawing-tools,
+.ink-point-controls,
+.ink-point-controls label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: calc(4px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-scale, 1));
+}
+.studio-shell .drawing-tools {
+  padding: calc(4px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
+}
+.studio-shell .drawing-tools .button {
+  background: transparent;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  border-color: transparent;
+  color: var(--ink);
+  padding: calc(4px * var(--ui-scale, 1));
+  font-size: inherit;
+}
+.studio-shell .drawing-tools .button:is(:hover, [aria-pressed='true']) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.drawing-tools svg {
+  flex: none;
+  width: 1.8em;
+  height: 1.8em;
+}
+.ink-point-controls {
+  padding-inline-start: 0.4em;
+  border-inline-start: 1px solid var(--line);
+}
+.ink-point-controls input {
+  width: 8em;
+  max-width: 100%;
+  accent-color: var(--accent);
+}
+.ink-overlay {
+  pointer-events: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  fill: var(--surface);
+}
+.ink-overlay .ink-current {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.ink-overlay .ink-eraser {
+  fill: var(--accent-soft);
+  fill-opacity: 0.4;
+  stroke: var(--ink);
+}
+.studio-shell .ribbon-mode-tabs {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.studio-shell .ribbon-mode-tabs button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.studio-shell .tool-context .ink-help {
+  flex: 1 0 12em;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.studio-shell .ink-bar,
+.ink-swatches,
+.ink-custom,
+.ink-width {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: calc(3px * var(--ui-scale, 1));
+}
+.studio-shell .ink-bar {
+  font-size: calc(11px * var(--ui-scale, 1));
+  border-top: 1px solid var(--line);
+  padding: 0.35em 0.6em;
+  gap: 0.45em 0.85em;
+  background: var(--surface);
+}
+.ink-bar-title {
+  color: var(--muted);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ink-swatches {
+  gap: 0;
+}
+.studio-shell .ink-swatch {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 50%;
+  width: max(25px, 2.25em);
+  height: max(25px, 2.25em);
+  font-size: inherit;
+  cursor: pointer;
+}
+.ink-swatch span {
+  display: grid;
+  place-items: center;
+  width: max(18px, 1.64em);
+  height: max(18px, 1.64em);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #80808c70;
+  forced-color-adjust: none;
+}
+.studio-shell .ink-swatch:is([aria-pressed='true'], :hover, :focus-visible) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.studio-shell .ink-bar input {
+  height: var(--control-height);
+  min-height: 0;
+  padding: 0.15em 0.3em;
+  font-size: inherit;
+  line-height: 1.2;
+  min-width: 0;
+  max-width: 100%;
+}
+.studio-shell .ink-custom input[type='color'] {
+  width: 2.6em;
+  padding: 1px;
+  cursor: pointer;
+}
+.studio-shell .ink-custom input[type='text'] {
+  width: 8ch;
+  box-sizing: content-box;
+  padding-block: 0;
+  font-family: ui-monospace, monospace;
+}
+.studio-shell .ink-width input[type='range'] {
+  width: 7em;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.studio-shell .ink-width input[type='number'] {
+  width: 4.6em;
+}
+.ink-preview {
+  width: 4.5em;
+  height: auto;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--line);
+}
+.studio-shell[data-accessibility='true'] .ink-swatch {
+  height: max(44px, 2.25em);
+  width: max(44px, 2.25em);
+}
+@media (pointer: coarse) {
+  .studio-shell .ink-swatch {
+    height: max(32px, 2.25em);
+    width: max(32px, 2.25em);
+  }
+}

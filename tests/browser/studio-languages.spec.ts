@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { locales, translate } from '../../packages/i18n/src/index';
 
-const languages = ['es', 'fr', 'it', 'pt-BR', 'nl', 'pl', 'tr'];
+const languages = ['es', 'fr', 'it', 'pt-BR', 'nl', 'pl', 'tr', 'sv', 'cs'];
 for (const tag of languages) {
   test(`Studio switches to ${tag} and retains the selection offline at 200% scale`, async ({
     page,

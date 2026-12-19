@@ -15,6 +15,7 @@ import { OfficeSettings } from './office-settings';
 import { LicenseDialog } from './license-dialog';
 import { DesktopUpdateSettings } from './desktop-update-settings';
 import { useDesktopUpdates, type UpdateStatus } from './desktop-updates';
+import { WebUpdateNotice } from './web-update-notice';
 import type { GuiScale, Theme } from './preferences';
 import { NativeOpen } from './native-open';
 import { NavigationContext } from './navigation-context';
@@ -126,6 +127,7 @@ function downloadFile(filename: string, blob: Blob) {
 }
 
 export function Projects({
+  serviceWorker,
   locale,
   localePreference,
   theme,
@@ -140,6 +142,7 @@ export function Projects({
   onLocale,
   onTheme,
 }: {
+  serviceWorker?: ServiceWorkerContainer;
   locale: string;
   localePreference: string;
   theme: Theme;
@@ -178,6 +181,7 @@ export function Projects({
   const projectRef = useRef<Project | null>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const vectorInput = useRef<HTMLInputElement>(null);
+  const [pendingArtwork, setPendingArtwork] = useState(0);
   const setProject = useCallback(
     (next: Project | null | ((current: Project | null) => Project | null)) => {
       const value =
@@ -1364,6 +1368,7 @@ export function Projects({
       session.current === loadVersion && workspacePageRef.current === page.id;
     const canCommit = () =>
       isCurrent() && projectRef.current === project && !navigationLock.current;
+    setPendingArtwork((count) => count + 1);
     try {
       const data = await importArtwork(file, vector);
       if (!canCommit()) throw new ProjectError('conflict');
@@ -1389,6 +1394,8 @@ export function Projects({
       else if (error instanceof EditError && error.code === 'layer')
         setError('diagram.error.layer');
       else setError(vector ? 'artwork.invalidSvg' : 'artwork.invalidImage');
+    } finally {
+      setPendingArtwork((count) => count - 1);
     }
   }
   function beginPageImageExport() {
@@ -1820,6 +1827,19 @@ export function Projects({
   const csvUnavailable = dataUnavailable || !project?.datasets.length;
   const importDataset = () => openProjectData('import');
   const exportDataset = () => openProjectData('export');
+  const webLegal: OfficeMenuItem[] = native
+    ? []
+    : [
+        { label: '', separator: true },
+        {
+          label: t('legal.notice'),
+          href: `https://koxora.app/${locale === 'de' ? 'de' : 'en'}/legal-notice/`,
+        },
+        {
+          label: t('legal.privacy'),
+          href: `https://koxora.app/${locale === 'de' ? 'de' : 'en'}/privacy-policy/`,
+        },
+      ];
   const menus: {
     label: string;
     disabled?: boolean;
@@ -1891,6 +1911,11 @@ export function Projects({
           disabled: unavailable || propertyDraft || !workspacePageId,
           shortcut: 'Ctrl+P',
         },
+        { label: '', separator: true },
+        {
+          label: t('office.settings'),
+          action: () => setSettingsCategory('general'),
+        },
       ],
     },
     {
@@ -1960,11 +1985,6 @@ export function Projects({
               },
             ]
           : []),
-        { label: '', separator: true },
-        {
-          label: t('office.settings'),
-          action: () => setSettingsCategory('general'),
-        },
       ],
     },
     {
@@ -2183,6 +2203,7 @@ export function Projects({
           label: t('license.title'),
           action: () => setLicenseOpen(true),
         },
+        ...webLegal,
       ],
     },
   ];
@@ -2343,6 +2364,35 @@ export function Projects({
             <Icon name="refresh" />
             <span>{t('updates.notice')}</span>
           </button>
+        )}
+        {serviceWorker && (
+          <WebUpdateNotice
+            workers={serviceWorker}
+            locale={locale}
+            blocked={
+              dirty ||
+              propertyDraft ||
+              busy ||
+              navigationBusy ||
+              pickingFile ||
+              !!queuedFollow ||
+              !!queuedExport ||
+              !!dropped.length ||
+              !!pendingArtwork ||
+              dialogOpen ||
+              expanded
+            }
+            canReload={() =>
+              !navigationLock.current &&
+              !dropRunning.current &&
+              !document.querySelector('dialog[open], .inline-title-field') &&
+              (!nameRef.current ||
+                nameRef.current.value === project?.manifest.title) &&
+              !canvasRef.current?.hasPendingInput() &&
+              projectRef.current === saved &&
+              snapshot() === saved
+            }
+          />
         )}
         <button
           className="office-tool-button"

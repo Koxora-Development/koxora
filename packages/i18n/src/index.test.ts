@@ -80,9 +80,17 @@ describe('translation contract', () => {
       ['nl-BE', 'nl'],
       ['pl-PL', 'pl'],
       ['tr-TR', 'tr'],
+      ['sv-SE', 'sv'],
+      ['cs-CZ', 'cs'],
     ])
       expect(preferredLocale([language, 'de'])).toBe(expected);
     expect(preferredLocale(['pt-PT', 'de'])).toBe('de');
+  });
+  it('handles Czech and Swedish quantities', () => {
+    expect(plural('cs', 'demo.items', 1)).toBe('1 položka');
+    expect(plural('cs', 'demo.items', 2)).toBe('2 položky');
+    expect(plural('cs', 'demo.items', 5)).toBe('5 položek');
+    expect(plural('sv', 'demo.items', 2)).toBe('2 objekt');
   });
   it('uses the Polish quantity forms in the shipped catalog', () => {
     expect(plural('pl', 'demo.items', 1)).toBe('1 element');

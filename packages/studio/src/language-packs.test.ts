@@ -28,6 +28,12 @@ const pack = {
     'tree.purgeProjectAction': 'Restore {name}',
     'tree.restore': 'Delete',
     'diagramExport.overwrite': 'OK',
+    'office.menu.file': 'OK',
+    'office.menu.help': 'OK',
+    'legal.notice': 'OK',
+    'ink.eraser': 'Pen',
+    'ink.eraserHelp': 'Draw',
+    'legal.privacy': 'OK',
   },
 };
 const raw = JSON.stringify(pack);
@@ -55,6 +61,12 @@ describe('offline language packs', () => {
       'tree.purgeProjectAction',
       'tree.restore',
       'diagramExport.overwrite',
+      'office.menu.file',
+      'office.menu.help',
+      'legal.notice',
+      'ink.eraser',
+      'ink.eraserHelp',
+      'legal.privacy',
     ] as const) {
       const params = { name: 'Map' };
       expect(translate('fr-CA', key, params, registry)).toBe(
@@ -130,6 +142,8 @@ describe('offline language packs', () => {
     for (const modifier of [
       { version: 2 },
       { locale: 'de' },
+      { locale: 'cs' },
+      { locale: 'sv' },
       { locale: 'fr' },
       { locale: 'en' },
       { locale: 'system' },
@@ -164,7 +178,7 @@ describe('offline language packs', () => {
     await expect(readLanguageFile(new File([raw], 'fr-CA.json'))).resolves.toBe(
       raw,
     );
-    for (const locale of ['da', 'fr-CA', 'fi', 'cs', 'sk', 'sv', 'el', 'pt'])
+    for (const locale of ['da', 'fr-CA', 'fi', 'et', 'sk', 'hu', 'el', 'pt'])
       store.install(JSON.stringify({ ...pack, locale }));
     expect(() =>
       store.install(JSON.stringify({ ...pack, locale: 'ru' })),

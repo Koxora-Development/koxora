@@ -118,7 +118,9 @@ export function planDiagramExport(
     if (node.artwork?.type === 'png') artworkBytes += node.artwork.url.length;
     if (artworkBytes > maxSvgBytes) throw new DiagramExportError('limit');
     textUnits += node.label.length;
-    geometryUnits += node.strokePoints?.length ?? 0;
+    geometryUnits +=
+      (node.strokePoints?.length ?? 0) *
+      (node.strokePoints?.[0]?.width ? 4 : 1);
     const regions = node.textRegions;
     if (regions?.type === 'container') {
       textUnits += regions.title.length;

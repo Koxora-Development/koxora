@@ -21,7 +21,7 @@
     summary,
     input:not([type='checkbox'], [type='radio'], [type='file'])
   ),
-:root[data-accessibility='true'] .context-menu button {
+:root[data-accessibility='true'] .context-menu :is(button, a) {
   min-height: max(44px, calc(30px * var(--ui-scale, 1))) !important;
   min-width: 44px !important;
 }

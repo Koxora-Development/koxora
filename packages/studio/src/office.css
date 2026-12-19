@@ -81,6 +81,12 @@
   font-size: calc(12px * var(--ui-scale, 1));
   min-height: calc(24px * var(--ui-scale, 1));
 }
+/* Keep Help in reach when the menu bar scrolls horizontally. */
+.office-menubar > button:last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  background: var(--surface);
+}
 .office-menubar > button:hover,
 .office-menubar > button[aria-expanded='true'] {
   background: var(--accent-soft);
@@ -670,7 +676,7 @@
   box-shadow: calc(2px * var(--ui-scale, 1)) calc(3px * var(--ui-scale, 1))
     calc(9px * var(--ui-scale, 1)) #0003;
 }
-.context-menu button {
+.context-menu :is(button, a) {
   min-height: calc(25px * var(--ui-scale, 1));
   padding: calc(3px * var(--ui-scale, 1)) calc(7px * var(--ui-scale, 1));
   border-radius: calc(1px * var(--ui-scale, 1));
@@ -679,6 +685,10 @@
   align-items: center;
   justify-content: space-between;
   gap: calc(16px * var(--ui-scale, 1));
+}
+.context-menu a {
+  text-decoration: none;
+  overflow-wrap: anywhere;
 }
 .context-menu kbd {
   color: var(--muted);
@@ -974,7 +984,7 @@
   .office-menubar > button,
   .office-tool-button,
   .studio-shell .palette-tool,
-  .context-menu button,
+  .context-menu :is(button, a),
   .office-property-tabs > button {
     min-height: calc(44px * var(--ui-scale, 1));
     min-width: calc(44px * var(--ui-scale, 1));

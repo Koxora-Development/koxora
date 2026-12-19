@@ -47,6 +47,9 @@ import {
   type SceneNode,
   connectionPortsForNode,
 } from '@koxora/editor-core';
+import { InkBar } from './ink-bar';
+import { DrawingTools } from './drawing-tools';
+import type { InkTool, PointControls } from './drawing';
 import { ShapePalette, type ShapePaletteHandle } from './shape-palette';
 import { ConnectionPalette, ConnectionStyleFields } from './connection-palette';
 import {
@@ -64,6 +67,8 @@ const deviceStyles = ['color', 'outline'] as const;
 interface Props {
   paletteRef: Ref<ShapePaletteHandle>;
   focusCanvas: () => void;
+  inkTool: InkTool;
+  pointControls?: PointControls;
   ink: { stroke: string; strokeWidth: number };
   setInk: (ink: { stroke: string; strokeWidth: number }) => void;
   page: Page;
@@ -76,7 +81,7 @@ interface Props {
   candidates: string[];
   layerId: string;
   setLayer: (id: string) => void;
-  activate: (tool: DiagramTool) => void;
+  activate: (tool: DiagramTool, drawing?: InkTool) => void;
   link: (id: string | null, anchor?: Anchor) => void;
   options: ConnectionOptions;
   setOptions: (options: ConnectionOptions) => void;
@@ -86,6 +91,8 @@ export function DiagramTools({
   paletteRef,
   focusCanvas,
   ink,
+  inkTool,
+  pointControls,
   setInk,
   page,
   portNodes,
@@ -248,6 +255,38 @@ export function DiagramTools({
         writable={!!available.length}
         repeat={repeat}
         setRepeat={setRepeat}
+        inkControls={
+          <InkBar
+            locale={locale}
+            ink={ink}
+            onChange={(next) => {
+              setInk(next);
+              if (
+                available.length &&
+                (tool !== 'freehand' ||
+                  inkTool === 'eraser' ||
+                  inkTool === 'points')
+              )
+                activate('freehand');
+            }}
+          />
+        }
+        drawingTools={
+          <DrawingTools
+            locale={locale}
+            active={tool === 'freehand' ? inkTool : null}
+            choose={(next) => {
+              activate('freehand', next);
+              focusCanvas();
+            }}
+            select={() => {
+              activate('select');
+              focusCanvas();
+            }}
+            writable={!!available.length}
+            points={pointControls}
+          />
+        }
         connectionActive={connectionActive}
         connectionTools={(query, actionsContainer) => (
           <ConnectionPalette
@@ -303,31 +342,9 @@ export function DiagramTools({
           aria-label={t('diagram.toolOptions')}
         >
           {tool === 'freehand' && (
-            <>
-              <label>
-                {t('diagram.stroke')}
-                <input
-                  type="color"
-                  value={ink.stroke}
-                  onChange={(e) => setInk({ ...ink, stroke: e.target.value })}
-                />
-              </label>
-              <label>
-                {t('diagram.strokeWidth')}
-                <input
-                  type="number"
-                  min={1}
-                  max={32}
-                  value={ink.strokeWidth}
-                  onChange={(e) => {
-                    const width = e.target.valueAsNumber;
-                    if (Number.isFinite(width) && width >= 1 && width <= 32)
-                      setInk({ ...ink, strokeWidth: width });
-                  }}
-                />
-              </label>
-              <span className="field-help">{t('freehand.help')}</span>
-            </>
+            <span className="field-help ink-help">
+              {t(inkTool === 'pen' ? 'freehand.help' : `ink.${inkTool}Help`)}
+            </span>
           )}
           {multipleLayers && (
             <label>

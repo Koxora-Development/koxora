@@ -13,7 +13,15 @@ import {
   formatRichText,
   type RichText,
 } from './rich-text';
-import { FREEHAND_KEY, freehandGeometry, readFreehand } from './freehand';
+import {
+  FREEHAND_KEY,
+  freehandGeometry,
+  readFreehand,
+  brushExtension,
+  editStroke,
+  type StrokeEdit,
+  type StrokePoint,
+} from './freehand';
 import { type ChartSettings } from './data-charts';
 import {
   STACK_KEY,
@@ -28,6 +36,9 @@ import {
   EXTERNAL_SYMBOL_KEY,
   ARTWORK_FEATURE,
   ARTWORK_KEY,
+  BRUSH_FEATURE,
+  BRUSH_KEY,
+  type Brush,
   FREEHAND_TEXT_FEATURE,
   FREEHAND_TEXT_KEY,
   CONNECTION_CURVES_FEATURE,
@@ -116,10 +127,12 @@ export type EditCommand =
       type: 'freehand';
       id: string;
       layerId: string;
-      points: Point[];
+      points: StrokePoint[];
+      brush?: Brush;
       stroke: string;
       strokeWidth: number;
     }
+  | { type: 'strokePoint'; id: string; edit: StrokeEdit }
   | { type: 'stack'; ids: string[]; action: StackAction }
   | { type: 'format'; ids: string[]; patch: Partial<Appearance> }
   | { type: 'richText'; id: string; value: RichText }
@@ -473,6 +486,16 @@ export function applyEdit(
         ids: stackOrder(page, command.ids, command.action),
       },
     };
+  } else if (command.type === 'strokePoint') {
+    const current = node(command.id);
+    let next;
+    try {
+      next = editStroke(current, command.edit);
+    } catch {
+      throw new EditError('invalid');
+    }
+    assertGeometry(next.geometry, false, true);
+    nodes = nodes.map((entry) => (entry === current ? next : entry));
   } else if (command.type === 'freehand') {
     editable(command.layerId);
     if (
@@ -482,9 +505,10 @@ export function applyEdit(
       command.strokeWidth > 32
     )
       throw new EditError('invalid');
-    let stroke;
+    let stroke, profile;
     try {
       stroke = freehandGeometry(command.points);
+      profile = brushExtension(command.points, command.brush);
     } catch {
       throw new EditError('invalid');
     }
@@ -501,6 +525,7 @@ export function applyEdit(
         dataBindings: [],
         extensions: {
           [FREEHAND_KEY]: stroke.extension,
+          ...profile,
           [ELEMENT_KEY]: {
             version: 1,
             style: {
@@ -1230,6 +1255,14 @@ export function applyEdit(
           },
     ),
   };
+  if (
+    !next.manifest.requiredFeatures.includes(BRUSH_FEATURE) &&
+    nodes.some((n) => n.extensions[BRUSH_KEY] !== undefined)
+  )
+    next.manifest.requiredFeatures = [
+      ...next.manifest.requiredFeatures,
+      BRUSH_FEATURE,
+    ];
   if (
     !next.manifest.requiredFeatures.includes(EXTERNAL_SYMBOLS_FEATURE) &&
     nodes.some((n) => n.extensions[EXTERNAL_SYMBOL_KEY] !== undefined)

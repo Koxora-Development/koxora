@@ -107,7 +107,7 @@ export function ContextMenu({
         } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
           e.preventDefault();
           const items = [
-            ...e.currentTarget.querySelectorAll<HTMLButtonElement>(
+            ...e.currentTarget.querySelectorAll<HTMLElement>(
               '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)',
             ),
           ].filter(
@@ -115,9 +115,7 @@ export function ContextMenu({
               item.closest('[role="menu"]') === e.currentTarget &&
               item.getClientRects().length,
           );
-          const index = items.indexOf(
-            document.activeElement as HTMLButtonElement,
-          );
+          const index = items.indexOf(document.activeElement as HTMLElement);
           const item =
             items[
               e.key === 'Home'
