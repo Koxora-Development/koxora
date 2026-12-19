@@ -401,3 +401,40 @@ test('the appearance dropdown follows its palette and keeps keyboard selection',
     await expect(dialog).toBeVisible();
   }
 });
+
+test('palette previews change the workspace and grid without editing document defaults', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  const read = () =>
+    page.locator('.interactive-canvas').evaluate((el) => ({
+      background: getComputedStyle(el).backgroundColor,
+      grid: getComputedStyle(el.querySelector('.grid-dot')!).fill,
+      defaults: ['--surface', '--canvas', '--ink', '--grid'].map((name) =>
+        getComputedStyle(document.documentElement).getPropertyValue(name),
+      ),
+    }));
+  const classic = await read();
+  const dialog = await settings(page);
+  const previews = [classic];
+  for (const name of [/^Rose/, /^Lagoon/, /^Custom/]) {
+    await dialog.getByRole('radio', { name }).check();
+    const current = await read();
+    expect(current.defaults).toEqual(classic.defaults);
+    for (const previous of previews) {
+      expect(current.background).not.toEqual(previous.background);
+      expect(current.grid).not.toEqual(previous.grid);
+    }
+    previews.push(current);
+  }
+  await dialog.getByLabel('Surface tint').fill('#ad1098');
+  expect((await read()).background).not.toEqual(previews.at(-1)!.background);
+  await dialog.getByRole('button', { name: 'Cancel preview' }).click();
+  expect(await read()).toEqual(classic);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+});

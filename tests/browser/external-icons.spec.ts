@@ -90,6 +90,14 @@ test('offline icon libraries keep distinct names, paths and project kinds', asyn
     await expect(canvas.locator('.canvas-welcome')).toBeHidden();
     const previewPath = preview.locator('[data-shape-paint] path').first();
     await expect(previewPath).toBeVisible();
+    // Pointer moves are batched in requestAnimationFrame. Read the actual
+    // preview after the last scheduled render, not the first visible frame.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
     const geometry = await previewPath.getAttribute('d');
     await page.mouse.up();
     await expect(preview).toHaveCount(0);

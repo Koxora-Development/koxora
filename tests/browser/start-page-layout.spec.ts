@@ -441,7 +441,7 @@ test('enhanced accessibility at 200% keeps narrow editor controls fully reachabl
     await closeProperties.click();
   }
   const palette = page.locator('.shape-palette');
-  for (const name of ['Rectangle', 'Freehand pen', 'Select']) {
+  for (const name of ['Rectangle', 'Select']) {
     const tool = palette.getByRole('button', { name, exact: true });
     await accessibleTarget(tool, palette);
     await tool.click();

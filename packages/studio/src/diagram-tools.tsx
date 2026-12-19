@@ -274,7 +274,13 @@ export function DiagramTools({
         drawingTools={
           <DrawingTools
             locale={locale}
-            active={tool === 'freehand' ? inkTool : null}
+            active={
+              tool === 'freehand'
+                ? inkTool
+                : tool === 'select'
+                  ? 'select'
+                  : null
+            }
             choose={(next) => {
               activate('freehand', next);
               focusCanvas();

@@ -20,12 +20,11 @@ export interface LibraryPreferences {
   providers: IconProvider[];
 }
 
-export type LibraryElement = ShapeKind | 'freehand';
+export type LibraryElement = ShapeKind;
 export const libraryCategories = [
   'basic',
   'flowchart',
   'symbols',
-  'drawing',
   'polygons',
   'stars',
   'block-arrows',
@@ -138,19 +137,9 @@ export const libraryElementKinds: Readonly<
     'swimlane-vertical',
   ],
   symbols: ['cloud', 'note', 'cross'],
-  drawing: ['freehand'],
 };
 export const libraryPreferenceKey = 'koxora.element-libraries.v1';
 
-/** Keep a predictable quick toolbar even after larger libraries are installed. */
-export function quickElementKinds<T extends string>(
-  elements: readonly T[],
-): T[] {
-  const quick = elements.slice(0, 24);
-  const pen = elements.find((kind) => kind === 'freehand');
-  if (pen && !quick.includes(pen)) quick[quick.length - 1] = pen;
-  return quick;
-}
 export interface LibraryStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;

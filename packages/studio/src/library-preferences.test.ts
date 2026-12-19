@@ -8,7 +8,6 @@ import {
   enabledLibraries,
   type LibraryStorage,
   writeLibrarySelection,
-  quickElementKinds,
 } from './library-preferences';
 
 const readLibrarySelection = (storage: Pick<LibraryStorage, 'getItem'>) =>
@@ -44,21 +43,13 @@ describe('element library preferences', () => {
     expect(writeLibrarySelection(storage, [], false, ['iconoir'])).toBe(true);
     expect(readLibraryPreferences(storage).providers).toEqual([]);
   });
-  it('bounds a large quick library while retaining the pen and leaving its source intact', () => {
-    const elements = [
-      ...Array.from({ length: 200 }, (_, index) => `future-${index}`),
-      'freehand',
-    ];
-    const original = [...elements];
-    const quick = quickElementKinds(elements);
-    expect(quick).toHaveLength(24);
-    expect(quick.at(-1)).toBe('freehand');
-    expect(new Set(quick).size).toBe(quick.length);
-    expect(elements).toEqual(original);
-    expect(quickElementKinds(['rectangle', 'freehand'])).toEqual([
-      'rectangle',
-      'freehand',
-    ]);
+  it('restores usable categories after the pen moved to Draw', () => {
+    const read = (selected: string[]) =>
+      readLibrarySelection({
+        getItem: () => JSON.stringify({ version: 1, selected }),
+      });
+    expect(read(['drawing'])).toEqual(libraryCategories);
+    expect(read(['drawing', 'basic'])).toEqual(['basic']);
   });
   it('round trips a stable deduplicated selection and allows no visible libraries', () => {
     const stored = new Map<string, string>();
@@ -143,7 +134,6 @@ it('categorizes shapes without duplicating tools from the connection gallery', (
     ...shapeKinds.filter(
       (kind) => !['line', 'arrow', 'junction'].includes(kind),
     ),
-    'freehand',
   ]);
   const categorised = new Set<string>();
   for (const category of libraryCategories) {

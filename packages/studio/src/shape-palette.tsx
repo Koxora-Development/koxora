@@ -103,14 +103,18 @@ export function ShapePalette({
   const [query, setQuery] = useState('');
   const [connectionQuery, setConnectionQuery] = useState('');
   const [mode, setMode] = useState<PaletteMode>(
-    connectionActive ? 'connections' : 'shapes',
+    connectionActive
+      ? 'connections'
+      : tool === 'freehand'
+        ? 'drawing'
+        : 'shapes',
   );
   const [seenTool, setSeenTool] = useState(tool);
   if (tool !== seenTool) {
     setSeenTool(tool);
     if (connectionActive) setMode('connections');
-    else if (isShapeKind(tool) || (tool === 'freehand' && mode !== 'drawing'))
-      setMode('shapes');
+    else if (tool === 'freehand') setMode('drawing');
+    else if (isShapeKind(tool)) setMode('shapes');
   }
   const changeTab = useCallback(
     (next: PaletteMode) => {
@@ -190,13 +194,10 @@ export function ShapePalette({
   const pinTool =
     tool !== 'select' &&
     tool !== 'pan' &&
+    tool !== 'freehand' &&
     !isDrawing(tool) &&
     tool !== 'junction';
-  const reservePen = matches.includes('freehand') ? 1 : 0;
-  const pageSize = Math.max(
-    1,
-    Math.min(matches.length || 1, capacity - 3 - reservePen),
-  );
+  const pageSize = Math.max(1, Math.min(matches.length || 1, capacity - 3));
   const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
   // An exact catalog position survives repeated width changes without drift.
   const currentPage = Math.min(
@@ -286,7 +287,7 @@ export function ShapePalette({
     return () => element.removeEventListener('wheel', wheel);
   }, []);
   const pageStart = currentPage * pageSize;
-  const tools: DiagramTool[] = [
+  const tools: Exclude<DiagramTool, 'freehand'>[] = [
     'select',
     'pan',
     ...matches.slice(pageStart, pageStart + pageSize),
@@ -294,11 +295,10 @@ export function ShapePalette({
   // Menu/shortcut activation can select a tool outside the current category.
   // Keep that explicit choice visible and retain a keyboard entry point.
   if (pinTool && !tools.includes(tool)) tools.splice(2, 0, tool);
-  // Preserve the pen's established quick/End-key entry point when enabled.
-  if (matches.includes('freehand') && !tools.includes('freehand'))
-    tools.push('freehand');
   const focusTool =
-    tools.includes(tool) && (writable || tool === 'select' || tool === 'pan')
+    tool !== 'freehand' &&
+    tools.includes(tool) &&
+    (writable || tool === 'select' || tool === 'pan')
       ? tool
       : 'select';
   const updateFilters = (
@@ -319,6 +319,7 @@ export function ShapePalette({
     if (
       tool !== 'select' &&
       tool !== 'pan' &&
+      tool !== 'freehand' &&
       (mode === 'shapes' || externalIconNames.has(tool)) &&
       !connectionActive &&
       !searchElements(
@@ -349,7 +350,6 @@ export function ShapePalette({
     );
   }
   const icons = {
-    freehand: 'M 3 25 Q 7 5 13 16 T 29 6',
     select: 'M 7 4 L 25 18 L 17 19 L 13 27 Z',
     pan: 'M 16 3 V 29 M 3 16 H 29 M 11 8 L 16 3 L 21 8 M 11 24 L 16 29 L 21 24 M 8 11 L 3 16 L 8 21 M 24 11 L 29 16 L 24 21',
   };
@@ -587,16 +587,12 @@ export function ShapePalette({
                 <button
                   key={item}
                   className="palette-tool"
-                  data-library-kind={
-                    isShapeKind(item) || item === 'freehand' ? item : undefined
-                  }
-                  title={`${name} — ${translate(locale, item === 'freehand' ? 'freehand.help' : isDrawing(item) ? 'diagram.linkHelp' : item === 'select' ? 'diagram.selectHelp' : item === 'pan' ? 'diagram.panHelp' : 'diagram.toolHelp')}`}
+                  data-library-kind={isShapeKind(item) ? item : undefined}
+                  title={`${name} — ${translate(locale, isDrawing(item) ? 'diagram.linkHelp' : item === 'select' ? 'diagram.selectHelp' : item === 'pan' ? 'diagram.panHelp' : 'diagram.toolHelp')}`}
                   aria-label={name}
                   aria-pressed={tool === item}
                   tabIndex={focusTool === item ? 0 : -1}
-                  disabled={
-                    !writable && (isShapeKind(item) || item === 'freehand')
-                  }
+                  disabled={!writable && isShapeKind(item)}
                   onClick={() => activate(item)}
                 >
                   {definition?.paint ? (
@@ -652,8 +648,7 @@ export function ShapePalette({
           {mode === 'drawing' && drawingTools}
         </div>
       )}
-      {(mode === 'drawing' || (mode === 'shapes' && tool === 'freehand')) &&
-        inkControls}
+      {mode === 'drawing' && inkControls}
       {connectionTools && (
         <div
           role="tabpanel"

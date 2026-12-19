@@ -36,11 +36,7 @@ describe('shared element search', () => {
     const elements = shapeKinds.filter(
       (kind) => !['arrow', 'line', 'junction'].includes(kind),
     );
-    const expected = new Set([
-      ...elements,
-      'freehand',
-      ...externalIconNames.keys(),
-    ]);
+    const expected = new Set([...elements, ...externalIconNames.keys()]);
     expect(matches.length).toBe(expected.size);
     expect(matches.every((kind) => expected.delete(kind))).toBe(true);
     expect(expected.size).toBe(0);

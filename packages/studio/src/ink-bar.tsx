@@ -48,7 +48,6 @@ export function InkBar({
   }
   return (
     <div className="ink-bar" role="group" aria-label={t('ink.next')}>
-      <span className="ink-bar-title">{t('ink.next')}</span>
       <div className="ink-swatches">
         {colors.map(([name, color]) => (
           <button

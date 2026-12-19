@@ -21,7 +21,7 @@ export function DrawingTools({
   select,
 }: {
   locale: string;
-  active: InkTool | null;
+  active: InkTool | 'select' | null;
   choose: (tool: InkTool) => void;
   writable: boolean;
   points?: PointControls;
@@ -34,7 +34,23 @@ export function DrawingTools({
       role="group"
       aria-label={t('ribbon.drawing')}
     >
-      <button type="button" className="button compact" onClick={select}>
+      <button
+        type="button"
+        className="button compact"
+        data-ink="select"
+        aria-pressed={active === 'select'}
+        title={t('diagram.selectHelp')}
+        onClick={select}
+      >
+        <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
+          <path
+            d="M 7 4 L 25 18 L 17 19 L 13 27 Z"
+            stroke="currentColor"
+            strokeWidth="2"
+            fill="none"
+            strokeLinejoin="round"
+          />
+        </svg>
         {t('diagram.select')}
       </button>
       {(Object.keys(pens) as InkTool[]).map((tool) => (

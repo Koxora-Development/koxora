@@ -87,10 +87,11 @@
   gap: 0.45em 0.85em;
   background: var(--surface);
 }
-.ink-bar-title {
-  color: var(--muted);
-  font-weight: 600;
-  overflow-wrap: anywhere;
+@media (forced-colors: active) {
+  .studio-shell .drawing-tools .button[aria-pressed='true'] {
+    border: 2px solid Highlight;
+    text-decoration: underline;
+  }
 }
 .ink-swatches {
   gap: 0;

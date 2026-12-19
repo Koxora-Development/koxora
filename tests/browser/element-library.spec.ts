@@ -99,6 +99,9 @@ test('element categories and search preserve navigation and do not leave hidden 
     name: 'Search elements',
     exact: true,
   });
+  await expect(
+    palette(page).locator('[data-library-kind]').first(),
+  ).toHaveAttribute('data-library-kind', 'text');
   await chooseCategories(page, ['symbols']);
   await expect(
     palette(page).getByRole('button', { name: 'Cloud', exact: true }),
@@ -141,14 +144,15 @@ test('element categories and search preserve navigation and do not leave hidden 
     palette(page).getByRole('button', { name: 'Navigate', exact: true }),
   ).toBeVisible();
   await search.fill('');
-  await chooseCategories(page, ['drawing']);
+  await search.fill('freehand');
+  await expect(palette(page).locator('[data-library-kind]')).toHaveCount(0);
+  await search.fill('');
+  await chooseCategories(page, ['symbols']);
   await palette(page)
     .getByRole('button', { name: 'Select', exact: true })
     .focus();
   await page.keyboard.press('End');
-  await expect(
-    palette(page).getByRole('button', { name: 'Freehand pen', exact: true }),
-  ).toBeFocused();
+  await expect(palette(page).getByRole('button').last()).toBeFocused();
   await page.keyboard.press('Home');
   await expect(
     palette(page).getByRole('button', { name: 'Select', exact: true }),
@@ -339,7 +343,7 @@ test('category selection updates live, combines libraries and restores remembere
     exact: true,
   });
   await expect(category.locator('option:checked')).toHaveText('All elements');
-  await expect(category.locator(':scope > option')).toHaveCount(18);
+  await expect(category.locator(':scope > option')).toHaveCount(17);
   await expect(category.locator('optgroup option')).toHaveCount(0);
   await category.selectOption('basic');
   await browser
@@ -485,3 +489,84 @@ test('both browsers and the ribbon search the same catalog without changing quic
     ),
   ).toEqual({ version: 1, selected: [] });
 });
+
+for (const locale of ['en', 'de']) {
+  test(
+    'category Close stays visible and clickable at all scroll positions in ' +
+      locale,
+    async ({ page }) => {
+      const messages = JSON.parse(
+        readFileSync('packages/i18n/src/locales/' + locale + '.json', 'utf8'),
+      );
+      for (const [width, height, guiScale] of [
+        [1280, 720, 100],
+        [390, 600, 200],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await page.goto('/');
+        await page.evaluate(
+          (prefs) =>
+            localStorage.setItem(
+              'koxora.preferences.v1',
+              JSON.stringify(prefs),
+            ),
+          { locale, guiScale },
+        );
+        await page.reload();
+        await page
+          .getByRole('button', {
+            name: messages['project.create'],
+            exact: true,
+          })
+          .click();
+        await expect(paletteFirst(page)).toHaveAttribute(
+          'data-library-kind',
+          'text',
+        );
+        await revealLibraries(page);
+        const opener = page.getByRole('button', {
+          name: messages['palette.chooseCategories'],
+          exact: true,
+        });
+        await opener.focus();
+        await opener.press('Enter');
+        const dialog = page.locator('.shape-categories-dialog');
+        const close = dialog.getByRole('button', {
+          name: messages['office.close'],
+          exact: true,
+        });
+        await expect(close).toBeVisible();
+        for (const ratio of [0, 0.5, 1]) {
+          const bounds = await dialog
+            .locator('.category-scroll')
+            .evaluate((el, progress) => {
+              el.scrollTop = progress * (el.scrollHeight - el.clientHeight);
+              return el.scrollWidth - el.clientWidth;
+            }, ratio);
+          expect(bounds).toBeLessThanOrEqual(1);
+          await expect(close).toBeInViewport({ ratio: 0.99 });
+          expect(
+            await close.evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              return el.contains(
+                document.elementFromPoint(
+                  r.x + r.width / 2,
+                  r.y + r.height / 2,
+                ),
+              );
+            }),
+          ).toBe(true);
+        }
+        await close.click();
+        await expect(opener).toBeFocused();
+        await opener.press('Enter');
+        await expect(dialog).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(opener).toBeFocused();
+      }
+    },
+  );
+}
+function paletteFirst(page: Page) {
+  return page.locator('.shape-palette [data-library-kind]').first();
+}

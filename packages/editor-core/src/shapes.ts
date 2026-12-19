@@ -71,6 +71,7 @@ export const tablerDeviceKinds = Object.keys(tablerDeviceIcons).map(
   (slug) => `tabler-${slug as TablerDeviceIcon}` as const,
 );
 export const shapeKinds = [
+  'text',
   'rectangle',
   'rounded-rectangle',
   'ellipse',
@@ -78,7 +79,6 @@ export const shapeKinds = [
   'triangle',
   'hexagon',
   'parallelogram',
-  'text',
   'container',
   'line',
   'arrow',

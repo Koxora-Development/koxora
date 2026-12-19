@@ -461,3 +461,32 @@
 .compact-tool-ribbon .ribbon-shape-filters .element-results {
   margin-inline-start: auto;
 }
+
+.studio-dialog.shape-categories-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  padding: clamp(8px, 2vmin, 18px);
+}
+.shape-categories-dialog > h2 {
+  overflow-wrap: anywhere;
+  font-size: min(calc(18px * var(--ui-scale, 1)), 6vw, 8dvh);
+  margin: 0 0 6px;
+}
+.category-scroll {
+  overflow: auto;
+  padding: 5px;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.shape-categories-dialog > .dialog-actions {
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.category-scroll :is(label, span, button, h3) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
