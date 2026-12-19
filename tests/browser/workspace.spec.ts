@@ -56,6 +56,12 @@ test('opening a project visibly enters its workspace, focuses its name and survi
   const pages = page.locator('[role=treeitem][data-page-id]');
   await pages.last().click();
   await expect(pages.last()).toHaveAttribute('aria-selected', 'true');
+  // This fixture repeats a page name. Its navigator-only ID distinguishes
+  // siblings while the canvas and stored page keep the original title.
+  const id = await pages.last().getAttribute('data-page-id');
+  await expect(pages.last().locator('.tree-suffix')).toContainText(
+    id!.slice(-8),
+  );
   await expect(page.locator('.canvas-toolbar')).toContainText(
     (await pages.last().locator('.tree-name').textContent())!,
   );

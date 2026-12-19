@@ -96,6 +96,12 @@
   flex: 1;
   min-width: 0;
 }
+.studio-navigator .tree-suffix {
+  max-width: 45%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .studio-navigator .tree-disclosure {
   display: grid;
   place-items: center;

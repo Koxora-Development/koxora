@@ -387,20 +387,18 @@ export function ProjectTree({
   });
   const duplicateNames = new Set<string>();
   const seenNames = new Set<string>();
+  const nameKey = (row: Row) =>
+    row.kind === 'project'
+      ? row.title
+      : row.parent + ':' + row.projectId + ':' + row.title;
   for (const row of rows) {
-    const key = row.parent + ':' + row.projectId + ':' + row.title;
-    const name = row.kind === 'project' ? row.title : key;
+    const name = nameKey(row);
     if (seenNames.has(name)) duplicateNames.add(name);
     seenNames.add(name);
   }
-  const displayName = (row: Row) =>
-    duplicateNames.has(
-      row.kind === 'project'
-        ? row.title
-        : row.parent + ':' + row.projectId + ':' + row.title,
-    )
-      ? row.title + ' · ' + row.id.slice(-8)
-      : row.title;
+  const suffix = (row: Row) =>
+    duplicateNames.has(nameKey(row)) ? ' · ' + row.id.slice(-8) : '';
+  const displayName = (row: Row) => row.title + suffix(row);
   const pendingFocus = useRef<number | null>(null);
   function cancelFocus() {
     if (pendingFocus.current !== null)
@@ -769,7 +767,7 @@ export function ProjectTree({
               aria-level={row.level}
               aria-expanded={row.expanded}
               aria-selected={!inactive(row) && row.id === pageId}
-              title={`${row.title}${row.dirty ? ` · ${t('project.unsaved')}` : ''}`}
+              title={`${displayName(row)}${row.dirty ? ` · ${t('project.unsaved')}` : ''}`}
               aria-disabled={
                 locked ||
                 (busy &&
@@ -846,8 +844,13 @@ export function ProjectTree({
                 />
               </span>
               <span dir="auto" className="tree-name">
-                {displayName(row)}
+                {row.title}
               </span>
+              {suffix(row) && (
+                <bdi className="tree-suffix" aria-hidden="true">
+                  {suffix(row)}
+                </bdi>
+              )}
               {row.kind === 'project' &&
                 row.expanded &&
                 row.id !== activeId &&
