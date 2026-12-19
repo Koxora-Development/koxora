@@ -26,6 +26,8 @@ async function menu(page: Page, name: string) {
 }
 async function preference(page: Page, label: string, value: string) {
   await button(page, 'Settings…').click();
+  if (label === 'Appearance')
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog
     .getByRole('combobox', { name: label, exact: true })
@@ -445,7 +447,7 @@ test('mixed batch properties preserve spans and right click selection, with atom
   expect((await exported(page)).documents).toEqual(project.documents);
 });
 
-test('many pages, 20 fonts and compact German selection controls remain reachable on narrow screens', async ({
+test('many pages, all fonts and compact German selection controls remain reachable on narrow screens', async ({
   page,
 }) => {
   let project = createProject('Planung', () => crypto.randomUUID(), now);
@@ -501,7 +503,9 @@ test('many pages, 20 fonts and compact German selection controls remain reachabl
     .getByRole('textbox', { name: 'Beschriftung / Text', exact: true })
     .fill('Ein Plan. Viele Perspektiven.');
   await dialog.locator('.font-picker summary').click();
-  await expect(dialog.locator('.font-menu button')).toHaveCount(20);
+  await expect(dialog.locator('.font-menu button[aria-pressed]')).toHaveCount(
+    Object.keys(FONT_FAMILIES).length,
+  );
   await dialog
     .getByRole('searchbox', { name: 'Schriftarten suchen' })
     .fill('Consolas');
@@ -578,13 +582,44 @@ test('all local font choices render offline, preserve text and make no external 
   page,
   context,
 }) => {
+  // The full offline picker journey selects and verifies all 37 families.
+  test.slow();
   const project = await setup(page);
   const id = project.documents[0].pages[0].nodes[0].id;
   const remote: string[] = [];
+  const origin = new URL(page.url()).origin;
   page.on('request', (r) => {
-    if (!r.url().startsWith('http://127.0.0.1:4173')) remote.push(r.url());
+    if (new URL(r.url()).origin !== origin) remote.push(r.url());
+  });
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller)
+      await new Promise<void>((resolve) =>
+        navigator.serviceWorker.addEventListener(
+          'controllerchange',
+          () => resolve(),
+          { once: true },
+        ),
+      );
   });
   await context.setOffline(true);
+  const loadSubsets = (family: string) =>
+    page.evaluate(async (name) => {
+      const faces = await document.fonts.load(
+        `16px "${name}"`,
+        'Offline · Łódź',
+      );
+      return faces.map((face) => face.status);
+    }, family);
+  await expect(loadSubsets('Caveat')).resolves.toEqual(['loaded', 'loaded']);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await page.reload();
+  await expect(loadSubsets('Space Grotesk')).resolves.toEqual([
+    'loaded',
+    'loaded',
+  ]);
+  await button(page, 'Open project').click();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await hideProperties(page);
   await page.locator(`[data-node-id="${id}"]`).dblclick();
   const dialog = page.getByRole('dialog', {
@@ -596,7 +631,7 @@ test('all local font choices render offline, preserve text and make no external 
   await editor.press('ControlOrMeta+a');
   for (const [index, stack] of Object.values(FONT_FAMILIES).entries()) {
     await dialog.locator('.font-picker summary').click();
-    const option = dialog.locator('.font-menu button').nth(index);
+    const option = dialog.locator('.font-menu button[aria-pressed]').nth(index);
     await expect(option).toHaveCSS(
       'font-family',
       new RegExp(
@@ -615,7 +650,7 @@ test('all local font choices render offline, preserve text and make no external 
   expect(
     readRichText(result.documents[0].pages[0].nodes[0])!.paragraphs[0].runs[0]
       .style.fontFamily,
-  ).toBe('liberation');
+  ).toBe(Object.keys(FONT_FAMILIES).at(-1));
 });
 test('protected page deletion reports its reason in the dialog and keeps contents intact', async ({
   page,

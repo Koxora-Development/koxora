@@ -1,8 +1,24 @@
 import {
+  externalLibraries,
+  type ExternalLibrary,
   isometricDeviceKinds,
   tablerDeviceKinds,
   type ShapeKind,
 } from '@koxora/editor-core';
+
+// Iconoir has two visual styles but one provider preference.
+export function iconProvider(id: ExternalLibrary) {
+  return id === 'iconoir-regular' || id === 'iconoir-solid' ? 'iconoir' : id;
+}
+export type IconProvider = ReturnType<typeof iconProvider>;
+export const iconProviders = [...new Set(externalLibraries.map(iconProvider))];
+export function enabledLibraries(providers: readonly IconProvider[]) {
+  return externalLibraries.filter((id) => providers.includes(iconProvider(id)));
+}
+export interface LibraryPreferences {
+  categories: LibraryCategory[];
+  providers: IconProvider[];
+}
 
 export type LibraryElement = ShapeKind | 'freehand';
 export const libraryCategories = [
@@ -142,10 +158,13 @@ export interface LibraryStorage {
 }
 
 /** Unknown future categories do not disable the categories this reader understands. */
-export function readLibrarySelection(
+export function readLibraryPreferences(
   storage: Pick<LibraryStorage, 'getItem'>,
-): LibraryCategory[] {
-  const fallback = () => [...libraryCategories];
+): LibraryPreferences {
+  const fallback = () => ({
+    categories: [...libraryCategories],
+    providers: [],
+  });
   try {
     const value: unknown = JSON.parse(
       storage.getItem(libraryPreferenceKey) ?? 'null',
@@ -161,9 +180,18 @@ export function readLibrarySelection(
     const selected = libraryCategories.filter((item) =>
       (data.selected as string[]).includes(item),
     );
-    return selected.length || data.selected.length === 0
-      ? selected
-      : fallback();
+    const external = data.external;
+    return {
+      categories:
+        selected.length || data.selected.length === 0
+          ? selected
+          : [...libraryCategories],
+      providers:
+        Array.isArray(external) &&
+        external.every((id) => typeof id === 'string')
+          ? iconProviders.filter((id) => external.includes(id))
+          : [],
+    };
   } catch {
     return fallback();
   }
@@ -174,6 +202,7 @@ export function writeLibrarySelection(
   storage: Pick<LibraryStorage, 'setItem' | 'removeItem'>,
   selected: readonly LibraryCategory[],
   remember: boolean,
+  providers: readonly IconProvider[] = [],
 ): boolean {
   try {
     if (!remember) storage.removeItem(libraryPreferenceKey);
@@ -183,6 +212,9 @@ export function writeLibrarySelection(
         JSON.stringify({
           version: 1,
           selected: libraryCategories.filter((item) => selected.includes(item)),
+          ...(providers.length && {
+            external: iconProviders.filter((id) => providers.includes(id)),
+          }),
         }),
       );
     return true;

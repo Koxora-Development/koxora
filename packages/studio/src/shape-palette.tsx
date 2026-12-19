@@ -1,8 +1,14 @@
 import {
+  elementSearchLimit,
+  searchElements,
+  type ElementFilter,
+} from './element-search';
+import {
   useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -10,7 +16,7 @@ import {
 } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
-  shapeKinds,
+  externalIconNames,
   shapeRegistry,
   isShapeKind,
   isDrawing,
@@ -21,28 +27,27 @@ import './shape-palette.css';
 
 import {
   libraryCategories,
-  libraryElementKinds,
-  readLibrarySelection,
+  readLibraryPreferences,
+  enabledLibraries,
+  type LibraryPreferences,
   writeLibrarySelection,
-  type LibraryCategory,
-  type LibraryElement,
 } from './library-preferences';
-import { BrowseElements, ShapeCategories } from './shape-categories';
+import { symbolName } from './external-symbols';
+import {
+  BrowseElements,
+  ShapeCategories,
+  IconProviders,
+  ExternalOptions,
+} from './shape-categories';
 import { ShapePaintGlyph } from './shape-paint-glyph';
 
-let sessionSelection: LibraryCategory[] | null = null;
+let sessionSelection: LibraryPreferences | null = null;
 let sessionRemember = true;
 
-const normalize = (value: string) =>
-  value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
 const toolKey = (item: DiagramTool) =>
   (isShapeKind(item) || item === 'freehand'
     ? `shape.${item}`
     : `diagram.${item}`) as MessageKey;
-const catalogTools: LibraryElement[] = [
-  ...shapeKinds,
-  'freehand' as const,
-].filter((kind) => !isDrawing(kind) && kind !== 'junction');
 type PaletteMode = 'shapes' | 'connections';
 export interface ShapePaletteHandle {
   browse: (mode: PaletteMode) => void;
@@ -75,16 +80,19 @@ export function ShapePalette({
   ) => ReactNode;
   connectionActive?: boolean;
 }) {
-  const [categories, setCategories] = useState<LibraryCategory[]>(() =>
-    sessionSelection
-      ? [...sessionSelection]
-      : readLibrarySelection({
-          getItem: (key) => localStorage.getItem(key),
-        }),
+  const [preferences, setPreferences] = useState<LibraryPreferences>(
+    () =>
+      sessionSelection ??
+      readLibraryPreferences({
+        getItem: (key) => localStorage.getItem(key),
+      }),
   );
+  const { categories, providers } = preferences;
+  const enabled = useMemo(() => enabledLibraries(providers), [providers]);
+  const [providersOpen, setProvidersOpen] = useState(false);
   const [remember, setRemember] = useState(sessionRemember);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [browser, setBrowser] = useState<'enabled' | 'catalog' | null>(null);
+  const [browser, setBrowser] = useState<'ribbon' | 'catalog' | null>(null);
   const [storageFailed, setStorageFailed] = useState(false);
   const [query, setQuery] = useState('');
   const [connectionQuery, setConnectionQuery] = useState('');
@@ -120,9 +128,7 @@ export function ShapePalette({
     }),
     [writable],
   );
-  const [quickCategory, setQuickCategory] = useState<LibraryCategory | 'all'>(
-    'all',
-  );
+  const [quickCategory, setQuickCategory] = useState<ElementFilter>('all');
   const [pageAnchor, setPageAnchor] = useState(0);
   const [capacity, setCapacity] = useState(16);
   const strip = useRef<HTMLDivElement>(null);
@@ -155,30 +161,12 @@ export function ShapePalette({
     return () => observer.disconnect();
   }, []);
   const t = (key: string) => translate(locale, key as MessageKey);
-  const filtered = (
-    selected: readonly LibraryCategory[],
-    nextQuery: string,
-  ) => {
-    const allowed = new Set(
-      selected.flatMap((category) => [...libraryElementKinds[category]]),
-    );
-    const search = normalize(nextQuery.trim());
-    return catalogTools.filter(
-      (item) =>
-        allowed.has(item) &&
-        (!search ||
-          normalize(
-            `${t(toolKey(item))} ${translate('en', toolKey(item))} ${item}`,
-          ).includes(search)),
-    );
-  };
-  const currentCategory = categories.includes(quickCategory as LibraryCategory)
-    ? quickCategory
-    : 'all';
-  const matches = filtered(
-    currentCategory === 'all' ? categories : [currentCategory],
-    query,
+  const matches = useMemo(
+    () => searchElements(locale, query, quickCategory, enabled, categories),
+    [locale, query, quickCategory, enabled, categories],
   );
+  const toolName = (item: DiagramTool) =>
+    externalIconNames.has(item) ? symbolName(locale, item) : t(toolKey(item));
   // Reserve a current-tool slot so arming a shape cannot shift page boundaries.
   const pinTool =
     tool !== 'select' &&
@@ -222,7 +210,7 @@ export function ShapePalette({
       lastEvent: 0,
       nextPage: 0,
     };
-  }, [currentCategory, query, pageSize, pageCount]);
+  }, [quickCategory, query, pageSize, pageCount]);
   useEffect(() => {
     const element = strip.current!;
     const wheel = (event: WheelEvent) => {
@@ -295,22 +283,52 @@ export function ShapePalette({
       ? tool
       : 'select';
   const updateFilters = (
-    nextCategories: LibraryCategory[],
+    next: LibraryPreferences,
     nextQuery: string,
+    nextFilter: ElementFilter = quickCategory,
   ) => {
-    setCategories(nextCategories);
+    const libraries = enabledLibraries(next.providers);
+    const filter =
+      libraries.find((id) => id === nextFilter) ??
+      next.categories.find((id) => id === nextFilter) ??
+      'all';
+    setQuickCategory(filter);
+    setPreferences(next);
     setQuery(nextQuery);
     setPage(0);
     // A filtered-out insertion tool must never remain armed invisibly.
     if (
       tool !== 'select' &&
       tool !== 'pan' &&
-      mode === 'shapes' &&
+      (mode === 'shapes' || externalIconNames.has(tool)) &&
       !connectionActive &&
-      !filtered(nextCategories, nextQuery).includes(tool)
+      !searchElements(
+        locale,
+        nextQuery,
+        filter,
+        libraries,
+        next.categories,
+      ).includes(tool)
     )
       activate('select');
   };
+  function applyPreferences(next: LibraryPreferences, keep: boolean) {
+    sessionSelection = next;
+    sessionRemember = keep;
+    setRemember(keep);
+    updateFilters(next, query);
+    setStorageFailed(
+      !writeLibrarySelection(
+        {
+          setItem: (key, value) => localStorage.setItem(key, value),
+          removeItem: (key) => localStorage.removeItem(key),
+        },
+        next.categories,
+        keep,
+        next.providers,
+      ),
+    );
+  }
   const icons = {
     freehand: 'M 3 25 Q 7 5 13 16 T 29 6',
     select: 'M 7 4 L 25 18 L 17 19 L 13 27 Z',
@@ -387,12 +405,13 @@ export function ShapePalette({
           <input
             ref={searchInput}
             type="search"
+            maxLength={mode === 'shapes' ? elementSearchLimit : undefined}
             value={mode === 'shapes' ? query : connectionQuery}
             placeholder={t('palette.search')}
             onChange={(event) => {
               if (mode === 'connections')
                 setConnectionQuery(event.target.value);
-              else updateFilters(categories, event.target.value);
+              else updateFilters(preferences, event.target.value);
             }}
           />
         </label>
@@ -404,7 +423,7 @@ export function ShapePalette({
         {mode === 'shapes' && connectionActive && (
           <span className="ribbon-active-label" role="status">
             {translate(locale, 'ribbon.activeTool' as MessageKey, {
-              tool: t(toolKey(tool)),
+              tool: toolName(tool),
             })}
           </span>
         )}
@@ -439,25 +458,33 @@ export function ShapePalette({
           <button
             className="button compact"
             type="button"
-            onClick={() => setBrowser('enabled')}
+            onClick={() => setBrowser('ribbon')}
           >
             {t('palette.browseElements')}
           </button>
           <label className="quick-library-filter">
             {t('palette.quickCategory')}
             <select
-              value={currentCategory}
-              onChange={(event) => {
-                setQuickCategory(event.target.value as LibraryCategory | 'all');
-                setPage(0);
-              }}
+              value={quickCategory}
+              onChange={(event) =>
+                updateFilters(
+                  preferences,
+                  query,
+                  event.currentTarget.value as ElementFilter,
+                )
+              }
             >
-              <option value="all">{t('palette.allEnabled')}</option>
+              <option value="all">
+                {t(
+                  query.trim() ? 'palette.allLibraries' : 'palette.allEnabled',
+                )}
+              </option>
               {categories.map((category) => (
                 <option key={category} value={category}>
                   {t(`palette.category.${category}`)}
                 </option>
               ))}
+              <ExternalOptions locale={locale} enabled={enabled} />
             </select>
           </label>
           <span className="element-results" role="status">
@@ -522,7 +549,7 @@ export function ShapePalette({
             }}
           >
             {tools.map((item) => {
-              const name = t(toolKey(item));
+              const name = toolName(item);
               const definition = isShapeKind(item)
                 ? shapeRegistry[item]
                 : undefined;
@@ -604,7 +631,11 @@ export function ShapePalette({
       )}
       {mode === 'shapes' && !matches.length && (
         <p className="element-empty">
-          {t(categories.length ? 'palette.empty' : 'palette.noCategories')}
+          {t(
+            categories.length || query.trim()
+              ? 'palette.empty'
+              : 'palette.noCategories',
+          )}
         </p>
       )}
       {storageFailed && (
@@ -615,12 +646,11 @@ export function ShapePalette({
       {browser && (
         <BrowseElements
           locale={locale}
-          tools={
-            browser === 'catalog' ? catalogTools : filtered(categories, '')
-          }
-          categories={browser === 'catalog' ? libraryCategories : categories}
+          enabled={enabled}
+          onProviders={() => setProvidersOpen(true)}
           initialQuery={browser === 'catalog' ? '' : query}
-          fullCatalog={browser === 'catalog'}
+          initialFilter={browser === 'catalog' ? 'all' : quickCategory}
+          fromInsert={browser === 'catalog'}
           active={tool}
           writable={writable}
           onCancel={() => setBrowser(null)}
@@ -639,25 +669,23 @@ export function ShapePalette({
       {categoriesOpen && (
         <ShapeCategories
           locale={locale}
+          onProviders={() => setProvidersOpen(true)}
           selected={categories}
           remember={remember}
           onCancel={() => setCategoriesOpen(false)}
-          onApply={(selected, keep) => {
-            sessionSelection = [...selected];
-            sessionRemember = keep;
-            setRemember(keep);
-            updateFilters(selected, query);
-            setStorageFailed(
-              !writeLibrarySelection(
-                {
-                  setItem: (key, value) => localStorage.setItem(key, value),
-                  removeItem: (key) => localStorage.removeItem(key),
-                },
-                selected,
-                keep,
-              ),
-            );
-          }}
+          onApply={(selected, keep) =>
+            applyPreferences({ categories: selected, providers }, keep)
+          }
+        />
+      )}
+      {providersOpen && (
+        <IconProviders
+          locale={locale}
+          selected={providers}
+          onChange={(selected) =>
+            applyPreferences({ categories, providers: selected }, remember)
+          }
+          onCancel={() => setProvidersOpen(false)}
         />
       )}
     </div>

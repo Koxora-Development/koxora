@@ -1,0 +1,101 @@
+/* Keep real selects and native keyboard, form and assistive semantics.
+   The system picker remains available on touch screens and older WebViews. */
+.studio-shell select:not([multiple]) {
+  color: var(--ink);
+  background-color: var(--surface);
+  border-color: var(--line);
+  border-radius: var(--control-radius);
+  text-overflow: ellipsis;
+}
+.studio-shell select:not(:disabled):hover {
+  border-color: var(--accent);
+}
+.studio-shell select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.studio-shell select:disabled {
+  cursor: default;
+  color: var(--muted);
+  background-color: var(--surface-muted);
+}
+.studio-shell select :is(option, optgroup) {
+  color: var(--ink);
+  background-color: var(--surface);
+  font-family: inherit;
+}
+.studio-shell select option:disabled {
+  color: var(--muted);
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  @media (pointer: fine) and (forced-colors: none) {
+    .studio-shell select:not([multiple], [size]),
+    .studio-shell select:not([multiple], [size])::picker(select) {
+      appearance: base-select;
+    }
+    .studio-shell select:not([multiple], [size]) {
+      align-items: center;
+      gap: 0.55em;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+    }
+    .studio-shell select:not([multiple], [size])::picker-icon {
+      content: '';
+      width: 0.48em;
+      height: 0.48em;
+      flex-shrink: 0;
+      border-right: 1.6px solid currentColor;
+      border-bottom: 1.6px solid currentColor;
+      transform: translateY(-0.1em) rotate(45deg);
+      margin-inline: auto 0.28em;
+      color: var(--accent);
+    }
+    .studio-shell select:not([multiple], [size]):open::picker-icon {
+      transform: translateY(0.12em) rotate(225deg);
+    }
+    .studio-shell select::picker(select) {
+      padding: 0.25em;
+      border: 1px solid var(--line);
+      border-radius: var(--control-radius);
+      color: var(--ink);
+      background: var(--surface);
+      box-shadow: 0 6px 20px #0002;
+      max-height: min(50dvh, 26em);
+      max-width: calc(100vw - 16px);
+      margin-block: 3px;
+      overflow: auto;
+      overscroll-behavior: contain;
+      font: inherit;
+    }
+    .studio-shell select:not([multiple], [size]) option {
+      padding: 0.48em 0.62em;
+      min-height: 2.2em;
+      gap: 0.6em;
+      align-items: center;
+      border-radius: calc(var(--control-radius) * 0.7);
+      white-space: normal;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+    }
+    .studio-shell select option:not(:disabled):is(:hover, :focus-visible) {
+      background: var(--surface-muted);
+      color: var(--ink);
+    }
+    .studio-shell select option:not(:disabled):checked {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .studio-shell select option:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+    .studio-shell select option:disabled {
+      cursor: default;
+    }
+    :root[data-accessibility='true'] .studio-shell select option {
+      min-height: max(44px, 2.4em);
+    }
+  }
+}

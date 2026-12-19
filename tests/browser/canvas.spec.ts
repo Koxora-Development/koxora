@@ -365,6 +365,9 @@ test('German controls, focus help and grid styling work in both themes', async (
     .getByRole('button', { name: /^(Settings…|Einstellungen …)$/ })
     .click();
   await page
+    .getByRole('button', { name: 'Erscheinungsbild', exact: true })
+    .click();
+  await page
     .getByRole('dialog')
     .getByRole('combobox', { name: 'Darstellung', exact: true })
     .selectOption('dark');

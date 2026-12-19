@@ -21,6 +21,7 @@ import { NavigationContext } from './navigation-context';
 import { ProjectTree, type ProjectAction } from './project-tree';
 import { ProjectData } from './project-data';
 import { ChartInsertDialog, ChartSettingsDialog } from './chart-settings';
+import { importArtwork } from './artwork-import';
 import {
   DiagramExportDialog,
   type DiagramExportSelection,
@@ -70,6 +71,8 @@ import {
   StudioHistory,
   WorkbookError,
   type WorkbookCommand,
+  transferToProject,
+  type ProjectTransfer,
   renameProject,
   EditError,
   type EditCommand,
@@ -94,6 +97,8 @@ import {
   ProjectRepository,
   type LocalTemplateSummary,
   type ProjectSummary,
+  PartialTransferError,
+  type OpenProject,
 } from '@koxora/persistence';
 import { native as nativeCore } from './native-core';
 const native = nativeCore;
@@ -171,6 +176,8 @@ export function Projects({
     [saved, setSaved] = useState<Project | null>(null),
     [token, setToken] = useState<string | null>(null);
   const projectRef = useRef<Project | null>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const vectorInput = useRef<HTMLInputElement>(null);
   const setProject = useCallback(
     (next: Project | null | ((current: Project | null) => Project | null)) => {
       const value =
@@ -634,6 +641,18 @@ export function Projects({
       timeStyle: 'short',
     }).format(new Date(value));
   function report(error: unknown) {
+    if (
+      error instanceof PartialTransferError ||
+      error instanceof WorkbookError
+    ) {
+      setError(
+        error instanceof PartialTransferError
+          ? 'tree.transferPartial'
+          : 'tree.transferBlocked',
+      );
+      setErrorPath(null);
+      return;
+    }
     setError(
       `project.error.${error instanceof ProjectError ? error.code : 'storage'}`,
     );
@@ -686,6 +705,9 @@ export function Projects({
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, propertyDraft]);
+  // Confirmation saves the draft itself. Do not start a timed save between
+  // pointer down and submit, which could disable and swallow the confirmation.
+  const [choosingTarget, setChoosingTarget] = useState(false);
   const save = useCallback(async () => {
     if (
       !project ||
@@ -716,6 +738,7 @@ export function Projects({
   useEffect(() => {
     if (
       !dirty ||
+      choosingTarget ||
       pendingNavigation ||
       !project ||
       busy ||
@@ -730,6 +753,7 @@ export function Projects({
     return () => window.clearTimeout(timer);
   }, [
     dirty,
+    choosingTarget,
     pendingNavigation,
     project,
     busy,
@@ -906,7 +930,9 @@ export function Projects({
       setOperation(null);
     }
   }
-  async function preserveAndRun(action: () => Promise<void>): Promise<boolean> {
+  async function preserveAndRun(
+    action: (latest: string | null) => Promise<void>,
+  ): Promise<boolean> {
     if (
       busy ||
       navigationLock.current ||
@@ -922,12 +948,13 @@ export function Projects({
     setError(null);
     try {
       const current = snapshot();
+      let latest = token;
       if (current && (current !== saved || token === null)) {
-        const next = await repository.save(current, token);
-        setToken(next);
+        latest = await repository.save(current, token);
+        setToken(latest);
         setSaved(current);
       }
-      await action();
+      await action(latest);
       await refresh();
       return true;
     } catch (error) {
@@ -938,6 +965,49 @@ export function Projects({
       setNavigationBusy(false);
       setOperation(null);
     }
+  }
+  const loadTransferTarget = useCallback(
+    (id: string) => repository.open(id),
+    [repository],
+  );
+  function transfer(
+    command: ProjectTransfer,
+    target: OpenProject,
+    name: string,
+  ) {
+    return preserveAndRun(async (latest) => {
+      const current = projectRef.current;
+      if (!current || !latest) throw new ProjectError('missing');
+      const {
+        source,
+        destination,
+        pageId: movedPage,
+      } = transferToProject(
+        current,
+        target.project,
+        command,
+        {
+          page: t('tabs.newPageName', { number: 1 }),
+          document: t('tabs.newDocumentName', { number: 1 }),
+        },
+        () => crypto.randomUUID(),
+        new Date().toISOString(),
+      );
+      const next = await repository.saveTransfer(
+        source,
+        latest,
+        destination,
+        target.token,
+      );
+      enter(destination);
+      setPageId(movedPage);
+      setSaved(destination);
+      setToken(next);
+      setNavigatorOpen(false);
+      setNotice(
+        t('tree.transferDone', { name, project: destination.manifest.title }),
+      );
+    });
   }
   function followTarget(
     target: Exclude<LinkTarget, { type: 'url' } | { type: 'page' }>,
@@ -1260,7 +1330,7 @@ export function Projects({
       setOperation(null);
     }
   }
-  function preparePageExport(): PageExportSource | undefined {
+  function capturePage(): PageExportSource | undefined {
     if (
       !activePage ||
       !activeDocument ||
@@ -1280,14 +1350,61 @@ export function Projects({
       return { project, document, page, loadVersion };
   }
 
+  async function insertArtwork(input: HTMLInputElement, vector: boolean) {
+    const file = input.files?.[0];
+    input.value = '';
+    const source = capturePage();
+    const canvas = canvasRef.current;
+    if (!source || !file || !canvas) return;
+    const { project, document, page, loadVersion } = source;
+    const id = crypto.randomUUID();
+    const position = canvas.snapshot().camera;
+    const layerId = canvas.insertionLayer();
+    const isCurrent = () =>
+      session.current === loadVersion && workspacePageRef.current === page.id;
+    const canCommit = () =>
+      isCurrent() && projectRef.current === project && !navigationLock.current;
+    try {
+      const data = await importArtwork(file, vector);
+      if (!canCommit()) throw new ProjectError('conflict');
+      const next = await history.insertArtwork(
+        project,
+        document.id,
+        page.id,
+        { ...data, id, assetId: crypto.randomUUID(), position, layerId },
+        new Date().toISOString(),
+        canCommit,
+      );
+      setProject(next);
+      setFocusTarget({ id, nonce: Date.now(), selectOnly: true });
+      setError(null);
+      setPendingNavigation(false);
+    } catch (error) {
+      if (!isCurrent()) return;
+      setErrorPath(null);
+      if (error instanceof ProjectError && error.code === 'conflict')
+        setError('artwork.conflict');
+      else if (error instanceof ProjectError && error.code === 'tooLarge')
+        setError('artwork.limit');
+      else if (error instanceof EditError && error.code === 'layer')
+        setError('diagram.error.layer');
+      else setError(vector ? 'artwork.invalidSvg' : 'artwork.invalidImage');
+    }
+  }
   function beginPageImageExport() {
-    const source = preparePageExport();
+    const source = capturePage();
     if (!source) return;
     const { project, document, page, loadVersion } = source;
     let plan: DiagramExportPlan | null = null;
     let planError: MessageKey | null = null;
     try {
-      plan = planDiagramExport(page, renderStyles, project.datasets, document);
+      plan = planDiagramExport(
+        page,
+        renderStyles,
+        project.datasets,
+        document,
+        project,
+      );
     } catch (error) {
       planError =
         error instanceof DiagramExportError
@@ -1303,11 +1420,11 @@ export function Projects({
     });
   }
   function beginPrint() {
-    const source = preparePageExport();
+    const source = capturePage();
     if (source) setPrintTarget(source);
   }
   function beginHtmlExport() {
-    const source = preparePageExport();
+    const source = capturePage();
     if (source) setHtmlTarget(source);
   }
   function currentExportPage(
@@ -1676,6 +1793,9 @@ export function Projects({
       onCommand={workbook}
       onProjectAction={projectAction}
       onPreparePurge={prepareProjectPurge}
+      onTransferDialog={setChoosingTarget}
+      loadTarget={loadTransferTarget}
+      onTransfer={transfer}
       onHistory={travel}
     />
   );
@@ -1923,6 +2043,16 @@ export function Projects({
           action: beginChartInsert,
           disabled: insertDisabled,
         },
+        {
+          label: t('artwork.image'),
+          action: () => imageInput.current?.click(),
+          disabled: insertDisabled,
+        },
+        {
+          label: t('artwork.svg'),
+          action: () => vectorInput.current?.click(),
+          disabled: insertDisabled,
+        },
         { label: '', separator: true },
         {
           label: t('office.menu.insertConnections'),
@@ -2076,6 +2206,22 @@ export function Projects({
       }}
     >
       <OfficeMenubar label={t('office.menu.label')} menus={menus} />
+      <input
+        hidden
+        ref={imageInput}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+        aria-label={t('artwork.image')}
+        onChange={(event) => void insertArtwork(event.currentTarget, false)}
+      />
+      <input
+        hidden
+        ref={vectorInput}
+        type="file"
+        accept=".svg,image/svg+xml"
+        aria-label={t('artwork.svg')}
+        onChange={(event) => void insertArtwork(event.currentTarget, true)}
+      />
       {licenseOpen && (
         <LicenseDialog locale={locale} onClose={() => setLicenseOpen(false)} />
       )}

@@ -164,7 +164,7 @@ export function elementLink(project: Project, id: string): LinkState {
 /** Index active-page links in one pass over project actions per project revision. */
 export function pageLinks(
   project: Project,
-  page: Page,
+  page: Pick<Page, 'nodes' | 'connections'>,
 ): Map<string, LinkState> {
   const ids = new Set(page.nodes.map((n) => n.id)),
     actions = new Map<string, Action[]>();
@@ -192,6 +192,18 @@ export function pageLinks(
     if (link.state !== 'none') result.set(edge.id, link);
   }
   return result;
+}
+/** Keep any extension payload when replacing a legacy navigation action. */
+export function preserveLinkAction(
+  extensions: Node['extensions'],
+  action: Action,
+) {
+  if (Object.keys(action.extensions).length)
+    extensions[LINK_SOURCE_KEY] = {
+      version: 1,
+      previous: extensions[LINK_SOURCE_KEY] ?? null,
+      action: action as unknown as Json,
+    };
 }
 /** Runs within an editable-element transaction. Keep unrelated fields and action order. */
 export function writeElementLink(
@@ -229,18 +241,7 @@ export function writeElementLink(
   function update<T extends Node | Connection>(item: T, edge: boolean): T {
     if (item.id !== id) return item;
     const extensions = { ...item.extensions };
-    if (
-      !edge &&
-      !legacy &&
-      existing &&
-      Object.keys(existing.extensions).length
-    ) {
-      extensions[LINK_SOURCE_KEY] = {
-        version: 1,
-        previous: extensions[LINK_SOURCE_KEY] ?? null,
-        action: existing as unknown as Json,
-      };
-    }
+    if (!edge && !legacy && existing) preserveLinkAction(extensions, existing);
     if (!target || (legacy && !edge)) delete extensions[LINK_KEY];
     else extensions[LINK_KEY] = { version: legacy ? 1 : 2, ...target };
     return { ...item, extensions };

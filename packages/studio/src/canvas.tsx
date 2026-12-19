@@ -88,6 +88,7 @@ import {
   pickNode,
   layerStates,
   isShapeKind,
+  initialShapeExtensions,
   type EditCommand,
   fitBounds,
   pan,
@@ -373,6 +374,7 @@ export function Canvas({
         },
         styles,
         project.datasets,
+        { assets: project.assets, files: project.files },
       ),
     [
       page.nodes,
@@ -381,6 +383,8 @@ export function Canvas({
       page.extensions,
       styles,
       project.datasets,
+      project.assets,
+      project.files,
     ],
   );
   const scene = baseScene;
@@ -1540,6 +1544,7 @@ export function Canvas({
           },
           styles,
           project.datasets,
+          { assets: project.assets, files: project.files },
         );
       } else if (
         gesture.kind === 'endpoint' &&
@@ -1581,6 +1586,7 @@ export function Canvas({
             },
             styles,
             project.datasets,
+            { assets: project.assets, files: project.files },
           );
         }
       } else if (gesture.kind === 'move') {
@@ -1686,15 +1692,13 @@ export function Canvas({
             kind: tool,
             layerId,
             geometry: gesture.geometry,
-            content: lane
-              ? { text: translate(locale, 'swimlane.newTitle') }
-              : {},
+            content: {
+              text: lane ? translate(locale, 'swimlane.newTitle') : '',
+            },
             metadata: {},
             assetIds: [],
             dataBindings: [],
-            extensions: lane
-              ? { [ELEMENT_KEY]: { version: 1, style: { fill: 'none' } } }
-              : {},
+            extensions: initialShapeExtensions(tool),
           };
           const addition = buildScene(
             { ...content, nodes: [temporary], connections: [] },
@@ -2191,7 +2195,16 @@ export function Canvas({
       ports.clear();
     };
     // Content transactions replace the scene; navigation retains the current scene.
-  }, [content, scene, locale, layerId, styles, project.datasets]);
+  }, [
+    content,
+    scene,
+    locale,
+    layerId,
+    styles,
+    project.datasets,
+    project.assets,
+    project.files,
+  ]);
   useEffect(() => {
     if (!focusTarget) return;
     if (focusTarget.selectOnly) {
@@ -2415,6 +2428,7 @@ export function Canvas({
           </div>
         </div>
         <DiagramTools
+          portNodes={scene.nodes}
           paletteRef={palette}
           focusCanvas={focusCanvas}
           page={page}
@@ -2790,12 +2804,14 @@ export function Canvas({
             role="group"
             aria-label={t('ports.heading')}
           />
-          {!page.nodes.length && !page.connections.length && (
-            <div className="canvas-welcome">
-              <h2>{t('canvas.emptyTitle')}</h2>
-              <p>{t('canvas.emptyDescription')}</p>
-            </div>
-          )}
+          {(tool === 'select' || tool === 'pan') &&
+            !page.nodes.length &&
+            !page.connections.length && (
+              <div className="canvas-welcome">
+                <h2>{t('canvas.emptyTitle')}</h2>
+                <p>{t('canvas.emptyDescription')}</p>
+              </div>
+            )}
           <p
             className={`canvas-hint ${page.nodes.length ? 'with-content' : ''}`}
             id={`${patternId}-hint`}
@@ -3070,6 +3086,7 @@ export function Canvas({
             )}
             {propertyId && propertyItem ? (
               <ElementDialog
+                portNodes={scene.nodes}
                 panel
                 project={project}
                 key={`${propertyId}:${propertyReset}`}

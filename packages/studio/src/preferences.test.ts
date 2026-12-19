@@ -1,3 +1,4 @@
+import { personalDefaults } from './interface-colors';
 import { describe, expect, it } from 'vitest';
 import {
   preferenceKey,
@@ -198,7 +199,8 @@ it('preserves system preferences and negotiates registered languages in order', 
     accessibility: false,
     checkForUpdatesOnStartup: false,
   });
-  expect(systemLocale(['fr-FR', 'de-DE', 'en-US'])).toBe('de');
+  expect(systemLocale(['fr-FR', 'de-DE', 'en-US'])).toBe('fr');
+  expect(systemLocale(['ja-JP', 'de-DE', 'en-US'])).toBe('de');
   expect(systemLocale(['en-GB', 'de-DE'])).toBe('en');
   expect(systemLocale(['ja-JP'])).toBe('en');
   expect(systemLocale([])).toBe('en');
@@ -293,7 +295,11 @@ describe('local interface palette', () => {
   it('round-trips the curated choices without affecting system preferences', () => {
     for (const palette of interfacePalettes) {
       let raw = '';
-      const settings = { ...readPreferences({ getItem: () => null }), palette };
+      const settings = {
+        ...readPreferences({ getItem: () => null }),
+        palette,
+        ...(palette === 'custom' && { customPalette: personalDefaults }),
+      };
       expect(
         writePreferences(
           {
@@ -312,6 +318,7 @@ describe('local interface palette', () => {
       '__proto__',
       'constructor',
       'blue',
+      'custom',
       'url(https://example.org)',
       null,
       ['amber'],

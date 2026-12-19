@@ -1,0 +1,175 @@
+import { test, expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import {
+  createProject,
+  exportProject,
+  type Project,
+} from '../../packages/project/src/index';
+import { applyWorkbook } from '../../packages/editor-core/src/index';
+const now = '2026-12-10T00:00:00.000Z';
+const makeProject = (name: string) => createProject(name, randomUUID, now);
+const item = (page: Page, id: string) => page.locator(`[data-tree-id="${id}"]`);
+const nameField = (page: Page) =>
+  page.getByRole('textbox', { name: 'Project name', exact: true });
+async function open(page: Page, project: Project) {
+  await page
+    .getByRole('button', { name: 'Import .koxora', exact: true })
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByLabel('Import .koxora', { exact: true })
+    .setInputFiles({
+      name: 'project.koxora',
+      mimeType: 'application/zip',
+      buffer: Buffer.from(await exportProject(project)),
+    });
+  await expect(nameField(page)).toHaveValue(project.manifest.title);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+}
+async function setup(page: Page) {
+  await page.setViewportSize({ width: 1500, height: 1100 });
+  await page.goto('/');
+  const destination = applyWorkbook(
+    makeProject('Archive'),
+    { type: 'newDocument', title: 'Reference' },
+    randomUUID,
+    now,
+  );
+  const source = makeProject('Work');
+  source.documents[0].title = 'Planning';
+  source.documents[0].pages[0].title = 'Launch';
+  await open(page, destination);
+  await open(page, source);
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  return { destination, source };
+}
+test('moves a single page into a chosen document offline, retains a draft and reopens both', async ({
+  page,
+  context,
+}) => {
+  const { source, destination } = await setup(page);
+  await context.setOffline(true);
+  const original = source.documents[0].pages[0];
+  const row = item(page, original.id);
+  const dialog = page.getByRole('dialog');
+  await nameField(page).fill('Work draft');
+  await row.press('Shift+F10');
+  await page
+    .getByRole('menuitem', { name: 'Move to another project…' })
+    .click();
+  await expect(dialog).toContainText('blank page');
+  await expect(dialog.getByLabel('Destination project')).toHaveValue(
+    destination.manifest.projectId,
+  );
+  await dialog
+    .getByLabel('Destination document')
+    .selectOption(destination.documents[0].id);
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(nameField(page)).toHaveValue('Archive');
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(item(page, destination.documents[0].id)).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  await item(page, source.manifest.projectId).click();
+  await expect(nameField(page)).toHaveValue('Work draft');
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('treeitem', { selected: true })).toContainText(
+    'Page 1',
+  );
+  await page.reload();
+  await page
+    .locator('.project-card')
+    .filter({ hasText: 'Archive' })
+    .getByRole('button', { name: 'Open project', exact: true })
+    .click();
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(row).toContainText('Launch');
+});
+test('dropping a document needs confirmation, supports cancel and keeps all pages', async ({
+  page,
+}) => {
+  const { source, destination } = await setup(page);
+  const doc = item(page, source.documents[0].id);
+  await page.getByRole('button', { name: 'New page', exact: true }).click();
+  await expect(page.getByRole('treeitem', { selected: true })).toContainText(
+    'Page 2',
+  );
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  const drop = item(page, destination.manifest.projectId);
+  await doc.press('Shift+F10');
+  await page
+    .getByRole('menuitem', { name: 'Move to another project…' })
+    .click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('blank document');
+  await dialog.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(doc).toBeFocused();
+  // Start the native drag at the row and enter the destination directly.
+  await doc.dragTo(drop);
+  await expect(dialog).toContainText('blank document');
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(nameField(page)).toHaveValue('Archive');
+  await expect(doc).toBeVisible();
+  await expect(item(page, source.documents[0].pages[0].id)).toContainText(
+    'Launch',
+  );
+  await expect(page.getByRole('treeitem', { selected: true })).toContainText(
+    'Page 2',
+  );
+  await item(page, source.manifest.projectId).click();
+  await expect(nameField(page)).toHaveValue('Work');
+  await expect(doc).toHaveCount(0);
+  await expect(page.getByRole('treeitem', { selected: true })).toContainText(
+    'Page 1',
+  );
+});
+test('a concurrent destination edit cancels both writes', async ({
+  page,
+  context,
+}) => {
+  const { source, destination } = await setup(page);
+  const row = item(page, source.documents[0].pages[0].id);
+  await row.dragTo(item(page, destination.manifest.projectId));
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Destination document')).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/');
+  await other
+    .locator('.project-card')
+    .filter({ hasText: 'Archive' })
+    .getByRole('button', { name: 'Open project', exact: true })
+    .click();
+  await nameField(other).fill('Renamed archive');
+  await nameField(other).press('Enter');
+  await expect(other.locator('.save-status')).toHaveText(
+    'Saved on this device',
+  );
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('changed elsewhere');
+  await dialog.press('Escape');
+  await expect(row).toBeVisible();
+  await row.press('Shift+F10');
+  const menu = page.getByRole('menu', { name: 'Page actions: Launch' });
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await menu
+    .getByRole('menuitem', { name: 'Move to another project…' })
+    .click();
+  await expect(
+    dialog.getByLabel('Destination project').locator('option:checked'),
+  ).toHaveText('Renamed archive');
+  await dialog.press('Escape');
+  await page.reload();
+  await expect(
+    page.locator('.project-card').filter({ hasText: 'Renamed archive' }),
+  ).toBeVisible();
+  await page
+    .locator('.project-card')
+    .filter({ hasText: 'Work' })
+    .getByRole('button', { name: 'Open project', exact: true })
+    .click();
+  await expect(row).toBeVisible();
+});

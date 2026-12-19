@@ -161,6 +161,7 @@ test('a real flowchart supports labels, styling, arrows, native round trip and o
   if (process.env.KOXORA_CAPTURE) {
     mkdirSync('docs/design/screenshots/phase-2.3', { recursive: true });
     await button(page, 'Settings…').click();
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
     await page
       .getByRole('dialog')
       .getByRole('combobox', { name: 'Appearance', exact: true })
@@ -174,6 +175,7 @@ test('a real flowchart supports labels, styling, arrows, native round trip and o
       fullPage: true,
     });
     await button(page, 'Settings…').click();
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
     await page
       .getByRole('dialog')
       .getByRole('combobox', { name: 'Appearance', exact: true })

@@ -1,0 +1,130 @@
+{
+  "iconoir": {
+    "name": "Iconoir",
+    "source": "https://github.com/iconoir-icons/iconoir/tree/v7.12.2",
+    "license": "MIT",
+    "package": "iconoir@7.12.2",
+    "file": "iconoir-7.12.2.tgz",
+    "sha256": "cc25e7f02b817e0b6b08b1b53d02ab3565b78246754487378cb6ac89639b1cca"
+  },
+  "ion": {
+    "name": "Ionicons",
+    "source": "https://github.com/ionic-team/ionicons",
+    "license": "MIT",
+    "package": "@iconify-json/ion@1.2.8",
+    "file": "iconify-json-ion-1.2.8.tgz",
+    "sha256": "b37b72cba54d59665e168f878028430d26ab8906e923552af697b192d70d1e3b"
+  },
+  "eva": {
+    "name": "Eva Icons",
+    "source": "https://github.com/akveo/eva-icons/",
+    "license": "MIT",
+    "package": "@iconify-json/eva@1.2.3",
+    "file": "iconify-json-eva-1.2.3.tgz",
+    "sha256": "728a5f3f5ea238be5ce65ef3306042d188b9eda52d652f8108ab205264696a97"
+  },
+  "circum": {
+    "name": "Circum Icons",
+    "source": "https://github.com/Klarr-Agency/Circum-Icons",
+    "license": "MPL-2.0",
+    "package": "@iconify-json/circum@1.2.2",
+    "file": "iconify-json-circum-1.2.2.tgz",
+    "sha256": "30e07ad409ff777691a8cf97c78663898b38ea40899298e3256ed0668ef9efa9"
+  },
+  "flowbite": {
+    "name": "Flowbite Icons",
+    "source": "https://github.com/themesberg/flowbite-icons",
+    "license": "MIT",
+    "package": "@iconify-json/flowbite@1.2.7",
+    "file": "iconify-json-flowbite-1.2.7.tgz",
+    "sha256": "dff96194210b9f62a1270a991de8f1c4030887ea9d6df90b25dc0365f0f87c88"
+  },
+  "mage": {
+    "name": "Mage Icons",
+    "source": "https://github.com/Mage-Icons/mage-icons",
+    "license": "Apache-2.0",
+    "package": "@iconify-json/mage@1.2.4",
+    "file": "iconify-json-mage-1.2.4.tgz",
+    "sha256": "fc44d6d9eb52de8e344a799783b34936d1b78ae5bf66a4b06a91ee736b5a7e60"
+  },
+  "mingcute": {
+    "name": "MingCute Icon",
+    "source": "https://github.com/Richard9394/MingCute",
+    "license": "Apache-2.0",
+    "package": "@iconify-json/mingcute@1.2.10",
+    "file": "iconify-json-mingcute-1.2.10.tgz",
+    "sha256": "57b4da9494307020cba26f11cec8e41c3f7aea5c13de47b18b024c27bfc3cc72"
+  },
+  "ri": {
+    "name": "Remix Icon",
+    "source": "https://github.com/Remix-Design/RemixIcon/tree/v4.8.0",
+    "license": "Apache-2.0",
+    "package": "remixicon@4.8.0",
+    "file": "remixicon-4.8.0.tgz",
+    "sha256": "7290e892a31465c3017e5ebb80931b2c90b9dad3cc5a88c35a58b496daa531d3"
+  },
+  "bi": {
+    "name": "Bootstrap Icons",
+    "source": "https://github.com/twbs/icons",
+    "license": "MIT",
+    "package": "@iconify-json/bi@1.2.7",
+    "file": "iconify-json-bi-1.2.7.tgz",
+    "sha256": "86a7f213711c929169dbcd64318cd678a0845385156fc707401ba07cbde4da0d"
+  },
+  "feather": {
+    "name": "Feather Icons",
+    "source": "https://github.com/feathericons/feather",
+    "license": "MIT",
+    "package": "@iconify-json/feather@1.2.1",
+    "file": "iconify-json-feather-1.2.1.tgz",
+    "sha256": "5a343c089795a131ace427cb7467ccd32fdd8400abbbfe28d59e418e04598348"
+  },
+  "heroicons": {
+    "name": "Heroicons",
+    "source": "https://github.com/tailwindlabs/heroicons",
+    "license": "MIT",
+    "package": "@iconify-json/heroicons@1.2.3",
+    "file": "iconify-json-heroicons-1.2.3.tgz",
+    "sha256": "5d9e7a61b36fb8f2444727807aca55bf613924bbb7d47fea408b7a9ea90ce2fb"
+  },
+  "humbleicons": {
+    "name": "Humbleicons",
+    "source": "https://github.com/zraly/humbleicons",
+    "license": "MIT",
+    "package": "@iconify-json/humbleicons@1.2.20",
+    "file": "iconify-json-humbleicons-1.2.20.tgz",
+    "sha256": "f1221ddb636a8192726868809a82c917beb96ef04b10397439c8cfb6ecfc676d"
+  },
+  "lucide": {
+    "name": "Lucide",
+    "source": "https://github.com/lucide-icons/lucide",
+    "license": "ISC AND MIT",
+    "package": "@iconify-json/lucide@1.2.168",
+    "file": "iconify-json-lucide-1.2.168.tgz",
+    "sha256": "18710d4745eac1b4e8ad7847b2aa0249472dcac44b3bc2972bde001001b9ff9a"
+  },
+  "octicon": {
+    "name": "Octicons",
+    "source": "https://github.com/primer/octicons/",
+    "license": "MIT",
+    "package": "@iconify-json/octicon@1.2.42",
+    "file": "iconify-json-octicon-1.2.42.tgz",
+    "sha256": "15ee9363b8d32cde626aa76d968f10a2c4438362f673085306fc4dfd56347309"
+  },
+  "ph": {
+    "name": "Phosphor",
+    "source": "https://github.com/phosphor-icons/core",
+    "license": "MIT",
+    "package": "@iconify-json/ph@1.2.2",
+    "file": "iconify-json-ph-1.2.2.tgz",
+    "sha256": "e3a582a047d9829fc7e8842c660d8065e598d1b68bb58cb68e75a1f1e5a614cc"
+  },
+  "radix-icons": {
+    "name": "Radix Icons",
+    "source": "https://github.com/radix-ui/icons",
+    "license": "MIT",
+    "package": "@iconify-json/radix-icons@1.2.6",
+    "file": "iconify-json-radix-icons-1.2.6.tgz",
+    "sha256": "96af74dd8a61686a4d2c27772d7eecdcab155bd3904722ebfc9c46ca6dcaa00f"
+  }
+}

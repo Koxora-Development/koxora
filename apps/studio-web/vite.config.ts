@@ -24,6 +24,38 @@ export default defineConfig({
     ),
     'import.meta.env.KOXORA_SOURCE_URL': JSON.stringify(sourceUrl),
   },
+  // Keep the editor and each language independently cacheable. The PWA
+  // precaches all JS chunks so switching languages also works offline.
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              debugName: 'External icon libraries',
+              test: /[/\\]editor-core[/\\]src[/\\]artwork[/\\][\w-]+\.json$/,
+              name: (id) =>
+                'icons-' +
+                id
+                  .split(/[/\\]/)
+                  .pop()!
+                  .replace(/\.json$/, ''),
+            },
+            {
+              debugName: 'Studio languages',
+              test: /[/\\]packages[/\\]i18n[/\\]src[/\\]locales[/\\][\w-]+\.json$/,
+              name: (id) =>
+                'language-' +
+                id
+                  .split(/[/\\]/)
+                  .pop()!
+                  .replace(/\.json$/, ''),
+            },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -64,7 +96,11 @@ export default defineConfig({
             },
             workbox: {
               clientsClaim: true,
-              globPatterns: ['**/*.{js,css,html,svg,png}', 'licenses/*.txt'],
+              globPatterns: [
+                '**/*.{js,css,html,svg,png}',
+                'licenses/*.txt',
+                'fonts/*.woff2',
+              ],
               navigateFallbackDenylist: [/^\/api\//],
             },
           }),

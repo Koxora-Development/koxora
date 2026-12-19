@@ -58,6 +58,10 @@ test('guest startup follows a German OS with no backend requests', async ({
     .click();
   const dialog = page.getByRole('dialog');
   for (const name of ['Sprache', 'Darstellung']) {
+    if (name === 'Darstellung')
+      await dialog
+        .getByRole('button', { name: 'Erscheinungsbild', exact: true })
+        .click();
     await expect(
       dialog.getByRole('combobox', { name, exact: true }),
     ).toHaveValue('system');
@@ -82,6 +86,9 @@ test('language and dark theme persist across offline reload without changing doc
     .getByRole('dialog')
     .getByRole('combobox', { name: 'Language', exact: true })
     .selectOption('de');
+  await page
+    .getByRole('button', { name: 'Erscheinungsbild', exact: true })
+    .click();
   await page
     .getByRole('dialog')
     .getByRole('combobox', { name: 'Darstellung', exact: true })

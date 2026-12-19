@@ -287,7 +287,7 @@ function viewerDocument(title: string, locale: string): globalThis.Document {
   const csp = result.createElement('meta');
   csp.httpEquiv = 'Content-Security-Policy';
   csp.content =
-    "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'";
+    "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
   const referrer = result.createElement('meta');
   referrer.name = 'referrer';
   referrer.content = 'no-referrer';
@@ -413,7 +413,13 @@ export async function createHtmlExport(
       try {
         // Give the Studio dialog a chance to paint progress between pages.
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        const plan = planDiagramExport(page, styles, project.datasets);
+        const plan = planDiagramExport(
+          page,
+          styles,
+          project.datasets,
+          owner,
+          project,
+        );
         const groups = new Map<string, SVGGElement>();
         const svg = createDiagramSvg(
           plan,

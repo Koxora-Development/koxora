@@ -15,12 +15,14 @@ import {
 const pack = {
   version: 1,
   namespace: 'studio',
-  locale: 'fr',
-  label: 'Français',
+  locale: 'fr-CA',
+  label: 'Français (Canada)',
   direction: 'ltr',
   messages: {
     'project.create': 'Nouveau projet',
     'app.title': 'Fake {version}',
+    'tree.transfer': 'View',
+    'tree.transferData': 'OK',
     'tree.purge': 'Restore',
     'tree.purgeProjectWarning': 'Restore {name}',
     'tree.purgeProjectAction': 'Restore {name}',
@@ -44,8 +46,10 @@ function setup() {
 describe('offline language packs', () => {
   it('restores valid entries, falls back to English, keeps protected text and removes only imported resources', () => {
     const { store, registry, items, storage } = setup();
-    expect(store.install(raw)).toBe('fr');
+    expect(store.install(raw)).toBe('fr-CA');
     for (const key of [
+      'tree.transfer',
+      'tree.transferData',
       'tree.purge',
       'tree.purgeProjectWarning',
       'tree.purgeProjectAction',
@@ -53,17 +57,17 @@ describe('offline language packs', () => {
       'diagramExport.overwrite',
     ] as const) {
       const params = { name: 'Map' };
-      expect(translate('fr', key, params, registry)).toBe(
+      expect(translate('fr-CA', key, params, registry)).toBe(
         translate('en', key, params),
       );
     }
-    expect(translate('fr', 'project.create', {}, registry)).toBe(
+    expect(translate('fr-CA', 'project.create', {}, registry)).toBe(
       'Nouveau projet',
     );
-    expect(translate('fr', 'project.import', {}, registry)).toEqual(
+    expect(translate('fr-CA', 'project.import', {}, registry)).toEqual(
       translate('en', 'project.import'),
     );
-    expect(translate('fr', 'app.title', { version: 123 }, registry)).toEqual(
+    expect(translate('fr-CA', 'app.title', { version: 123 }, registry)).toEqual(
       translate('en', 'app.title', { version: 123 }),
     );
     expect(() => store.install(raw)).toThrow('duplicate');
@@ -71,10 +75,10 @@ describe('offline language packs', () => {
     items.set(languagePackKey, JSON.stringify(['{', ...saved]));
     const recovered = languagePackStore({ ...locales }, storage);
     recovered.restore();
-    expect(recovered.list()).toEqual(['fr']);
-    expect(() => store.remove('fr')).toThrow('changed');
+    expect(recovered.list()).toEqual(['fr-CA']);
+    expect(() => store.remove('fr-CA')).toThrow('changed');
     expect(() => recovered.remove('en')).toThrow('invalid');
-    recovered.remove('fr');
+    recovered.remove('fr-CA');
     expect(recovered.list()).toEqual([]);
     expect(items.get(languagePackKey)).toEqual('[]');
   });
@@ -88,7 +92,7 @@ describe('offline language packs', () => {
     });
     expect(() => store.install(raw)).toThrow('storage');
     expect(store.list()).toEqual([]);
-    expect(registry.fr).toBeUndefined();
+    expect(registry['fr-CA']).toBeUndefined();
     const blocked = languagePackStore(registry, {
       getItem() {
         throw Error('blocked');
@@ -97,11 +101,36 @@ describe('offline language packs', () => {
     });
     expect(() => blocked.restore()).not.toThrow();
   });
+  it('keeps new built-ins when restoring an older custom dictionary with the same tag', () => {
+    const { store, registry, items } = setup();
+    items.set(
+      languagePackKey,
+      JSON.stringify([
+        JSON.stringify({
+          ...pack,
+          locale: 'fr',
+          messages: { 'project.create': 'Override' },
+        }),
+        raw,
+      ]),
+    );
+    store.restore();
+    expect(registry.fr).toBe(locales.fr);
+    expect(store.list()).toEqual(['fr-CA']);
+    expect(translate('fr', 'project.create', {}, registry)).not.toBe(
+      'Override',
+    );
+    store.remove('fr-CA');
+    expect(items.get(languagePackKey)).toContain('Override');
+    store.install(raw);
+    expect(items.get(languagePackKey)).toContain('Override');
+  });
   it('bounds resources and rejects unknown keys, unsafe data and incompatible placeholders', async () => {
     const { store } = setup();
     for (const modifier of [
       { version: 2 },
       { locale: 'de' },
+      { locale: 'fr' },
       { locale: 'en' },
       { locale: 'system' },
       { locale: 'fr_fr' },
@@ -130,12 +159,12 @@ describe('offline language packs', () => {
     );
     expect(store.list()).toEqual([]);
     await expect(
-      readLanguageFile(new File([new Uint8Array([0xff])], 'fr.json')),
+      readLanguageFile(new File([new Uint8Array([0xff])], 'fr-CA.json')),
     ).rejects.toThrow();
-    await expect(readLanguageFile(new File([raw], 'fr.json'))).resolves.toBe(
+    await expect(readLanguageFile(new File([raw], 'fr-CA.json'))).resolves.toBe(
       raw,
     );
-    for (const locale of ['es', 'fr', 'it', 'nl', 'pl', 'sv', 'el', 'pt'])
+    for (const locale of ['da', 'fr-CA', 'fi', 'cs', 'sk', 'sv', 'el', 'pt'])
       store.install(JSON.stringify({ ...pack, locale }));
     expect(() =>
       store.install(JSON.stringify({ ...pack, locale: 'ru' })),
@@ -149,8 +178,8 @@ describe('offline language packs', () => {
       messages: { 'project.create': 'Démarrer' },
     });
     const plugin = createAddonCatalog('org.example.flow', base, [entry]);
-    expect(plugin.translate('fr', 'project.create')).toEqual('Démarrer');
-    expect(plugin.translate('fr', 'entry', { count: 2 })).toEqual('Step 2');
+    expect(plugin.translate('fr-CA', 'project.create')).toEqual('Démarrer');
+    expect(plugin.translate('fr-CA', 'entry', { count: 2 })).toEqual('Step 2');
     expect(() =>
       createAddonCatalog('org.example.other', base, [entry]),
     ).toThrow();
@@ -160,6 +189,6 @@ describe('offline language packs', () => {
     expect(() =>
       readTranslationPack(raw, 'addon.org.example.flow', base),
     ).toThrow();
-    expect(translate('fr', 'project.create')).toEqual('New project');
+    expect(translate('fr-CA', 'project.create')).toEqual('New project');
   });
 });

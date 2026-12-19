@@ -370,7 +370,7 @@ async function shoot(page: Page, name: string) {
   sizes[name] = { width: size.width, height: size.height };
 }
 /**
- * Use Settings → General for appearance. Initial language comes from the context.
+ * Use Settings → Appearance. Initial language comes from the context.
  */
 async function preference(
   page: Page,
@@ -380,6 +380,12 @@ async function preference(
   close: string,
 ) {
   await page.getByRole('button', { name: open, exact: true }).click();
+  await page
+    .getByRole('button', {
+      name: field === 'Darstellung' ? 'Erscheinungsbild' : 'Appearance',
+      exact: true,
+    })
+    .click();
   await page
     .getByRole('dialog', { name: open, exact: true })
     .getByRole('combobox', { name: field, exact: true })

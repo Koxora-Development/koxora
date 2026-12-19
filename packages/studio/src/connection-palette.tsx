@@ -1,3 +1,5 @@
+import { symbolName } from './external-symbols';
+import { searchText } from './search-text';
 import {
   useEffect,
   useLayoutEffect,
@@ -129,13 +131,13 @@ export function ConnectionPalette({
   actionsContainer?: HTMLElement | null;
 }) {
   const t = (key: string) => translate(locale, key as MessageKey);
-  const normalize = (value: string) =>
-    value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
-  const search = normalize(query.trim());
+
+  const search = searchText(locale, query.trim());
   const matches = connectionPresets.filter(
     (preset) =>
       !search ||
-      normalize(
+      searchText(
+        locale,
         `${t(`line.${preset.id}`)} ${translate('en', `line.${preset.id}` as MessageKey)} ${preset.id}`,
       ).includes(search),
   );
@@ -350,8 +352,8 @@ export function ConnectionPalette({
             type="button"
             className="connection-nav connection-current-tool"
             aria-pressed="true"
-            aria-label={t(`shape.${tool}`)}
-            title={t(`shape.${tool}`)}
+            aria-label={symbolName(locale, tool)}
+            title={symbolName(locale, tool)}
             onClick={() => activate(tool)}
           >
             {definition?.paint ? (

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
+import { activateOfficeMenu } from './office-menu-path';
 import { importProject } from '../../packages/project/src/index';
 
 const palette = (page: Page) =>
@@ -113,6 +114,12 @@ test('element categories and search preserve navigation and do not leave hidden 
     palette(page).getByRole('button', { name: 'Select', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
   await search.fill('database');
+  await expect(
+    palette(page).locator('[data-library-kind^="icon-"]'),
+  ).toHaveCount(0);
+  await page
+    .getByRole('combobox', { name: 'Show library', exact: true })
+    .selectOption('flowchart');
   await expect(palette(page).getByRole('button')).toHaveCount(3);
   await expect(
     palette(page).getByRole('button', {
@@ -315,8 +322,9 @@ test('category selection updates live, combines libraries and restores remembere
   });
   await expect(
     empty.getByRole('combobox', { name: 'Element category', exact: true }),
-  ).toBeDisabled();
-  await expect(empty.locator('[data-library-kind]')).toHaveCount(0);
+  ).toBeEnabled();
+  await expect(empty.locator('[data-library-kind]')).toHaveCount(48);
+  await expect(empty.locator('optgroup option')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await chooseCategories(page, ['basic', 'symbols']);
   await page
@@ -330,11 +338,9 @@ test('category selection updates live, combines libraries and restores remembere
     name: 'Element category',
     exact: true,
   });
-  await expect(category.getByRole('option')).toHaveText([
-    'All elements',
-    'Basic shapes',
-    'Symbols',
-  ]);
+  await expect(category.locator('option:checked')).toHaveText('All elements');
+  await expect(category.locator(':scope > option')).toHaveCount(18);
+  await expect(category.locator('optgroup option')).toHaveCount(0);
   await category.selectOption('basic');
   await browser
     .getByRole('searchbox', { name: 'Search elements', exact: true })
@@ -360,4 +366,122 @@ test('category selection updates live, combines libraries and restores remembere
   await expect(
     palette(page).getByRole('button', { name: 'Document', exact: true }),
   ).toHaveCount(0);
+});
+
+test('both browsers and the ribbon search the same catalog without changing quick categories', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 890 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await chooseCategories(page, []);
+  await context.setOffline(true);
+  const strip = page.locator('.compact-tool-ribbon');
+  const search = strip.getByRole('searchbox');
+  const filter = strip.getByRole('combobox');
+  await expect(palette(page).getByRole('button')).toHaveCount(2);
+  await search.fill('firewall');
+  await expect(
+    palette(page).locator('[data-library-kind="firewall"]'),
+  ).toBeVisible();
+  await search.fill('Iconoir heart');
+  await expect(palette(page).locator('[data-library-kind]')).toHaveCount(0);
+  await strip.getByRole('button', { name: 'Categories…', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'External icon libraries', exact: true })
+    .click();
+  const providers = page.getByRole('dialog', {
+    name: 'External icon libraries',
+  });
+  await expect(providers.getByRole('checkbox')).toHaveCount(16);
+  await expect(providers.getByRole('checkbox', { checked: true })).toHaveCount(
+    0,
+  );
+  await providers
+    .getByRole('checkbox', { name: 'Iconoir', exact: true })
+    .check();
+  await providers
+    .getByRole('checkbox', { name: 'Feather', exact: true })
+    .check();
+  await providers.getByRole('button', { name: 'Close', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Element categories' })
+    .getByRole('button', { name: 'Close', exact: true })
+    .click();
+  await expect(filter.locator('optgroup option')).toHaveCount(3);
+  await expect(filter.locator('option:checked')).toHaveText('All libraries');
+  const heart = '[data-library-kind="icon-iconoir-regular-heart"]';
+  await expect(palette(page).locator(heart)).toBeVisible();
+  const total = await strip.locator('.element-results').innerText();
+  await strip
+    .getByRole('button', { name: 'Browse elements…', exact: true })
+    .click();
+  const dialog = page.locator('.element-browser-dialog');
+  await expect(dialog.getByRole('searchbox')).toHaveValue('Iconoir heart');
+  await expect(dialog.getByRole('status')).toHaveText(total);
+  const kinds = () =>
+    dialog
+      .locator('[data-library-kind]')
+      .evaluateAll((buttons) =>
+        buttons.map((button) => button.getAttribute('data-library-kind')),
+      );
+  const first = await kinds();
+  expect(first).toContain('icon-iconoir-regular-heart');
+  expect(first).toContain('icon-iconoir-solid-heart');
+  await dialog.getByRole('searchbox').clear();
+  const fullCount = await dialog.getByRole('status').innerText();
+  await page.keyboard.press('Escape');
+  await activateOfficeMenu(page, 'Insert', 'Shapes and symbols…');
+  await expect(dialog.getByRole('status')).toHaveText(fullCount);
+  await dialog.getByRole('searchbox').fill('heart Iconoir');
+  await expect(dialog.getByRole('status')).toHaveText(total);
+  expect(await kinds()).toEqual(first);
+  await page.keyboard.press('Escape');
+  await palette(page).locator(heart).click();
+  await filter.selectOption('feather');
+  await expect(palette(page).locator(heart)).toHaveCount(0);
+  await expect(
+    palette(page).getByRole('button', { name: 'Select', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await search.fill('heart');
+  await expect(
+    palette(page).locator('[data-library-kind="icon-feather-heart"]'),
+  ).toBeVisible();
+  await strip
+    .getByRole('button', { name: 'Browse elements…', exact: true })
+    .click();
+  await dialog
+    .getByRole('button', { name: 'External icon libraries', exact: true })
+    .click();
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByRole('combobox')).toHaveValue('feather');
+  await page.keyboard.press('Escape');
+  await palette(page)
+    .locator('[data-library-kind="icon-feather-heart"]')
+    .click();
+  await page.locator('[data-ribbon-tab="connections"]').click();
+  await activateOfficeMenu(page, 'Insert', 'Shapes and symbols…');
+  await dialog.getByRole('combobox').selectOption('feather');
+  await dialog
+    .getByRole('button', { name: 'External icon libraries', exact: true })
+    .click();
+  await providers
+    .getByRole('button', { name: 'Clear selection', exact: true })
+    .click();
+  await providers.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog.getByRole('combobox')).toHaveValue('all');
+  await page.keyboard.press('Escape');
+  await revealLibraries(page);
+  await expect(
+    palette(page).getByRole('button', { name: 'Select', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(filter).toHaveValue('all');
+  await search.clear();
+  await expect(palette(page).getByRole('button')).toHaveCount(2);
+  expect(
+    await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('koxora.element-libraries.v1')!),
+    ),
+  ).toEqual({ version: 1, selected: [] });
 });

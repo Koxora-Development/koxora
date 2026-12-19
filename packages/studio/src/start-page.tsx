@@ -1,3 +1,4 @@
+import { searchText } from './search-text';
 import { InfoDisclosure } from './info-disclosure';
 import { useId, useRef, useState, type Ref } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
@@ -49,9 +50,8 @@ export function StartPage({
   const countId = useId();
   const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const normalize = (value: string) =>
-    value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
-  const search = normalize(query.trim());
+
+  const search = searchText(locale, query.trim());
   const matching = items.filter((item) => {
     // Recovery entries have no readable title. Keep their recovery action reachable.
     if (item.title === null) return true;
@@ -59,7 +59,7 @@ export function StartPage({
       project?.manifest.projectId === item.id
         ? project.manifest.title
         : item.title;
-    return !search || normalize(title).includes(search);
+    return !search || searchText(locale, title).includes(search);
   });
   const clearSearch = () => {
     setQuery('');

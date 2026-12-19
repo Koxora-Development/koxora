@@ -7,7 +7,6 @@ import {
   type LineStyle,
   type EndpointMarker,
   type Connection,
-  type Node,
 } from '@koxora/project';
 export {
   CONNECTION_PORTS_FEATURE,
@@ -41,6 +40,7 @@ import {
   MAX_TEXT,
   shapeCenter,
   type Anchor,
+  type ConnectionShape,
 } from './shapes';
 import type { Point, Bounds } from './viewport';
 export type Routing = 'straight' | 'orthogonal' | 'curved';
@@ -176,18 +176,19 @@ export interface ConnectionPath {
   labelPoint: Point;
   angle: number;
 }
+type PathNode = ConnectionShape & { id: string };
 export function connectionPath(
-  source: Node | Point,
-  target: Node | Point,
+  source: PathNode | Point,
+  target: PathNode | Point,
   options: PathOptions,
   waypoints: Point[] = [],
   sourceRadius = 16,
   targetRadius = 16,
 ): ConnectionPath {
-  const isNode = (value: Node | Point): value is Node =>
-    typeof (value as Node).id === 'string' &&
-    typeof (value as Node).kind === 'string' &&
-    !!(value as Node).geometry;
+  const isNode = (value: PathNode | Point): value is PathNode =>
+    typeof (value as PathNode).id === 'string' &&
+    typeof (value as PathNode).kind === 'string' &&
+    !!(value as PathNode).geometry;
   const sourceNode = isNode(source) ? source : null;
   const targetNode = isNode(target) ? target : null;
   const a = sourceNode ? shapeCenter(sourceNode.geometry) : (source as Point),

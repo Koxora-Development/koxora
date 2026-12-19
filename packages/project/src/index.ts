@@ -24,8 +24,16 @@ import {
   type ResourceLimits,
 } from './validation';
 import { validateProject } from './schema';
+import {
+  ARTWORK_FEATURE,
+  ARTWORK_KEY,
+  MANAGED_ARTWORK_KEY,
+  VECTOR_MEDIA_TYPE,
+  validatePngPixels,
+} from './artwork';
 import { withSwimlaneFeature } from './editor-features';
 import { readZip, writeZip } from './zip';
+export * from './artwork';
 export * from './connection-endpoints';
 export * from './connection-decorations';
 export * from './connection-ports';
@@ -143,6 +151,98 @@ export function createProject(
   validateProject(project);
   return project;
 }
+const verifiedPngs = new WeakMap<Uint8Array, string>();
+
+/** Call only after checking the hashes of the snapshot's binary entries.
+ * Unrelated attachments are opaque, even when labelled as PNG. */
+async function validateRasterArtwork(project: Project, files = project.files) {
+  if (!project.manifest.requiredFeatures.includes(ARTWORK_FEATURE)) return;
+  const referenced = new Set<string>();
+  for (const doc of [
+    ...project.documents,
+    ...project.templates.map((t) => t.document),
+  ])
+    for (const page of doc.pages)
+      for (const node of page.nodes)
+        if (node.extensions[ARTWORK_KEY]) referenced.add(node.assetIds[0]);
+  for (const asset of project.assets) {
+    if (asset.mediaType !== 'image/png' || !referenced.has(asset.id)) continue;
+    const original = project.files[asset.path];
+    if (verifiedPngs.get(original) === asset.sha256) continue;
+    await validatePngPixels(files[asset.path]);
+    verifiedPngs.set(original, asset.sha256);
+  }
+}
+
+/**
+ * Only Studio-created artwork can be collected. Preserve aliases, additional
+ * metadata and references in templates, domain models or opaque JSON fields.
+ * The graph has already passed the project depth and value budgets.
+ */
+function unusedArtworkPaths(project: Project): Set<string> {
+  const unused = new Set<string>();
+  const paths = new Map<string, string>();
+  const otherAssets = project.indexes.assets.items.filter((item) => {
+    const resource = project.manifest.resources[item.path];
+    if (
+      item.extensions[MANAGED_ARTWORK_KEY] !== 1 ||
+      Object.keys(item.extensions).length !== 1 ||
+      (item.mediaType !== 'image/png' &&
+        item.mediaType !== VECTOR_MEDIA_TYPE) ||
+      Object.keys(item).some(
+        (key) =>
+          !['id', 'path', 'mediaType', 'sha256', 'size', 'extensions'].includes(
+            key,
+          ),
+      ) ||
+      (resource &&
+        (!resource.required ||
+          Object.keys(resource.extensions).length > 0 ||
+          Object.keys(resource).some(
+            (key) =>
+              ![
+                'mediaType',
+                'sha256',
+                'size',
+                'required',
+                'extensions',
+              ].includes(key),
+          )))
+    )
+      return true;
+    unused.add(item.path);
+    paths.set(item.id, item.path);
+    paths.set(item.path, item.path);
+    paths.set(String(item.sha256), item.path);
+    return false;
+  });
+  if (!unused.size) return unused;
+
+  function preserve(value: unknown) {
+    if (!unused.size) return;
+    if (typeof value === 'string') {
+      const path = paths.get(value);
+      if (path) unused.delete(path);
+    } else if (value && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value)) {
+        preserve(key);
+        preserve(child);
+      }
+    }
+  }
+  // Exclude the managed descriptors themselves and their generated resources.
+  preserve({ ...project.indexes.assets, items: otherAssets });
+  for (const name of COLLECTIONS) {
+    if (name === 'assets') continue;
+    preserve(project[name]);
+    preserve(project.indexes[name]);
+  }
+  preserve({ ...project.manifest, resources: undefined });
+  for (const [path, resource] of Object.entries(project.manifest.resources))
+    if (!unused.has(path)) preserve(resource);
+  return unused;
+}
+
 export async function exportProject(
   project: Project,
   options: Partial<ResourceLimits> = {},
@@ -164,6 +264,13 @@ export async function exportProject(
     required.add(path);
   }
   const indexed = synchronizeIndexes(project);
+  const unused = unusedArtworkPaths(indexed);
+  // Only modify the freshly built index. The editor still needs its live
+  // assets for undo, redo and pasting a previously copied selection.
+  if (unused.size)
+    indexed.indexes.assets.items = indexed.indexes.assets.items.filter(
+      (item) => !unused.has(item.path),
+    );
   for (const name of COLLECTIONS) {
     const index = indexed.indexes[name];
     put(`${name}/index.json`, index);
@@ -198,6 +305,8 @@ export async function exportProject(
   );
   for (const path of Object.keys(project.manifest.resources))
     check(Object.hasOwn(files, path), path, 'missingResource');
+  await validateRasterArtwork(project, files);
+  for (const path of unused) delete files[path];
   const resources: Record<string, Resource> = {};
   for (const path of Object.keys(files).sort()) {
     const old = project.manifest.resources[path];
@@ -354,6 +463,7 @@ export async function importProject(
       'assetIndex',
       'integrity',
     );
+  await validateRasterArtwork(project);
   return project;
 }
 export function encodeBase64(bytes: Uint8Array): string {

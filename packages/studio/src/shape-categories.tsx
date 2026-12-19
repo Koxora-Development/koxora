@@ -1,14 +1,120 @@
-import { useRef, useState } from 'react';
+import {
+  elementSearchLimit,
+  searchElements,
+  type ElementFilter,
+} from './element-search';
+import { useMemo, useRef, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
-import { shapeKinds, shapeRegistry, isDrawing } from '@koxora/editor-core';
+import {
+  externalLibrary,
+  type ExternalLibrary,
+  shapeKinds,
+  shapeRegistry,
+  isDrawing,
+} from '@koxora/editor-core';
+import { libraryName, symbolName } from './external-symbols';
 import { Dialog } from '@koxora/ui';
 import { ShapePaintGlyph } from './shape-paint-glyph';
 import {
+  iconProviders,
+  enabledLibraries,
+  type IconProvider,
   libraryCategories,
   libraryElementKinds,
   type LibraryCategory,
   type LibraryElement,
 } from './library-preferences';
+
+export function ExternalOptions({
+  locale,
+  enabled,
+}: {
+  locale: string;
+  enabled: readonly ExternalLibrary[];
+}) {
+  if (!enabled.length) return null;
+  return (
+    <optgroup label={translate(locale, 'palette.externalLibraries')}>
+      {enabled.map((id) => (
+        <option key={id} value={id}>
+          {libraryName(locale, id)}
+        </option>
+      ))}
+    </optgroup>
+  );
+}
+
+export function IconProviders({
+  locale,
+  selected,
+  onChange,
+  onCancel,
+}: {
+  locale: string;
+  selected: readonly IconProvider[];
+  onChange: (providers: IconProvider[]) => void;
+  onCancel: () => void;
+}) {
+  const t = (key: MessageKey) => translate(locale, key);
+  return (
+    <Dialog
+      className="shape-categories-dialog icon-provider-dialog"
+      title={t('palette.externalLibraries')}
+      onCancel={onCancel}
+    >
+      <p className="category-selection-description">
+        {t('palette.externalDescription')}
+      </p>
+      <div className="category-selection-actions">
+        <button
+          type="button"
+          className="button"
+          onClick={() => onChange([...iconProviders])}
+        >
+          {t('palette.selectAllCategories')}
+        </button>
+        <button type="button" className="button" onClick={() => onChange([])}>
+          {t('palette.clearCategories')}
+        </button>
+      </div>
+      <div className="category-selection-list icon-provider-list">
+        {iconProviders.map((id) => {
+          const count = enabledLibraries([id]).reduce(
+            (total, library) => total + externalLibrary[library].length,
+            0,
+          );
+          return (
+            <label key={id}>
+              <input
+                type="checkbox"
+                checked={selected.includes(id)}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  onChange(
+                    iconProviders.filter((item) =>
+                      item === id ? checked : selected.includes(item),
+                    ),
+                  );
+                }}
+              />
+              <span>
+                {id === 'iconoir' ? 'Iconoir' : libraryName(locale, id)}
+              </span>
+              <span className="category-picker-count" aria-hidden="true">
+                {count.toLocaleString(locale)}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      <div className="dialog-actions">
+        <button type="button" className="button" onClick={onCancel}>
+          {t('office.close')}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
 
 function ElementGlyph({ kind }: { kind: LibraryElement }) {
   if (kind !== 'freehand') {
@@ -38,47 +144,47 @@ function ElementGlyph({ kind }: { kind: LibraryElement }) {
   );
 }
 
-const normalize = (value: string) =>
-  value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
-
 /** A bounded labelled grid scales independently of the compact quick toolbar. */
 export function BrowseElements({
   locale,
-  tools,
-  categories,
+  enabled,
+  onProviders,
   initialQuery,
+  initialFilter = 'all',
   active,
   writable,
-  fullCatalog = false,
+  fromInsert = false,
   onCancel,
   onChoose,
 }: {
   locale: string;
-  tools: readonly LibraryElement[];
-  categories: readonly LibraryCategory[];
+  enabled: readonly ExternalLibrary[];
+  onProviders: () => void;
   initialQuery: string;
+  initialFilter?: ElementFilter;
   active: string;
   writable: boolean;
-  fullCatalog?: boolean;
+  fromInsert?: boolean;
   onCancel: () => void;
   onChoose: (kind: LibraryElement) => void;
 }) {
   const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
     translate(locale, key, values);
   const [query, setQuery] = useState(initialQuery);
-  const [category, setCategory] = useState<LibraryCategory | 'all'>('all');
+  const [category, setCategory] = useState(initialFilter);
   const [limit, setLimit] = useState(48);
+  if (
+    category !== 'all' &&
+    !libraryCategories.some((id) => id === category) &&
+    !enabled.some((id) => id === category)
+  ) {
+    setCategory('all');
+  }
   const grid = useRef<HTMLUListElement>(null);
   const resultsScroll = useRef<HTMLDivElement>(null);
-  const search = normalize(query.trim());
-  const library = category === 'all' ? null : libraryElementKinds[category];
-  const matches = tools.filter(
-    (kind) =>
-      (!library || library.includes(kind)) &&
-      (!search ||
-        normalize(
-          `${t(`shape.${kind}` as MessageKey)} ${translate('en', `shape.${kind}` as MessageKey)} ${kind}`,
-        ).includes(search)),
+  const matches = useMemo(
+    () => searchElements(locale, query, category, enabled),
+    [locale, query, category, enabled],
   );
   function resetResults() {
     setLimit(48);
@@ -86,17 +192,7 @@ export function BrowseElements({
   }
   const results = (
     <>
-      {!matches.length && (
-        <p>
-          {t(
-            fullCatalog
-              ? 'palette.fullCatalogEmpty'
-              : tools.length
-                ? 'palette.empty'
-                : 'palette.noCategories',
-          )}
-        </p>
-      )}
+      {!matches.length && <p>{t('palette.fullCatalogEmpty')}</p>}
       <ul className="element-browser-grid" ref={grid}>
         {matches.slice(0, limit).map((kind) => (
           <li key={kind}>
@@ -108,7 +204,7 @@ export function BrowseElements({
               onClick={() => onChoose(kind)}
             >
               <ElementGlyph kind={kind} />
-              <span>{t(`shape.${kind}` as MessageKey)}</span>
+              <span>{symbolName(locale, kind)}</span>
             </button>
           </li>
         ))}
@@ -136,22 +232,16 @@ export function BrowseElements({
   );
   return (
     <Dialog
-      className={`element-browser-dialog${fullCatalog ? ' full-catalog-dialog' : ''}`}
-      title={t(
-        fullCatalog ? 'palette.fullCatalogTitle' : 'palette.browseTitle',
-      )}
+      className="element-browser-dialog"
+      title={t(fromInsert ? 'palette.fullCatalogTitle' : 'palette.browseTitle')}
       onCancel={onCancel}
     >
-      {!fullCatalog && (
-        <p className="category-selection-description">
-          {t('palette.browseDescription')}
-        </p>
-      )}
       <div className="element-browser-filters">
         <label className="element-browser-search">
           {t('palette.search')}
           <input
             type="search"
+            maxLength={elementSearchLimit}
             value={query}
             onChange={(event) => {
               setQuery(event.currentTarget.value);
@@ -160,37 +250,43 @@ export function BrowseElements({
           />
         </label>
         <label className="element-browser-search">
-          {t(fullCatalog ? 'palette.fullCatalogLibrary' : 'palette.category')}
+          {t(fromInsert ? 'palette.fullCatalogLibrary' : 'palette.category')}
           <select
             value={category}
-            disabled={!categories.length}
             onChange={(event) => {
-              setCategory(event.currentTarget.value as LibraryCategory | 'all');
+              setCategory(event.currentTarget.value as ElementFilter);
               resetResults();
             }}
           >
             <option value="all">
-              {t(fullCatalog ? 'palette.allLibraries' : 'palette.category.all')}
+              {t(fromInsert ? 'palette.allLibraries' : 'palette.category.all')}
             </option>
-            {categories.map((id) => (
+            {libraryCategories.map((id) => (
               <option value={id} key={id}>
                 {t(`palette.category.${id}`)}
               </option>
             ))}
+            <ExternalOptions locale={locale} enabled={enabled} />
           </select>
         </label>
       </div>
       <p role="status" className="category-selection-description">
         {t('palette.results', { count: matches.length })}
       </p>
-      {fullCatalog ? (
-        <div className="element-browser-results" ref={resultsScroll}>
-          {results}
-        </div>
-      ) : (
-        results
-      )}
+      <div className="element-browser-results" ref={resultsScroll}>
+        {results}
+      </div>
       <div className="dialog-actions">
+        <button
+          className="button"
+          type="button"
+          onClick={() => {
+            resetResults();
+            onProviders();
+          }}
+        >
+          {t('palette.externalLibraries')}
+        </button>
         <button className="button" type="button" onClick={onCancel}>
           {t('office.close')}
         </button>
@@ -203,12 +299,14 @@ export function ShapeCategories({
   locale,
   selected,
   remember,
+  onProviders,
   onCancel,
   onApply,
 }: {
   locale: string;
   selected: readonly LibraryCategory[];
   remember: boolean;
+  onProviders: () => void;
   onCancel: () => void;
   onApply: (categories: LibraryCategory[], remember: boolean) => void;
 }) {
@@ -243,6 +341,9 @@ export function ShapeCategories({
           onClick={() => onApply([], remember)}
         >
           {t('palette.clearCategories')}
+        </button>
+        <button className="button" type="button" onClick={onProviders}>
+          {t('palette.externalLibraries')}
         </button>
       </div>
       <div className="category-selection-content">

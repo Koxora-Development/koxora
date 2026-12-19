@@ -13,7 +13,7 @@ import {
 describe('translation contract', () => {
   it('uses English by default and rejects invalid locale identifiers', () => {
     expect(defaultLocale).toBe('en');
-    for (const value of [null, 'fr', '__proto__', 'constructor', 42])
+    for (const value of [null, 'ja', '__proto__', 'constructor', 42])
       expect(resolveLocale(value)).toBe('en');
   });
   it('requires complete, nonempty translations and matching interpolation parameters', () => {
@@ -67,25 +67,30 @@ describe('translation contract', () => {
     expect(preferredLocale(['invalid_tag', 'zh-Hans', 'de-AT'], registry)).toBe(
       'de',
     );
-    expect(preferredLocale(['__proto__', 'constructor', 'fr'], registry)).toBe(
+    expect(preferredLocale(['__proto__', 'constructor', 'ja'], registry)).toBe(
       'en',
     );
   });
-  it('supports plural categories absent from English', () => {
-    const registry = {
-      ...locales,
-      pl: {
-        label: 'Polski',
-        direction: 'ltr' as const,
-        messages: {
-          'demo.items.one': '{count} element',
-          'demo.items.few': '{count} elementy',
-          'demo.items.other': '{count} elementów',
-        },
-      },
-    };
-    expect(plural('pl', 'demo.items', 2, registry)).toBe('2 elementy');
-    expect(plural('pl', 'demo.items', 5, registry)).toBe('5 elementów');
+  it('matches built-in regional variants in system preference order', () => {
+    for (const [language, expected] of [
+      ['es-MX', 'es'],
+      ['fr-CA', 'fr'],
+      ['it-IT', 'it'],
+      ['pt-BR', 'pt-BR'],
+      ['nl-BE', 'nl'],
+      ['pl-PL', 'pl'],
+      ['tr-TR', 'tr'],
+    ])
+      expect(preferredLocale([language, 'de'])).toBe(expected);
+    expect(preferredLocale(['pt-PT', 'de'])).toBe('de');
+  });
+  it('uses the Polish quantity forms in the shipped catalog', () => {
+    expect(plural('pl', 'demo.items', 1)).toBe('1 element');
+    expect(plural('pl', 'demo.items', 2)).toBe('2 elementy');
+    expect(plural('pl', 'demo.items', 5)).toBe('5 elementów');
+    expect(plural('pl', 'demo.items', 12)).toBe('12 elementów');
+    expect(plural('pl', 'demo.items', 22)).toBe('22 elementy');
+    expect(plural('pl', 'demo.items', 1.5)).toBe('1,5 elementu');
   });
   it('formats plurals, interpolation, numbers and dates through locale rules', () => {
     expect(plural('en', 'demo.items', 1)).toBe('1 item');

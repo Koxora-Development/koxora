@@ -6,6 +6,7 @@ import type { ProjectSummary } from '@koxora/persistence';
 import type { WorkbookCommand } from '@koxora/editor-core';
 import { ContextMenu } from './context-menu';
 import { menuAnchor, type MenuAnchor } from './menu-anchor';
+import { TransferDialog, type TransferActions } from './transfer-dialog';
 import './navigator.css';
 
 type Row = {
@@ -42,8 +43,11 @@ export function ProjectTree({
   onCommand,
   onProjectAction,
   onPreparePurge,
+  onTransferDialog,
+  loadTarget,
+  onTransfer,
   onHistory,
-}: {
+}: TransferActions & {
   project: Project | null;
   saved: Project | null;
   pageId: string | null;
@@ -74,6 +78,15 @@ export function ProjectTree({
   const [menu, setMenu] = useState<{ row: Row; anchor: MenuAnchor } | null>(
     null,
   );
+  const [transfer, setTransfer] = useState<{
+    row: Row & { kind: 'page' | 'document' };
+    initial?: string;
+  } | null>(null);
+  function showTransfer(row: Row, initial?: string) {
+    if (row.kind === 'project') return;
+    setMenu(null);
+    setTransfer({ row: { ...row, kind: row.kind }, initial });
+  }
   const [dialog, setDialog] = useState<{ action: Action; row: Row } | null>(
     null,
   );
@@ -178,6 +191,10 @@ export function ProjectTree({
       id: project.manifest.projectId,
       title: project.manifest.title,
     });
+  const canReceive = (row: Row) =>
+    row.kind === 'project' &&
+    row.id !== project?.manifest.projectId &&
+    items.some((item) => item.id === row.id && item.title !== null);
   const rows: Row[] = local.flatMap((item) => {
     const active = item.id === project?.manifest.projectId;
     const row: Row = {
@@ -225,17 +242,29 @@ export function ProjectTree({
       }),
     ];
   });
+  const pendingFocus = useRef<number | null>(null);
+  function cancelFocus() {
+    if (pendingFocus.current !== null)
+      cancelAnimationFrame(pendingFocus.current);
+    pendingFocus.current = null;
+  }
   const focus = (id: string) => {
+    cancelFocus();
     setFocused(id);
-    requestAnimationFrame(() =>
+    pendingFocus.current = requestAnimationFrame(() => {
+      pendingFocus.current = null;
+      if (document.activeElement?.closest('dialog[open], [role="menu"]'))
+        return;
       (
-        root.current?.querySelector<HTMLElement>(`[data-tree-id="${id}"]`) ??
+        root.current?.querySelector<HTMLElement>(
+          '[data-tree-id="' + id + '"]',
+        ) ??
         root.current?.querySelector<HTMLElement>(
           '[role=treeitem][aria-selected=true]',
         ) ??
         root.current?.querySelector<HTMLButtonElement>('button')
-      )?.focus(),
-    );
+      )?.focus();
+    });
   };
   function toggle(row: Row, open = !row.expanded) {
     if (row.kind === 'project') {
@@ -269,6 +298,9 @@ export function ProjectTree({
     if (id) focus(rows.some((r) => r.id === id) ? id : (pageId ?? rows[0]?.id));
   }
   function context(row: Row, anchor: MenuAnchor) {
+    // Escape followed by Shift+F10 can arrive before the focus restoration
+    // requested by the closing transfer dialog. The new menu owns focus.
+    cancelFocus();
     setMenu({ row, anchor });
   }
   function newPage(documentId: string) {
@@ -454,7 +486,10 @@ export function ProjectTree({
             }
             style={{ paddingInlineStart: (row.level - 1) * 14 }}
             onDragOver={(e) => {
-              if (dragged.current && row.kind !== 'project') {
+              if (
+                dragged.current &&
+                (row.kind !== 'project' || canReceive(row))
+              ) {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
               }
@@ -464,6 +499,10 @@ export function ProjectTree({
               const source = dragged.current;
               dragged.current = null;
               if (!source || !project || locked) return;
+              if (canReceive(row)) {
+                showTransfer(source, row.id);
+                return;
+              }
               if (source.kind === 'document' && row.kind === 'document')
                 onCommand({
                   type: 'moveDocument',
@@ -798,6 +837,9 @@ export function ProjectTree({
                   </button>
                 </>
               )}
+              <button role="menuitem" onClick={() => showTransfer(menu.row)}>
+                {t('tree.transfer')}
+              </button>
               <button
                 role="menuitem"
                 disabled={!canMove(menu.row, -1)}
@@ -830,6 +872,23 @@ export function ProjectTree({
             </>
           )}
         </ContextMenu>
+      )}
+      {transfer && project && (
+        <TransferDialog
+          {...transfer}
+          source={project}
+          items={items}
+          busy={busy || locked}
+          locale={locale}
+          error={error}
+          onTransferDialog={onTransferDialog}
+          loadTarget={loadTarget}
+          onTransfer={onTransfer}
+          onClose={() => {
+            setTransfer(null);
+            focus(transfer.row.id);
+          }}
+        />
       )}
       {dialog && (
         <Dialog

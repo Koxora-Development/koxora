@@ -37,6 +37,9 @@ async function setTheme(p: Page, value: string) {
   await button(p, 'Settings…').click();
   const settings = p.getByRole('dialog', { name: 'Settings…', exact: true });
   await settings
+    .getByRole('button', { name: 'Appearance', exact: true })
+    .click();
+  await settings
     .getByRole('combobox', { name: 'Appearance', exact: true })
     .selectOption(value);
   await settings.getByRole('button', { name: 'Close', exact: true }).click();

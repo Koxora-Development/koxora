@@ -1,10 +1,10 @@
 # Koxora
 
-A local-first visualization studio. The shared browser/desktop shell supports English and German, persistent preferences, and light/dark themes. Versioned projects, local saves, `.koxora` import/export and previous-save recovery support an interactive canvas with direct shape insertion, selection, movement, resizing and undo/redo.
+A local-first visualization studio. The shared browser/desktop shell supports nine [interface languages](docs/product/internationalization.md#studio-language-selection), persistent preferences, and light/dark themes. Versioned projects, local saves, `.koxora` import/export and previous-save recovery support an interactive canvas with direct shape insertion, selection, movement, resizing and undo/redo.
 
 [Download Studio](https://koxora.app/en/download/) · [Release notes](https://github.com/Koxora-Development/koxora/releases) · [Code signing policy](CODE_SIGNING.md)
 
-[Studio v0.2.0](https://github.com/Koxora-Development/koxora/releases/tag/v0.2.0) is available as an installable [web app](https://studio.koxora.app/) and for Linux via AppImage, DEB, APT and Koxora's signed Flatpak repository. The Windows EXE and MSI and the macOS DMG are unsigned previews for manual installation.
+[The latest Studio release](https://github.com/Koxora-Development/koxora/releases/latest) is available as an installable [web app](https://studio.koxora.app/) and for Linux via AppImage, DEB, APT and Koxora's signed Flatpak repository. The Windows EXE and MSI and the macOS DMG are unsigned previews for manual installation.
 
 ## Quick start
 
@@ -40,11 +40,13 @@ Koxora Studio's first-party source code, including the browser editor, desktop a
 
 Koxora branding and logos are outside this source license. Third-party components and assets retain their own licenses, including the [Tabler icons](apps/studio-web/public/licenses/tabler-icons.txt). Creating a diagram in Studio does not place your own work under the MPL.
 
+Studio also includes [external symbol libraries](docs/development/external-symbols.md), [additional font families and local font import](docs/development/custom-fonts.md), and [image and SVG import](docs/development/custom-artwork.md). See the [symbol notices](apps/studio-web/public/licenses/external-icons.txt) and the individual licenses in the same folder.
+
 ## Product and planning
 
 The [PRD](docs/product/prd.md), [178-entry catalog](docs/product/feature-catalog.md), [CSV](docs/product/feature-catalog.csv), [vision](docs/product/vision.md), [decision register](docs/decisions.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [Phase 0 acceptance](docs/phase-0.md) remain the authoritative planning baseline. Historical technology proposals describe long-term possibilities; the implemented foundation and project-storage choices are documented in their ADRs and remain subject to the stated review status.
 
-Studio initially follows system language and appearance. English is the fallback language. You can choose German or English independently of the system. All technical work remains English. See [internationalization](docs/product/internationalization.md), [agent instructions](AGENTS.md), [contributing](CONTRIBUTING.md), and [security reporting](SECURITY.md).
+Studio initially follows system language and appearance. English is the fallback language. You can choose English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish or Turkish independently of the system. All technical work remains English. See [internationalization](docs/product/internationalization.md), [agent instructions](AGENTS.md), [contributing](CONTRIBUTING.md), and [security reporting](SECURITY.md).
 
 The [licensing and business model](docs/product/pricing-and-licensing.md) describes the scope of the Studio license. Branding, Windows and macOS signing, cloud, AI, collaboration, and marketplace decisions remain open.
 

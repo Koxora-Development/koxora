@@ -335,7 +335,7 @@ for (const locale of ['en', 'de'])
     const handle = page.locator(
       `[data-resize-id="${source.id}"][data-handle="se"]`,
     );
-    const box = (await handle.boundingBox())!;
+
     const canvas = page.locator('.interactive-canvas');
     const surface = (await canvas.boundingBox())!;
     const camera = JSON.parse((await canvas.getAttribute('data-camera'))!) as {
@@ -343,7 +343,7 @@ for (const locale of ['en', 'de'])
       y: number;
       zoom: number;
     };
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await handle.hover();
     await page.mouse.down();
     await page.keyboard.down('Alt');
     await page.mouse.move(
@@ -495,9 +495,12 @@ test('two draggable connection grips support keyboard input, undo and reset', as
   await expect(grips).toHaveCount(2);
   const path = page.locator('.scene-connection');
   const before = await path.getAttribute('d');
-  await expect(grips.first()).toBeVisible();
-  const { x, y } = await grips.first().evaluate((element) => {
-    const rect = element.getBoundingClientRect();
+  // The renderer replaces handles during a repaint. Start on an actionable
+  // handle and measure the live element in the same browser task.
+  await grips.first().hover();
+  const { x, y } = await page.evaluate(() => {
+    const grip = document.querySelector('[data-connection-grip-id]')!;
+    const rect = grip.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   });
   await page.mouse.move(x, y);

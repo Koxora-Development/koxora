@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function settings(page: Page) {
   await page.getByRole('button', { name: 'Settings…', exact: true }).click();
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
   return page.getByRole('dialog');
 }
 
@@ -120,7 +121,8 @@ test('German palette controls remain reachable with larger targets at every inte
 }) => {
   await page.setViewportSize({ width: 320, height: 600 });
   await page.goto('/');
-  const dialog = await settings(page);
+  await page.getByRole('button', { name: 'Settings…', exact: true }).click();
+  const dialog = page.getByRole('dialog');
   await dialog
     .getByRole('checkbox', { name: 'Enhanced accessibility' })
     .check();
@@ -130,6 +132,9 @@ test('German palette controls remain reachable with larger targets at every inte
       .getByRole('combobox', { name: 'Oberflächenskalierung' })
       .selectOption(scale);
     await expect(page.locator('html')).toHaveAttribute('data-ui-scale', scale);
+    await dialog
+      .getByRole('button', { name: 'Erscheinungsbild', exact: true })
+      .click();
     const radio = dialog.getByRole('radio', { name: 'Hoher Kontrast' });
     await radio.check();
     await expect(radio).toBeInViewport();
@@ -148,6 +153,9 @@ test('German palette controls remain reachable with larger targets at every inte
     );
     expect(overflow).toEqual([]);
     await dialog.getByRole('button', { name: 'Vorschau abbrechen' }).click();
+    await dialog
+      .getByRole('button', { name: 'Allgemein', exact: true })
+      .click();
   }
 });
 
@@ -236,9 +244,13 @@ test('the inset focus indicator on Apply contrasts with the primary fill', async
     .selectOption('dark');
   const apply = dialog.getByRole('button', { name: 'Apply palette' });
   for (const enhanced of [false, true]) {
+    await dialog.getByRole('button', { name: 'General', exact: true }).click();
     await dialog
       .getByRole('checkbox', { name: 'Enhanced accessibility' })
       .setChecked(enhanced);
+    await dialog
+      .getByRole('button', { name: 'Appearance', exact: true })
+      .click();
     for (const option of ['Lagoon', 'Amber', 'High contrast']) {
       const radio = dialog.getByRole('radio', { name: option });
       await radio.check();
@@ -254,5 +266,138 @@ test('the inset focus indicator on Apply contrasts with the primary fill', async
       expect(colors.outlineColor).toBe(colors.color);
       expect(colors.outlineColor).not.toBe(colors.backgroundColor);
     }
+  }
+});
+
+test('a personal palette can be edited, saved, reused and canceled independently of the color scheme', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto('/');
+  const dialog = await settings(page);
+  const body = page.locator('body');
+  const custom = dialog.getByRole('radio', { name: /^Custom/ });
+  await custom.check();
+  await dialog.getByLabel('Palette name').fill('Evening');
+  await dialog.getByLabel('Accent color').fill('#ad1098');
+  await dialog.getByLabel('Surface tint').fill('#83a6f1');
+  const brightness = dialog.getByRole('slider', { name: 'Brightness' });
+  await brightness.press('Home');
+  await dialog.getByRole('slider', { name: 'Contrast' }).press('End');
+  await expect(body).toHaveAttribute('data-palette', 'custom');
+  const token = () =>
+    body.evaluate((el) =>
+      getComputedStyle(el).getPropertyValue('--surface').trim(),
+    );
+  const before = await token();
+  await brightness.press('End');
+  await expect.poll(token).not.toBe(before);
+  await dialog.getByRole('radio', { name: 'Classic', exact: true }).check();
+  await custom.check();
+  await expect(dialog.getByLabel('Palette name')).toHaveValue('Evening');
+  await expect(dialog.getByLabel('Accent color')).toHaveValue('#ad1098');
+  await expect(brightness).toHaveValue('100');
+  const applied = await token();
+  await expect(
+    dialog.getByRole('combobox', { name: 'Appearance' }),
+  ).toHaveValue('system');
+  expect(await stored(page)).toBeNull();
+  const apply = dialog.getByRole('button', { name: 'Apply palette' });
+  await apply.click();
+  const personal = {
+    version: 1,
+    name: 'Evening',
+    accent: '#ad1098',
+    surface: '#83a6f1',
+    brightness: 100,
+    contrast: 100,
+  };
+  expect(await stored(page)).toMatchObject({
+    palette: 'custom',
+    customPalette: personal,
+  });
+  await dialog.getByRole('radio', { name: 'Forest' }).check();
+  await apply.click();
+  expect(await stored(page)).toMatchObject({
+    palette: 'forest',
+    customPalette: personal,
+  });
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller)
+      await new Promise<void>((resolve) =>
+        navigator.serviceWorker.addEventListener(
+          'controllerchange',
+          () => resolve(),
+          { once: true },
+        ),
+      );
+  });
+  await context.setOffline(true);
+  await page.reload();
+  await settings(page);
+  await custom.check();
+  await expect(dialog.getByLabel('Palette name')).toHaveValue('Evening');
+  expect(await token()).toBe(applied);
+  await apply.click();
+  await dialog.getByLabel('Palette name').fill('Evening draft');
+  await dialog.getByRole('radio', { name: 'Slate', exact: true }).check();
+  await custom.check();
+  await expect(dialog.getByLabel('Palette name')).toHaveValue('Evening draft');
+  await brightness.press('Home');
+  await dialog.getByRole('button', { name: 'Cancel preview' }).click();
+  await expect(brightness).toHaveValue('100');
+  await expect.poll(token).toBe(applied);
+  await expect(dialog.getByLabel('Palette name')).toHaveValue('Evening');
+  await page.setViewportSize({ width: 320, height: 600 });
+  await dialog.getByRole('button', { name: 'General', exact: true }).click();
+  await dialog
+    .getByRole('combobox', { name: 'Interface scale' })
+    .selectOption('200');
+  await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await expect(brightness).toHaveValue('100');
+  const editor = dialog.locator('.personal-palette');
+  expect(
+    await editor.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  await brightness.press('Home');
+  await page.keyboard.press('Escape');
+  await expect(body).toHaveAttribute('data-palette', 'custom');
+  expect(await stored(page)).toMatchObject({
+    palette: 'custom',
+    customPalette: personal,
+  });
+});
+
+test('the appearance dropdown follows its palette and keeps keyboard selection', async ({
+  page,
+  browserName,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const dialog = await settings(page);
+  await dialog.getByRole('radio', { name: 'Rose', exact: true }).check();
+  const scheme = dialog.getByRole('combobox', { name: 'Appearance' });
+  await scheme.selectOption('dark');
+  const colors = await scheme.evaluate((el) => {
+    const field = getComputedStyle(el);
+    const option = getComputedStyle(el.querySelector('option')!);
+    return [
+      field.color,
+      field.backgroundColor,
+      option.color,
+      option.backgroundColor,
+    ];
+  });
+  expect(colors[0]).not.toBe(colors[1]);
+  expect(colors.slice(2)).toEqual(colors.slice(0, 2));
+  if (browserName === 'chromium' && !isMobile) {
+    await scheme.focus();
+    await scheme.press('Alt+ArrowDown');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    await expect(scheme).toHaveValue('system');
+    await expect(dialog).toBeVisible();
   }
 });

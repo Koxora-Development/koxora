@@ -13,7 +13,8 @@ import {
   type Scene,
   type Size,
 } from '@koxora/editor-core';
-import { translate, type MessageKey } from '@koxora/i18n';
+import { translate } from '@koxora/i18n';
+import { symbolName } from './external-symbols';
 import type { Connection } from '@koxora/project';
 import { portAnchorId, portAnchorLabel } from './port-anchor';
 
@@ -180,9 +181,7 @@ export class ConnectionPorts {
         button.style.left = `${point.x}px`;
         button.style.top = `${point.y}px`;
         const label = translate(this.locale, 'ports.label', {
-          name:
-            sceneDisplayText(node) ||
-            translate(this.locale, `shape.${node.kind}` as MessageKey),
+          name: sceneDisplayText(node) || symbolName(this.locale, node.kind),
           anchor:
             node.kind === 'junction'
               ? translate(this.locale, 'ports.center')

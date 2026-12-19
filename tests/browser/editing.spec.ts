@@ -61,6 +61,8 @@ async function properties(page: Page, tab = 'Text') {
 }
 async function preference(page: Page, label: string, value: string) {
   await button(page, 'Settings…').click();
+  if (label === 'Appearance')
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog
     .getByRole('combobox', { name: label, exact: true })

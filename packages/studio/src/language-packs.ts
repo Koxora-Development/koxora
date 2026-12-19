@@ -15,7 +15,7 @@ const builtIn = new Set(Object.keys(locales));
 // Keep identity, external actions, recovery and the path back to Settings
 // under the control of Studio even for a community-supplied language.
 const destructive =
-  /purge|restore|trash|delete|overwrite|discard|replace|confirm|remove/i;
+  /purge|transfer|restore|trash|delete|overwrite|discard|replace|confirm|remove/i;
 const reserved =
   /^(?:packs|app|storage|updates|license|opening|integration|confirmation|links|export|import)\.|^office\.(?:settings|version|testVersion|windowTitle)|^preferences\.language$|^project\.(?:error|discard|recover|confirm|cancel)/;
 export type PackFailure =
@@ -48,6 +48,8 @@ export function languagePackStore(
   storage: PreferenceStorage,
 ) {
   const files = new Map<string, string>();
+  // Keep old custom dictionaries that a newly bundled language shadows.
+  const inactive = new Set<string>();
   let snapshot: string | null = null;
   function restore() {
     try {
@@ -62,8 +64,9 @@ export function languagePackStore(
           if (Object.hasOwn(registry, pack.locale)) continue;
           registry[pack.locale] = pack;
           files.set(pack.locale, entry);
-        } catch {
-          /* Skip incompatible resources independently after an update. */
+        } catch (error) {
+          if (error instanceof PackError && error.reason === 'duplicate')
+            inactive.add(entry);
         }
       }
     } catch {
@@ -71,9 +74,9 @@ export function languagePackStore(
     }
   }
   function persist(next: string[]) {
-    const data = JSON.stringify(next);
+    const data = JSON.stringify([...inactive, ...next]);
     if (
-      next.length > countLimit ||
+      next.length + inactive.size > countLimit ||
       new TextEncoder().encode(data).length > storageLimit
     )
       throw new PackError('limit');

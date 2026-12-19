@@ -1,5 +1,6 @@
 import { translate, type MessageKey } from '@koxora/i18n';
-import { FONT_FAMILIES, type Appearance } from '@koxora/editor-core';
+import type { Appearance } from '@koxora/editor-core';
+import { FontSelect } from './font-controls';
 
 export function TextFormatting({
   locale,
@@ -17,26 +18,11 @@ export function TextFormatting({
       role="group"
       aria-label={t('text.formatting')}
     >
-      <label>
-        {t('text.family')}
-        <select
-          value={value.fontFamily}
-          onChange={(e) =>
-            onChange({
-              ...value,
-              fontFamily: e.target.value as Appearance['fontFamily'],
-            })
-          }
-        >
-          {(Object.keys(FONT_FAMILIES) as Appearance['fontFamily'][]).map(
-            (f) => (
-              <option value={f} key={f}>
-                {t(`text.family.${f}`)}
-              </option>
-            ),
-          )}
-        </select>
-      </label>
+      <FontSelect
+        locale={locale}
+        value={value.fontFamily}
+        onChange={(fontFamily) => onChange({ ...value, fontFamily })}
+      />
       <label>
         {t('diagram.fontSize')}
         <input

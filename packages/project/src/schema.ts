@@ -27,11 +27,19 @@ import {
 } from './validation';
 import { safePath } from './zip';
 import {
+  ARTWORK_FEATURE,
+  ARTWORK_KEY,
+  readArtwork,
+  type Artwork,
+} from './artwork';
+import {
   CONNECTION_DECORATIONS_FEATURE,
   hasConnectionDecorations,
   validConnectionDecorations,
 } from './connection-decorations';
 import {
+  EXTERNAL_SYMBOLS_FEATURE,
+  EXTERNAL_SYMBOL_KEY,
   FREEHAND_TEXT_FEATURE,
   FREEHAND_TEXT_KEY,
   isSwimlaneKind,
@@ -69,6 +77,8 @@ import {
   TEXT_REGIONS_FEATURE,
 } from './text-regions';
 export const FEATURES = [
+  EXTERNAL_SYMBOLS_FEATURE,
+  ARTWORK_FEATURE,
   DATA_CHART_FEATURE,
   DATA_CHART_TYPES_FEATURE,
   DATA_CHART_NUMERIC_FEATURE,
@@ -101,6 +111,7 @@ export const FEATURES = [
 export function validateProject(
   input: unknown,
   budget: ResourceLimits = { ...DEFAULT_LIMITS },
+  usedFeatures?: Set<string>,
 ): asserts input is Project {
   record(input, '$');
   const p = input as unknown as Project;
@@ -161,6 +172,12 @@ export function validateProject(
     );
   }
   const manifest = p.manifest;
+  // Transfers need the features the content actually uses. Collect them
+  // during the normal strict checks without accepting missing declarations.
+  function hasFeature(name: string) {
+    usedFeatures?.add(name);
+    return manifest.requiredFeatures.includes(name);
+  }
   ext(manifest, '$.manifest');
   check(manifest.format === 'koxora-project', '$.manifest.format');
   compatible(manifest.formatVersion, '$.manifest.formatVersion');
@@ -344,6 +361,8 @@ export function validateProject(
         'resource',
       );
     });
+  const assetById = new Map(p.assets.map((asset) => [asset.id, asset]));
+  const checkedArtwork = new Map<string, Artwork>();
   function binding(datasetId: unknown, fieldId: unknown, path: string) {
     id(datasetId, `${path}.datasetId`);
     id(fieldId, `${path}.fieldId`);
@@ -355,11 +374,7 @@ export function validateProject(
     const profile = node.extensions[DATA_CHART_KEY];
     if (node.kind !== DATA_CHART_KIND && profile === undefined) return;
     const profilePath = `${path}.extensions.${DATA_CHART_KEY}`;
-    check(
-      manifest.requiredFeatures.includes(DATA_CHART_FEATURE),
-      profilePath,
-      'feature',
-    );
+    check(hasFeature(DATA_CHART_FEATURE), profilePath, 'feature');
     check(node.kind === DATA_CHART_KIND, `${path}.kind`, 'chartKind');
     record(profile, profilePath);
     check(
@@ -373,11 +388,7 @@ export function validateProject(
       // Preserve unrecognized profiles even in projects with expanded charts.
       const required = chartProfileFeature(node);
       if (!required) return;
-      check(
-        manifest.requiredFeatures.includes(required),
-        profilePath,
-        'feature',
-      );
+      check(hasFeature(required), profilePath, 'feature');
     }
     const configuration = readChartConfig(node);
     check(configuration, profilePath, 'chartConfig');
@@ -438,6 +449,10 @@ export function validateProject(
       });
       check(page.layers.length > 0, `${at}.layers`, 'emptyLayers');
       hierarchical(page.layers, `${at}.layers`);
+      const displayed = new Set<string>();
+      let pixels = 0,
+        vectorBytes = 0,
+        parts = 0;
       each(page.nodes, `${at}.nodes`, (node, np) => {
         ext(node, np);
         register(node.id, `${np}.id`);
@@ -445,18 +460,12 @@ export function validateProject(
         nodeIds.add(node.id);
         docNodes.add(node.id);
         text(node.kind, `${np}.kind`);
+        if (node.extensions[EXTERNAL_SYMBOL_KEY] !== undefined)
+          check(hasFeature(EXTERNAL_SYMBOLS_FEATURE), np, 'feature');
         if (node.kind === 'junction')
-          check(
-            manifest.requiredFeatures.includes(CONNECTION_PORTS_FEATURE),
-            `${np}.kind`,
-            'feature',
-          );
+          check(hasFeature(CONNECTION_PORTS_FEATURE), `${np}.kind`, 'feature');
         if (isSwimlaneKind(node.kind))
-          check(
-            manifest.requiredFeatures.includes(SWIMLANES_FEATURE),
-            `${np}.kind`,
-            'feature',
-          );
+          check(hasFeature(SWIMLANES_FEATURE), `${np}.kind`, 'feature');
         ref(node.layerId, layerIds, `${np}.layerId`);
         record(node.geometry, `${np}.geometry`);
         for (const key of ['x', 'y', 'rotation'] as const)
@@ -467,7 +476,7 @@ export function validateProject(
           if (node.geometry[key] !== undefined) {
             boolean(node.geometry[key], `${np}.geometry.${key}`);
             check(
-              manifest.requiredFeatures.includes('node-reflection-v1'),
+              hasFeature('node-reflection-v1'),
               `${np}.geometry.${key}`,
               'feature',
             );
@@ -476,7 +485,7 @@ export function validateProject(
         record(node.content, `${np}.content`);
         if (node.extensions[FREEHAND_TEXT_KEY] !== undefined) {
           check(
-            manifest.requiredFeatures.includes(FREEHAND_TEXT_FEATURE),
+            hasFeature(FREEHAND_TEXT_FEATURE),
             `${np}.extensions.${FREEHAND_TEXT_KEY}`,
             'feature',
           );
@@ -493,19 +502,19 @@ export function validateProject(
         const regions = node.extensions[TEXT_REGIONS_KEY];
         if (regions !== undefined) {
           check(
-            manifest.requiredFeatures.includes(TEXT_REGIONS_FEATURE),
+            hasFeature(TEXT_REGIONS_FEATURE),
             `${np}.extensions.${TEXT_REGIONS_KEY}`,
             'feature',
           );
           if (hasTableCalculations(regions))
             check(
-              manifest.requiredFeatures.includes(TABLE_CALCULATION_FEATURE),
+              hasFeature(TABLE_CALCULATION_FEATURE),
               `${np}.extensions.${TEXT_REGIONS_KEY}`,
               'feature',
             );
           if (hasAdvancedTextRegions(regions))
             check(
-              manifest.requiredFeatures.includes(ADVANCED_TEXT_REGIONS_FEATURE),
+              hasFeature(ADVANCED_TEXT_REGIONS_FEATURE),
               `${np}.extensions.${TEXT_REGIONS_KEY}`,
               'feature',
             );
@@ -527,6 +536,38 @@ export function validateProject(
         if (node.styleId !== undefined)
           ref(node.styleId, styles, `${np}.styleId`);
         array(node.assetIds, `${np}.assetIds`);
+        const artwork = node.extensions[ARTWORK_KEY];
+        if (artwork !== undefined) {
+          record(artwork, np);
+          check(hasFeature(ARTWORK_FEATURE), np, 'feature');
+          check(artwork.version === 1, np, 'artworkVersion', 'unsupported');
+          const asset = assetById.get(node.assetIds[0]);
+          check(
+            node.kind === 'rectangle' && node.assetIds.length === 1 && asset,
+            np,
+            'artworkReference',
+          );
+          const cacheKey = asset.path + ':' + asset.mediaType;
+          const data =
+            checkedArtwork.get(cacheKey) ??
+            readArtwork(asset.mediaType, p.files[asset.path]);
+          checkedArtwork.set(cacheKey, data);
+          if (data.type === 'vector') {
+            vectorBytes += asset.size;
+            parts += data.parts.length;
+          } else if (!displayed.has(asset.path)) {
+            pixels += data.width * data.height;
+            displayed.add(asset.path);
+          }
+          check(
+            pixels <= 33_554_432 &&
+              vectorBytes <= 4 * 1024 * 1024 &&
+              parts <= 8192,
+            np,
+            'artworkBudget',
+            'tooLarge',
+          );
+        }
         node.assetIds.forEach((value, i) =>
           ref(value, assets, `${np}.assetIds[${i}]`),
         );
@@ -551,7 +592,7 @@ export function validateProject(
             );
           } else {
             check(
-              manifest.requiredFeatures.includes(FLOATING_CONNECTIONS_FEATURE),
+              hasFeature(FLOATING_CONNECTIONS_FEATURE),
               `${ep}.${endpoint}Point`,
               'feature',
             );
@@ -578,7 +619,7 @@ export function validateProject(
             );
           if (connection.cubicControls !== undefined) {
             check(
-              manifest.requiredFeatures.includes(CONNECTION_CURVES_FEATURE),
+              hasFeature(CONNECTION_CURVES_FEATURE),
               `${ep}.extensions.org.koxora.connection.cubicControls`,
               'feature',
             );
@@ -594,7 +635,7 @@ export function validateProject(
           }
           if (hasConnectionPorts(connection))
             check(
-              manifest.requiredFeatures.includes(CONNECTION_PORTS_FEATURE),
+              hasFeature(CONNECTION_PORTS_FEATURE),
               `${ep}.extensions.org.koxora.connection`,
               'feature',
             );
@@ -607,7 +648,7 @@ export function validateProject(
           hasConnectionDecorations(connection)
         ) {
           check(
-            manifest.requiredFeatures.includes(CONNECTION_DECORATIONS_FEATURE),
+            hasFeature(CONNECTION_DECORATIONS_FEATURE),
             `${ep}.extensions.org.koxora.connection`,
             'feature',
           );
@@ -626,7 +667,7 @@ export function validateProject(
           connection.startArrow === true
         )
           check(
-            manifest.requiredFeatures.includes(FLOATING_CONNECTIONS_FEATURE),
+            hasFeature(FLOATING_CONNECTIONS_FEATURE),
             `${ep}.extensions.org.koxora.connection.startArrow`,
             'feature',
           );

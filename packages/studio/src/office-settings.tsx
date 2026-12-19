@@ -63,6 +63,7 @@ export function OfficeSettings({
   });
   const categories = [
     'general',
+    'appearance',
     ...(storage ? ['storage'] : []),
     ...(integration ? ['files'] : []),
     ...(updates ? ['updates'] : []),
@@ -124,18 +125,6 @@ export function OfficeSettings({
               </select>
             </label>
             <label>
-              {t('preferences.theme')}
-              <select
-                aria-label={t('preferences.theme')}
-                value={theme}
-                onChange={(event) => onTheme(event.target.value as Theme)}
-              >
-                <option value="system">{t('preferences.system')}</option>
-                <option value="light">{t('theme.light')}</option>
-                <option value="dark">{t('theme.dark')}</option>
-              </select>
-            </label>
-            <label>
               {t('preferences.scale')}
               <select
                 aria-label={t('preferences.scale')}
@@ -168,9 +157,6 @@ export function OfficeSettings({
             <p id={accessibilityHelpId} className="settings-note">
               {t('preferences.accessibilityHelp')}
             </p>
-            {category === 'general' && (
-              <InterfacePalettePicker locale={locale} control={palette} />
-            )}
             <LanguagePackSettings
               locale={locale}
               localePreference={localePreference}
@@ -179,6 +165,24 @@ export function OfficeSettings({
             />
             {blocked && <p role="status">{t('office.applyOrDiscard')}</p>}
           </section>
+          {category === 'appearance' && (
+            <section aria-label={t('office.settings.appearance')}>
+              <h3>{t('office.settings.appearance')}</h3>
+              <label>
+                {t('preferences.theme')}
+                <select
+                  aria-label={t('preferences.theme')}
+                  value={theme}
+                  onChange={(event) => onTheme(event.target.value as Theme)}
+                >
+                  <option value="system">{t('preferences.system')}</option>
+                  <option value="light">{t('theme.light')}</option>
+                  <option value="dark">{t('theme.dark')}</option>
+                </select>
+              </label>
+              <InterfacePalettePicker locale={locale} control={palette} />
+            </section>
+          )}
           <section
             hidden={category !== 'storage'}
             aria-label={t('office.settings.storage')}

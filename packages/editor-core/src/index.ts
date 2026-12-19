@@ -12,6 +12,7 @@ export type { DiagramLayoutResult, LayoutDirection } from './layout-geometry';
 export * from './history';
 export * from './rich-text';
 export * from './workbook';
+export * from './transfer';
 export * from './studio-history';
 export * from './freehand';
 export * from './stacking';

@@ -5,8 +5,9 @@ import {
   type Node as TextNode,
   type ResolvedPos,
 } from 'prosemirror-model';
+import { isLocalFontId, TEXT_FONT_KEYS } from '@koxora/project';
 import {
-  FONT_FAMILIES,
+  fontStack,
   textColor,
   contrastingColor,
   TEXT_ATTRIBUTES,
@@ -27,16 +28,16 @@ function parseStyle(
   value: string,
 ): string | number | null {
   let v: unknown = value;
-  if (key === 'fontFamily')
-    v = Object.keys(FONT_FAMILIES).find(
-      (k) =>
-        k === value ||
-        FONT_FAMILIES[k as keyof typeof FONT_FAMILIES]
-          .split(',')[0]
-          .replaceAll('"', '')
-          .toLowerCase() ===
-          value.split(',')[0].replaceAll('"', '').trim().toLowerCase(),
-    );
+  if (key === 'fontFamily') {
+    const first = (css: string) =>
+      css.split(',')[0].replaceAll(/["']/g, '').trim().toLowerCase();
+    const family = first(value);
+    v = isLocalFontId(family)
+      ? family
+      : TEXT_FONT_KEYS.find(
+          (k) => k === value || first(fontStack(k)) === family,
+        );
+  }
   if (key === 'fontSize')
     v = /^[\d.]+(px|pt)$/.test(value)
       ? parseFloat(value) * (value.endsWith('pt') ? 4 / 3 : 1)
@@ -143,7 +144,7 @@ export const textSchema = new Schema({
           [
             'span',
             {
-              style: `${cssKeys[key]}:${key === 'fontFamily' ? FONT_FAMILIES[mark.attrs.value as keyof typeof FONT_FAMILIES] : key === 'fontSize' ? `${mark.attrs.value}px` : key === 'textColor' ? textColor(String(mark.attrs.value)) : mark.attrs.value}`,
+              style: `${cssKeys[key]}:${key === 'fontFamily' ? fontStack(mark.attrs.value) : key === 'fontSize' ? `${mark.attrs.value}px` : key === 'textColor' ? textColor(String(mark.attrs.value)) : mark.attrs.value}`,
               ...(key === 'textColor'
                 ? {
                     'data-text-color': String(mark.attrs.value),

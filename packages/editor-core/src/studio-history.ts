@@ -12,6 +12,11 @@ import {
 } from './dataset-refresh';
 import {
   exportProject,
+  ARTWORK_FEATURE,
+  MANAGED_ARTWORK_KEY,
+  readArtwork,
+  sha256,
+  type Asset,
   ProjectError,
   synchronizeIndexes,
   validateProject,
@@ -24,10 +29,41 @@ import { applyEdit, type EditCommand } from './editing';
 import { applyWorkbook, WorkbookError, type WorkbookCommand } from './workbook';
 import { activePageId, selectPage } from './project-view';
 interface DocumentEntry {
+  addedArtworkFeature?: boolean;
+  artwork?: { asset: Asset; data: Uint8Array };
   delta: DocumentDelta;
   beforePage: string;
   afterPage: string;
   bytes: number;
+}
+interface ArtworkInsertion {
+  id: string;
+  assetId: string;
+  layerId: string;
+  position: { x: number; y: number };
+  bytes: Uint8Array;
+  mediaType: string;
+}
+
+function artworkMembership(
+  project: Project,
+  { asset, data }: NonNullable<DocumentEntry['artwork']>,
+  remove = false,
+) {
+  const files = { ...project.files };
+  const assets = [...project.assets];
+  if (remove) {
+    const index = assets.findIndex((a) => a.id === asset.id);
+    if (index < 0 || files[asset.path] !== data)
+      throw new ProjectError('conflict');
+    assets.splice(index, 1);
+    delete files[asset.path];
+  } else {
+    if (Object.hasOwn(files, asset.path)) throw new ProjectError('conflict');
+    assets.push(asset);
+    files[asset.path] = data;
+  }
+  return synchronizeIndexes({ ...project, files, assets });
 }
 interface DatasetMembershipDelta {
   operation: 'add' | 'remove';
@@ -220,7 +256,7 @@ export function groupEdit<T extends EditCommand>(
   return { ...command, historyGroup };
 }
 /** Chronological workbook history: deleting a page and its earlier edits can both be undone.
- * Binary resources are never retained. Camera changes do not consume history entries.
+ * Only newly inserted artwork contributes binary bytes to history. Camera changes do not consume history entries.
  */
 export class StudioHistory {
   private undo: Entry[] = [];
@@ -350,6 +386,80 @@ export class StudioHistory {
       activePageId(project),
       activePageId(next),
     );
+  }
+  async insertArtwork(
+    project: Project,
+    documentId: string,
+    pageId: string,
+    input: ArtworkInsertion,
+    now: string,
+    canCommit?: () => boolean,
+  ) {
+    const data = input.bytes.slice();
+    const { mediaType, id, layerId, position, assetId } = input;
+    const art = readArtwork(mediaType, data);
+    const [w, h] =
+      art.type === 'png' ? [art.width, art.height] : art.viewBox.slice(2);
+    const scale =
+      art.type === 'png'
+        ? Math.min(1, 360 / Math.max(w, h))
+        : 180 / Math.max(w, h);
+    const width = Math.max(8, w * scale);
+    const height = Math.max(8, h * scale);
+    const hash = await sha256(data);
+    const existing = project.assets.find(
+      (a) => a.sha256 === hash && a.mediaType === mediaType,
+    );
+    const artwork = existing
+      ? undefined
+      : {
+          data,
+          asset: {
+            id: assetId,
+            path: 'assets/' + hash,
+            sha256: hash,
+            size: data.length,
+            mediaType,
+            extensions: { [MANAGED_ARTWORK_KEY]: 1 },
+          },
+        };
+    const next = applyEdit(
+      artwork ? artworkMembership(project, artwork) : project,
+      documentId,
+      pageId,
+      {
+        type: 'insert',
+        id,
+        kind: 'rectangle',
+        position,
+        layerId,
+        artworkId: existing?.id ?? assetId,
+        geometry: {
+          x: position.x - width / 2,
+          y: position.y - height / 2,
+          width,
+          height,
+          rotation: 0,
+        },
+      },
+      now,
+    );
+    const delta = documentDelta(project.documents, next.documents);
+    const bytes =
+      JSON.stringify(delta).length * 2 + (artwork?.data.length ?? 0);
+    if (bytes > this.maxBytes) throw new WorkbookError('historyLimit');
+    await exportProject(next);
+    if (canCommit && !canCommit()) throw new ProjectError('conflict');
+    this.append(project.manifest.projectId, {
+      delta,
+      bytes,
+      beforePage: pageId,
+      afterPage: pageId,
+      artwork,
+      addedArtworkFeature:
+        !project.manifest.requiredFeatures.includes(ARTWORK_FEATURE),
+    });
+    return next;
   }
   private async preflightDatasetChange(
     project: Project,
@@ -519,6 +629,15 @@ export class StudioHistory {
         updatedAt: updatedAt(project, now),
       },
     });
+    if (entry.artwork)
+      next = artworkMembership(next, entry.artwork, direction === 'undo');
+    if (entry.addedArtworkFeature)
+      next.manifest.requiredFeatures =
+        direction === 'undo'
+          ? next.manifest.requiredFeatures.filter(
+              (name) => name !== ARTWORK_FEATURE,
+            )
+          : [...next.manifest.requiredFeatures, ARTWORK_FEATURE];
     const pageId = direction === 'undo' ? entry.beforePage : entry.afterPage;
     const doc = documents.find((d) => d.pages.some((p) => p.id === pageId));
     if (doc) next = selectPage(next, doc.id, pageId);

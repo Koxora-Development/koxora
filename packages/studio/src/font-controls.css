@@ -1,0 +1,41 @@
+.font-picker > summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(45vw, calc(190px * var(--ui-scale, 1)));
+}
+
+.font-picker .font-menu {
+  width: min(92vw, calc(300px * var(--ui-scale, 1)));
+}
+
+.font-menu .font-option {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.font-menu .font-option [aria-pressed] {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.font-menu .font-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.font-menu .font-actions p {
+  margin: 4px;
+  line-height: 1.4;
+}
+
+.font-menu .font-actions button {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: normal;
+}

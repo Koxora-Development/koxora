@@ -10,6 +10,12 @@
 - Interface language is independent of document content and its language metadata. Changing the interface language must not translate or mutate a user's document.
 - All source code, identifiers, variables, functions, classes, comments, technical documentation, GitHub issues, commit messages, and PR descriptions must be in English.
 
+## Studio language selection
+
+Studio includes English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish and Turkish. Use **Edit → Settings → General** to choose a language independently of the system, the current project and the public website. All built-in messages ship with Studio for offline use. The browser and desktop share the same catalog.
+
+System preferences try the exact tag and its parents in order. For example, `es-MX` selects `es`, while `pt-BR` is region-specific. Users of other Portuguese variants can explicitly select **Português (Brasil)**. If a custom pack from an older profile has the same tag as a newly built-in language, the built-in resource takes precedence. Give a regional customization its own available tag before importing it again.
+
 ## Architecture contract
 
 Every interface string must be retrieved through a stable semantic localization key. Never hardcode user-facing strings, including button text, navigation, dialogs, validation errors, empty states, notifications, accessible names, tooltips, and export-interface messages. Documentation prose and user-authored document content are not application string literals.
@@ -20,7 +26,7 @@ Resolve missing translations through English. Missing English keys must be detec
 
 Persist explicit user choice locally for guest/offline use; optional account synchronization must not become a prerequisite. Website locale routes and SEO metadata follow the same English default and fallback. An explicit German route may select German, and the language picker must remain available. Document/export locale metadata must be separate from interface preference.
 
-Studio loads translations in its webview. The macOS bundle declares these languages in `CFBundleLocalizations` because the resources live outside native `.lproj` folders. Keep this list aligned with the Studio locale registry. On a Mac, check both preferred languages with a fresh profile, then verify that an explicit Studio choice survives a restart. The language of system file dialogs is controlled by macOS.
+Studio loads translations in its webview. The macOS bundle declares these languages in `CFBundleLocalizations` because the resources live outside native `.lproj` folders. Keep this list aligned with the Studio locale registry. On a Mac, check the supported languages with a fresh profile, then verify that an explicit Studio choice survives a restart. The language of system file dialogs is controlled by macOS.
 
 ## Adding a Studio language
 
@@ -42,9 +48,9 @@ These are acceptance requirements, not claims of implemented or passing applicat
 
 ## Local translations and future add-on catalogs
 
-In Studio for desktop or browser, open **Edit → Settings → General → Custom languages**. Import a trusted UTF-8 JSON dictionary to activate it. The [small French example](../examples/language-pack.fr.json) demonstrates the file format and does not provide a complete translation. The English message contract is in [en.json](../../packages/i18n/src/locales/en.json). Translate the values and preserve keys and all interpolation tokens, including repetitions. The order of tokens can change.
+In Studio for desktop or browser, open **Edit → Settings → General → Custom languages**. Import a trusted UTF-8 JSON dictionary to activate it. The [small Canadian French example](../examples/language-pack.fr-CA.json) demonstrates the file format and does not provide a complete translation. The English message contract is in [en.json](../../packages/i18n/src/locales/en.json). Translate the values and preserve keys and all interpolation tokens, including repetitions. The order of tokens can change.
 
-- Use version 1 and namespace `studio`. Use a canonical BCP 47 tag with a two- or three-letter primary language, for example `fr`, `pt-BR` or `zh-Hant`. Supply a short native label and the writing direction `ltr` or `rtl`.
+- Use version 1 and namespace `studio`. Use a canonical BCP 47 tag with a two- or three-letter primary language, for example `sv`, `fr-CA` or `zh-Hant`. Supply a short native label and the writing direction `ltr` or `rtl`.
 - Dictionaries contain plain text. Unknown keys, incompatible placeholders, markup, bidi control characters, invalid UTF-8 and overrides of installed languages are rejected. Studio reserves its identity, settings entry, language manager, update, access, recovery and other sensitive prompts. Protected keys stay in English for imported languages. Partial translations also fall back to English. Install only dictionaries whose authors you trust.
 - Files are limited to 192 KiB each, 2,048 messages, 2,048 characters per message, eight local languages and 1 MiB of serialized storage. Packs are revalidated on startup before reading preferences. They live in the current profile under `koxora.languages.v1`, separately from project files. Removing an active pack restores System default. System language detection uses the built-in languages. Updating a custom dictionary requires removing the old one and importing the replacement. Keep your original JSON files.
 - A future add-on host can create a private catalog with `createAddonCatalog('org.example.flow', englishMessages, dictionaryFiles)`. Each file must declare `addon.org.example.flow` as its namespace and use keys from that add-on’s English contract. The host supplies the add-on ID and baseline independently. A catalog cannot register Studio messages or change another add-on's dictionary. This API does not fetch files, install executable code or implement a marketplace.
