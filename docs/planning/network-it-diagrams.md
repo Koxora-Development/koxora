@@ -17,6 +17,10 @@ Start with vendor-neutral symbols that remain recognizable at small sizes and in
 
 Each symbol supports a readable editable label, normal selection, sizing, rotation, mirroring, styling, connections and undo/redo. Labels retain readable glyphs when mirrored. A diagram may mix devices with ordinary shapes and text; choosing a network category does not replace existing content. Vendor-specific artwork is a later optional library with verified licensing and attribution, not a prerequisite for core use.
 
+## Development build after v0.3.1
+
+Three additional original isometric shapes represent a modem, a media converter and a blade chassis. All fifteen devices support colour and outline views. Connector choices follow projected edges or the curved access point boundary. Longer edges offer additional attachment points. Rotation and reflection preserve local anchors. Panel artwork does not create cable endpoints or individual hardware interfaces. Use Connections for actual links and junctions.
+
 ## Shipped equipment libraries
 
 The **Isometric devices** library includes 12 original symbols for IT diagrams. It covers servers and open racks, switches, routers, access points, patch panels, firewalls, NAS and storage arrays, uninterruptible power supplies, monitors and laptops. Find them in the element browser by their English or German name.

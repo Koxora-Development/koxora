@@ -804,3 +804,87 @@ export const isometricLaptop = device(
     [laptopDeck(0, 1), laptopDeckBottom(0, 1)],
   ],
 );
+
+const modem = cabinet(158, 108, 0.7, 0.58);
+export const isometricModem = chassis(
+  modem,
+  [0.14, 0.4, 0.46, 0.22],
+  '#43597c',
+  '#25324d',
+  '#75f3c6',
+  [
+    [panel(modem.front, 0.07, 0.22, 0.93, 0.8), 'inset', true],
+    ...[0.15, 0.28, 0.41, 0.54, 0.67].map((x): Detail => [
+      panel(modem.front, x, 0.4, x + 0.055, 0.62),
+      'accent',
+      true,
+    ]),
+    ...[0.2, 0.34, 0.48, 0.62, 0.76].map((x): Detail => [
+      panel(modem.roof, x, 0.18, x + 0.045, 0.8),
+      'side',
+      true,
+    ]),
+    [panel(modem.side, 0.3, 0.28, 0.7, 0.74), 'port', true],
+  ],
+);
+
+const converter = cabinet(140, 106, 0.55, 0.55);
+export const isometricMediaConverter = chassis(
+  converter,
+  [0.1, 0.4, 0.4, 0.23],
+  '#247879',
+  '#183b4e',
+  '#ffca78',
+  [
+    [panel(converter.front, 0.1, 0.22, 0.46, 0.78), 'port', true],
+    [panel(converter.front, 0.14, 0.3, 0.42, 0.44), 'accent'],
+    ...[0.59, 0.77].map((x): Detail => [
+      panel(converter.front, x, 0.27, x + 0.13, 0.73),
+      'inset',
+      true,
+    ]),
+    ...[0.24, 0.47, 0.7].map((x): Detail => [
+      panel(converter.side, x, 0.19, x + 0.07, 0.81),
+      'side',
+      true,
+    ]),
+    ...[0.38, 0.67].map((x): Detail => [
+      [
+        converter.roof(x - 0.1, 0.18),
+        converter.roof(x + 0.09, 0.5),
+        converter.roof(x - 0.1, 0.82),
+        converter.roof(x - 0.2, 0.82),
+        converter.roof(x - 0.01, 0.5),
+        converter.roof(x - 0.2, 0.18),
+      ],
+      'shine',
+      true,
+    ]),
+  ],
+);
+
+const blades = cabinet(206, 184, 0.72, 0.48);
+export const isometricBladeChassis = chassis(
+  blades,
+  [0.09, 0.39, 0.5, 0.21],
+  '#52677d',
+  '#27344d',
+  '#78dbfc',
+  [
+    [panel(blades.front, 0.045, 0.08, 0.955, 0.92), 'port', true],
+    ...Array.from({ length: 6 }, (_, i) => {
+      const x = 0.074 + i * 0.145;
+      return [
+        [panel(blades.front, x, 0.12, x + 0.125, 0.88), 'trim', true],
+        [panel(blades.front, x + 0.02, 0.17, x + 0.105, 0.59), 'side'],
+        [panel(blades.front, x + 0.02, 0.67, x + 0.105, 0.823), 'inset', true],
+        [panel(blades.front, x + 0.034, 0.71, x + 0.09, 0.762), 'accent'],
+      ] as Detail[];
+    }).flat(),
+    ...[0.25, 0.4, 0.55, 0.7].map((v): Detail => [
+      panel(blades.side, 0.18, v, 0.83, v + 0.055),
+      'inset',
+      true,
+    ]),
+  ],
+);

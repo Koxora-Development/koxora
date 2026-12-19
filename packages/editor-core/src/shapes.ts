@@ -15,6 +15,9 @@ import {
 } from '@koxora/project';
 import {
   isometricAccessPoint,
+  isometricModem,
+  isometricMediaConverter,
+  isometricBladeChassis,
   isometricFirewall,
   isometricLaptop,
   isometricMonitor,
@@ -52,6 +55,9 @@ const isometricDeviceArtwork = {
   'isometric-rack': isometricRack,
   'isometric-switch': isometricSwitch,
   'isometric-router': isometricRouter,
+  'isometric-modem': isometricModem,
+  'isometric-media-converter': isometricMediaConverter,
+  'isometric-blade-chassis': isometricBladeChassis,
   'isometric-access-point': isometricAccessPoint,
   'isometric-patch-panel': isometricPatchPanel,
   'isometric-firewall': isometricFirewall,
@@ -731,6 +737,29 @@ function paintedDevice({
 }: IsometricDevice): ShapeDefinition {
   return {
     ...deviceSymbol(outline, '', label, width, height),
+    // Use the projected edges as normalized rays. Existing saved anchors
+    // still resolve through the same contour at every size and orientation.
+    portDirections(w, h) {
+      // The rounded access point has a sampled arc rather than flat faces.
+      if (outline.length > 9) {
+        const count = Math.min(24, 8 + 4 * Math.floor(Math.max(w, h) / 220));
+        return Array.from({ length: count }, (_, i) => {
+          const a = (i * 2 * Math.PI) / count;
+          return { x: 0.5 + Math.cos(a) / 2, y: 0.5 + Math.sin(a) / 2 };
+        });
+      }
+      return outline.flatMap(([x, y], index) => {
+        const [endX, endY] = outline[(index + 1) % outline.length];
+        const dx = endX - x,
+          dy = endY - y;
+        const length = Math.hypot(dx * w, dy * h);
+        const count = length >= 200 ? 3 : 1;
+        return Array.from({ length: count }, (_, i) => {
+          const fraction = (i + 1) / (count + 1);
+          return { x: x + fraction * dx, y: y + fraction * dy };
+        });
+      });
+    },
     paint: {
       appearance: paint.appearance,
       layers: (width, height, { fill, stroke, deviceStyle }) =>
