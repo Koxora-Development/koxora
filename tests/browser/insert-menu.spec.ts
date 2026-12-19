@@ -181,6 +181,12 @@ test('German Insert reaches the existing connection search and places quick tool
     exact: true,
   });
   await expect(close).toBeInViewport({ ratio: 1 });
+  await expect(
+    dialog.getByRole('button', {
+      name: messages['palette.externalLibraries'],
+      exact: true,
+    }),
+  ).toBeInViewport({ ratio: 1 });
   const heptagon = dialog.getByRole('button', {
     name: 'Siebeneck',
     exact: true,

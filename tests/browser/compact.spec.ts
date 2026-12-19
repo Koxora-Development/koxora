@@ -239,9 +239,13 @@ test('closed text alignment and link type fields have space for native select te
       expect(room).toBeGreaterThanOrEqual(1.8);
     }
     await selects.first().focus();
-    if (name === 'Text alignment' && test.info().project.name === 'chromium')
-      await selects.first().press('End');
-    else await selects.first().selectOption(value);
+    if (name === 'Text alignment' && test.info().project.name === 'chromium') {
+      // A customizable select moves focus among options while the picker is open.
+      await selects.first().press('Alt+ArrowDown');
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await expect(selects.first()).toBeFocused();
+    } else await selects.first().selectOption(value);
     await expect(selects.first()).toHaveValue(value);
   }
 });

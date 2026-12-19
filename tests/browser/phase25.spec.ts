@@ -603,13 +603,23 @@ test('all local font choices render offline, preserve text and make no external 
       );
   });
   await context.setOffline(true);
-  await expect(
-    page.evaluate(async () =>
-      (await document.fonts.load('16px "Caveat"', 'Offline · Łódź')).map(
-        (face) => face.status,
-      ),
-    ),
-  ).resolves.toEqual(['loaded', 'loaded']);
+  const loadSubsets = (family: string) =>
+    page.evaluate(async (name) => {
+      const faces = await document.fonts.load(
+        `16px "${name}"`,
+        'Offline · Łódź',
+      );
+      return faces.map((face) => face.status);
+    }, family);
+  await expect(loadSubsets('Caveat')).resolves.toEqual(['loaded', 'loaded']);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await page.reload();
+  await expect(loadSubsets('Space Grotesk')).resolves.toEqual([
+    'loaded',
+    'loaded',
+  ]);
+  await button(page, 'Open project').click();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await hideProperties(page);
   await page.locator(`[data-node-id="${id}"]`).dblclick();
   const dialog = page.getByRole('dialog', {

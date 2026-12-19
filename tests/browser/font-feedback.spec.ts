@@ -19,6 +19,27 @@ import {
 
 const now = '2026-11-17T10:00:00.000Z';
 const fonts = Object.keys(FONT_FAMILIES) as (keyof typeof FONT_FAMILIES)[];
+async function textCenter(target: Locator) {
+  await waitForCanvasLayout(target);
+  return target.evaluate((el) => {
+    const region = el.querySelector('[data-text-region]') ?? el;
+    const svg = region as SVGGraphicsElement;
+    const box =
+      svg instanceof SVGForeignObjectElement
+        ? {
+            x: svg.x.baseVal.value,
+            y: svg.y.baseVal.value,
+            width: svg.width.baseVal.value,
+            height: svg.height.baseVal.value,
+          }
+        : svg.getBBox();
+    const p = new DOMPoint(
+      box.x + box.width / 2,
+      box.y + box.height / 2,
+    ).matrixTransform(svg.getScreenCTM()!);
+    return { x: p.x, y: p.y };
+  });
+}
 async function start(
   page: Page,
   locale: string,
@@ -88,25 +109,7 @@ async function start(
     kind === 'table'
       ? rendered.locator('[data-table-cell="1-0"]')
       : rendered.locator('.scene-node');
-  await waitForCanvasLayout(target);
-  const point = await target.evaluate((el) => {
-    const region = el.querySelector('[data-text-region]') ?? el;
-    const svg = region as SVGGraphicsElement;
-    const box =
-      svg instanceof SVGForeignObjectElement
-        ? {
-            x: svg.x.baseVal.value,
-            y: svg.y.baseVal.value,
-            width: svg.width.baseVal.value,
-            height: svg.height.baseVal.value,
-          }
-        : svg.getBBox();
-    const p = new DOMPoint(
-      box.x + box.width / 2,
-      box.y + box.height / 2,
-    ).matrixTransform(svg.getScreenCTM()!);
-    return { x: p.x, y: p.y };
-  });
+  const point = await textCenter(target);
   if (kind === 'table') await page.mouse.click(point.x, point.y);
   else await page.mouse.dblclick(point.x, point.y);
   if (kind === 'table') {
@@ -364,11 +367,11 @@ test('dark High contrast keeps the selected font readable on hover', async ({
 test('bundled fonts load Latin and accented glyph subsets from the Studio origin', async ({
   page,
 }) => {
-  await page.goto('/');
   const requests: string[] = [];
   page.on('request', (req) => {
     if (req.resourceType() === 'font') requests.push(req.url());
   });
+  await page.goto('/');
   const loaded = await page.evaluate(async () => {
     const faces = await document.fonts.load(
       '16px "Space Grotesk"',
@@ -377,6 +380,7 @@ test('bundled fonts load Latin and accented glyph subsets from the Studio origin
     return faces.map((face) => face.status);
   });
   expect(loaded).toEqual(['loaded', 'loaded']);
+  expect(requests.length).toBeGreaterThan(0);
   expect(
     requests.every((url) => new URL(url).origin === new URL(page.url()).origin),
   ).toBe(true);
@@ -437,12 +441,14 @@ test('local font import validates files, survives restart and falls back without
   await page
     .getByRole('button', { name: t['project.open'], exact: true })
     .click();
+  await expect(page.locator('.save-status')).toHaveText(t['project.saved']);
   await hideProperties(page);
   const node = page.locator(
-    `[data-node-id="${project.documents[0].pages[0].nodes[0].id}"]`,
+    `[data-node-id="${project.documents[0].pages[0].nodes[0].id}"] .scene-node`,
   );
-  await waitForCanvasLayout(node);
-  await node.dblclick();
+  const point = await textCenter(node);
+  await page.mouse.dblclick(point.x, point.y);
+  await expect(dialog).toBeVisible();
   await expect(picker.locator('summary')).toHaveText('Local Sample (local)');
   await picker.locator('summary').click();
   await menu.getByRole('button', { name: /Remove Local Sample/ }).click();

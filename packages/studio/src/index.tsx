@@ -22,6 +22,25 @@ import {
 } from './preferences';
 import { paletteVariables } from './interface-colors';
 import { languagePacks } from './language-packs';
+import { BUNDLED_FONT_KEYS } from '@koxora/project';
+import { FONT_FAMILIES } from '@koxora/editor-core';
+
+// A stylesheet opened before the first service worker takes control can still
+// need the network for deferred font requests in WebKit. Load both Latin
+// subsets during that initial visit. Controlled pages and desktop stay lazy.
+if (
+  import.meta.env.PROD &&
+  !native &&
+  'serviceWorker' in navigator &&
+  !navigator.serviceWorker.controller &&
+  document.fonts
+) {
+  void Promise.allSettled(
+    BUNDLED_FONT_KEYS.map((key) =>
+      document.fonts.load(`16px ${FONT_FAMILIES[key]}`, 'AŁ'),
+    ),
+  );
+}
 
 // Revalidate local dictionaries before resolving a saved language preference.
 languagePacks.restore();

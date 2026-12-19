@@ -121,8 +121,14 @@
   margin-inline-start: auto;
 }
 .element-browser-dialog > .dialog-actions .button {
+  min-width: 0;
+  padding-inline: clamp(0.5em, 2vw, 1.25em);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.element-browser-dialog > .dialog-actions .button:last-child {
+  flex: none;
+  max-width: 45%;
 }
 .category-selection-list label {
   display: flex;
@@ -226,6 +232,7 @@
 }
 .element-browser-dialog > h2 {
   margin-bottom: calc(6px * var(--ui-scale, 1));
+  line-height: 1.2;
 }
 .element-browser-dialog > .category-selection-description {
   margin-block: calc(6px * var(--ui-scale, 1));
@@ -239,6 +246,7 @@
 }
 .studio-dialog.element-browser-dialog > .dialog-actions {
   position: static;
+  flex-wrap: nowrap;
   margin: calc(5px * var(--ui-scale, 1)) 0 0;
   padding: calc(6px * var(--ui-scale, 1)) 0 0;
 }
