@@ -88,6 +88,7 @@
 .studio-shell .office-quickbar {
   grid-area: tools;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: calc(3px * var(--ui-scale, 1));
   padding: calc(2px * var(--ui-scale, 1)) calc(7px * var(--ui-scale, 1));
@@ -322,6 +323,7 @@
   min-height: calc(23px * var(--ui-scale, 1));
 }
 .studio-shell .interactive-canvas {
+  container: drawing / size;
   height: 0;
   min-height: calc(150px * var(--ui-scale, 1));
   flex: 1 1 0;
@@ -979,6 +981,20 @@
 }
 .studio-shell .canvas-welcome p {
   font-size: calc(11px * var(--ui-scale, 1));
+}
+@container drawing (max-height: 22em) or (max-width: 24em) {
+  .studio-shell .canvas-hint,
+  .studio-shell .canvas-welcome p {
+    display: none;
+  }
+  .studio-shell .canvas-welcome {
+    top: 50%;
+    padding: 0;
+  }
+  .studio-shell .canvas-welcome h2 {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
 }
 @media (max-width: 999px) {
   .studio-shell .office-application {

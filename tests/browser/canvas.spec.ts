@@ -209,6 +209,42 @@ test('zoom and grid controls stay reachable in narrow and short windows', async 
   }
 });
 
+test('zoom and grid stay clear of the page strip at double interface scale', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'en', guiScale: 200 }),
+    ),
+  );
+  await create(page);
+  const navigation = page.locator('.canvas-navigation');
+  const spacing = navigation.getByRole('spinbutton', { name: 'Spacing' });
+  await expect(spacing).toBeInViewport({ ratio: 0.95 });
+  await expect(
+    navigation.getByRole('button', { name: 'Fit content' }),
+  ).toBeInViewport({
+    ratio: 0.95,
+  });
+  await expect(page.locator('.canvas-welcome h2')).toBeVisible();
+  await expect(page.locator('.canvas-hint')).toBeHidden();
+  const bar = page.locator('.office-quickbar');
+  expect(
+    await bar.evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBeLessThanOrEqual(1);
+  const sheets = page.locator('.workbook-sheetbar');
+  const top = await sheets.evaluate((el) => el.getBoundingClientRect().top);
+  const bottom = await navigation.evaluate(
+    (el) => el.getBoundingClientRect().bottom,
+  );
+  expect(bottom).toBeLessThanOrEqual(top + 1);
+  await spacing.fill('1024');
+  await spacing.press('ArrowDown');
+  await expect(spacing).toHaveValue('1023');
+});
+
 test('grid, snap and viewport survive save, offline restart and portable export', async ({
   page,
   context,
