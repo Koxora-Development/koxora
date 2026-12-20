@@ -565,7 +565,10 @@ test('template files round-trip offline without replacing the open project or a 
   const pending = page.waitForEvent('download');
   await confirm.getByRole('button', { name: 'Export template' }).click();
   const result = await pending;
-  expect(result.suggestedFilename()).toBe('Office network.template.koxora');
+  // WebKit normalizes spaces in the filename supplied to the browser.
+  expect(result.suggestedFilename()).toMatch(
+    /^Office[ _]network\.template\.koxora$/,
+  );
   const bytes = readFileSync((await result.path())!);
   const snapshot = await importProject(new Uint8Array(bytes));
   expect(snapshot.documents).toEqual(original.documents);
