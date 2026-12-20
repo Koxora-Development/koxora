@@ -351,11 +351,6 @@
   height: calc(21px * var(--ui-scale, 1));
   min-height: calc(21px * var(--ui-scale, 1));
 }
-.studio-shell .canvas-status {
-  min-height: calc(19px * var(--ui-scale, 1));
-  padding: calc(2px * var(--ui-scale, 1)) calc(7px * var(--ui-scale, 1));
-  font-size: calc(10px * var(--ui-scale, 1));
-}
 .studio-shell .canvas-disclosure,
 .studio-shell .canvas-hint,
 .studio-shell .diagram-guidance {

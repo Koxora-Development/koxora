@@ -10,7 +10,6 @@ export const bars = [
   'tools',
   'objects',
   'zoom',
-  'status',
   'pages',
 ] as const;
 export const parts = ['scroll', 'document', 'tabs', 'rename', 'add'] as const;
@@ -52,7 +51,6 @@ const initial: WorkspaceLayout = {
   title: 'top',
   tools: 'top',
   zoom: 'bottom',
-  status: 'bottom',
   pages: 'bottom',
   document: true,
   scroll: true,
@@ -69,7 +67,6 @@ export const labels: Record<Bar | Part, MessageKey> = {
   title: 'panels.title',
   tools: 'diagram.tools',
   zoom: 'panels.zoom',
-  status: 'panels.status',
   pages: 'panels.pages',
   document: 'tabs.document',
   scroll: 'panels.scroll',

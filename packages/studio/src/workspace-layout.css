@@ -133,15 +133,11 @@
 .studio-shell
   .office-application[data-tools='hidden']
   .element-library:not(:has(dialog[open])),
-.studio-shell .office-application[data-zoom='hidden'] .canvas-navigation,
-.studio-shell .office-application[data-status='hidden'] .canvas-status {
+.studio-shell .office-application[data-zoom='hidden'] .canvas-navigation {
   display: none;
 }
 .studio-shell [data-zoom='top'] .canvas-navigation {
   order: -1;
-}
-.studio-shell [data-status='top'] .canvas-status {
-  order: -2;
 }
 .studio-shell [data-title='bottom'] .canvas-toolbar {
   order: 3;

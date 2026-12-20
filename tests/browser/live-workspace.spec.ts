@@ -138,6 +138,9 @@ test('the live source keeps its last valid preview, line number and draft while 
     3,
   );
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await expect(
+    page.locator('.canvas-status, .canvas-disclosure:not([role])'),
+  ).toHaveCount(0);
   await button(page.locator('.office-quickbar'), 'Undo').click();
   await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
     0,
@@ -179,7 +182,7 @@ test('even with all bars hidden the workspace has a keyboard and a visible reset
 }) => {
   await create(page);
   const dialog = await configure(page);
-  await expect(dialog.locator('#layout-chat')).toHaveCount(0);
+  await expect(dialog.locator('#layout-chat, #layout-status')).toHaveCount(0);
   for (const id of [
     'navigator',
     'properties',
@@ -191,7 +194,6 @@ test('even with all bars hidden the workspace has a keyboard and a visible reset
     'tools',
     'objects',
     'zoom',
-    'status',
     'pages',
   ])
     await dialog.locator('#layout-' + id).selectOption('hidden');

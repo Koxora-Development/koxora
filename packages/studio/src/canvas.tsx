@@ -3527,18 +3527,6 @@ export function Canvas({
             />
           </label>
         </div>
-        <div className="canvas-status">
-          <span>
-            {translate(locale, 'workspace.pageContent', {
-              nodes: page.nodes.length,
-              connections: page.connections.length,
-            })}
-          </span>
-          <span>{t('status.local')}</span>
-        </div>
-        {(page.nodes.length > 0 || page.connections.length > 0) && (
-          <p className="canvas-disclosure">{t('canvas.preview')}</p>
-        )}
         {limited && (
           <p className="canvas-disclosure" role="status">
             {t('canvas.limited')}

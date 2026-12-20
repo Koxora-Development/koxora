@@ -2695,7 +2695,6 @@ export function Projects({
       data-title={layout.title}
       data-objects={layout.objects}
       data-pages={layout.pages}
-      data-status={layout.status}
       data-zoom={layout.zoom}
       className={`application-body office-application ${view !== 'workspace' || !project ? 'office-dashboard' : ''} ${navigatorVisible ? '' : 'navigator-hidden'}`}
       onDragOver={(event) => {
