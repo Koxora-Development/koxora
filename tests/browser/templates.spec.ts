@@ -385,6 +385,16 @@ for (const locale of ['en', 'de'])
         exact: true,
       });
       const local = page.locator('.market-library');
+      const heading = page.locator('.market-browser h1');
+      await expect(heading).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      expect(
+        await heading.evaluate(
+          (title) =>
+            title.getBoundingClientRect().height /
+            parseFloat(getComputedStyle(title).lineHeight),
+        ),
+      ).toBeLessThan(1.1);
       await reachable(search);
       await reachable(local);
       await local.click();
