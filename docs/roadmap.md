@@ -43,7 +43,7 @@ Expand the reviewed Studio commands and supported diagram syntax incrementally. 
 
 [Studio v0.2.0](https://github.com/Koxora-Development/koxora/releases/tag/v0.2.0) includes the installable web editor, language packs, interface palettes and connection editing from [#124](https://github.com/Koxora-Development/koxora/pull/124). Linux delivery includes AppImage, DEB, APT and Koxora's signed Flatpak repository. The separate signing workflow from [#125](https://github.com/Koxora-Development/koxora/pull/125) signs the tested Flatpak input without changing the release source.
 
-Distribution work continues alongside Phase 3. [#16](https://github.com/Koxora-Development/koxora/issues/16) tracks publication and updates, and [#17](https://github.com/Koxora-Development/koxora/issues/17) tracks platform packaging. Windows and macOS remain manual previews. The next Windows step depends on acceptance by SignPath Foundation and a [reviewed signing integration](development/release-process.md#windows-signing-readiness). Apple signing and notarization are separate decisions.
+Distribution work continues alongside Phase 3. [#16](https://github.com/Koxora-Development/koxora/issues/16) tracks publication and updates, and [#17](https://github.com/Koxora-Development/koxora/issues/17) tracks platform packaging. Windows and macOS remain unsigned manual previews. Continue Windows 11 VM tests for new versions. Manual macOS testing is outstanding. The SignPath Foundation declined the application. Wider adoption may justify reapplying and revisiting the [signing integration](development/release-process.md#windows-signing-readiness). Apple signing and notarization are separate decisions.
 
 ## Accepted baseline and active editor milestone
 
