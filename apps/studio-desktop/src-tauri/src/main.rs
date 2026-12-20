@@ -33,14 +33,26 @@ async fn ai_models(
     provider: ai::Provider,
     origin: String,
     key: Option<String>,
-) -> Result<Vec<String>, &'static str> {
+    details: Option<bool>,
+) -> Result<ai::Models, &'static str> {
     let directory = ai_directory(&app)?;
     let prepared = tauri::async_runtime::spawn_blocking(move || {
         ai::prepare_models(&directory, provider, origin, key)
     })
     .await
     .map_err(|_| "settings")??;
-    ai::models(prepared).await
+    ai::models(prepared, details.unwrap_or(false)).await
+}
+#[tauri::command]
+async fn ai_filter_models(
+    app: tauri::AppHandle,
+    patterns: Vec<String>,
+    models: Vec<String>,
+) -> Result<Vec<String>, &'static str> {
+    ai_directory(&app)?;
+    tauri::async_runtime::spawn_blocking(move || ai::filter_models(patterns, models))
+        .await
+        .map_err(|_| "invalid")?
 }
 #[tauri::command]
 async fn ai_test(
@@ -401,6 +413,7 @@ fn main() {
             ai_settings,
             ai_chat,
             ai_models,
+            ai_filter_models,
             ai_test,
             appimage_integration,
             storage_status,

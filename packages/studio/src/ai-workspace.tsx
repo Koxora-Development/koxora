@@ -8,6 +8,34 @@ import type {
 import type { Project } from '@koxora/project';
 import { NavigationContext } from './navigation-context';
 
+// Keep the navigator's local identifiers out of the model's page aliases.
+// Include already loaded snapshots, even if a refresh renamed a stored project.
+function localNames(
+  siblings: readonly { id: string; title: string | null }[],
+  loaded: readonly Project[] = [],
+) {
+  const names = new Map<string, string>();
+  for (const { id, title } of siblings)
+    if (title !== null) names.set(id, title);
+  for (const { manifest } of loaded)
+    names.set(manifest.projectId, manifest.title);
+
+  const duplicates = new Map<string, string[]>();
+  for (const [id, title] of names) {
+    const group = duplicates.get(title);
+    if (group) group.push(id);
+    else duplicates.set(title, [id]);
+  }
+  const suffix = new Map<string, string>();
+  for (const ids of duplicates.values()) {
+    if (ids.length < 2) continue;
+    const short = new Set(ids.map((id) => id.slice(-8))).size === ids.length;
+    for (const id of ids) suffix.set(id, ' · ' + (short ? id.slice(-8) : id));
+  }
+  return (id: string, title = names.get(id) ?? '') =>
+    title + (suffix.get(id) ?? '');
+}
+
 function Check({
   ids,
   selection,
@@ -61,6 +89,7 @@ export function AiWorkspace({
   const [loaded, setLoaded] = useState<Project[]>([]);
   const t = (key: MessageKey) => translate(locale, key);
   if (!navigation?.assistant) return null;
+  const projectNames = localNames(navigation.projects, loaded);
   const choices = navigation.projects.filter(
     (p) =>
       p.title !== null && !loaded.some((v) => v.manifest.projectId === p.id),
@@ -90,9 +119,9 @@ export function AiWorkspace({
             onChange={(event) => void load(event.target.value)}
           >
             <option value="">{t('ai.choose')}</option>
-            {choices.map(({ id, title }) => (
+            {choices.map(({ id }) => (
               <option key={id} value={id}>
-                {title}
+                {projectNames(id)}
               </option>
             ))}
           </select>
@@ -100,6 +129,7 @@ export function AiWorkspace({
         {failed && <p role="alert">{t('project.error.missing')}</p>}
         {loaded.map((project) => {
           const item = selection.find((s) => s.project === project);
+          const documents = localNames(project.documents);
           const props = {
             selection: item?.pages ?? [],
             onChange: (pages: string[]) => {
@@ -110,24 +140,31 @@ export function AiWorkspace({
           return (
             <div key={project.manifest.projectId} className="ai-project">
               <Check
-                label={project.manifest.title}
+                label={projectNames(project.manifest.projectId)}
                 ids={project.documents.flatMap((d) => d.pages.map((p) => p.id))}
                 {...props}
               />
-              {project.documents.map((doc) => (
-                <div key={doc.id}>
-                  <Check
-                    label={doc.title}
-                    ids={doc.pages.map((p) => p.id)}
-                    {...props}
-                  />
-                  {doc.pages.map((page) => (
-                    <div key={page.id}>
-                      <Check label={page.title} ids={[page.id]} {...props} />
-                    </div>
-                  ))}
-                </div>
-              ))}
+              {project.documents.map((doc) => {
+                const pages = localNames(doc.pages);
+                return (
+                  <div key={doc.id}>
+                    <Check
+                      label={documents(doc.id)}
+                      ids={doc.pages.map((p) => p.id)}
+                      {...props}
+                    />
+                    {doc.pages.map((page) => (
+                      <div key={page.id}>
+                        <Check
+                          label={pages(page.id)}
+                          ids={[page.id]}
+                          {...props}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           );
         })}
@@ -164,17 +201,23 @@ export function AiReview({
   locale: string;
   busy: boolean;
 }) {
-  const assistant = useContext(NavigationContext)?.assistant;
+  const navigation = useContext(NavigationContext);
   const [result, setResult] = useState<MessageKey | null>(null);
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
   const t = (key: MessageKey) => translate(locale, key);
-  if (!assistant) return null;
+  if (!navigation?.assistant) return null;
+  const assistant = navigation.assistant;
+  const projectNames = localNames(navigation.projects, [plan.before]);
+  const documents = localNames(plan.before.documents);
+  const pages = new Map(
+    plan.before.documents.map((doc) => [doc.id, localNames(doc.pages)]),
+  );
   const active =
     assistant.current === plan.before &&
     plan.before.manifest.title === plan.after.manifest.title;
   async function save(copy: boolean) {
-    if (!assistant || lock.current) return;
+    if (lock.current) return;
     lock.current = true;
     setSaving(true);
     try {
@@ -190,21 +233,36 @@ export function AiReview({
   return (
     <section className="ai-review">
       <h4>
-        <bdi>{plan.before.manifest.title}</bdi>
+        <bdi>{projectNames(plan.before.manifest.projectId)}</bdi>
       </h4>
       {plan.changes.map(
-        ({ page, document, summary, position, details, op }, i) => (
+        (
+          {
+            page,
+            pageId,
+            document,
+            documentId,
+            summary,
+            position,
+            details,
+            op,
+          },
+          i,
+        ) => (
           <details key={i}>
             <summary>
               {op !== 'renameProject' && op !== 'newDocument' && (
                 <>
-                  <bdi>{document}</bdi>
+                  <bdi>{documents(documentId, document)}</bdi>
                   {op !== 'renameDocument' &&
                     op !== 'newPage' &&
                     op !== 'diagram' && (
                       <>
                         {' '}
-                        / <bdi>{page}</bdi>
+                        /{' '}
+                        <bdi>
+                          {pages.get(documentId)?.(pageId, page) ?? page}
+                        </bdi>
                       </>
                     )}{' '}
                   ·{' '}

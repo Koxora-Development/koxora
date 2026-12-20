@@ -4,6 +4,7 @@ fn main() {
             "ai_settings",
             "ai_chat",
             "ai_models",
+            "ai_filter_models",
             "ai_test",
             "appimage_integration",
             "storage_status",

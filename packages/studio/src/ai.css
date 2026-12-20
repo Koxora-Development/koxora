@@ -383,3 +383,24 @@
   font-weight: 400;
   padding-block: 0.3em;
 }
+.source-chat .ai-controls .ai-chat-model {
+  min-width: 0;
+  max-width: min(20em, 100%);
+  flex: 1 1 6em;
+  font: inherit;
+  font-size: 0.94em;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  padding-inline-start: 0.65em;
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.55em;
+  height: max(2.5em, var(--control-height));
+}
+@container (max-width:23em) {
+  .source-chat .ai-controls .ai-chat-model {
+    order: -1;
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+}

@@ -16,6 +16,8 @@ export type Turn = Pick<Reply, 'usage' | 'summary'> & {
   result?: MessageKey;
   title?: string;
   owner: string;
+  capacity: number | null;
+  outsideHistory?: boolean;
   structured?: boolean;
   invalid?: boolean;
   tool?: string;
@@ -62,6 +64,11 @@ export const destination = (provider: Provider, origin: string) =>
 export type Profile = {
   provider: Provider;
   model: string;
+  models?: string[];
+  modelWindows?: Record<string, number>;
+  manualWindows?: string[];
+  historyLimit?: number;
+  autoHistory?: boolean;
   origin: string;
   authenticated: boolean;
   includeHistory: boolean;
@@ -78,6 +85,7 @@ export type Settings = {
 };
 export type Change =
   | { action: 'activate'; profile: Profile; key: string | null }
+  | { action: 'select'; profile: Profile; model: string }
   | { action: 'disable' }
   | { action: 'forget'; provider: Provider };
 export const context = createContext<{
@@ -85,6 +93,7 @@ export const context = createContext<{
   conversation: Conversation;
   update: (next: SetStateAction<Conversation>) => void;
   settings: Settings;
+  switching: boolean;
   active?: Profile;
   change: (next: Change) => Promise<void>;
 } | null>(null);

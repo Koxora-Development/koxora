@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { Icon } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { native } from './native-core';
+import { enabledModels, validId, windowFor } from './ai-history';
+import { AiModels, type ModelOption } from './ai-models';
 import './ai.css';
 import './ai-settings.css';
 
@@ -20,10 +22,15 @@ import {
   type Change,
   type Settings,
 } from './ai-context';
+const endpointKey = (profile: Profile) =>
+  JSON.stringify([profile.provider, profile.origin]);
 export function AiProvider({ children }: { children: ReactNode }) {
   const [conversation, setConversation] =
     useState<Conversation>(emptyConversation);
   const revision = conversation.revision;
+  const sessions = useRef(new Map<string, Conversation>());
+  const [switching, setSwitching] = useState(false);
+  const changing = useRef(false);
   // A reply from a previous profile must never enter a new conversation.
   function update(next: React.SetStateAction<Conversation>) {
     setConversation((old) =>
@@ -56,20 +63,52 @@ export function AiProvider({ children }: { children: ReactNode }) {
   const active = settings?.profiles.find((p) => p.provider === settings.active);
   async function change(next: Change) {
     if (!native) throw new Error();
-    const result = await native.invoke<Settings>('ai_settings', {
-      change: next,
-    });
-    setConversation((old) => ({
-      ...emptyConversation,
-      revision: old.revision + 1,
-    }));
-    setSettings(result);
+    if (changing.current || (next.action === 'select' && conversation.waiting))
+      throw new Error();
+    changing.current = true;
+    setSwitching(true);
+    try {
+      const result = await native.invoke<Settings>('ai_settings', {
+        change: next,
+      });
+      if (next.action === 'select' && active) {
+        if (endpointKey(next.profile) !== endpointKey(active)) {
+          // A different endpoint must never inherit the draft or history.
+          sessions.current.set(endpointKey(active), conversation);
+          const restored =
+            sessions.current.get(endpointKey(next.profile)) ??
+            emptyConversation;
+          sessions.current.delete(endpointKey(next.profile));
+          setConversation({ ...restored, revision: revision + 1 });
+        } else {
+          setConversation((old) => ({ ...old, error: null }));
+        }
+      } else {
+        sessions.current.clear();
+        setConversation((old) => ({
+          ...emptyConversation,
+          revision: old.revision + 1,
+        }));
+      }
+      setSettings(result);
+    } finally {
+      changing.current = false;
+      setSwitching(false);
+    }
   }
   return (
     <context.Provider
       value={
         settings
-          ? { settings, active, change, revision, conversation, update }
+          ? {
+              settings,
+              active,
+              change,
+              revision,
+              conversation,
+              update,
+              switching,
+            }
           : null
       }
     >
@@ -78,6 +117,19 @@ export function AiProvider({ children }: { children: ReactNode }) {
   );
 }
 
+type WindowEntry = { size: number | null; manual: boolean };
+function profileWindows(profile?: Profile) {
+  const values = new Map<string, WindowEntry>();
+  if (profile) {
+    for (const id of enabledModels(profile)) {
+      // The original single-model settings only supported manual capacities.
+      const manual =
+        profile.manualWindows?.includes(id) || profile.contextWindow != null;
+      values.set(id, { size: windowFor(profile, id), manual });
+    }
+  }
+  return values;
+}
 export function AiSettings({
   locale,
   footer,
@@ -100,7 +152,15 @@ export function AiSettings({
   const [error, setError] = useState<MessageKey | null>(null);
   const [saving, setSaving] = useState(false);
   const [forget, setForget] = useState(false);
-  const [models, setModels] = useState<string[] | null>(null);
+  const [models, setModels] = useState<ModelOption[] | null>(null);
+  const [enabled, setEnabled] = useState<string[]>(
+    profile ? enabledModels(profile) : [],
+  );
+  const [windows, setWindows] = useState(() => profileWindows(profile));
+  const [filtering, setFiltering] = useState(false);
+  const [automatic, setAutomatic] = useState(profile?.autoHistory ?? false);
+  const historyLimit = useRef<HTMLInputElement>(null);
+  const [serverVersion, setServerVersion] = useState(0);
   const [loading, setLoading] = useState(false);
   const custom = provider === 'ollama' || provider === 'compatible';
   const keyed = !!profile && (!custom || profile.authenticated);
@@ -118,12 +178,33 @@ export function AiSettings({
   const [choice, setChoice] = useState(profile?.model ?? '');
   const [manual, setManual] = useState(profile?.model ?? '');
   const model = choice || manual.trim();
+  const selected = [
+    ...new Set([...enabled, ...(validId(model) ? [model] : [])]),
+  ];
+  const options = [
+    ...new Set([
+      ...(models?.map((entry) => entry.id) ?? []),
+      ...enabled,
+      ...(choice ? [choice] : []),
+    ]),
+  ];
+  const size = windows.get(model)?.size ?? null;
   const origin = useRef<HTMLInputElement>(null);
   const server = () => origin.current?.value.trim().replace(/\/$/, '') ?? '';
-  const busy = saving || loading || testing;
+  const busy = saving || loading || testing || filtering || ai.switching;
   function resetResult() {
     setPassed(false);
     setError(null);
+  }
+  function setProfile(saved?: Profile) {
+    setChoice(saved?.model ?? '');
+    setManual(saved?.model ?? '');
+    setEnabled(saved ? enabledModels(saved) : []);
+    setWindows(profileWindows(saved));
+    setAutomatic(saved?.autoHistory ?? false);
+    setModels(null);
+    resetResult();
+    setForget(false);
   }
   function resetModels() {
     resetResult();
@@ -152,9 +233,30 @@ export function AiSettings({
         });
         setPassed(true);
       } else {
-        const result = await native.invoke<string[]>('ai_models', connection);
-        setModels(result);
-        setChoice(result.includes(model) ? model : '');
+        const result = await native.invoke<(ModelOption | string)[]>(
+          'ai_models',
+          { ...connection, details: true },
+        );
+        const list = result.map((entry) =>
+          typeof entry === 'string'
+            ? { id: entry, contextWindow: null }
+            : entry,
+        );
+        setModels(list);
+        setWindows((old) => {
+          // A fresh list replaces reported capacities, including missing ones.
+          // An explicit override or an intentionally empty field takes precedence.
+          const next = new Map([...old].filter(([, entry]) => entry.manual));
+          for (const item of list)
+            if (item.contextWindow && !next.has(item.id))
+              next.set(item.id, { size: item.contextWindow, manual: false });
+          return next;
+        });
+        setChoice(
+          list.some((entry) => entry.id === model) || enabled.includes(model)
+            ? model
+            : '',
+        );
         setManual(model);
       }
     } catch (e) {
@@ -168,14 +270,38 @@ export function AiSettings({
   }
   const secret = useRef<HTMLInputElement>(null);
   const locked = useRef(false);
-  async function change(action: Change['action']) {
+  async function change(action: Exclude<Change['action'], 'select'>) {
     if (locked.current) return;
     if (action === 'activate') {
+      if (!validId(model)) {
+        setError('ai.modelRequired');
+        return;
+      }
+      if (selected.length > 256) {
+        setError('ai.modelRange');
+        return;
+      }
+      if (
+        !historyLimit.current?.value ||
+        !historyLimit.current.checkValidity()
+      ) {
+        setError('ai.historyRange');
+        return;
+      }
       if (!tokens.current?.value || !tokens.current.checkValidity()) {
         setError('ai.tokenRange');
         return;
       }
-      if (!windowSize.current?.checkValidity()) {
+      if (
+        !windowSize.current?.checkValidity() ||
+        selected.some((id) => {
+          const count = windows.get(id)?.size;
+          return (
+            count != null &&
+            (!Number.isInteger(count) || count <= 0 || count > 4294967295)
+          );
+        })
+      ) {
         setError('ai.invalidWindow');
         return;
       }
@@ -194,9 +320,17 @@ export function AiSettings({
           maxTokens: tokens.current!.valueAsNumber,
           authenticated: !!key || keyed,
           includeHistory: includeHistory.current!.checked,
-          contextWindow: windowSize.current?.value
-            ? windowSize.current.valueAsNumber
-            : null,
+          models: selected,
+          manualWindows: selected.filter((id) => windows.get(id)?.manual),
+          modelWindows: Object.fromEntries(
+            selected.flatMap((id) => {
+              const count = windows.get(id)?.size;
+              return count ? [[id, count]] : [];
+            }),
+          ),
+          contextWindow: null,
+          historyLimit: historyLimit.current!.valueAsNumber,
+          autoHistory: automatic,
           showUsage: usage.current!.checked,
           reasoningOff: reasoning.current?.value === 'off',
         };
@@ -208,13 +342,11 @@ export function AiSettings({
       // Disabling does not change the selected model. Keep its option in the list.
       if (action !== 'disable') setModels(null);
       else if (key) resetModels();
-      if (action === 'forget') {
-        setChoice('');
-        setManual('');
-      }
+      if (action === 'forget') setProfile();
       if (action === 'activate') {
         setChoice(model);
         setManual(model);
+        setEnabled(selected);
       }
     } catch (e) {
       setError(aiError(e));
@@ -280,11 +412,7 @@ export function AiSettings({
               onClick={() => {
                 if (id === provider) return;
                 setProvider(id);
-                setChoice(saved?.model ?? '');
-                setManual(saved?.model ?? '');
-                setModels(null);
-                resetResult();
-                setForget(false);
+                setProfile(saved);
               }}
             >
               {title}
@@ -309,6 +437,9 @@ export function AiSettings({
               // An unsaved credential belongs only to the server it was entered for.
               if (secret.current) secret.current.value = '';
               resetModels();
+              setEnabled([]);
+              setWindows(new Map());
+              setServerVersion((n) => n + 1);
             }}
             defaultValue={destination(
               provider,
@@ -344,7 +475,7 @@ export function AiSettings({
                 resetResult();
               }}
             >
-              {(models ?? (profile ? [profile.model] : [])).map((item) => (
+              {options.map((item) => (
                 <option key={item} value={item} dir="ltr">
                   {item}
                 </option>
@@ -404,6 +535,26 @@ export function AiSettings({
             {t(error)}
           </p>
         )}
+        <AiModels
+          key={serverVersion}
+          locale={locale}
+          selected={selected}
+          loaded={models}
+          model={model}
+          busy={busy}
+          onBusy={(value) => {
+            setFiltering(value);
+            onBusy(value);
+          }}
+          onChange={(ids) => {
+            setEnabled(ids);
+            if (!validId(model) && ids.length) {
+              setChoice(ids[0]!);
+              setManual(ids[0]!);
+              resetResult();
+            }
+          }}
+        />
         <details className="ai-notes">
           <summary>{t('ai.privacy')}</summary>
           <p>{t(custom ? 'ai.ollama' : 'ai.cloud')}</p>
@@ -442,14 +593,52 @@ export function AiSettings({
               ref={windowSize}
               type="number"
               dir="ltr"
-              disabled={busy}
               min={1}
               max={4294967295}
               step={1}
-              defaultValue={profile?.contextWindow ?? ''}
+              key={model}
+              disabled={busy || !model}
+              value={size ?? ''}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                  ? event.currentTarget.valueAsNumber
+                  : null;
+                setWindows((old) =>
+                  new Map(old).set(model, { size: next, manual: true }),
+                );
+              }}
             />
           </label>
         </div>
+        <div className="ai-history-fields">
+          <label>
+            {t('ai.historyMode')}
+            <select
+              disabled={busy}
+              value={automatic ? 'auto' : 'fixed'}
+              onChange={(e) => setAutomatic(e.target.value === 'auto')}
+            >
+              <option value="fixed">{t('ai.fixed')}</option>
+              <option value="auto">{t('ai.automatic')}</option>
+            </select>
+          </label>
+          <label>
+            {t('ai.historyLimit')}
+            <input
+              ref={historyLimit}
+              type="number"
+              dir="ltr"
+              disabled={busy}
+              min={1}
+              max={50}
+              step={1}
+              defaultValue={profile?.historyLimit ?? 4}
+            />
+          </label>
+        </div>
+        {automatic && (
+          <p role="status">{t(size ? 'ai.autoHint' : 'ai.noWindow')}</p>
+        )}
         <div className="ai-switches">
           <label className="ai-memory">
             <input

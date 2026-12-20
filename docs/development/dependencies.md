@@ -93,4 +93,6 @@ The official Tauri updater is pinned to 2.14.1 under MIT or Apache-2.0. The nati
 
 ## Optional desktop provider access
 
+The desktop model picker uses the already locked regex 1.13.1 (MIT OR Apache-2.0) directly for bounded local matching against retrieved model IDs. No additional packages enter the lockfile for this change.
+
 Studio v0.4.0 uses keyring 4.2.0 for system credentials on supported desktop targets. The provider client reuses reqwest 0.13.5 with native TLS and zeroize 1.x from the existing dependency graph. These direct dependencies use MIT or Apache-2.0 terms. Cargo.lock pins transitive versions. Check the existing cargo-deny policy for all targets before release. On Linux, test Secret Service in a disposable session. Missing access must fail without a plaintext fallback. Neither Web Studio nor Flatpak can activate this feature.

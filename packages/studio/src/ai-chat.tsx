@@ -33,7 +33,7 @@ import {
 } from './ai-context';
 import { native } from './native-core';
 
-const byteSize = (s: string) => new TextEncoder().encode(s).length;
+import { byteSize, enabledModels, recentTurns, windowFor } from './ai-history';
 function proposedDiagram(answer: string) {
   const text = answer.trim();
   const fenced =
@@ -149,6 +149,9 @@ export function AiChat({
       withoutHistory,
     },
     update,
+    settings,
+    change,
+    switching,
   } = useAi()!;
   const owner = useId();
   const [attach, setAttach] = useState<DiagramSource | null>(null);
@@ -173,7 +176,7 @@ export function AiChat({
     if (prompt && !pending) input.style.height = input.scrollHeight + 'px';
   }, [prompt, pending, host]);
 
-  const busy = waiting || !!navigation?.busy;
+  const busy = waiting || switching || !!navigation?.busy;
   const setError = (error: MessageKey | null) =>
     update((old) => ({ ...old, error }));
   const locked = useRef(false);
@@ -181,24 +184,56 @@ export function AiChat({
   const server = destination(profile.provider, profile.origin);
   const sendLabel = translate(locale, 'ai.send', { name });
   const attached = source === attach && !!source.text;
+  const capacity = windowFor(profile, profile.model);
+  const recent = useMemo(
+    () =>
+      recentTurns(profile, turns, {
+        request: prompt,
+        format: source.format,
+        ...(scope ? { workspace: scope.payload } : {}),
+        ...(attached ? { diagram: source.text } : {}),
+      }),
+    [profile, turns, prompt, source.format, source.text, attached, scope],
+  );
   const attachments =
     (scope ? scope.targets.size : 0) +
     Number(attached) +
-    Number(!!turns.length && withHistory);
+    Number(!!recent.length && withHistory);
+  const options = settings.profiles.flatMap((p) =>
+    enabledModels(p).map((model) => ({
+      profile: p,
+      model,
+      id: p.provider + ':' + model,
+    })),
+  );
+  async function selectModel(id: string) {
+    const option = options.find((item) => item.id === id);
+    if (!option || busy || locked.current) return;
+    locked.current = true;
+    try {
+      await change({
+        action: 'select',
+        profile: option.profile,
+        model: option.model,
+      });
+      setSelection([]);
+      setGeneration((n) => n + 1);
+      setGrantHistory(false);
+      setAttach(null);
+      setContextOpen(false);
+    } catch (e) {
+      setError(aiError(e));
+    } finally {
+      locked.current = false;
+    }
+  }
   async function send() {
     if (!native || busy || locked.current || !prompt.trim() || scope === false)
       return;
     const history = withHistory
-      ? turns.slice(-4).map(({ prompt, answer }) => ({ prompt, answer }))
+      ? recent.map(({ prompt, answer }) => ({ prompt, answer }))
       : [];
-    if (
-      byteSize(prompt) > 8192 ||
-      history.reduce(
-        (n, item) => n + byteSize(item.prompt) + byteSize(item.answer),
-        0,
-      ) >
-        256 * 1024
-    ) {
+    if (byteSize(prompt) > 8192) {
       setError('ai.invalid');
       return;
     }
@@ -241,6 +276,7 @@ export function AiChat({
         prompt,
         answer,
         owner,
+        capacity,
         usage,
         summary,
       };
@@ -308,13 +344,21 @@ export function AiChat({
         const recent = old.turns
           .filter((item) => item !== discard)
           .map((item) => {
-            if (item === pinned) return item;
+            if (item === pinned) {
+              // Keep the unsaved proposal visible but never resurrect its payload
+              // in a later request after it aged out of the sliding window.
+              return discard && old.turns[0] === item
+                ? { ...item, outsideHistory: true }
+                : item;
+            }
             const {
               id,
               prompt,
               answer,
               invalid,
               owner,
+              capacity,
+              outsideHistory,
               result,
               title,
               structured,
@@ -327,6 +371,8 @@ export function AiChat({
               answer,
               invalid,
               owner,
+              capacity,
+              outsideHistory,
               result,
               title,
               structured,
@@ -496,11 +542,7 @@ export function AiChat({
                 )}
 
                 {profile.showUsage && (
-                  <Usage
-                    turn={turn}
-                    locale={locale}
-                    capacity={profile.contextWindow}
-                  />
+                  <Usage turn={turn} locale={locale} capacity={turn.capacity} />
                 )}
               </div>
             </div>
@@ -557,14 +599,29 @@ export function AiChat({
           )}
           {!!turns.length && (
             <details className="ai-memory-preview">
-              <summary>{t('ai.preview')}</summary>
-              {turns.slice(-4).map(({ id, prompt, answer }) => (
+              <summary>
+                {t('ai.preview')} ·{' '}
+                {translate(locale, 'ai.historyCount', {
+                  count: String(recent.length),
+                  total: String(turns.length),
+                })}
+              </summary>
+              {recent.map(({ id, prompt, answer }) => (
                 <div key={id}>
                   <bdi>{prompt}</bdi>
                   <pre dir="auto">{answer}</pre>
                 </div>
               ))}
             </details>
+          )}
+          {!!turns.length && !recent.length && (
+            <p role="status">
+              {t(
+                profile.autoHistory && !capacity
+                  ? 'ai.noWindow'
+                  : 'ai.noHistoryRoom',
+              )}
+            </p>
           )}
           {source.text && (
             <label className="checkbox-label">
@@ -690,6 +747,28 @@ export function AiChat({
             >
               <Icon name="trash" />
             </button>
+            {options.length > 1 && (
+              <select
+                className="ai-chat-model"
+                aria-label={t('ai.switchModel')}
+                title={name + ' · ' + profile.model + ' · ' + server}
+                value={profile.provider + ':' + profile.model}
+                disabled={busy}
+                onChange={(event) =>
+                  void selectModel(event.currentTarget.value)
+                }
+              >
+                {options.map((item) => (
+                  <option value={item.id} key={item.id} dir="ltr">
+                    {settings.profiles.length > 1
+                      ? providerName(locale, item.profile.provider) +
+                        ' · ' +
+                        item.model
+                      : item.model}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               className="button primary ai-send"

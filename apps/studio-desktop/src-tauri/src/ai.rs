@@ -2,6 +2,7 @@
 use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Mutex;
@@ -12,6 +13,10 @@ use zeroize::Zeroizing;
 const SETTINGS: &str = "ai-profiles-v1.json";
 const CREDENTIALS: &str = "app.koxora.studio.ai";
 const LIMIT: usize = 256 * 1024;
+const MAX_MODELS: usize = 256;
+// Four profiles with 256 enabled IDs each, numeric capacities and manual overrides.
+const SETTINGS_LIMIT: usize = 512 * 1024;
+const HISTORY_RESERVE: usize = 3072;
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,6 +45,13 @@ impl Provider {
 pub struct Profile {
     provider: Provider,
     model: String,
+    #[serde(default)]
+    models: Vec<String>,
+    #[serde(default, rename = "modelWindows")]
+    model_windows: BTreeMap<String, u32>,
+    // A user-cleared window is also manual. It has no numeric value to save.
+    #[serde(default, rename = "manualWindows")]
+    manual_windows: Vec<String>,
     origin: String,
     #[serde(default = "default_tokens", rename = "maxTokens")]
     max_tokens: u32,
@@ -47,12 +59,20 @@ pub struct Profile {
     authenticated: bool,
     #[serde(default, rename = "includeHistory")]
     include_history: bool,
+    #[serde(default = "default_history", rename = "historyLimit")]
+    history_limit: u8,
+    #[serde(default, rename = "autoHistory")]
+    auto_history: bool,
     #[serde(default, rename = "showUsage")]
     show_usage: bool,
     #[serde(default, rename = "contextWindow")]
     context_window: Option<u32>,
     #[serde(default, rename = "reasoningOff")]
     reasoning_off: bool,
+}
+
+fn default_history() -> u8 {
+    4
 }
 
 fn default_tokens() -> u32 {
@@ -69,6 +89,39 @@ fn valid_model(model: &str) -> bool {
 }
 
 impl Profile {
+    fn allows(&self, id: &str) -> bool {
+        if self.models.is_empty() {
+            // Profiles saved before multi-model support have just the active ID.
+            self.model == id
+        } else {
+            self.models.iter().any(|entry| entry == id)
+        }
+    }
+
+    fn validate_models(&self) -> bool {
+        if self.models.len() > MAX_MODELS
+            || self.model_windows.len() > MAX_MODELS
+            || self.manual_windows.len() > MAX_MODELS
+            || !valid_model(&self.model)
+            || !self.allows(&self.model)
+        {
+            return false;
+        }
+        let mut ids = BTreeSet::new();
+        let mut manual = BTreeSet::new();
+        self.models
+            .iter()
+            .all(|id| valid_model(id) && ids.insert(id))
+            && self
+                .model_windows
+                .iter()
+                .all(|(id, size)| *size > 0 && self.allows(id))
+            && self
+                .manual_windows
+                .iter()
+                .all(|id| self.allows(id) && manual.insert(id))
+    }
+
     fn custom(&self) -> bool {
         matches!(self.provider, Provider::Compatible | Provider::Ollama)
     }
@@ -76,7 +129,8 @@ impl Profile {
         !self.custom() || self.authenticated
     }
     fn endpoint(&self) -> Result<Url, &'static str> {
-        if !valid_model(&self.model)
+        if !self.validate_models()
+            || !(1..=50).contains(&self.history_limit)
             || !(128..=32768).contains(&self.max_tokens)
             || self.context_window == Some(0)
             || self.origin.to_ascii_lowercase().contains("sk-ant-")
@@ -150,6 +204,10 @@ pub enum Change {
         profile: Profile,
         key: Option<String>,
     },
+    Select {
+        profile: Profile,
+        model: String,
+    },
     Disable,
     Forget {
         provider: Provider,
@@ -165,10 +223,10 @@ fn read(directory: &Path) -> Result<Settings, &'static str> {
     };
     let mut bytes = Vec::new();
     Read::by_ref(&mut file)
-        .take(8193)
+        .take((SETTINGS_LIMIT + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| "settings")?;
-    if bytes.len() > 8192 {
+    if bytes.len() > SETTINGS_LIMIT {
         return Err("settings");
     }
     let settings: Settings = serde_json::from_slice(&bytes).map_err(|_| "settings")?;
@@ -231,7 +289,11 @@ fn password(profile: &Profile) -> Result<Zeroizing<String>, &'static str> {
 }
 
 fn check_secret(profile: &Profile, key: &str) -> Result<(), &'static str> {
-    if !valid_key(key) || profile.model.contains(key) || profile.origin.contains(key) {
+    if !valid_key(key)
+        || profile.model.contains(key)
+        || profile.models.iter().any(|id| id.contains(key))
+        || profile.origin.contains(key)
+    {
         return Err("invalid");
     }
     Ok(())
@@ -287,6 +349,20 @@ pub fn settings(directory: &Path, change: Option<Change>) -> Result<Settings, &'
             config.profiles.retain(|p| p.provider != profile.provider);
             config.profiles.push(profile);
         }
+        Change::Select { profile, model } => {
+            if config.active.is_none() {
+                return Err("disabled");
+            }
+            // Reject stale destination, history and credential settings before
+            // changing the active ID. Model selection never reads credentials.
+            let saved = config
+                .profiles
+                .iter_mut()
+                .find(|p| **p == profile && p.allows(&model))
+                .ok_or("invalid")?;
+            saved.model = model;
+            config.active = Some(saved.provider);
+        }
         Change::Disable => config.active = None,
         Change::Forget { provider } => {
             if config.recovered.contains(&provider)
@@ -304,7 +380,11 @@ pub fn settings(directory: &Path, change: Option<Change>) -> Result<Settings, &'
             }
         }
     }
-    serde_json::to_writer(&mut temp, &config).map_err(|_| "settings")?;
+    let data = serde_json::to_vec(&config).map_err(|_| "settings")?;
+    if data.len() > SETTINGS_LIMIT {
+        return Err("settings");
+    }
+    temp.write_all(&data).map_err(|_| "settings")?;
     temp.flush().map_err(|_| "settings")?;
     temp.as_file().sync_all().map_err(|_| "settings")?;
     let commit = || {
@@ -377,7 +457,7 @@ pub fn prepare(directory: &Path, request: Request) -> Result<Prepared, &'static 
         return Err("disabled");
     }
     if request.workspace.as_ref().is_some_and(|s| s.len() > LIMIT)
-        || request.history.len() > 4
+        || request.history.len() > usize::from(request.profile.history_limit)
         || request
             .history
             .iter()
@@ -399,6 +479,33 @@ pub fn prepare(directory: &Path, request: Request) -> Result<Prepared, &'static 
         return Err("invalid");
     }
     let profile = request.profile;
+    let mut message = json!({"request":request.prompt,"format":request.format});
+    if let Some(text) = request.source {
+        message["diagram"] = Value::String(text);
+    }
+    if let Some(workspace) = request.workspace {
+        message["workspace"] = Value::String(workspace);
+    }
+    let message = message.to_string();
+    if profile.auto_history && !request.history.is_empty() {
+        // Match the composer's conservative byte budget. Reject mismatches before
+        // accessing credentials instead of changing the user's approved preview.
+        let window = profile
+            .model_windows
+            .get(&profile.model)
+            .copied()
+            .or(profile.context_window)
+            .unwrap_or(0);
+        let history: usize = request
+            .history
+            .iter()
+            .map(|pair| pair.prompt.len() + pair.answer.len() + 32)
+            .sum();
+        if HISTORY_RESERVE + message.len() + history + profile.max_tokens as usize > window as usize
+        {
+            return Err("invalid");
+        }
+    }
     let url = profile.endpoint()?;
     let provider = profile.provider;
     let secret = if profile.needs_key() {
@@ -409,14 +516,7 @@ pub fn prepare(directory: &Path, request: Request) -> Result<Prepared, &'static 
     if let Some(s) = secret.as_ref() {
         check_secret(&profile, s)?;
     }
-    let mut message = json!({"request":request.prompt,"format":request.format});
-    if let Some(text) = request.source {
-        message["diagram"] = Value::String(text);
-    }
-    if let Some(workspace) = request.workspace {
-        message["workspace"] = Value::String(workspace);
-    }
-    let user = json!({"role":"user","content":message.to_string()});
+    let user = json!({"role":"user","content":message});
     let mut messages = Vec::new();
     if provider != Provider::Anthropic {
         messages.push(json!({"role":"system","content":SYSTEM}));
@@ -565,6 +665,11 @@ fn connection(
         provider,
         origin,
         model,
+        models: Vec::new(),
+        model_windows: BTreeMap::new(),
+        manual_windows: Vec::new(),
+        history_limit: default_history(),
+        auto_history: false,
         max_tokens: 128,
         authenticated: key.is_some() || saved.is_some(),
         include_history: false,
@@ -628,18 +733,78 @@ pub fn prepare_test(
     Ok(request)
 }
 
+// Filters operate only on the supplied list. Only concrete IDs are ever
+// persisted or sent to a provider. The regex engine has no backtracking.
+pub fn filter_models(
+    patterns: Vec<String>,
+    models: Vec<String>,
+) -> Result<Vec<String>, &'static str> {
+    if patterns.is_empty()
+        || patterns.len() > 16
+        || patterns
+            .iter()
+            .any(|p| p.trim().is_empty() || p.len() > 256)
+        || models.len() > MAX_MODELS
+        || !models.iter().all(|id| valid_model(id))
+    {
+        return Err("invalid");
+    }
+    let matcher = regex::RegexSetBuilder::new(patterns)
+        .size_limit(1024 * 1024)
+        .dfa_size_limit(1024 * 1024)
+        .nest_limit(32)
+        .build()
+        .map_err(|_| "invalid")?;
+    Ok(models
+        .into_iter()
+        .filter(|id| matcher.is_match(id))
+        .collect())
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Model {
+    id: String,
+    #[serde(rename = "contextWindow")]
+    context_window: Option<u32>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum Models {
+    Ids(Vec<String>),
+    Details(Vec<Model>),
+}
+
+// Some providers publish a model capacity in their list response. Do not
+// probe a model, infer a capacity from its name or expose unrelated metadata.
+fn reported_window(item: &Value) -> Option<u32> {
+    [
+        "/context_length",
+        "/context_window",
+        "/max_context_length",
+        "/max_model_len",
+        "/max_input_tokens",
+        "/details/context_length",
+    ]
+    .into_iter()
+    .filter_map(|path| u32::try_from(item.pointer(path)?.as_u64()?).ok())
+    .filter(|value| *value > 0)
+    .min()
+}
+
 fn model_ids(
     provider: Provider,
     data: &[u8],
     key: Option<&str>,
-) -> Result<Vec<String>, &'static str> {
+    details: bool,
+) -> Result<Models, &'static str> {
     let response: Value = serde_json::from_slice(data).map_err(|_| "response")?;
     let (list, field) = if provider == Provider::Ollama {
         ("models", "name")
     } else {
         ("data", "id")
     };
-    let mut result = Vec::new();
+    let mut result = BTreeMap::new();
     for item in response[list].as_array().ok_or("response")? {
         let Some(id) = item[field].as_str().filter(|id| valid_model(id)) else {
             continue;
@@ -647,22 +812,34 @@ fn model_ids(
         if key.is_some_and(|k| id.contains(k)) {
             return Err("response");
         }
-        result.push(id.to_owned());
-        if result.len() >= 256 {
+        let window = reported_window(item);
+        if key.is_some_and(|k| window.is_some_and(|n| n.to_string().contains(k))) {
+            return Err("response");
+        }
+        result.entry(id.to_owned()).or_insert(window);
+        if result.len() >= MAX_MODELS {
             break;
         }
     }
-    result.sort();
-    result.dedup();
-    Ok(result)
+    Ok(if details {
+        Models::Details(
+            result
+                .into_iter()
+                .map(|(id, context_window)| Model { id, context_window })
+                .collect(),
+        )
+    } else {
+        Models::Ids(result.into_keys().collect())
+    })
 }
 
-pub async fn models(request: Prepared) -> Result<Vec<String>, &'static str> {
+pub async fn models(request: Prepared, details: bool) -> Result<Models, &'static str> {
     let data = fetch(&request).await?;
     model_ids(
         request.provider,
         &data,
         request.secret.as_ref().map(|s| s.as_str()),
+        details,
     )
 }
 
@@ -748,6 +925,11 @@ mod tests {
             provider: Provider::Ollama,
             origin: origin.to_owned(),
             model: "example:latest".to_owned(),
+            models: vec![],
+            model_windows: BTreeMap::new(),
+            manual_windows: Vec::new(),
+            history_limit: default_history(),
+            auto_history: false,
             max_tokens: default_tokens(),
             authenticated: false,
             include_history: false,
@@ -766,6 +948,314 @@ mod tests {
             history: vec![],
         }
     }
+    fn activate(location: &Path, profile: &Profile) {
+        settings(
+            location,
+            Some(Change::Activate {
+                profile: profile.clone(),
+                key: None,
+            }),
+        )
+        .unwrap();
+    }
+    fn with_history(p: &Profile, count: usize) -> Request {
+        let mut r = request(p.clone());
+        r.history = (0..count)
+            .map(|_| Exchange {
+                prompt: "ß".into(),
+                answer: "å".into(),
+            })
+            .collect();
+        r
+    }
+
+    #[test]
+    fn legacy_settings_keep_the_single_model_and_four_exchanges() {
+        let dir = tempfile::tempdir().unwrap();
+        let location = dir.path();
+        std::fs::write(location.join(SETTINGS), br#"{"active":"ollama","profiles":[{"provider":"ollama","model":"small","origin":"http://localhost:11434"}]}"#).unwrap();
+        let p = settings(location, None).unwrap().profiles.remove(0);
+        assert!(p.models.is_empty());
+        assert!(p.manual_windows.is_empty());
+        assert!(!p.auto_history);
+        assert_eq!(p.history_limit, 4);
+        assert!(prepare(location, with_history(&p, 4)).is_ok());
+        assert!(prepare(location, with_history(&p, 5)).is_err());
+        assert!(settings(
+            location,
+            Some(Change::Select {
+                profile: p.clone(),
+                model: "other".into()
+            })
+        )
+        .is_err());
+        assert!(prepare(location, request(p)).is_ok());
+    }
+    #[test]
+    fn switching_requires_prior_approval_and_never_implicitly_enables_ai() {
+        let dir = tempfile::tempdir().unwrap();
+        let location = dir.path();
+        let mut local = profile("http://127.0.0.1:11434");
+        local.models = vec![local.model.clone(), "chat:7b".into()];
+        local.model_windows.insert("chat:7b".into(), 8192);
+        let remote = Profile {
+            provider: Provider::Compatible,
+            ..profile("https://models.example.org")
+        };
+        activate(location, &local);
+        activate(location, &remote);
+        let choose = |p: &Profile, model: &str| {
+            settings(
+                location,
+                Some(Change::Select {
+                    profile: p.clone(),
+                    model: model.into(),
+                }),
+            )
+        };
+        assert_eq!(choose(&local, "chat:.*").err(), Some("invalid"));
+        let stale = Profile {
+            origin: "https://other.example.org".into(),
+            ..local.clone()
+        };
+        assert_eq!(choose(&stale, "chat:7b").err(), Some("invalid"));
+        assert!(prepare(location, request(remote.clone())).is_ok());
+        choose(&local, "chat:7b").unwrap();
+        assert!(prepare(location, request(remote)).is_err());
+        assert!(prepare(location, request(local.clone())).is_err());
+        local.model = "chat:7b".into();
+        let current = settings(location, None).unwrap();
+        assert!(current.active == Some(Provider::Ollama));
+        assert!(current.profiles.contains(&local));
+        assert_eq!(
+            prepare(location, request(local.clone())).unwrap().body["model"],
+            "chat:7b"
+        );
+        settings(location, Some(Change::Disable)).unwrap();
+        assert_eq!(choose(&local, "chat:7b").err(), Some("disabled"));
+        assert!(settings(location, None).unwrap().active.is_none());
+    }
+    #[test]
+    fn invalid_or_secret_model_metadata_cannot_replace_the_saved_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let location = dir.path();
+        let saved = profile("http://127.0.0.1:11434");
+        activate(location, &saved);
+        let mut p = saved.clone();
+        let reject = |p: &Profile| {
+            assert_eq!(
+                settings(
+                    location,
+                    Some(Change::Activate {
+                        profile: p.clone(),
+                        key: None
+                    })
+                )
+                .err(),
+                Some("invalid")
+            );
+            assert!(settings(location, None).unwrap().profiles == vec![saved.clone()]);
+        };
+        for limit in [0, 51] {
+            p.history_limit = limit;
+            reject(&p);
+        }
+        p.history_limit = 10;
+        for extra in ["^model.*", "sk-private", p.model.as_str()] {
+            let mut invalid = p.clone();
+            invalid.models = vec![p.model.clone(), extra.into()];
+            reject(&invalid);
+        }
+        p.models = vec!["other".into()];
+        reject(&p);
+        p.models.push(p.model.clone());
+        p.model_windows.insert("missing".into(), 4096);
+        reject(&p);
+        p.model_windows.clear();
+        p.model_windows.insert("other".into(), 0);
+        reject(&p);
+        p.model_windows.clear();
+        p.models.push("set/fixture-secret".into());
+        p.authenticated = true;
+        assert_eq!(
+            settings(
+                location,
+                Some(Change::Activate {
+                    profile: p,
+                    key: Some("fixture-secret".into())
+                })
+            )
+            .err(),
+            Some("invalid")
+        );
+        assert!(!std::fs::read_to_string(location.join(SETTINGS))
+            .unwrap()
+            .contains("fixture-secret"));
+    }
+    #[test]
+    fn manual_windows_can_be_set_or_cleared_only_for_enabled_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let location = dir.path();
+        let mut p = profile("http://127.0.0.1:11434");
+        p.models = vec![p.model.clone(), "user-cleared".into()];
+        p.manual_windows = p.models.clone();
+        p.model_windows.insert(p.model.clone(), 4096);
+        activate(location, &p);
+        let saved = settings(location, None).unwrap().profiles.remove(0);
+        assert_eq!(
+            json!(saved)["manualWindows"],
+            json!([p.model, "user-cleared"])
+        );
+        assert!(!saved.model_windows.contains_key("user-cleared"));
+        p.manual_windows.push(p.model.clone());
+        assert!(p.endpoint().is_err());
+        p.manual_windows = vec!["unknown".into()];
+        assert!(p.endpoint().is_err());
+    }
+    #[test]
+    fn full_model_lists_survive_restart_and_enforce_the_ceiling() {
+        let dir = tempfile::tempdir().unwrap();
+        let location = dir.path();
+        let mut p = profile("http://127.0.0.1:11434");
+        p.models = (0..MAX_MODELS).map(|i| format!("{i:0160}")).collect();
+        p.model = p.models[0].clone();
+        p.model_windows = p.models.iter().map(|id| (id.clone(), u32::MAX)).collect();
+        p.manual_windows = p.models.clone();
+        let all: Vec<_> = [
+            Provider::OpenAI,
+            Provider::Anthropic,
+            Provider::Ollama,
+            Provider::Compatible,
+        ]
+        .into_iter()
+        .map(|provider| {
+            let mut profile = Profile {
+                provider,
+                ..p.clone()
+            };
+            if !profile.custom() {
+                profile.origin.clear();
+            }
+            profile
+        })
+        .collect();
+        let bytes = serde_json::to_vec(&Settings {
+            profiles: all.clone(),
+            ..Settings::default()
+        })
+        .unwrap();
+        assert!(bytes.len() <= SETTINGS_LIMIT);
+        std::fs::write(location.join(SETTINGS), bytes).unwrap();
+        assert!(settings(location, None).unwrap().profiles == all);
+        p.manual_windows.push(p.model.clone());
+        assert!(p.endpoint().is_err());
+        p.manual_windows.pop();
+        activate(location, &p);
+        assert!(settings(location, None).unwrap().profiles.contains(&p));
+        p.models.push("overflow".into());
+        assert!(p.endpoint().is_err());
+    }
+    #[test]
+    fn automatic_history_accounts_for_model_window_reply_utf8_and_escaped_attachments() {
+        let dir = tempfile::tempdir().unwrap();
+        let location = dir.path();
+        assert!(SYSTEM.len() < HISTORY_RESERVE);
+        let mut p = profile("http://127.0.0.1:11434");
+        p.history_limit = 50;
+        activate(location, &p);
+        assert!(prepare(location, with_history(&p, 50)).is_ok());
+        assert!(prepare(location, with_history(&p, 51)).is_err());
+        let mut large = with_history(&p, 1);
+        large.history[0].answer = "x".repeat(LIMIT);
+        assert!(prepare(location, large).is_err());
+        p.auto_history = true;
+        activate(location, &p);
+        assert!(prepare(location, request(p.clone())).is_ok());
+        assert!(prepare(location, with_history(&p, 1)).is_err());
+        let content =
+            json!({"request":"Plan","format":"mmd","workspace":"\"📖\"","diagram":"a\nb"});
+        let exact = 3072 + content.to_string().len() as u32 + p.max_tokens + 36;
+        p.context_window = Some(exact);
+        let attached = |p: &Profile| {
+            let mut r = with_history(p, 1);
+            r.workspace = Some("\"📖\"".into());
+            r.source = Some("a\nb".into());
+            r
+        };
+        activate(location, &p);
+        assert!(prepare(location, attached(&p)).is_ok());
+        p.model = "__proto__".into();
+        p.models = vec![p.model.clone()];
+        p.model_windows.insert(p.model.clone(), exact - 1);
+        activate(location, &p);
+        assert!(prepare(location, attached(&p)).is_err());
+        assert!(prepare(location, with_history(&p, 1)).is_ok());
+    }
+    #[test]
+    fn regex_filters_are_bounded_and_only_match_exact_available_ids() {
+        let ids = vec![
+            "local/llama:7b".into(),
+            "mistral".into(),
+            "qwen3:8b".into(),
+            "qwen3:80b".into(),
+        ];
+        assert_eq!(
+            filter_models(vec![r"^local/".into(), r"^qwen\d:8b$".into()], ids.clone()).unwrap(),
+            ["local/llama:7b", "qwen3:8b"]
+        );
+        for patterns in [
+            vec![],
+            vec!["".into()],
+            vec!["a".repeat(257)],
+            vec!["a".into(); 17],
+            vec!["[".into()],
+            vec!["a{10000000}".into()],
+        ] {
+            assert_eq!(filter_models(patterns, ids.clone()), Err("invalid"));
+        }
+        assert!(filter_models(vec![".*".into()], vec!["invalid id".into()]).is_err());
+        assert!(filter_models(vec![".*".into()], vec!["id".into(); MAX_MODELS + 1]).is_err());
+    }
+
+    #[test]
+    fn model_discovery_returns_only_ids_and_reported_numeric_windows() {
+        let data = json!({"data":[
+            {"id":"custom","max_model_len":8192,"context_length":4096,"description":"private"},
+            {"id":"empty","context_length":0},
+            {"id":"unknown","context_window":"8192"},
+            {"id":"custom"},
+            {"id":"invalid id","context_length":32768},
+        ]});
+        let models = model_ids(
+            Provider::Compatible,
+            data.to_string().as_bytes(),
+            None,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            json!(models),
+            json!([
+                {"id":"custom","contextWindow":4096},{"id":"empty","contextWindow":null},{"id":"unknown","contextWindow":null}
+            ])
+        );
+        let data = json!({"models":[{"name":"named","details":{"context_length":16384}}]});
+        assert_eq!(
+            json!(model_ids(Provider::Ollama, data.to_string().as_bytes(), None, true).unwrap()),
+            json!([{"id":"named","contextWindow":16384}])
+        );
+        let data = json!({"data":[{"id":"private/fixture-secret"}]});
+        assert_eq!(
+            model_ids(
+                Provider::OpenAI,
+                data.to_string().as_bytes(),
+                Some("fixture-secret"),
+                true
+            ),
+            Err("response")
+        );
+    }
+
     #[test]
     fn restrict_destinations_and_never_redirect_cloud_keys() {
         let mut mistaken = profile("https://models.example.org");
@@ -935,24 +1425,27 @@ mod tests {
             model_ids(
                 Provider::Compatible,
                 br#"{"data":[{"id":"a"},{"id":"a"},{"id":"b:v1"},{"id":"<svg>"}]}"#,
-                None
+                None,
+                false
             )
             .unwrap(),
-            ["a", "b:v1"]
+            Models::Ids(vec!["a".into(), "b:v1".into()])
         );
         assert_eq!(
             model_ids(
                 Provider::Ollama,
                 br#"{"models":[{"name":"foo:bar"}]}"#,
-                None
+                None,
+                false
             )
             .unwrap(),
-            ["foo:bar"]
+            Models::Ids(vec!["foo:bar".into()])
         );
         assert!(model_ids(
             Provider::Anthropic,
             br#"{"data":[{"id":"fixture-secret"}]}"#,
-            Some("fixture-secret")
+            Some("fixture-secret"),
+            false
         )
         .is_err());
     }

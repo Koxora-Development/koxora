@@ -169,6 +169,9 @@ export interface AssistantPlan {
   after: Project;
   changes: {
     op: AssistantOperation;
+    // Resolve local namesakes in the review UI. Provider messages use p1, p2, etc.
+    pageId: string;
+    documentId: string;
     page: string;
     document: string;
     summary: string;
@@ -460,6 +463,8 @@ export function assistantPlans(
     });
     plan.changes.push({
       op,
+      pageId: page.id,
+      documentId: doc.id,
       page: page.title,
       document: doc.title,
       summary: changeSummary(op, action, involved),

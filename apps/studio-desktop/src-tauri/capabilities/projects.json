@@ -6,6 +6,7 @@
     "allow-ai-settings",
     "allow-ai-chat",
     "allow-ai-models",
+    "allow-ai-filter-models",
     "allow-ai-test",
     "allow-project-list",
     "allow-project-read",
