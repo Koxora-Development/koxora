@@ -285,8 +285,7 @@
   box-shadow: 0 0 0 1px var(--accent);
 }
 .source-code,
-.source-lines > textarea,
-.source-chat :is(pre, textarea) {
+.source-lines > textarea {
   font:
     normal 400 calc(13px * var(--ui-scale, 1))/1.68 ui-monospace,
     'Liberation Mono',
@@ -420,45 +419,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
   max-width: 100%;
-}
-.source-chat:not([hidden]) {
-  display: flex;
-  flex-direction: column;
-  gap: 1em;
-  min-height: 0;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  padding: 1em;
-}
-.source-chat > * {
-  flex: none;
-}
-.source-chat p {
-  margin: 0;
-  line-height: 1.5;
-  color: var(--muted);
-}
-.source-chat pre,
-.source-chat textarea {
-  overflow: auto;
-  padding: 0.8em;
-  width: 100%;
-  margin: 0.5em 0 0;
-  border: 1px solid var(--line);
-  background: var(--canvas);
-  color: var(--ink);
-  white-space: pre-wrap;
-  max-height: 23dvh;
-}
-.source-chat textarea {
-  min-height: 9em;
-  resize: vertical;
-}
-.source-chat label {
-  display: block;
-}
-.source-chat .source-actions {
-  padding: 0.8em 0;
 }
 @container (max-width:25em) {
   .source-toolbar .button > span {

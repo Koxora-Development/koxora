@@ -5,6 +5,8 @@
   "permissions": [
     "allow-ai-settings",
     "allow-ai-chat",
+    "allow-ai-models",
+    "allow-ai-test",
     "allow-project-list",
     "allow-project-read",
     "allow-project-write",

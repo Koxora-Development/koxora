@@ -55,13 +55,14 @@ export function OfficeSettings({
   storage?: ReactNode;
   appImageInvoke?: Invoke;
   updates?: ReactNode;
-  initialCategory: 'general' | 'updates' | 'workspace';
+  initialCategory: 'general' | 'updates' | 'workspace' | 'ai';
   blocked: boolean;
   busy: boolean;
   onClose: () => void;
 }) {
   const t = (key: MessageKey) => translate(locale, key);
   const [requestedCategory, setCategory] = useState<string>(initialCategory);
+  const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const integration = useAppImageIntegration(appImageInvoke);
   const scaleHelpId = useId();
   const accessibilityHelpId = useId();
@@ -82,6 +83,11 @@ export function OfficeSettings({
   const category = categories.includes(requestedCategory)
     ? requestedCategory
     : 'general';
+  const closeAction = (
+    <button type="button" className="button" disabled={busy} onClick={onClose}>
+      {t('office.close')}
+    </button>
+  );
   return (
     <Dialog
       className="office-settings-dialog"
@@ -203,7 +209,12 @@ export function OfficeSettings({
             {storage}
           </section>
           {ai && category === 'ai' && (
-            <AiSettings locale={locale} onBusy={onBusy} />
+            <AiSettings
+              locale={locale}
+              onBusy={onBusy}
+              footer={footer}
+              closeAction={closeAction}
+            />
           )}
           {category === 'workspace' && (
             <LayoutSettings locale={locale} control={workspace} />
@@ -229,15 +240,8 @@ export function OfficeSettings({
           )}
         </div>
       </div>
-      <div className="dialog-actions">
-        <button
-          type="button"
-          className="button"
-          disabled={busy}
-          onClick={onClose}
-        >
-          {t('office.close')}
-        </button>
+      <div className="dialog-actions" ref={setFooter}>
+        {category !== 'ai' && closeAction}
       </div>
     </Dialog>
   );

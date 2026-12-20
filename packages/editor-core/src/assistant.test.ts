@@ -128,6 +128,15 @@ describe('scoped workspace assistant', () => {
     );
     expect(p).toEqual(snapshot);
     expect(first.changes).toHaveLength(12);
+    expect(first.changes[0].summary).toBe('Steps');
+    expect(first.changes[3].summary).toBe('Alpha → Beta · reads');
+    expect(first.changes[4].summary).toBe('Plan → Review');
+    expect(first.changes[7].position).toBe('front');
+    expect(second.changes.map((item) => item.summary)).toEqual([
+      'Empty',
+      'Start',
+      'New',
+    ]);
     expect(first.after.documents[0].pages[1].connections).toHaveLength(1);
     expect(first.after.documents[1].pages[1].nodes).toHaveLength(2);
     expect(second.after.manifest.title).toBe('New');
@@ -164,6 +173,7 @@ describe('scoped workspace assistant', () => {
       text: 'code',
     };
     const result = propose(p, [action]);
+    expect(result.changes[0].summary).toMatch(/^\[2, 1\] .+ → code$/);
     expect(readTextRegions(sheet(result.after).nodes[0])).toMatchObject({
       cells: [expect.anything(), ['code', expect.any(String)]],
     });

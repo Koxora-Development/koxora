@@ -231,7 +231,7 @@ export function Projects({
   const [dropFailed, setDropFailed] = useState(false);
   const [dropCopy, setDropCopy] = useState(false);
   const [settingsCategory, setSettingsCategory] = useState<
-    'general' | 'updates' | 'workspace' | null
+    'general' | 'updates' | 'workspace' | 'ai' | null
   >(null);
   const settingsOpen = settingsCategory !== null;
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -2587,6 +2587,7 @@ export function Projects({
         : (await repository.open(id)).project;
     },
     assistant: {
+      settings: () => setSettingsCategory('ai'),
       tools: menus.flatMap((group) =>
         group.items.flatMap((item) =>
           item.assistant && item.action

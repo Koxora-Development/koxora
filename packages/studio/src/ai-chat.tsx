@@ -1,4 +1,12 @@
-import { useContext, useId, useMemo, useRef, useState } from 'react';
+import {
+  useContext,
+  useId,
+  useLayoutEffect,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
@@ -8,12 +16,21 @@ import {
   assistantScope,
   assistantProject,
   compileDiagram,
+  diagramSource,
   assistantPlans,
   proposedActions,
   type AssistantSelection,
   type DiagramSource,
 } from '@koxora/editor-core';
-import { aiError, names, useAi, type Profile, type Turn } from './ai-context';
+import {
+  aiError,
+  providerName,
+  destination,
+  useAi,
+  type Profile,
+  type Turn,
+  type Reply,
+} from './ai-context';
 import { native } from './native-core';
 
 const byteSize = (s: string) => new TextEncoder().encode(s).length;
@@ -29,6 +46,70 @@ function proposedDiagram(answer: string) {
   )
     ? text
     : null;
+}
+
+function Progress({ locale, started }: { locale: string; started: number }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(
+      () => setSeconds(Math.floor((Date.now() - started) / 1000)),
+      1000,
+    );
+    return () => clearInterval(timer);
+  }, [started]);
+  return (
+    <div className="ai-author">
+      <i aria-hidden="true" />
+      <span role="status">{translate(locale, 'ai.wait')}</span>
+      <time>
+        {new Intl.NumberFormat(locale, {
+          style: 'unit',
+          unit: 'second',
+          unitDisplay: 'narrow',
+        }).format(seconds)}
+      </time>
+    </div>
+  );
+}
+
+function Usage({
+  turn,
+  locale,
+  capacity,
+}: {
+  turn: Turn;
+  locale: string;
+  capacity: number | null;
+}) {
+  const usage = turn.usage;
+  if (!usage) return null;
+  const number = new Intl.NumberFormat(locale);
+  const percent = capacity
+    ? new Intl.NumberFormat(locale, {
+        style: 'percent',
+        maximumFractionDigits: 1,
+      }).format((usage.input + usage.output) / capacity)
+    : null;
+  const title = translate(locale, 'ai.counts', {
+    input: number.format(usage.input),
+    output: number.format(usage.output),
+  });
+  return (
+    <div className="ai-usage" title={title} aria-label={title} role="group">
+      <span>↑ {number.format(usage.input)}</span>
+      <span>↓ {number.format(usage.output)}</span>
+      {percent && (
+        <span>
+          {translate(locale, 'ai.context')} {percent}
+        </span>
+      )}
+      {!!usage.reasoning && (
+        <span>
+          {translate(locale, 'ai.reasoning')} {number.format(usage.reasoning)}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function AiChat({
@@ -59,24 +140,56 @@ export function AiChat({
     }
   }, [selection]);
   const {
-    conversation: { draft: prompt, turns, waiting, error },
+    conversation: {
+      draft: prompt,
+      turns,
+      pending,
+      waiting,
+      error,
+      withoutHistory,
+    },
     update,
   } = useAi()!;
   const owner = useId();
   const [attach, setAttach] = useState<DiagramSource | null>(null);
-  const [withHistory, setWithHistory] = useState(false);
+  // Positive consent for an extra attachment is page-local. A refusal travels
+  // with the unsent draft, including after a failed request or page switch.
+  const [grantHistory, setGrantHistory] = useState(false);
+  const withHistory =
+    !withoutHistory && (profile.includeHistory || grantHistory);
+  const [contextOpen, setContextOpen] = useState(false);
+  const contextId = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  const last = turns.at(-1)?.id;
+  useLayoutEffect(() => {
+    const list = transcript.current;
+    if (list && !contextOpen) list.scrollTop = list.scrollHeight;
+  }, [last, pending, contextOpen, host]);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (!input) return;
+    input.style.height = 'auto';
+    if (prompt && !pending) input.style.height = input.scrollHeight + 'px';
+  }, [prompt, pending, host]);
 
   const busy = waiting || !!navigation?.busy;
   const setError = (error: MessageKey | null) =>
     update((old) => ({ ...old, error }));
   const locked = useRef(false);
-  const bottom = useRef<HTMLDivElement>(null);
+  const name = providerName(locale, profile.provider);
+  const server = destination(profile.provider, profile.origin);
+  const sendLabel = translate(locale, 'ai.send', { name });
   const attached = source === attach && !!source.text;
+  const attachments =
+    (scope ? scope.targets.size : 0) +
+    Number(attached) +
+    Number(!!turns.length && withHistory);
   async function send() {
     if (!native || busy || locked.current || !prompt.trim() || scope === false)
       return;
     const history = withHistory
-      ? turns.map(({ prompt, answer }) => ({ prompt, answer }))
+      ? turns.slice(-4).map(({ prompt, answer }) => ({ prompt, answer }))
       : [];
     if (
       byteSize(prompt) > 8192 ||
@@ -90,13 +203,24 @@ export function AiChat({
       return;
     }
     locked.current = true;
-    update((old) => ({ ...old, waiting: true, error: null }));
+    const started = Date.now();
+    update((old) => ({
+      ...old,
+      waiting: true,
+      pending: { text: prompt, started },
+      error: null,
+    }));
+    setContextOpen(false);
     setSelection([]);
     setGeneration((n) => n + 1);
     setAttach(null);
-    setWithHistory(false);
+    setGrantHistory(false);
     try {
-      const answer = await native.invoke<string>('ai_chat', {
+      const {
+        text: answer,
+        usage,
+        summary,
+      } = await native.invoke<Reply>('ai_chat', {
         request: {
           profile,
           prompt,
@@ -112,10 +236,18 @@ export function AiChat({
         byteSize(answer) > 256 * 1024
       )
         throw new Error();
-      const turn: Turn = { id: crypto.randomUUID(), prompt, answer, owner };
+      const turn: Turn = {
+        id: crypto.randomUUID(),
+        prompt,
+        answer,
+        owner,
+        usage,
+        summary,
+      };
       try {
         const actions = proposedActions(answer);
         if (Array.isArray(actions)) {
+          turn.structured = true;
           const tool = actions.length === 1 && actions[0];
           if (tool?.op === 'createProject' && create) {
             turn.project = assistantProject(
@@ -157,39 +289,78 @@ export function AiChat({
       } catch {
         turn.invalid = true;
       }
+      if (turn.project) turn.title = turn.project.manifest.title;
+      else if (turn.plans)
+        turn.title = turn.plans
+          .map((plan) => plan.before.manifest.title)
+          .join(', ');
+      else if (turn.tool)
+        turn.title = tools.find((item) => item.id === turn.tool)?.label;
       // Release full project snapshots when another answer arrives.
       update((old) => {
         // Evict the oldest replaceable turn without changing the order sent
         // to the provider. Keep the latest pending workbook across follow-ups.
         const pinned = !turn.project && old.turns.find((item) => item.project);
         const discard =
-          old.turns.length >= 4
+          old.turns.length >= 50
             ? old.turns.find((item) => item !== pinned)
             : undefined;
         const recent = old.turns
           .filter((item) => item !== discard)
           .map((item) => {
             if (item === pinned) return item;
-            const { id, prompt, answer, invalid, owner, result } = item;
-            return { id, prompt, answer, invalid, owner, result };
+            const {
+              id,
+              prompt,
+              answer,
+              invalid,
+              owner,
+              result,
+              title,
+              structured,
+              usage,
+              summary,
+            } = item;
+            return {
+              id,
+              prompt,
+              answer,
+              invalid,
+              owner,
+              result,
+              title,
+              structured,
+              usage,
+              summary,
+            };
           });
-        return { ...old, draft: '', turns: [...recent, turn] };
+        return {
+          ...old,
+          draft: '',
+          pending: undefined,
+          withoutHistory: false,
+          turns: [...recent, turn],
+        };
       });
-      requestAnimationFrame(() =>
-        bottom.current?.scrollIntoView({ block: 'nearest' }),
-      );
     } catch (e) {
       setError(aiError(e));
     } finally {
       locked.current = false;
-      update((old) => ({ ...old, waiting: false }));
+      update((old) => ({ ...old, pending: undefined, waiting: false }));
     }
   }
   function finish(turn: Turn, result: MessageKey) {
     update((old) => ({
       ...old,
       turns: old.turns.map((item) =>
-        item === turn ? { ...item, project: undefined, result } : item,
+        item === turn
+          ? {
+              ...item,
+              title: item.project?.manifest.title,
+              project: undefined,
+              result,
+            }
+          : item,
       ),
     }));
   }
@@ -198,7 +369,7 @@ export function AiChat({
     locked.current = true;
     update((old) => ({ ...old, waiting: true, error: null }));
     try {
-      if (await create(turn.project)) finish(turn, 'project.saved');
+      if (await create(turn.project)) finish(turn, 'ai.opened');
       else setError('ai.conflict');
     } catch {
       setError('ai.conflict');
@@ -210,206 +381,332 @@ export function AiChat({
   if (!host) return null;
   return createPortal(
     <section className="source-chat">
-      <div className="ai-state">
-        <strong>
-          {names[profile.provider]} · <bdi>{profile.model}</bdi>
-        </strong>
-        {(prompt || turns.length > 0 || selection.length > 0 || attached) && (
-          <button
-            className="office-tool-button"
-            aria-label={t('ai.clear')}
-            title={t('ai.clear')}
-            disabled={busy}
-            onClick={() => {
-              update((old) => ({ ...old, draft: '', turns: [], error: null }));
-              setSelection([]);
-              setAttach(null);
-              setGeneration((n) => n + 1);
-              setWithHistory(false);
-            }}
-          >
-            <Icon name="trash" />
-          </button>
-        )}
-      </div>
-      <p dir="ltr">
-        {profile.origin ||
-          (profile.provider === 'openai'
-            ? 'https://api.openai.com'
-            : 'https://api.anthropic.com')}
-      </p>
-      {turns.map((turn) => {
-        // Commands and approvals refer to the page that issued the request.
-        const current = turn.owner === owner;
-        const tool = current && tools.find((item) => item.id === turn.tool);
-        const proposal =
-          current &&
-          !turn.result &&
-          !!onReview &&
-          !turn.project &&
-          !turn.invalid &&
-          !turn.plans &&
-          !tool &&
-          proposedDiagram(turn.answer);
-        return (
-          <div key={turn.id} className="ai-turn">
-            <p dir="auto">{turn.prompt}</p>
-            {turn.project && create ? (
-              <>
-                <strong dir="auto">{turn.project.manifest.title}</strong>
-                <ul>
-                  {turn.project.documents.map((doc) => (
-                    <li key={doc.id}>
-                      <bdi>{doc.title}</bdi> ·{' '}
-                      <bdi>
-                        {doc.pages.map((page) => page.title).join(', ')}
-                      </bdi>
-                    </li>
+      <div
+        className="ai-transcript"
+        role="log"
+        aria-label={t('source.chat')}
+        ref={transcript}
+      >
+        {turns.map((turn) => {
+          // Commands and approvals refer to the page that issued the request.
+          const current = turn.owner === owner;
+          const tool = current && tools.find((item) => item.id === turn.tool);
+          const structured =
+            turn.project || turn.result || turn.structured || turn.invalid;
+          const proposal = !structured && proposedDiagram(turn.answer);
+          return (
+            <div key={turn.id} className="ai-turn">
+              <p dir="auto">{turn.prompt}</p>
+              <div className="ai-answer">
+                {turn.summary && (
+                  <details className="ai-summary">
+                    <summary>{t('ai.reasoningSummary')}</summary>
+                    <p dir="auto">{turn.summary}</p>
+                  </details>
+                )}
+                {turn.project && create ? (
+                  <>
+                    <strong dir="auto">{turn.project.manifest.title}</strong>
+                    <ul>
+                      {turn.project.documents.map((doc) => (
+                        <li key={doc.id}>
+                          <details className="ai-document">
+                            <summary>
+                              <bdi>{doc.title}</bdi> ·{' '}
+                              <bdi>
+                                {doc.pages.map((page) => page.title).join(', ')}
+                              </bdi>
+                            </summary>
+                            {doc.pages.map((page) => (
+                              <div key={page.id}>
+                                <bdi>{page.title}</bdi>
+                                <pre dir="ltr">{diagramSource(page)?.text}</pre>
+                              </div>
+                            ))}
+                          </details>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="ai-actions">
+                      <button
+                        className="button"
+                        disabled={busy}
+                        onClick={() => finish(turn, 'project.cancel')}
+                      >
+                        {t('project.cancel')}
+                      </button>
+                      <button
+                        className="button primary"
+                        disabled={busy}
+                        onClick={() => void accept(turn)}
+                      >
+                        {t('ai.create')}
+                      </button>
+                    </div>
+                  </>
+                ) : turn.result === 'ai.opened' ? (
+                  <span role="status">
+                    {translate(locale, 'ai.opened', {
+                      title: turn.title ?? '',
+                    })}
+                  </span>
+                ) : turn.title && !tool && !(current && turn.plans?.length) ? (
+                  <bdi>{turn.title}</bdi>
+                ) : null}
+                {!structured &&
+                  (proposal ? (
+                    <pre dir="auto">{turn.answer}</pre>
+                  ) : (
+                    <div className="ai-reply" dir="auto">
+                      {turn.answer}
+                    </div>
                   ))}
-                </ul>
-                <div className="ai-actions">
+                {turn.invalid && (
+                  <p className="source-feedback" role="alert">
+                    {t('ai.reject')}
+                  </p>
+                )}
+                {tool && (
+                  <button
+                    className="button"
+                    disabled={busy || tool.disabled}
+                    onClick={tool.run}
+                  >
+                    {tool.label}
+                  </button>
+                )}
+                {current &&
+                  turn.plans?.map((plan) => (
+                    <AiReview
+                      key={plan.before.manifest.projectId}
+                      plan={plan}
+                      locale={locale}
+                      busy={busy || Boolean(navigation?.busy)}
+                    />
+                  ))}
+                {current && onReview && proposal && (
                   <button
                     className="button"
                     disabled={busy}
-                    onClick={() => finish(turn, 'project.cancel')}
+                    type="button"
+                    onClick={() => onReview?.(proposal)}
                   >
-                    {t('project.cancel')}
+                    {t('source.review')}
                   </button>
-                  <button
-                    className="button primary"
-                    disabled={busy}
-                    onClick={() => void accept(turn)}
-                  >
-                    {t('ai.create')}
-                  </button>
-                </div>
-              </>
-            ) : turn.result ? (
-              turn.result === 'project.saved' && (
-                <strong role="status">{t(turn.result)}</strong>
-              )
-            ) : (
-              <pre dir="auto">{turn.answer}</pre>
-            )}
-            {(turn.project || turn.result) && (
-              <details>
-                <summary>{t('ai.response')}</summary>
-                <pre dir="auto">{turn.answer}</pre>
-              </details>
-            )}
-            {turn.invalid && (
-              <p className="source-feedback" role="alert">
-                {t('ai.reject')}
-              </p>
-            )}
-            {tool && (
-              <button
-                className="button"
-                disabled={busy || tool.disabled}
-                onClick={tool.run}
-              >
-                {tool.label}
-              </button>
-            )}
-            {current &&
-              turn.plans?.map((plan) => (
-                <AiReview
-                  key={plan.before.manifest.projectId}
-                  plan={plan}
-                  locale={locale}
-                  busy={busy || Boolean(navigation?.busy)}
-                />
-              ))}
-            {proposal && (
-              <button
-                className="button"
-                disabled={busy}
-                type="button"
-                onClick={() => onReview?.(proposal)}
-              >
-                {t('source.review')}
-              </button>
-            )}
+                )}
+
+                {profile.showUsage && (
+                  <Usage
+                    turn={turn}
+                    locale={locale}
+                    capacity={profile.contextWindow}
+                  />
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {pending && (
+          <div className="ai-turn">
+            <p dir="auto">{pending.text}</p>
+            <Progress locale={locale} started={pending.started} />
           </div>
-        );
-      })}
-      <div ref={bottom} />
-      <label>
-        {t('ai.prompt')}
-        <textarea
-          value={prompt}
-          dir="auto"
-          disabled={busy}
-          maxLength={8192}
-          onChange={(event) => {
-            const draft = event.currentTarget.value;
-            update((old) => ({ ...old, draft }));
-          }}
-        />
-      </label>
-      <p>{t('ai.scope')}</p>
-      <AiWorkspace
-        key={generation}
-        locale={locale}
-        selection={selection}
-        onChange={setSelection}
-        busy={busy}
-      />
-      {scope === false && (
-        <p className="source-feedback" role="alert">
-          {t('ai.large')}
-        </p>
-      )}
-      {scope && (
-        <details className="ai-share">
-          <summary>
-            {translate(locale, 'ai.selection', {
-              count: String(scope.targets.size),
-            })}
-          </summary>
-          <pre dir="ltr">{scope.payload}</pre>
-        </details>
-      )}
-      {source.text && (
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={attached}
-            disabled={busy}
-            onChange={(event) =>
-              setAttach(event.target.checked ? source : null)
-            }
+        )}
+      </div>
+      <div className="ai-footer">
+        {error && (
+          <p role="alert" className="source-feedback">
+            {t(error)}
+          </p>
+        )}
+        {scope === false && (
+          <p role="alert" className="source-feedback">
+            {t('ai.large')}
+          </p>
+        )}
+        <div hidden={!contextOpen} className="ai-context" id={contextId}>
+          <div className="ai-context-header">
+            <strong>{t('ai.context')}</strong>
+            <button
+              type="button"
+              className="office-tool-button"
+              aria-label={t('office.close')}
+              onClick={() => {
+                setContextOpen(false);
+                field.current?.focus();
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+          <p>{t('ai.scope')}</p>
+          {turns.length > 0 && (
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={withHistory}
+                disabled={busy}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setGrantHistory(checked);
+                  update((old) => ({ ...old, withoutHistory: !checked }));
+                }}
+              />
+              {t('ai.history')}
+            </label>
+          )}
+          {!!turns.length && (
+            <details className="ai-memory-preview">
+              <summary>{t('ai.preview')}</summary>
+              {turns.slice(-4).map(({ id, prompt, answer }) => (
+                <div key={id}>
+                  <bdi>{prompt}</bdi>
+                  <pre dir="auto">{answer}</pre>
+                </div>
+              ))}
+            </details>
+          )}
+          {source.text && (
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={attached}
+                disabled={busy}
+                onChange={(event) =>
+                  setAttach(event.target.checked ? source : null)
+                }
+              />
+              {t('ai.attach')}
+            </label>
+          )}
+          {attached && <pre dir="ltr">{source.text}</pre>}
+          <AiWorkspace
+            key={generation}
+            locale={locale}
+            selection={selection}
+            onChange={setSelection}
+            busy={busy}
           />
-          {t('ai.attach')}
-        </label>
-      )}
-      {attached && <pre dir="ltr">{source.text}</pre>}
-      {turns.length > 0 && (
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={withHistory}
-            disabled={busy}
-            onChange={(event) => setWithHistory(event.target.checked)}
+          {scope && (
+            <details className="ai-share">
+              <summary>
+                {translate(locale, 'ai.selection', {
+                  count: String(scope.targets.size),
+                })}
+              </summary>
+              <pre dir="ltr">{scope.payload}</pre>
+            </details>
+          )}
+        </div>
+        <div className="ai-composer">
+          <textarea
+            ref={field}
+            aria-label={t('ai.prompt')}
+            placeholder={t('ai.prompt')}
+            title={t('ai.keys')}
+            rows={2}
+            dir="auto"
+            value={pending ? '' : prompt}
+            readOnly={busy}
+            maxLength={8192}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && contextOpen) {
+                event.preventDefault();
+                event.stopPropagation();
+                setContextOpen(false);
+                return;
+              }
+              if (
+                event.key === 'Enter' &&
+                !event.nativeEvent.isComposing &&
+                event.keyCode !== 229 &&
+                !event.shiftKey &&
+                !event.altKey &&
+                !event.metaKey &&
+                !event.ctrlKey
+              ) {
+                event.preventDefault();
+                if (!event.repeat) void send();
+              }
+            }}
+            onChange={(event) => {
+              const draft = event.currentTarget.value;
+              update((old) => ({ ...old, draft }));
+            }}
           />
-          {t('ai.history')}
-        </label>
-      )}
-      {error && (
-        <p role="alert" className="source-feedback">
-          {t(error)}
-        </p>
-      )}
-      <button
-        type="button"
-        className="button primary"
-        disabled={busy || !prompt.trim() || scope === false}
-        onClick={() => void send()}
-      >
-        {waiting
-          ? t('ai.wait')
-          : translate(locale, 'ai.send', { name: names[profile.provider] })}
-      </button>
+          <div className="ai-controls">
+            <button
+              className="ai-add"
+              type="button"
+              aria-expanded={contextOpen}
+              aria-controls={contextId}
+              aria-label={t('ai.context')}
+              title={t('ai.context')}
+              disabled={busy}
+              onClick={() => setContextOpen(!contextOpen)}
+            >
+              <Icon name={contextOpen ? 'close' : 'plus'} />
+              {attachments > 0 && <b>{attachments}</b>}
+            </button>
+            {navigation?.assistant && (
+              <button
+                className="office-tool-button"
+                aria-label={t('office.settings')}
+                title={t('office.settings')}
+                disabled={busy}
+                onClick={navigation.assistant.settings}
+              >
+                <Icon name="settings" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="office-tool-button"
+              aria-label={t('ai.clear')}
+              title={t('ai.clear')}
+              disabled={
+                busy ||
+                (!prompt &&
+                  !turns.length &&
+                  !selection.length &&
+                  !attached &&
+                  !error)
+              }
+              onClick={() => {
+                update((old) => ({
+                  ...old,
+                  draft: '',
+                  turns: [],
+                  error: null,
+                  withoutHistory: false,
+                }));
+                setSelection([]);
+                setAttach(null);
+                setGeneration((n) => n + 1);
+                setContextOpen(false);
+                setGrantHistory(false);
+                field.current?.focus();
+              }}
+            >
+              <Icon name="trash" />
+            </button>
+            <button
+              type="button"
+              className="button primary ai-send"
+              aria-label={sendLabel}
+              aria-description={profile.model + ' · ' + server}
+              title={sendLabel + ' · ' + profile.model + ' · ' + server}
+              disabled={busy || !prompt.trim() || scope === false}
+              onClick={() => {
+                field.current?.focus();
+                void send();
+              }}
+            >
+              <Icon name="arrow" />
+            </button>
+          </div>
+        </div>
+      </div>
     </section>,
     host,
   );

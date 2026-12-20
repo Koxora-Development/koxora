@@ -5,6 +5,7 @@ import type { LinkTarget, AssistantPlan } from '@koxora/editor-core';
 export const NavigationContext = createContext<{
   projects: ProjectSummary[];
   assistant?: {
+    settings: () => void;
     current: Project | null;
     tools: { id: string; label: string; run: () => void; disabled: boolean }[];
     apply: (plan: AssistantPlan) => boolean;

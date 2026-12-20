@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { native } from './native-core';
 import './ai.css';
+import './ai-settings.css';
 
 import {
   type Conversation,
@@ -11,7 +13,8 @@ import {
   context,
   useAi,
   aiError,
-  names,
+  providerName,
+  destination,
   type Provider,
   type Profile,
   type Change,
@@ -77,9 +80,13 @@ export function AiProvider({ children }: { children: ReactNode }) {
 
 export function AiSettings({
   locale,
+  footer,
+  closeAction,
   onBusy,
 }: {
   locale: string;
+  footer: HTMLDivElement | null;
+  closeAction: ReactNode;
   onBusy: (busy: boolean) => void;
 }) {
   const ai = useAi()!;
@@ -93,29 +100,122 @@ export function AiSettings({
   const [error, setError] = useState<MessageKey | null>(null);
   const [saving, setSaving] = useState(false);
   const [forget, setForget] = useState(false);
-  const model = useRef<HTMLInputElement>(null),
-    origin = useRef<HTMLInputElement>(null);
+  const [models, setModels] = useState<string[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const custom = provider === 'ollama' || provider === 'compatible';
+  const keyed = !!profile && (!custom || profile.authenticated);
+  const tokens = useRef<HTMLInputElement>(null);
+  const includeHistory = useRef<HTMLInputElement>(null);
+  const windowSize = useRef<HTMLInputElement>(null);
+  const usage = useRef<HTMLInputElement>(null);
+  const reasoning = useRef<HTMLSelectElement>(null);
+  const [testing, setTesting] = useState(false);
+  const [passed, setPassed] = useState(false);
+  const feedback = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error || passed) feedback.current?.scrollIntoView({ block: 'nearest' });
+  }, [error, passed]);
+  const [choice, setChoice] = useState(profile?.model ?? '');
+  const [manual, setManual] = useState(profile?.model ?? '');
+  const model = choice || manual.trim();
+  const origin = useRef<HTMLInputElement>(null);
+  const server = () => origin.current?.value.trim().replace(/\/$/, '') ?? '';
+  const busy = saving || loading || testing;
+  function resetResult() {
+    setPassed(false);
+    setError(null);
+  }
+  function resetModels() {
+    resetResult();
+    setModels(null);
+    setManual(model);
+    setChoice('');
+  }
+  async function query(test: boolean) {
+    if (!native || locked.current) return;
+    locked.current = true;
+    setLoading(!test);
+    setTesting(test);
+    onBusy(true);
+    resetResult();
+    try {
+      const connection = {
+        provider,
+        origin: server(),
+        key: secret.current?.value.trim() || null,
+      };
+      if (test) {
+        await native.invoke('ai_test', {
+          ...connection,
+          model,
+          reasoningOff: reasoning.current?.value === 'off',
+        });
+        setPassed(true);
+      } else {
+        const result = await native.invoke<string[]>('ai_models', connection);
+        setModels(result);
+        setChoice(result.includes(model) ? model : '');
+        setManual(model);
+      }
+    } catch (e) {
+      setError(aiError(e));
+    } finally {
+      setLoading(false);
+      setTesting(false);
+      onBusy(false);
+      locked.current = false;
+    }
+  }
   const secret = useRef<HTMLInputElement>(null);
   const locked = useRef(false);
   async function change(action: Change['action']) {
     if (locked.current) return;
+    if (action === 'activate') {
+      if (!tokens.current?.value || !tokens.current.checkValidity()) {
+        setError('ai.tokenRange');
+        return;
+      }
+      if (!windowSize.current?.checkValidity()) {
+        setError('ai.invalidWindow');
+        return;
+      }
+    }
     locked.current = true;
     setSaving(true);
     onBusy(true);
-    setError(null);
+    resetResult();
     const key = secret.current?.value.trim() || null;
-    if (secret.current) secret.current.value = '';
     try {
       if (action === 'activate') {
         const config: Profile = {
           provider,
-          model: model.current!.value.trim(),
-          origin: origin.current?.value.trim().replace(/\/$/, '') ?? '',
+          model,
+          origin: server(),
+          maxTokens: tokens.current!.valueAsNumber,
+          authenticated: !!key || keyed,
+          includeHistory: includeHistory.current!.checked,
+          contextWindow: windowSize.current?.value
+            ? windowSize.current.valueAsNumber
+            : null,
+          showUsage: usage.current!.checked,
+          reasoningOff: reasoning.current?.value === 'off',
         };
         await ai.change({ action, profile: config, key });
       } else if (action === 'forget') await ai.change({ action, provider });
       else await ai.change({ action });
+      if (secret.current) secret.current.value = '';
       setForget(false);
+      // Disabling does not change the selected model. Keep its option in the list.
+      if (action !== 'disable') setModels(null);
+      else if (key) resetModels();
+      if (action === 'forget') {
+        setChoice('');
+        setManual('');
+      }
+      if (action === 'activate') {
+        setChoice(model);
+        setManual(model);
+      }
     } catch (e) {
       setError(aiError(e));
     } finally {
@@ -130,131 +230,285 @@ export function AiSettings({
         <p role="alert">{t('ai.repair')}</p>
         <button
           className="button"
-          disabled={saving}
+          disabled={busy}
           onClick={() => void change('disable')}
         >
           {t('ai.disable')}
         </button>
         {error && <p role="alert">{t(error)}</p>}
+        {footer && createPortal(closeAction, footer)}
       </section>
     );
   return (
     <section className="ai-settings" aria-label={t('office.settings.ai')}>
-      <div className="ai-state">
-        <strong role="status">
-          {ai.active
-            ? names[ai.active.provider] + ' · ' + ai.active.model
-            : t('ai.off')}
-        </strong>
-        {ai.active && (
-          <button
-            className="button"
-            disabled={saving}
-            onClick={() => void change('disable')}
-          >
-            {t('ai.disable')}
-          </button>
-        )}
+      <div className="ai-heading">
+        <h3>{t('ai.connections')}</h3>
+        <div className="ai-state" data-active={!!ai.active}>
+          <strong role="status">
+            {ai.active
+              ? providerName(locale, ai.active.provider) +
+                ' · ' +
+                ai.active.model
+              : t('ai.off')}
+          </strong>
+          {ai.active && (
+            <button
+              className="button"
+              disabled={busy}
+              onClick={() => void change('disable')}
+            >
+              {t('ai.disable')}
+            </button>
+          )}
+        </div>
       </div>
-      <label>
-        {t('ai.provider')}
-        <select
-          value={provider}
-          disabled={saving}
-          onChange={(event) => {
-            setProvider(event.target.value as Provider);
-            setError(null);
-            setForget(false);
-          }}
-        >
-          {providers.map((item) => (
-            <option key={item} value={item}>
-              {names[item]}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div
-        className="ai-profile"
-        key={provider + (profile?.model ?? '') + profile?.origin}
-      >
+      <div className="ai-providers" role="group" aria-label={t('ai.provider')}>
+        {providers.map((id) => {
+          const saved = ai.settings.profiles.find(
+            (item) => item.provider === id,
+          );
+          const title = providerName(locale, id);
+          return (
+            <button
+              type="button"
+              key={id}
+              disabled={busy}
+              aria-label={title}
+              title={saved?.model ?? t('ai.notSet')}
+              aria-description={saved?.model ?? t('ai.notSet')}
+              aria-pressed={id === provider}
+              onClick={() => {
+                if (id === provider) return;
+                setProvider(id);
+                setChoice(saved?.model ?? '');
+                setManual(saved?.model ?? '');
+                setModels(null);
+                resetResult();
+                setForget(false);
+              }}
+            >
+              {title}
+              {saved && <Icon name="check" />}
+            </button>
+          );
+        })}
+      </div>
+      <div className="ai-profile" key={JSON.stringify([provider, profile])}>
         <label>
-          {t('ai.model')}
+          {t(provider === 'ollama' ? 'ai.origin' : 'ai.server')}
           <input
-            ref={model}
+            ref={custom ? origin : null}
+            type="url"
             dir="ltr"
             spellCheck={false}
             autoComplete="off"
-            disabled={saving}
-            maxLength={160}
-            defaultValue={profile?.model ?? ''}
+            disabled={busy}
+            readOnly={!custom}
+            maxLength={300}
+            onChange={() => {
+              // An unsaved credential belongs only to the server it was entered for.
+              if (secret.current) secret.current.value = '';
+              resetModels();
+            }}
+            defaultValue={destination(
+              provider,
+              profile?.origin ??
+                (provider === 'ollama'
+                  ? 'http://127.0.0.1:11434'
+                  : 'http://127.0.0.1:1234'),
+            )}
           />
         </label>
-        {provider === 'ollama' ? (
+        <label>
+          {t(custom ? 'ai.optionalKey' : 'ai.key')}
+          <input
+            ref={secret}
+            type="password"
+            dir="ltr"
+            spellCheck={false}
+            maxLength={1024}
+            autoComplete="new-password"
+            disabled={busy}
+            onChange={resetModels}
+            placeholder={keyed ? t('ai.saved') : undefined}
+          />
+        </label>
+        <div className="ai-model" data-custom={!choice}>
           <label>
-            {t('ai.origin')}
-            <input
-              ref={origin}
-              dir="ltr"
-              spellCheck={false}
-              autoComplete="off"
-              disabled={saving}
-              maxLength={300}
-              defaultValue={profile?.origin ?? 'http://127.0.0.1:11434'}
-            />
+            {t('ai.pickModel')}
+            <select
+              value={choice}
+              disabled={busy}
+              onChange={(e) => {
+                setChoice(e.currentTarget.value);
+                resetResult();
+              }}
+            >
+              {(models ?? (profile ? [profile.model] : [])).map((item) => (
+                <option key={item} value={item} dir="ltr">
+                  {item}
+                </option>
+              ))}
+              <option value="">{t('ai.customModel')}</option>
+            </select>
           </label>
-        ) : (
-          <label>
-            {t('ai.key')}
-            <input
-              ref={secret}
-              type="password"
-              dir="ltr"
-              spellCheck={false}
-              maxLength={1024}
-              autoComplete="new-password"
-              disabled={saving}
-              placeholder={profile ? t('ai.saved') : undefined}
-            />
-          </label>
-        )}
-      </div>
-      <p>{t(provider === 'ollama' ? 'ai.ollama' : 'ai.cloud')}</p>
-      <div className="ai-actions">
-        {(profile || provider !== 'ollama') && (
+
+          {!choice && (
+            <label className="ai-manual">
+              {t('ai.model')}
+              <input
+                dir="ltr"
+                spellCheck={false}
+                autoComplete="off"
+                disabled={busy}
+                maxLength={160}
+                value={manual}
+                onChange={(event) => {
+                  setManual(event.target.value);
+                  resetResult();
+                }}
+              />
+            </label>
+          )}
           <button
-            className="button"
             type="button"
-            disabled={saving}
-            onClick={() => setForget(!forget)}
-          >
-            {t(forget ? 'project.cancel' : 'ai.forget')}
-          </button>
-        )}
-        {forget ? (
-          <button
             className="button"
-            disabled={saving}
-            onClick={() => void change('forget')}
+            disabled={busy}
+            onClick={() => void query(false)}
           >
-            {t('ai.confirm')}
+            <Icon name="refresh" />
+            {t(loading ? 'ai.wait' : 'ai.models')}
           </button>
-        ) : (
+          <p className="ai-probe-hint" id="ai-probe-hint">
+            {t('ai.testHint')}
+          </p>
           <button
-            className="button primary"
-            disabled={saving}
-            onClick={() => void change('activate')}
+            type="button"
+            className="button ai-probe"
+            aria-describedby="ai-probe-hint"
+            disabled={busy || !model}
+            onClick={() => void query(true)}
           >
-            <Icon name="check" />
-            {t('ai.enable')}
+            {t(testing ? 'ai.wait' : 'ai.test')}
           </button>
+        </div>
+        {models?.length === 0 && <p role="status">{t('ai.emptyModels')}</p>}
+        {passed && (
+          <p className="ai-success" role="status" ref={feedback}>
+            <Icon name="check" />
+            {t('ai.testOk')}
+          </p>
         )}
+        {error && (
+          <p role="alert" className="source-feedback" ref={feedback}>
+            {t(error)}
+          </p>
+        )}
+        <details className="ai-notes">
+          <summary>{t('ai.privacy')}</summary>
+          <p>{t(custom ? 'ai.ollama' : 'ai.cloud')}</p>
+          <p>{t('ai.lookupHint')}</p>
+        </details>
+        <h3>{t('ai.responses')}</h3>
+        <div className="ai-generation">
+          <label>
+            {t('ai.reasoning')}
+            <select
+              ref={reasoning}
+              defaultValue={profile?.reasoningOff ? 'off' : 'default'}
+              disabled={busy}
+              onChange={resetResult}
+            >
+              <option value="default">{t('ai.standard')}</option>
+              <option value="off">{t('ai.reasoningOff')}</option>
+            </select>
+          </label>
+          <label>
+            {t('ai.tokens')}
+            <input
+              ref={tokens}
+              type="number"
+              dir="ltr"
+              disabled={busy}
+              min={128}
+              max={32768}
+              step={1}
+              defaultValue={profile?.maxTokens ?? 4096}
+            />
+          </label>
+          <label>
+            {t('ai.window')}
+            <input
+              ref={windowSize}
+              type="number"
+              dir="ltr"
+              disabled={busy}
+              min={1}
+              max={4294967295}
+              step={1}
+              defaultValue={profile?.contextWindow ?? ''}
+            />
+          </label>
+        </div>
+        <div className="ai-switches">
+          <label className="ai-memory">
+            <input
+              type="checkbox"
+              ref={usage}
+              disabled={busy}
+              defaultChecked={profile?.showUsage ?? false}
+            />
+            {t('ai.showUsage')}
+          </label>
+          <label className="ai-memory">
+            <input
+              ref={includeHistory}
+              type="checkbox"
+              disabled={busy}
+              defaultChecked={profile?.includeHistory ?? false}
+            />
+            {t('ai.memory')}
+          </label>
+        </div>
       </div>
-      {error && (
-        <p role="alert" className="source-feedback">
-          {t(error)}
-        </p>
-      )}
+      {footer &&
+        createPortal(
+          <>
+            {(profile || ai.settings.recovered?.includes(provider)) && (
+              <button
+                className="button ai-remove"
+                type="button"
+                title={t(forget ? 'project.cancel' : 'ai.forget')}
+                aria-label={t(forget ? 'project.cancel' : 'ai.forget')}
+                disabled={busy}
+                onClick={() => setForget(!forget)}
+              >
+                {!forget && <Icon name="trash" />}
+                <span>{t(forget ? 'project.cancel' : 'ai.forget')}</span>
+              </button>
+            )}
+            {closeAction}
+            {forget ? (
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => void change('forget')}
+              >
+                {t('ai.confirm')}
+              </button>
+            ) : (
+              <button
+                className="button primary"
+                disabled={busy}
+                onClick={() => void change('activate')}
+              >
+                <Icon name="check" />
+                {t('ai.enable')}
+              </button>
+            )}
+          </>,
+          footer,
+        )}
     </section>
   );
 }

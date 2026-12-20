@@ -171,6 +171,8 @@ export interface AssistantPlan {
     op: AssistantOperation;
     page: string;
     document: string;
+    summary: string;
+    position?: 'front' | 'back' | 'forward' | 'backward';
     details: string;
   }[];
 }
@@ -284,6 +286,7 @@ export function assistantPlans(
         styles,
       ).align;
     }
+    let position: AssistantPlan['changes'][number]['position'];
     switch (op) {
       case 'renameProject':
         check(target.wholeProject);
@@ -420,13 +423,14 @@ export function assistantPlans(
         break;
       }
       case 'stack': {
-        const { position } = action;
+        const { position: value } = action;
         check(
-          position === 'front' ||
-            position === 'back' ||
-            position === 'forward' ||
-            position === 'backward',
+          value === 'front' ||
+            value === 'back' ||
+            value === 'forward' ||
+            value === 'backward',
         );
+        position = value;
         plan.after = edit({
           type: 'stack',
           ids: [node(action.id)],
@@ -458,6 +462,8 @@ export function assistantPlans(
       op,
       page: page.title,
       document: doc.title,
+      summary: changeSummary(op, action, involved),
+      position,
       details: JSON.stringify(
         {
           op,
@@ -472,6 +478,41 @@ export function assistantPlans(
     plans.set(project, plan);
   }
   return [...plans.values()];
+}
+
+// Describe validated commands using the same pre-edit values as the detailed
+// review. Never trust a provider-supplied description of the proposed change.
+function changeSummary(
+  op: AssistantOperation,
+  action: Row,
+  involved: { id: string; text: string }[],
+) {
+  const name = (id: unknown) =>
+    involved.find((item) => item.id === id)?.text.trim() || String(id);
+  switch (op) {
+    case 'shape':
+      return String(action.text).trim() || String(action.id);
+    case 'connect':
+      return [name(action.from) + ' → ' + name(action.to), action.label]
+        .filter(Boolean)
+        .join(' · ');
+    case 'cell':
+    case 'label': {
+      const cell =
+        op === 'cell' ? '[' + action.row + ', ' + action.column + '] ' : '';
+      return cell + (involved[0]?.text || '“”') + ' → ' + (action.text || '“”');
+    }
+    case 'move':
+      return name(action.id) + ' · Δx ' + action.dx + ', Δy ' + action.dy;
+    case 'color':
+      return name(action.id) + ' → ' + action.fill;
+    case 'stack':
+      return name(action.id);
+    case 'tidy':
+      return '';
+    default:
+      return String(action.title).trim();
+  }
 }
 
 // A generated project starts from native constructors only. All document, layer,

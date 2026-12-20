@@ -28,7 +28,39 @@ async fn ai_settings(
         .map_err(|_| "settings")?
 }
 #[tauri::command]
-async fn ai_chat(app: tauri::AppHandle, request: ai::Request) -> Result<String, &'static str> {
+async fn ai_models(
+    app: tauri::AppHandle,
+    provider: ai::Provider,
+    origin: String,
+    key: Option<String>,
+) -> Result<Vec<String>, &'static str> {
+    let directory = ai_directory(&app)?;
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        ai::prepare_models(&directory, provider, origin, key)
+    })
+    .await
+    .map_err(|_| "settings")??;
+    ai::models(prepared).await
+}
+#[tauri::command]
+async fn ai_test(
+    app: tauri::AppHandle,
+    provider: ai::Provider,
+    origin: String,
+    model: String,
+    key: Option<String>,
+    reasoning_off: bool,
+) -> Result<(), &'static str> {
+    let directory = ai_directory(&app)?;
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        ai::prepare_test(&directory, provider, origin, model, key, reasoning_off)
+    })
+    .await
+    .map_err(|_| "settings")??;
+    ai::send(prepared).await.map(|_| ())
+}
+#[tauri::command]
+async fn ai_chat(app: tauri::AppHandle, request: ai::Request) -> Result<ai::Reply, &'static str> {
     let directory = ai_directory(&app)?;
     let prepared = tauri::async_runtime::spawn_blocking(move || ai::prepare(&directory, request))
         .await
@@ -368,6 +400,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             ai_settings,
             ai_chat,
+            ai_models,
+            ai_test,
             appimage_integration,
             storage_status,
             storage_keep,

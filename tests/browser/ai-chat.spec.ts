@@ -11,6 +11,12 @@ interface ChatFixture {
   records: Map<string, string>;
   requests: Record<string, unknown>[];
   response: string;
+  networkError?: boolean;
+  lookups: string[];
+  probes: string[];
+  pause?: boolean;
+  release?: () => void;
+  refuse?: boolean;
   listUnavailable?: boolean;
 }
 declare global {
@@ -23,9 +29,16 @@ async function desktop(page: Page, damaged = false, home = false) {
     const records = new Map<string, string>();
     let settings: {
       active: string | null;
+      recovered?: string[];
       profiles: Record<string, string>[];
     } = { active: null, profiles: [] };
-    window.chatFixture = { records, requests: [], response: 'OK' };
+    window.chatFixture = {
+      records,
+      requests: [],
+      response: 'OK',
+      lookups: [],
+      probes: [],
+    };
     Object.assign(window, {
       __TAURI__: {
         core: {
@@ -49,30 +62,70 @@ async function desktop(page: Page, damaged = false, home = false) {
               records.set(id, args.value as string);
               return;
             }
+            if (command === 'ai_test') {
+              window.chatFixture.probes.push(String(args.model));
+              if (window.chatFixture.refuse) throw 'auth';
+              return null;
+            }
+            if (command === 'ai_models') {
+              window.chatFixture.lookups.push(String(args.provider));
+              return ['example:small', 'example:large'];
+            }
             if (command === 'ai_settings') {
               const change = args.change as {
                 action: string;
+                provider: string;
                 profile: Record<string, string>;
               } | null;
               if (corrupt && change?.action !== 'disable') throw 'settings';
               if (change?.action === 'activate')
                 settings = {
                   active: change.profile.provider,
-                  profiles: [change.profile],
+                  profiles: [
+                    ...settings.profiles.filter(
+                      (item) => item.provider !== change.profile.provider,
+                    ),
+                    change.profile,
+                  ],
                 };
               if (change?.action === 'disable') {
+                settings = {
+                  ...settings,
+                  active: null,
+                  recovered: corrupt
+                    ? ['openai', 'ollama', 'anthropic', 'compatible']
+                    : settings.recovered,
+                };
                 corrupt = false;
-                settings = { ...settings, active: null };
               }
               if (change?.action === 'forget')
-                settings = { active: null, profiles: [] };
+                settings = {
+                  active:
+                    settings.active === change.provider
+                      ? null
+                      : settings.active,
+                  profiles: settings.profiles.filter(
+                    (item) => item.provider !== change.provider,
+                  ),
+                };
               return settings;
             }
             if (command === 'ai_chat') {
               window.chatFixture.requests.push(
                 structuredClone(args.request as Record<string, unknown>),
               );
-              return window.chatFixture.response;
+              if (window.chatFixture.networkError) throw 'network';
+              if (window.chatFixture.pause)
+                await new Promise<void>((resolve) => {
+                  window.chatFixture.release = resolve;
+                });
+              return {
+                text: window.chatFixture.response,
+                usage: { input: 400, output: 112, reasoning: 20 },
+                summary: window.chatFixture.pause
+                  ? 'Short public summary'
+                  : null,
+              };
             }
             throw new Error(command);
           },
@@ -108,10 +161,11 @@ async function send(page: Page, response: string) {
   await chat(page).getByLabel('Your message').fill('Check layout');
   await button(chat(page), 'Send to Ollama').click();
   await expect(chat(page).getByLabel('Your message')).toHaveValue('');
+  await expect(chat(page).locator('time')).toHaveCount(0);
 }
 async function attach(page: Page, index = 1) {
   const picker = chat(page).locator('.ai-picker');
-  await picker.locator('summary').click();
+  await chat(page).locator('.ai-add').click();
   await picker.locator('select').selectOption({ index });
   const project = picker.locator('.ai-project').last();
   await project.locator('input').first().check();
@@ -132,8 +186,9 @@ test('consent is per request, proposals never run automatically, and a profile c
   expect(await get()).toEqual([
     expect.objectContaining({ source: null, workspace: null, history: [] }),
   ]);
+  await chat(page).locator('.ai-add').click();
   await chat(page).getByLabel('Include the current diagram text').check();
-  await chat(page).getByLabel('Include the messages shown above').check();
+  await chat(page).getByLabel('Include up to four previous exchanges').check();
   await send(page, 'flowchart LR\nA[Draft] --> B[Final]');
   expect((await get())[1]).toMatchObject({
     source: 'flowchart LR\nA --> B',
@@ -149,6 +204,7 @@ test('consent is per request, proposals never run automatically, and a profile c
     0,
   );
   await tab(page, 'AI chat').click();
+  await chat(page).locator('.ai-add').click();
   await chat(page).getByLabel('Include the current diagram text').check();
   await chat(page).getByLabel('Your message').fill('Private draft');
   const dialog = await settings(page);
@@ -218,6 +274,7 @@ test('the active workbook requires approval, supports undo and rejects out-of-sc
   );
   await send(page, actions({ op: 'tool', name: 'workspace' }));
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(chat(page).locator('.ai-turn pre:visible')).toHaveCount(0);
   await chat(page).locator('.ai-turn').last().getByRole('button').click();
   await expect(page.locator('#layout-pages')).toBeVisible();
 });
@@ -248,6 +305,15 @@ test('a single turn may span projects but approved copies never replace the orig
   expect(JSON.parse(data).pages).toHaveLength(2);
   for (const [id] of before) expect(data).not.toContain(id);
   await expect(root.locator('.ai-review')).toHaveCount(2);
+  await expect(root.locator('.ai-review summary strong')).toHaveText([
+    'Overview',
+    'Summary',
+  ]);
+  await expect(root.locator('.ai-turn pre:visible')).toHaveCount(0);
+  await expect(root.locator('.ai-transcript')).not.toContainText('Full reply');
+  await expect(root.locator('.ai-transcript')).not.toContainText(
+    'Saved on this device',
+  );
   for (const review of await root.locator('.ai-review').all()) {
     await button(review, 'Save as a new project copy').click();
     await expect(review).toContainText('Project copy saved locally.');
@@ -255,8 +321,11 @@ test('a single turn may span projects but approved copies never replace the orig
   const after = await page.evaluate(() => [...window.chatFixture.records]);
   expect(after).toHaveLength(4);
   expect(after.slice(0, 2)).toEqual(before);
-  await root.getByLabel('Include the messages shown above').check();
+  await chat(page).locator('.ai-add').click();
+  await root.getByLabel('Include up to four previous exchanges').check();
   await send(page, 'Done');
+  await expect(root.locator('.ai-reply')).toHaveText('Done');
+  await expect(root.locator('.ai-turn pre:visible')).toHaveCount(0);
   const request = await page.evaluate(() => window.chatFixture.requests[1]);
   expect(request.workspace).toBeNull();
   expect(Object.keys((request.history as object[])[0])).toEqual([
@@ -273,9 +342,7 @@ test('damaged profile metadata can be reset and a key can be removed without a s
     'AI profiles cannot be read',
   );
   await button(dialog, 'Turn off AI').click();
-  await dialog
-    .getByRole('combobox', { name: 'Provider', exact: true })
-    .selectOption('openai');
+  await button(dialog, 'OpenAI').click();
   await button(dialog, 'Remove profile…').click();
   await button(dialog, 'Delete profile and saved key').click();
   await expect(dialog.locator('.ai-state')).toHaveText('AI is off');
@@ -353,7 +420,8 @@ test('the library and workbook share one docked chat with no project creation me
     history: [],
   });
   await send(page, 'A follow-up answer.');
-  await home.getByLabel('Include the messages shown above').check();
+  await chat(page).locator('.ai-add').click();
+  await home.getByLabel('Include up to four previous exchanges').check();
   await send(page, 'Second follow-up.');
   const history = await page.evaluate(
     () => window.chatFixture.requests.at(-1)?.history as { answer: string }[],
@@ -364,10 +432,29 @@ test('the library and workbook share one docked chat with no project creation me
     proposal,
     'A follow-up answer.',
   ]);
+  await send(page, 'Third follow-up.');
+  await home.locator('.ai-add').click();
+  await home.getByLabel('Include up to four previous exchanges').check();
+  await send(page, 'Fourth follow-up.');
+  const latest = await page.evaluate(
+    () => window.chatFixture.requests.at(-1)?.history as { answer: string }[],
+  );
+  expect(latest.map((item) => item.answer)).toEqual([
+    proposal,
+    'A follow-up answer.',
+    'Second follow-up.',
+    'Third follow-up.',
+  ]);
+  await home.locator('.ai-document summary').first().click();
+  await expect(home.locator('.ai-document pre').first()).toHaveText(
+    'flowchart LR\nA[Plan] --> B[Build]',
+  );
   await button(home, 'Create and open project').click();
   await expect(tab(page, 'AI chat')).toHaveAttribute('aria-selected', 'true');
   await expect(chat(page)).toContainText('A follow-up answer.');
-  await expect(chat(page)).toContainText('Saved on this device');
+  await expect(chat(page).locator('.ai-transcript')).toContainText(
+    '“Release” is open.',
+  );
   await expect(button(chat(page), 'Create and open project')).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect.poll(saved).toBe(1);
@@ -394,7 +481,9 @@ test('the side chat creates a separate project after checking that the current o
     2,
   );
   await expect(tab(page, 'AI chat')).toHaveAttribute('aria-selected', 'true');
-  await expect(chat(page)).toContainText('Saved on this device');
+  await expect(chat(page).locator('.ai-transcript')).toContainText(
+    '“Release” is open.',
+  );
   await send(page, 'OK');
   expect(
     await page.evaluate(() => window.chatFixture.requests.at(-1)),
@@ -420,14 +509,16 @@ test('the chat and unsent message follow navigation while consent and commands s
   await enable(page);
   await send(page, proposal);
   await button(chat(page), 'Create and open project').click();
-  await expect(chat(page)).toContainText('Saved on this device');
+  await expect(chat(page).locator('.ai-transcript')).toContainText(
+    '“Release” is open.',
+  );
   await send(page, 'flowchart LR\nA --> B');
   await expect(button(chat(page), 'Review in editor')).toBeVisible();
   await attach(page);
   const prompt = chat(page).getByLabel('Your message');
   const attachText = chat(page).getByLabel('Include the current diagram text');
   const includeHistory = chat(page).getByLabel(
-    'Include the messages shown above',
+    'Include up to four previous exchanges',
   );
   await attachText.check();
   await includeHistory.check();
@@ -444,7 +535,9 @@ test('the chat and unsent message follow navigation while consent and commands s
     .selectOption({ label: 'Infrastructure' });
   await expect(tab(page, 'Graph')).toHaveAttribute('aria-selected', 'true');
   await expect(prompt).toHaveValue('Compare the two documents');
-  await expect(chat(page)).toContainText('Saved on this device');
+  await expect(chat(page).locator('.ai-transcript')).toContainText(
+    '“Release” is open.',
+  );
   await expect(page.locator('.source-projection')).toBeEmpty();
   await button(chat(page), 'Send to Ollama').click();
   await expect(prompt).toHaveValue('');
@@ -532,7 +625,307 @@ test('a project saved before a list failure cannot be submitted twice', async ({
     window.chatFixture.listUnavailable = true;
   });
   await button(chat(page), 'Create and open project').click();
-  await expect(chat(page)).toContainText('Saved on this device');
+  await expect(chat(page).locator('.ai-transcript')).toContainText(
+    '“Release” is open.',
+  );
   await expect(button(chat(page), 'Create and open project')).toHaveCount(0);
   expect(await page.evaluate(() => window.chatFixture.records.size)).toBe(2);
+});
+
+test('the composer stays below the scrollable conversation and Enter sends only the intended message', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page),
+    input = root.getByLabel('Your message');
+  await expect(root.locator('.ai-picker')).toBeHidden();
+  await expect(root.locator('header')).toHaveCount(0);
+  await expect(root).not.toContainText('127.0.0.1');
+  await expect(root).not.toContainText('local-test');
+  await expect(root.locator('.ai-send')).toHaveAttribute(
+    'title',
+    /local-test.*127.0.0.1/,
+  );
+  await input.fill('First');
+  await input.press('Shift+Enter');
+  await input.pressSequentially('Second');
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(input).toHaveValue('First\nSecond');
+  expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(0);
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  await expect(root.locator('.ai-reply')).toHaveText('OK');
+  await expect(input).toBeFocused();
+  await expect(root.locator('.ai-usage')).toHaveCount(0);
+  expect(
+    await page.evaluate(() => window.chatFixture.requests[0]),
+  ).toMatchObject({
+    prompt: 'First\nSecond',
+    source: null,
+    history: [],
+    workspace: null,
+  });
+  await send(page, 'A line of text.\n'.repeat(90));
+  await expect(root.locator('.ai-reply').last()).toContainText(
+    'A line of text.',
+  );
+  await expect(root.locator('.ai-send')).toBeInViewport();
+  await expect(root.locator('.ai-footer')).toBeInViewport();
+  await button(root, 'Settings…').click();
+  await expect(page.getByRole('dialog').locator('.ai-settings')).toBeVisible();
+});
+async function checkAiFormLayout(dialog: Locator) {
+  const layout = await dialog.locator('.ai-settings').evaluate((section) => {
+    const box = (selector: string) =>
+      section.querySelector(selector)!.getBoundingClientRect();
+    const bounds = section.getBoundingClientRect();
+    const probe = box('.ai-probe');
+    const hint = box('.ai-probe-hint');
+    const load = box('.ai-model button');
+    const reasoning = box('.ai-generation select');
+    const tokens = box('.ai-generation input');
+    const toggle = box('.ai-memory input');
+    return {
+      fits: section.scrollWidth <= section.clientWidth + 1,
+      hintWidth: hint.width / bounds.width,
+      aligned: Math.abs(probe.right - load.right) < 1,
+      sameHeight: Math.abs(reasoning.height - tokens.height) < 1,
+      toggleRatio: toggle.width / toggle.height,
+    };
+  });
+  expect(layout.fits).toBe(true);
+  expect(layout.hintWidth).toBeGreaterThan(0.45);
+  expect(layout.aligned).toBe(true);
+  expect(layout.sameHeight).toBe(true);
+  expect(layout.toggleRatio).toBeGreaterThan(1.3);
+}
+
+test('select a provider, retrieve its models on demand and opt into follow-up context per saved profile', async ({
+  page,
+}) => {
+  await desktop(page);
+  const dialog = await settings(page);
+  for (const name of [
+    'OpenAI',
+    'Anthropic · Claude',
+    'Ollama',
+    'OpenAI compatible',
+  ]) {
+    await expect(button(dialog, name)).toBeVisible();
+  }
+  for (const name of ['OpenAI', 'Anthropic · Claude']) {
+    await button(dialog, name).click();
+    await expect(dialog.getByLabel('API server')).toHaveAttribute(
+      'readonly',
+      '',
+    );
+    await expect(dialog.getByLabel('API key')).toHaveAttribute(
+      'type',
+      'password',
+    );
+    await dialog.getByLabel('API key').fill('temporary-test-value');
+    await dialog.getByLabel('Model ID').fill('fixture');
+    await button(dialog, 'Save and enable').click();
+    await expect(dialog.getByLabel('API key')).toHaveValue('');
+  }
+  await button(dialog, 'OpenAI compatible').click();
+  await expect(dialog.getByLabel('API server')).toHaveValue(
+    'http://127.0.0.1:1234',
+  );
+  await expect(dialog.getByLabel('API key (optional)')).toHaveValue('');
+  await checkAiFormLayout(dialog);
+  expect(await page.evaluate(() => window.chatFixture.lookups)).toHaveLength(0);
+  await button(dialog, 'Load models').click();
+  await dialog
+    .getByLabel('Choose a model')
+    .selectOption({ label: 'example:small' });
+  await expect(dialog.getByLabel('Choose a model')).toHaveValue(
+    'example:small',
+  );
+  await expect(dialog.getByLabel('Model ID')).toHaveCount(0);
+  await checkAiFormLayout(dialog);
+  await dialog.getByLabel('Choose a model').selectOption({ label: 'Custom' });
+  await dialog.getByLabel('Model ID').fill('example:small');
+  expect(await page.evaluate(() => window.chatFixture.lookups)).toEqual([
+    'compatible',
+  ]);
+  const key = dialog.getByLabel('API key (optional)');
+  await key.fill('temporary-test-value');
+  await button(dialog, 'Load models').click();
+  await expect(dialog.getByLabel('Choose a model')).toBeVisible();
+  await dialog.getByLabel('API server').fill('https://models.example.org');
+  await expect(key).toHaveValue('');
+  await expect(
+    dialog.getByLabel('Choose a model').locator('option'),
+  ).toHaveCount(1);
+  await expect(dialog.getByLabel('Model ID')).toHaveValue('example:small');
+  expect(await page.evaluate(() => window.chatFixture.probes)).toHaveLength(0);
+  await page.evaluate(() => {
+    window.chatFixture.refuse = true;
+  });
+  await button(dialog, 'Test connection').click();
+  await expect(dialog.getByRole('alert')).toContainText('Access denied');
+  await page.evaluate(() => {
+    window.chatFixture.refuse = false;
+  });
+  await button(dialog, 'Test connection').click();
+  await expect(dialog.locator('.ai-success')).toBeVisible();
+  expect(await page.evaluate(() => window.chatFixture.probes)).toEqual([
+    'example:small',
+    'example:small',
+  ]);
+  await dialog.getByLabel('Model ID').fill('example:other');
+  await expect(dialog.locator('.ai-success')).toHaveCount(0);
+  await dialog.getByLabel('Model ID').fill('example:small');
+  const tokens = dialog.getByLabel('Maximum reply length in tokens');
+  await tokens.fill('0');
+  await button(dialog, 'Save and enable').click();
+  await expect(dialog.getByRole('alert')).toContainText('128');
+  await tokens.fill('1024');
+  await key.fill('temporary-test-value');
+  await button(dialog, 'Test connection').click();
+  await expect(dialog.locator('.ai-success')).toBeVisible();
+  const windowSize = dialog.getByLabel('Context window in tokens');
+  await windowSize.fill('0');
+  await button(dialog, 'Save and enable').click();
+  await expect(dialog.getByRole('alert')).toContainText('positive context');
+  await expect(key).toHaveValue('temporary-test-value');
+  await windowSize.fill('32768');
+  await dialog.getByLabel('Include the last four exchanges').check();
+  await button(dialog, 'Save and enable').click();
+  await expect(dialog.locator('.ai-state')).toContainText('example:small');
+  await expect(button(dialog, 'Anthropic · Claude')).toHaveAttribute(
+    'title',
+    'fixture',
+  );
+  await expect(button(dialog, 'OpenAI')).toHaveAttribute('title', 'fixture');
+  expect(await page.evaluate(() => window.chatFixture.requests)).toHaveLength(
+    0,
+  );
+  await button(dialog, 'Close').click();
+  await activateOfficeMenu(page, 'View', 'Editor');
+  await tab(page, 'AI chat').click();
+  const root = chat(page);
+  const input = root.getByLabel('Your message');
+  for (const prompt of ['Hello', 'How?', 'Stop']) {
+    if (prompt === 'Stop') {
+      await root.locator('.ai-add').click();
+      await root.getByLabel('Include up to four previous exchanges').uncheck();
+    }
+    await input.fill(prompt);
+    await input.press('Enter');
+    await expect(root.locator('.ai-turn').last()).toContainText('OK');
+    await expect(root.locator('.ai-turn').last()).toContainText(prompt);
+  }
+  const requests = await page.evaluate(() => window.chatFixture.requests);
+  expect(requests[1]).toMatchObject({
+    history: [{ prompt: 'Hello', answer: 'OK' }],
+    profile: { maxTokens: 1024, provider: 'compatible' },
+  });
+  expect(requests[2]).toMatchObject({ history: [] });
+  expect(JSON.stringify(requests)).not.toContain('temporary-test-value');
+  await root.locator('.ai-add').click();
+  const consent = root.getByLabel('Include up to four previous exchanges');
+  await expect(consent).toBeChecked();
+  await consent.uncheck();
+  await page.evaluate(() => {
+    window.chatFixture.networkError = true;
+  });
+  await input.fill('Retry without history');
+  await input.press('Enter');
+  await expect(root.getByRole('alert')).toBeVisible();
+  await expect(input).toHaveValue('Retry without history');
+  await page.evaluate(() => {
+    window.chatFixture.networkError = false;
+  });
+  await input.press('Enter');
+  await expect(root.locator('.ai-turn').last()).toContainText('OK');
+  await expect(root.getByRole('alert')).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      window.chatFixture.requests.slice(-2).map((r) => r.history),
+    ),
+  ).toEqual([[], []]);
+});
+
+test('progress, opt-in token totals and public summaries stay outside the outgoing conversation', async ({
+  page,
+}) => {
+  await desktop(page);
+  const dialog = await settings(page);
+  await dialog.getByLabel('Model ID').fill('local-test');
+  await dialog.getByRole('combobox', { name: 'Reasoning' }).selectOption('off');
+  await dialog.getByLabel('Context window in tokens').fill('1024');
+  await dialog.getByLabel('Show token usage').check();
+  await button(dialog, 'Save and enable').click();
+  await expect(dialog.locator('.ai-state')).toContainText('local-test');
+  await button(dialog, 'Close').click();
+  await activateOfficeMenu(page, 'View', 'Editor');
+  await tab(page, 'AI chat').click();
+  const root = chat(page),
+    input = root.getByLabel('Your message');
+  await page.evaluate(() => {
+    window.chatFixture.pause = true;
+  });
+  await input.fill('My first message');
+  await input.press('Enter');
+  await expect(root.locator('time')).toBeVisible();
+  await expect(root.locator('.ai-send')).toBeDisabled();
+  await page.evaluate(() => window.chatFixture.release?.());
+  await expect(root.locator('time')).toHaveCount(0);
+  const usage = root.locator('.ai-usage');
+  await expect(usage).toContainText('↑ 400');
+  await expect(usage).toContainText('↓ 112');
+  await expect(usage).toContainText('Context 50%');
+  await expect(usage).toContainText('Reasoning 20');
+  await root.locator('.ai-summary summary').click();
+  await expect(root.locator('.ai-summary p')).toHaveText(
+    'Short public summary',
+  );
+  await root.locator('.ai-add').click();
+  await root.locator('.ai-memory-preview summary').click();
+  await expect(root.locator('.ai-memory-preview')).toContainText(
+    'My first message',
+  );
+  await root.getByLabel('Include up to four previous exchanges').check();
+  await page.evaluate(() => {
+    window.chatFixture.pause = false;
+  });
+  await send(page, 'Done');
+  const second = await page.evaluate(() => window.chatFixture.requests[1]);
+  expect(second).toMatchObject({
+    profile: { reasoningOff: true },
+    history: [{ prompt: 'My first message', answer: 'OK' }],
+  });
+  expect(JSON.stringify(second)).not.toContain('Short public summary');
+});
+
+test('turning off AI keeps the model on screen in sync with connection tests and activation', async ({
+  page,
+}) => {
+  await desktop(page);
+  const dialog = await settings(page);
+  await dialog.getByLabel('Model ID').fill('example:small');
+  const save = button(dialog, 'Save and enable');
+  await save.click();
+  const footer = dialog.locator('.dialog-actions');
+  await expect(footer.getByRole('button')).toHaveText([
+    'Remove profile…',
+    'Close',
+    'Save and enable',
+  ]);
+  await button(dialog, 'Load models').click();
+  const select = dialog.getByLabel('Choose a model');
+  await select.selectOption('example:large');
+  await button(dialog, 'Turn off AI').click();
+  await expect(dialog.locator('.ai-state')).toHaveText('AI is off');
+  await expect(select).toHaveValue('example:large');
+  await button(dialog, 'Test connection').click();
+  await expect(dialog.locator('.ai-success')).toBeVisible();
+  expect(await page.evaluate(() => window.chatFixture.probes)).toEqual([
+    'example:large',
+  ]);
+  await save.click();
+  await expect(dialog.locator('.ai-state')).toContainText('example:large');
 });

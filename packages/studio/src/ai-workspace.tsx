@@ -80,9 +80,7 @@ export function AiWorkspace({
     }
   }
   return (
-    <details className="ai-picker">
-      <summary>{t('ai.choose')}</summary>
-      <p>{t('ai.share')}</p>
+    <div className="ai-picker">
       <fieldset disabled={busy || navigation.busy || loading}>
         {!!choices.length && (
           <select
@@ -91,7 +89,7 @@ export function AiWorkspace({
             disabled={loaded.length >= 16}
             onChange={(event) => void load(event.target.value)}
           >
-            <option value="">{t('project.open')}</option>
+            <option value="">{t('ai.choose')}</option>
             {choices.map(({ id, title }) => (
               <option key={id} value={id}>
                 {title}
@@ -134,7 +132,8 @@ export function AiWorkspace({
           );
         })}
       </fieldset>
-    </details>
+      {loaded.length > 0 && <p>{t('ai.share')}</p>}
+    </div>
   );
 }
 
@@ -193,14 +192,35 @@ export function AiReview({
       <h4>
         <bdi>{plan.before.manifest.title}</bdi>
       </h4>
-      {plan.changes.map(({ page, document, details, op }, i) => (
-        <details key={i}>
-          <summary>
-            <bdi>{document}</bdi> / <bdi>{page}</bdi> · {t(operations[op])}
-          </summary>
-          <pre dir="ltr">{details}</pre>
-        </details>
-      ))}
+      {plan.changes.map(
+        ({ page, document, summary, position, details, op }, i) => (
+          <details key={i}>
+            <summary>
+              {op !== 'renameProject' && op !== 'newDocument' && (
+                <>
+                  <bdi>{document}</bdi>
+                  {op !== 'renameDocument' &&
+                    op !== 'newPage' &&
+                    op !== 'diagram' && (
+                      <>
+                        {' '}
+                        / <bdi>{page}</bdi>
+                      </>
+                    )}{' '}
+                  ·{' '}
+                </>
+              )}
+              {position ? t(`stack.${position}`) : t(operations[op])}
+              {summary && (
+                <strong>
+                  <bdi>{summary}</bdi>
+                </strong>
+              )}
+            </summary>
+            <pre dir="ltr">{details}</pre>
+          </details>
+        ),
+      )}
       {result && <p role="status">{t(result)}</p>}
       {(!result || result === 'ai.conflict') && (
         <>

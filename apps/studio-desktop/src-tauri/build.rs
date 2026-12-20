@@ -3,6 +3,8 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "ai_settings",
             "ai_chat",
+            "ai_models",
+            "ai_test",
             "appimage_integration",
             "storage_status",
             "storage_keep",
