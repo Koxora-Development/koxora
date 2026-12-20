@@ -306,6 +306,10 @@ test('pen samples mouse, touch and pen strokes, supports keyboard drawing, cance
   await open(page);
   await page.locator('[data-ribbon-tab="drawing"]').click();
   await button(page, 'Freehand pen').click();
+  // Exercise the independent-stroke clipboard path. Grouping has its own round-trip tests.
+  const group = page.getByRole('checkbox', { name: 'Group strokes' });
+  await expect(group).toBeChecked();
+  await group.uncheck();
   const start = await point(page, -150, 0),
     end = await point(page, 0, -80);
   await page.mouse.move(start.x, start.y);
