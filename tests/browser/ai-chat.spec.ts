@@ -993,6 +993,16 @@ test('model IDs, local filters and model changes preserve only the chosen provid
   const root = chat(page);
   const model = root.getByLabel('Chat model');
   await expect(model.locator('option')).toHaveCount(4);
+  const labelHeight = await model.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return (
+      (element.clientHeight -
+        parseFloat(style.paddingTop) -
+        parseFloat(style.paddingBottom)) /
+      parseFloat(style.fontSize)
+    );
+  });
+  expect(labelHeight).toBeGreaterThanOrEqual(1.8);
   await send(page, 'Local reply');
   const input = root.getByLabel('Your message');
   await input.fill('Ollama draft');

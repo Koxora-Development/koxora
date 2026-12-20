@@ -391,6 +391,7 @@
   font-size: 0.94em;
   color: var(--ink);
   text-overflow: ellipsis;
+  padding-block: 0;
   padding-inline-start: 0.65em;
   background-color: var(--surface);
   border: 1px solid var(--line);
