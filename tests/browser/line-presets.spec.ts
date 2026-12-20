@@ -1,3 +1,4 @@
+import { connectionPresets } from '../../packages/studio/src/connection-presets';
 import { expect, test } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
@@ -36,7 +37,13 @@ test('line presets create routed free connections and preserve both arrowheads i
     name: 'Line / arrow style',
     exact: true,
   });
-  await expect(presets.locator('option:not(:disabled)')).toHaveCount(20);
+  const choices = presets.locator('option:not(:disabled)');
+  await expect(choices).toHaveCount(connectionPresets.length);
+  expect(
+    await choices.evaluateAll((options) =>
+      options.map((e) => (e as HTMLOptionElement).value).sort(),
+    ),
+  ).toEqual(connectionPresets.map((preset) => preset.id).sort());
   await presets.selectOption('curved-both');
   await expect(
     page.getByRole('combobox', { name: 'Connection path', exact: true }),

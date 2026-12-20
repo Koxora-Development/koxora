@@ -1045,7 +1045,7 @@ const builtinShapes: Readonly<
       ]),
   },
   'uml-activation': {
-    ...deviceSymbol(deviceBox, '', [0.12, 0.06, 0.76, 0.88], 28, 212),
+    ...deviceSymbol(deviceBox, 'M .9 0 V 1', [0.08, 0.06, 0.74, 0.88], 28, 212),
     portDirections: () =>
       [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((y) => [
         { x: 0, y },

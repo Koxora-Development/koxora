@@ -49,6 +49,9 @@ async function waitForOfflineSupport(page: Page) {
 }
 async function restartOffline(page: Page, context: BrowserContext) {
   await waitForOfflineSupport(page);
+  // Firefox sends navigations through the network when Playwright request
+  // interception is active. Allow the installed worker to serve this reload.
+  await page.unroute('https://koxora.app/marketplace/**');
   await context.setOffline(true);
   await page.reload();
 }
@@ -676,7 +679,10 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-palette', 'custom');
-  await apply.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(apply).toBeEnabled();
+  await apply.press('Enter');
+  await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Apply palette' }).click();
   await expect(page.locator('body')).toHaveAttribute(
     'data-palette',
@@ -688,7 +694,10 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
   await install.click();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await install.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(install).toBeEnabled();
+  await install.press('Enter');
+  await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Install' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr-CA');
   await expect(install).toBeDisabled();
@@ -799,7 +808,11 @@ test('favorites persist across tabs, stay removable offline and never grant a do
     .click();
   await expect(page.locator('.market-missing')).toHaveCount(0);
   available = true;
-  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  const next = page.waitForResponse(
+    'https://koxora.app/marketplace/studio-0.4.json',
+  );
+  await page.getByRole('button', { name: 'Retry', exact: true }).press('Enter');
+  expect((await next).ok()).toBe(true);
   await expect(page.locator('.market-browser')).toContainText('Use the star');
   expect(downloads).toEqual([]);
 });

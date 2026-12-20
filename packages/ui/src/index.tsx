@@ -89,10 +89,47 @@ export function Dialog({
   useEffect(() => {
     const el = ref.current!;
     const previous = document.activeElement as HTMLElement | null;
+    // Focusing a contenteditable after a native modal can reset the caret
+    // to the beginning. Keep the range and its direction while it is open.
+    const selection = previous?.isContentEditable
+      ? document.getSelection()
+      : null;
+    const range =
+      selection?.rangeCount &&
+      previous?.contains(selection.anchorNode) &&
+      previous.contains(selection.focusNode)
+        ? selection.getRangeAt(0).cloneRange()
+        : null;
+    const backwards =
+      range &&
+      !range.collapsed &&
+      selection?.anchorNode === range.endContainer &&
+      selection.anchorOffset === range.endOffset;
     el.showModal();
     return () => {
       el.close();
       previous?.focus();
+      if (
+        range &&
+        previous === document.activeElement &&
+        previous?.contains(range.commonAncestorContainer)
+      ) {
+        const { startContainer, startOffset, endContainer, endOffset } = range;
+        if (backwards)
+          selection?.setBaseAndExtent(
+            endContainer,
+            endOffset,
+            startContainer,
+            startOffset,
+          );
+        else
+          selection?.setBaseAndExtent(
+            startContainer,
+            startOffset,
+            endContainer,
+            endOffset,
+          );
+      }
     };
   }, []);
   return (

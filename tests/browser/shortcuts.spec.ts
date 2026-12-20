@@ -152,7 +152,16 @@ test('F1 preserves the focused rich text editor and its undo stack', async ({
   await expect(field).toHaveText('Why?');
   await page.keyboard.type(' Next');
   await expect(field).toHaveText('Why? Next');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft');
+  const selected = () =>
+    field.evaluate(() => document.getSelection()?.toString());
+  await expect.poll(selected).toBe('xt');
+  await help(page, field);
+  await expect.poll(selected).toBe('xt');
+  await page.keyboard.type('w');
+  await expect(field).toHaveText('Why? New');
   await field.press('Control+z');
   await expect(page.locator('[data-node-id]')).toHaveCount(1);
-  await expect(field).not.toHaveText('Why? Next');
+  await expect(field).not.toHaveText('Why? New');
 });

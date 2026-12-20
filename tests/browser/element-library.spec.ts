@@ -1,3 +1,4 @@
+import { libraryCategories } from '../../packages/studio/src/library-preferences';
 import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import { activateOfficeMenu } from './office-menu-path';
@@ -343,7 +344,10 @@ test('category selection updates live, combines libraries and restores remembere
     exact: true,
   });
   await expect(category.locator('option:checked')).toHaveText('All elements');
-  await expect(category.locator(':scope > option')).toHaveCount(17);
+  await expect(category.locator(':scope > option')).toHaveCount(
+    libraryCategories.length + 1,
+  );
+  await expect(category.locator('option[value="uml"]')).toHaveCount(1);
   await expect(category.locator('optgroup option')).toHaveCount(0);
   await category.selectOption('basic');
   await browser
