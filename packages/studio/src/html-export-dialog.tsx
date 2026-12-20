@@ -2,7 +2,11 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { Dialog } from '@koxora/ui';
 import { DiagramExportError } from './diagram-export';
-import { maxHtmlExportPages, type HtmlExportScope } from './html-export';
+import {
+  maxHtmlExportPages,
+  type HtmlExportScope,
+  type HtmlExportOptions,
+} from './html-export';
 import './project-data.css';
 
 const scopes = ['page', 'document', 'project'] as const;
@@ -17,7 +21,7 @@ export function HtmlExportDialog({
   pageCounts: Record<HtmlExportScope, number>;
   onExport: (
     scope: HtmlExportScope,
-    includeValues: boolean,
+    options: HtmlExportOptions,
   ) => Promise<boolean>;
   onClose: () => void;
 }) {
@@ -25,6 +29,7 @@ export function HtmlExportDialog({
     translate(locale, key, values);
   const [scope, setScope] = useState<HtmlExportScope>('page');
   const [includeValues, setIncludeValues] = useState(false);
+  const [includeConnections, setIncludeConnections] = useState(false);
   const [working, setWorking] = useState(false);
   const [feedback, setFeedback] = useState<MessageKey | null>(null);
   const submitting = useRef(false);
@@ -47,7 +52,8 @@ export function HtmlExportDialog({
     setWorking(true);
     setFeedback(null);
     try {
-      if (await onExport(scope, includeValues)) onClose();
+      if (await onExport(scope, { includeValues, includeConnections }))
+        onClose();
     } catch (error) {
       setFeedback(
         error instanceof DiagramExportError
@@ -114,6 +120,17 @@ export function HtmlExportDialog({
               }
             />{' '}
             {t('htmlExport.chartValues')}
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={includeConnections}
+              disabled={working}
+              onChange={(event) =>
+                setIncludeConnections(event.currentTarget.checked)
+              }
+            />{' '}
+            {t('htmlExport.connectionIndex')}
           </label>
           <p className="project-data-meta">{t('htmlExport.contentsNote')}</p>
         </div>

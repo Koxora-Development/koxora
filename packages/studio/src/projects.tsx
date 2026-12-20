@@ -41,7 +41,11 @@ import {
 import { DiagramTextDialog } from './diagram-text-dialog';
 import { PdfExportDialog } from './pdf-export-dialog';
 import { HtmlExportDialog } from './html-export-dialog';
-import { createHtmlExport, type HtmlExportScope } from './html-export';
+import {
+  createHtmlExport,
+  type HtmlExportScope,
+  type HtmlExportOptions,
+} from './html-export';
 import { clearPrintDocument, printStudioDocument } from './print-document';
 import type { PrintSelection } from './print-layout';
 import {
@@ -1697,7 +1701,10 @@ export function Projects({
       selection.scope === 'page' ? page.title : document.title,
     );
   }
-  async function exportHtml(scope: HtmlExportScope, includeValues: boolean) {
+  async function exportHtml(
+    scope: HtmlExportScope,
+    options: HtmlExportOptions,
+  ) {
     if (!htmlTarget || !htmlOpen) throw new DiagramExportError('encoding');
     const { project, document, page, loadVersion } = htmlTarget;
     const stillCurrent = () =>
@@ -1710,7 +1717,7 @@ export function Projects({
       page.id,
       scope,
       locale,
-      includeValues,
+      options,
     );
     if (!stillCurrent()) throw new DiagramExportError('encoding');
     const title =

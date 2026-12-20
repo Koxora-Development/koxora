@@ -26,6 +26,7 @@ export type Topic = {
   fields: string[];
   methods: string[];
   depth?: number;
+  entityRows?: [string, string][];
   kind?: ShapeKind;
   placement?: Bounds & { fill: string };
 };

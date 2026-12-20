@@ -1,0 +1,25 @@
+erDiagram
+  READER {
+    int id PK
+    string email UK
+    string name
+  }
+  LOAN {
+    int id PK
+    int reader_id FK
+    int copy_id FK
+    date due_on
+  }
+  COPY {
+    int id PK
+    int book_id FK
+    string shelf
+  }
+  BOOK {
+    int id PK
+    string isbn UK
+    string title
+  }
+  READER ||--o{ LOAN : borrows
+  COPY ||..o{ LOAN : included
+  BOOK ||--|{ COPY : has

@@ -65,7 +65,10 @@ impl Format {
                     bytes.len() <= 256 * 1024
                         && !bytes.contains(&0)
                         && std::str::from_utf8(bytes).is_ok_and(|text| match format {
-                            DiagramFormat::Mmd => text.starts_with("classDiagram\n  class "),
+                            DiagramFormat::Mmd => {
+                                text.starts_with("classDiagram\n  class ")
+                                    || text.starts_with("erDiagram\n  ")
+                            }
                             DiagramFormat::Md => text.starts_with("# "),
                             DiagramFormat::Dot => {
                                 text.starts_with("digraph Koxora {\n") && text.ends_with("}\n")
@@ -632,6 +635,7 @@ mod tests {
         for (kind, extension, content) in [
             (DiagramFormat::Md, "md", "# Root\n"),
             (DiagramFormat::Mmd, "mmd", "classDiagram\n  class Account\n"),
+            (DiagramFormat::Mmd, "mmd", "erDiagram\n  USER\n"),
             (DiagramFormat::Dot, "dot", "digraph Koxora {\n n1;\n}\n"),
             (
                 DiagramFormat::Json,

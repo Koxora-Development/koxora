@@ -13,6 +13,7 @@ import {
   tableCellBoxes,
   tableAxisOffsets,
   evaluateTable,
+  tableTextSummary,
   calculatedCellRichText,
   mirroredTextBox,
   type RichText,
@@ -43,6 +44,12 @@ import {
 } from '@koxora/editor-core';
 const NS = 'http://www.w3.org/2000/svg';
 const MAX_VISIBLE = 1500;
+// Transparent labels inherit the workspace ink. Outline them with the
+// corresponding surface, or contrast an explicitly selected text colour.
+function labelOutline(ink: string) {
+  if (ink === 'var(--ink)') return 'var(--surface)';
+  return ink === 'transparent' ? 'none' : contrastingColor(ink);
+}
 /** Owns only the SVG subtree passed to it. Never reads or writes project data. */
 export class SvgRenderer {
   private elements = new Map<string, SVGElement>();
@@ -593,6 +600,9 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     const xs = tableAxisOffsets(regions.columnWidths, columns, g.width),
       ys = tableAxisOffsets(regions.rowHeights, rows, g.height);
     const calculated = evaluateTable(regions);
+    // Static SVG and HTML tooltips must expose the same values as the cells.
+    if (regions.formulas)
+      title.textContent = tableTextSummary({ ...regions, cells: calculated });
     const visibleCells = tableCellBoxes(regions, g.width, g.height);
     const headerFill = headerTintedFill(s.fill);
     for (const cell of visibleCells) {
@@ -764,6 +774,7 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
         ? 'scene-label scene-standalone-label'
         : 'scene-label',
     fill: s.textColor,
+    ...(node.kind === 'text' ? { stroke: labelOutline(s.textColor) } : {}),
     'font-size': s.fontSize,
     'font-family': fontStack(s.fontFamily),
     'font-weight': s.fontWeight,
@@ -959,6 +970,7 @@ function renderEdge(edge: SceneConnection): SVGElement {
       x: edge.labelPoint.x,
       y: edge.labelPoint.y - 8,
       fill: s.textColor,
+      stroke: labelOutline(s.textColor),
       'font-size': s.fontSize,
       'font-family': fontStack(s.fontFamily),
       'font-weight': s.fontWeight,

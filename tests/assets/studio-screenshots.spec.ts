@@ -33,6 +33,8 @@ type Locale = 'en' | 'de';
 const names = {
   en: {
     import: 'Import .koxora',
+    importDiagram: 'Import diagram from text',
+    diagramFile: 'Local file',
     open: 'Open project',
     saved: 'Saved on this device',
     fit: 'Fit content',
@@ -74,6 +76,8 @@ const names = {
   },
   de: {
     import: '.koxora importieren',
+    importDiagram: 'Diagramm aus Text importieren',
+    diagramFile: 'Lokale Datei',
     open: 'Projekt öffnen',
     saved: 'Auf diesem Gerät gespeichert',
     fit: 'Inhalt einpassen',
@@ -704,6 +708,16 @@ async function capture(page: Page, locale: Locale) {
   await dialog.locator('.chart-values summary').click();
   await expect(dialog.locator('.chart-values tbody tr')).toHaveCount(6);
   await snap(`docs-chart-${locale}`);
+  await page.keyboard.press('Escape');
+  await activateOfficeMenu(page, ui.file, ui.importDiagram);
+  await dialog
+    .getByLabel(ui.diagramFile, { exact: true })
+    .setInputFiles('docs/examples/library.mmd');
+  const graph = dialog.locator('svg.diagram-text-preview');
+  await expect(graph.locator('[data-node-id]')).toHaveCount(4);
+  await expect(graph.locator('[data-connection-id]')).toHaveCount(3);
+  await expect(graph).toContainText('FK reader_id');
+  await snap(`docs-diagram-${locale}`);
 }
 test('capture studio screenshots for the website', async ({ browser }) => {
   test.setTimeout(240000);

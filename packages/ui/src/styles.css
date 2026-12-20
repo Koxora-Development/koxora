@@ -1169,7 +1169,6 @@ input[type='checkbox'] {
 }
 .scene-edge-label {
   paint-order: stroke;
-  stroke: #ffffff;
   stroke-width: 4px;
   stroke-linejoin: round;
 }
@@ -1345,7 +1344,6 @@ input[type='checkbox'] {
 
 .scene-standalone-label {
   paint-order: stroke;
-  stroke: #ffffff;
   stroke-width: 3px;
   stroke-linejoin: round;
 }

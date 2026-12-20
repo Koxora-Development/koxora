@@ -11,9 +11,11 @@
 - **Keyboard shortcuts.** Press F1 in the project library, Marketplace or editor. Edit the active page from its toolbar and tabs. Text fields keep native undo, including while Studio saves in the background.
 - **Workspace (#130, #131).** Interface palettes, including personal designs, tint the workspace and grid without changing the drawing or export. The category list scrolls independently of its Close button.
 - **Data and charts.** Import JSON Lines and NDJSON as local snapshots. Inspect chart values in the preview and optionally include expandable tables in a standalone HTML export. Only visible charts contribute plotted values. Tables are off by default.
+- **HTML navigation.** Optionally list connections below each page. Follow either end or the path and filter to labelled connections, even offline. Table titles and the index show calculated values without revealing formulas.
 - **Connections.** Reuse the same ports for different connections. Add parallel routes or a return arrow between two shapes. Dropping on a shape attaches to it even when the nearest grid point is outside its outline. Only a free end snaps to the grid.
 - **Network diagrams.** Choose from 27 devices, including a gateway, switch stack, IP camera, printer, power distributor and cooling unit. Connect at points on the projected device contour. Saved connector anchors retain their geometry.
 - **UML.** Model classes and objects with editable tables. Connect use cases, states and deployment shapes. Use a hollow triangle on solid and dashed relationships.
+- **Databases.** Import Mermaid entity relationships as editable tables with field types and primary, foreign and unique keys. Edit cardinalities and export compatible schemas back to Mermaid.
 - **Diagram exchange.** Preview supported Mermaid class, flow, state and Gantt diagrams, DOT graphs and Markdown headings, then create an editable project. Export visible structure as Mermaid classes, DOT, Markdown or JSON. Gantt dates are calculated once on import.
 
 The project format version stays unchanged. Keep editable originals and use Studio 0.4.0 or later for grouped or split strokes and new shapes. Older versions cannot open files requiring disconnected strokes or hollow triangle markers. No production release or upgrade is implied.

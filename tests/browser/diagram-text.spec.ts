@@ -83,3 +83,74 @@ test('bad input cannot replace a project or reuse a previous preview and DOT has
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(await save(page, 'md')).toBe('# a\n## b\n### c\n');
 });
+
+test('Mermaid ER previews native tables with keys and exports connector multiplicities', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  const dialog = await openImport(page);
+  await dialog
+    .getByLabel('Local file')
+    .setInputFiles('docs/examples/library.mmd');
+  await expect(
+    dialog.locator('svg.diagram-text-preview [data-node-id]'),
+  ).toHaveCount(4);
+  await expect(dialog.locator('[data-connection-id]')).toHaveCount(3);
+  await expect(dialog.locator('svg.diagram-text-preview')).toContainText(
+    'FK reader_id',
+  );
+  await dialog.getByRole('button', { name: 'New project' }).click();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  const labels = page.locator('.interactive-canvas .scene-edge-label');
+  await expect(labels).toHaveCount(3);
+  const readable = await labels.evaluateAll((items) => {
+    const boxes = Array.from(
+      document.querySelectorAll('.interactive-canvas [data-node-id]'),
+      (node) => node.getBoundingClientRect(),
+    );
+    for (const item of items) {
+      const a = item.getBoundingClientRect();
+      if (
+        boxes.some(
+          (b) =>
+            a.right > b.left &&
+            a.left < b.right &&
+            a.bottom > b.top &&
+            a.top < b.bottom,
+        )
+      )
+        return false;
+      const style = getComputedStyle(item);
+      if (style.stroke === 'none' || style.fill === style.stroke) return false;
+      boxes.push(a);
+    }
+    return true;
+  });
+  expect(readable).toBe(true);
+  const text = await save(page, 'mmd');
+  expect(text).toContain('erDiagram');
+  expect(text).toContain('string email UK');
+  expect(text).toContain('COPY ||..o{ LOAN : "included"');
+  const restored = await openImport(page);
+  await restored.getByRole('textbox').fill(text);
+  await expect(restored.locator('[data-connection-id]')).toHaveCount(3);
+  await restored
+    .getByRole('textbox')
+    .fill('erDiagram\nA ||--o{ B : "assigned_to"\nA ||--o{ B : "reviewed_by"');
+  const roles = restored.locator('.scene-edge-label');
+  await expect(roles).toHaveCount(2);
+  await expect(roles.first()).toContainText('assigned_to');
+  expect(
+    await roles.evaluateAll(([a, b]) => {
+      const first = a.getBoundingClientRect();
+      const second = b.getBoundingClientRect();
+      return first.right < second.left || second.right < first.left;
+    }),
+  ).toBe(true);
+  await restored.getByRole('textbox').fill('erDiagram\nA ||--|{ A : cycle');
+  await expect(restored.getByRole('alert')).toBeVisible();
+  await expect(
+    restored.getByRole('button', { name: 'New project' }),
+  ).toBeDisabled();
+});

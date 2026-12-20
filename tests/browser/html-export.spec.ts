@@ -3,11 +3,18 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import {
   applyEdit,
+  DEFAULT_CONNECTION,
   applyWorkbook,
   selectPage,
   type LinkTarget,
 } from '../../packages/editor-core/src/index';
-import { createProject, exportProject } from '../../packages/project/src/index';
+import {
+  createProject,
+  exportProject,
+  TABLE_CALCULATION_FEATURE,
+  TEXT_REGIONS_FEATURE,
+  TEXT_REGIONS_KEY,
+} from '../../packages/project/src/index';
 import { activateOfficeMenu } from './office-menu-path';
 
 const now = '2026-12-12T12:00:00.000Z';
@@ -450,4 +457,122 @@ test('uses desktop Save As for HTML and retains the scope after cancellation', a
   );
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.notification[role="status"]')).toHaveCount(0);
+});
+
+test('the optional connection index filters and follows visible ends offline without script', async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(60_000);
+  let { project } = fixture();
+  const document = project.documents[0],
+    sheet = document.pages[0],
+    layerId = sheet.layers[0].id;
+  const [source, , target] = sheet.nodes;
+  const edges = [id(), id(), id(), id()];
+  for (const [index, label] of [
+    '<script>test</script>',
+    '',
+    'Hidden relation',
+    'Loose end',
+  ].entries()) {
+    project = applyEdit(
+      project,
+      document.id,
+      sheet.id,
+      {
+        type: 'connect',
+        id: edges[index],
+        layerId,
+        sourceId: index === 1 ? target.id : source.id,
+        ...(index === 3
+          ? { targetPoint: { x: 700, y: 800 } }
+          : { targetId: index === 1 ? source.id : target.id }),
+        options: { ...DEFAULT_CONNECTION, arrow: true, label },
+      },
+      now,
+    );
+  }
+  const model = project.documents[0].pages[0];
+  const hidden = id();
+  model.layers.push({ ...model.layers[0], id: hidden, visible: false });
+  model.connections[2].layerId = hidden;
+  const table = model.nodes[2];
+  table.kind = 'table';
+  table.content.text = '=12345*0';
+  table.extensions[TEXT_REGIONS_KEY] = {
+    version: 1,
+    type: 'table',
+    headerRow: true,
+    cells: [['=12345*0']],
+    formulas: true,
+  };
+  project.manifest.requiredFeatures.push(
+    TEXT_REGIONS_FEATURE,
+    TABLE_CALCULATION_FEATURE,
+  );
+  await page.goto('/');
+  await page
+    .getByRole('button', { name: 'Import .koxora', exact: true })
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByLabel('Import .koxora', { exact: true })
+    .setInputFiles({
+      name: 'index.koxora',
+      mimeType: 'application/zip',
+      buffer: Buffer.from(await exportProject(project)),
+    });
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  let dialog = await openHtmlDialog(page);
+  const option = { name: /linked list of connections/i };
+  await expect(dialog.getByRole('checkbox', option)).not.toBeChecked();
+  const plain = await downloadHtml(page, dialog, testInfo, 'plain.html');
+  expect(readFileSync(plain, 'utf8')).not.toContain(
+    '<details class="connection-index">',
+  );
+  dialog = await openHtmlDialog(page);
+  await dialog.getByRole('checkbox', option).check();
+  const path = await downloadHtml(page, dialog, testInfo, 'index.html');
+  expect(readFileSync(path, 'utf8')).not.toContain('Hidden relation');
+  for (const file of [plain, path])
+    expect(readFileSync(file, 'utf8')).not.toContain('12345*0');
+  const viewer = await browser.newPage({
+    javaScriptEnabled: false,
+    viewport: { width: 360, height: 720 },
+  });
+  try {
+    await viewer.route('**/*', (route) =>
+      route.request().url() === 'http://127.0.0.1:4174/index.html'
+        ? route.fulfill({ path, contentType: 'text/html; charset=utf-8' })
+        : route.abort(),
+    );
+    await viewer.goto('http://127.0.0.1:4174/index.html');
+    await expect(viewer.locator('script')).toHaveCount(0);
+    const index = viewer.locator('.connection-index');
+    await index.locator('summary').press('Enter');
+    const rows = index.locator('tbody tr');
+    await expect(rows).toHaveCount(2);
+    await expect(index).not.toContainText('Loose end');
+    await expect(index).toContainText('<script>test</script>');
+    await index.getByRole('checkbox').press('Space');
+    await expect(index.locator('tbody tr:visible')).toHaveCount(1);
+    const links = index.locator('tbody tr:visible a');
+    await expect(links).toHaveCount(3);
+    await expect(links.nth(2)).toHaveText('0');
+    for (const [i, targetId] of [source.id, edges[0], target.id].entries()) {
+      const link = links.nth(i);
+      await expect(link).toHaveAttribute('href', '#element-' + targetId);
+      await link.press('Enter');
+      await expect(viewer.locator('.diagram-target:target')).toHaveAttribute(
+        'id',
+        'element-' + targetId,
+      );
+    }
+    expect(
+      await viewer.evaluate(() => window.document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(360);
+  } finally {
+    await viewer.close();
+  }
 });

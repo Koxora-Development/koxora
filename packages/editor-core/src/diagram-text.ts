@@ -10,17 +10,19 @@ import {
   TABLE_CALCULATION_FEATURE,
   TEXT_REGIONS_KEY,
   TEXT_REGIONS_FEATURE,
+  ADVANCED_TEXT_REGIONS_FEATURE,
   CONNECTION_DECORATIONS_FEATURE,
   TRIANGLE_MARKERS_FEATURE,
   hasTriangleMarker,
   type EndpointMarker,
 } from '@koxora/project';
 import { readConnection, type ConnectionOptions } from './connections';
-import { buildScene, unionBounds } from './scene';
+import { buildScene, unionBounds, wrapLabelLines } from './scene';
 import {
   shapeCenter,
   layerStates,
   CONNECTION_KEY,
+  DEFAULT_APPEARANCE,
   ELEMENT_KEY,
   jsonObject,
 } from './shapes';
@@ -44,6 +46,7 @@ import {
   type Link,
 } from './diagram-model';
 import { readDot, readFlow } from './diagram-graphs';
+import { entityTable, entityText, readEntities } from './diagram-entities';
 import { readGantt } from './diagram-gantt';
 export { DiagramTextError } from './diagram-model';
 // Markers are real connector ends. Never infer a relationship from the
@@ -226,6 +229,7 @@ export function parseDiagramText(text: string, format: DiagramInput) {
   const header = lines
     .map((s) => s.trim())
     .find((s) => s && !/^%%(?:\s|$)/.test(s));
+  if (header === 'erDiagram') return readEntities(lines);
   if (header === 'gantt') return readGantt(lines);
   if (
     header === 'stateDiagram-v2' ||
@@ -255,9 +259,15 @@ function makeNode(
   let text = title,
     width = 230,
     height: number;
-  const isClass = depth === undefined && !topic.kind;
+  const isTable = depth === undefined && !topic.kind;
   const { placement, kind } = topic;
-  if (isClass) {
+  if (topic.entityRows) {
+    const regions = entityTable(title, topic.entityRows);
+    width = regions.columnWidths!.reduce((sum, value) => sum + value, 0);
+    height = regions.rowHeights!.reduce((sum, value) => sum + value, 0);
+    extensions[TEXT_REGIONS_KEY] = regions;
+    text = tableTextSummary(regions);
+  } else if (isTable) {
     width = Math.min(
       560,
       Math.max(
@@ -305,13 +315,13 @@ function makeNode(
       stroke: '#475569',
       fill: placement?.fill ?? colors[(depth ?? index) % colors.length],
       fontSize: 15,
-      align: isClass ? 'left' : 'center',
+      align: isTable ? 'left' : 'center',
       textColor: 'auto',
     },
   };
   return {
     id,
-    kind: kind ?? (isClass ? 'table' : 'rounded-rectangle'),
+    kind: kind ?? (isTable ? 'table' : 'rounded-rectangle'),
     layerId,
     geometry: {
       x: placement?.x ?? 0,
@@ -326,6 +336,30 @@ function makeNode(
     assetIds: [],
     dataBindings: [],
   };
+}
+
+// Database relationships can point into a shared join table. For placement
+// only, orient an undirected tree outwards from its most connected entity.
+// The actual links, roles, keys and cardinalities always keep their ends.
+function entityLayoutEdges(nodes: Node[], connections: Page['connections']) {
+  const neighbors = new Map(nodes.map((n) => [n.id, new Set<string>()]));
+  for (const { sourceId, targetId } of connections) {
+    neighbors.get(sourceId!)!.add(targetId!);
+    neighbors.get(targetId!)!.add(sourceId!);
+  }
+  const [root] = [...neighbors].sort((a, b) => b[1].size - a[1].size)[0];
+  const depth = new Map([[root, 0]]);
+  for (const [id, level] of depth)
+    for (const other of neighbors.get(id)!)
+      if (!depth.has(other)) depth.set(other, level + 1);
+  const edges = new Map<string, Page['connections'][number]>();
+  for (const edge of connections) {
+    const { sourceId: a, targetId: b } = edge;
+    const [sourceId, targetId] =
+      depth.get(a!)! < depth.get(b!)! ? [a!, b!] : [b!, a!];
+    edges.set(sourceId + '/' + targetId, { ...edge, sourceId, targetId });
+  }
+  return { connections: [...edges.values()] };
 }
 
 // Layout every connected component through the same tree/flow algorithms
@@ -361,10 +395,29 @@ function arrange(page: Page, graph: Graph) {
       };
       const scene = buildScene(subset);
       const direction = graph.horizontal ? 'left-right' : 'top-down';
-      const tree = hierarchyGeometries(scene, subset, ids, direction);
+      // Entity relationships carry both multiplicities and a role.
+      const gap = graph.topics[index].entityRows
+        ? graph.horizontal
+          ? Math.max(
+              130,
+              ...subset.connections.map(
+                (c) => readConnection(c).label.length * 10 + 50,
+              ),
+            )
+          : 120
+        : undefined;
+      const tree = hierarchyGeometries(
+        scene,
+        graph.topics[index].entityRows
+          ? entityLayoutEdges(nodes, subset.connections)
+          : subset,
+        ids,
+        direction,
+        gap,
+      );
       const result = tree.ok
         ? tree
-        : flowGeometries(scene, subset, ids, direction);
+        : flowGeometries(scene, subset, ids, direction, gap);
       if (!result.ok) unsupported();
       for (const n of nodes) n.geometry = result.geometries[n.id] ?? n.geometry;
     }
@@ -396,17 +449,34 @@ function arrange(page: Page, graph: Graph) {
   }
 }
 // Opposite directions and parallel labels should not share a center line.
-function separateRelations(page: Page, graph: Graph) {
+function groupRelations(links: readonly Pick<Link, 'from' | 'to'>[]) {
   const pairs = new Map<string, number[]>();
-  graph.links.forEach(({ from, to }, i) => {
+  links.forEach(({ from, to }, i) => {
     const key = [Math.min(from, to), Math.max(from, to)].join('/');
     const ids = pairs.get(key) ?? [];
+    bounded(ids.length < 8);
     ids.push(i);
     pairs.set(key, ids);
   });
-  for (const ids of pairs.values()) {
+  return pairs;
+}
+function separateRelations(page: Page, graph: Graph) {
+  for (const ids of groupRelations(graph.links).values()) {
     if (ids.length < 2) continue;
-    bounded(ids.length <= 8);
+    // Reserve room for the longest rendered role in this group. A short
+    // unlabelled pair still uses compact offsets in either direction.
+    const size = DEFAULT_APPEARANCE.fontSize;
+    const lines = ids.map((i) =>
+      wrapLabelLines(graph.links[i].label, 240, size).slice(0, 8),
+    );
+    const width = Math.max(
+      98,
+      ...lines.flat().map((s) => Array.from(s).length * size * 0.7 + 24),
+    );
+    const height = Math.max(
+      52,
+      ...lines.map((l) => l.length * size * 1.25 + 24),
+    );
     ids.forEach((index, i) => {
       const { from, to } = graph.links[index];
       const a = shapeCenter(page.nodes[from].geometry),
@@ -416,7 +486,7 @@ function separateRelations(page: Page, graph: Graph) {
         d = Math.hypot(dx, dy) || 1;
       const offset =
         (i - (ids.length - 1) / 2) *
-        (Math.abs(dy) > Math.abs(dx) ? 98 : 52) *
+        (Math.abs(dy) > Math.abs(dx) ? width : height) *
         (from < to ? 1 : -1);
       page.connections[index].waypoints = [0.46, 0.54].map((t) => ({
         x: a.x + dx * t - (dy / d) * offset,
@@ -426,7 +496,10 @@ function separateRelations(page: Page, graph: Graph) {
   }
 }
 function frame(page: Page) {
-  const camera = fitBounds(unionBounds(page.nodes.map((n) => n.geometry)), {
+  const bounds = page.connections.some((edge) => edge.waypoints.length)
+    ? buildScene(page).bounds
+    : unionBounds(page.nodes.map((n) => n.geometry));
+  const camera = fitBounds(bounds, {
     width: 930,
     height: 620,
   });
@@ -486,6 +559,8 @@ export function importDiagramText(
   }
   if (page.connections.some((c) => readConnection(c).startArrow))
     required.add(FLOATING_CONNECTIONS_FEATURE);
+  if (graph.topics.some((n) => n.entityRows))
+    required.add(ADVANCED_TEXT_REGIONS_FEATURE);
   if (graph.links.length) required.add(CONNECTION_DECORATIONS_FEATURE);
   if (
     page.connections.some((c) =>
@@ -669,6 +744,8 @@ export function exportDiagramText(page: Page, format: DiagramOutput): string {
       0,
     ) <= diagramTextLimit,
   );
+  // Keep the text output within the same pair limit as native layout on reimport.
+  if (format === 'mmd' || format === 'dot') groupRelations(edges);
   let out: string;
   if (format === 'dot') out = dotText(labels, edges);
   else if (format === 'json')
@@ -691,8 +768,13 @@ export function exportDiagramText(page: Page, format: DiagramOutput): string {
       ...e,
       symbol: relation(e.source, e.target, e.style),
     }));
+    const first = readTextRegions(nodes[0]);
     out =
-      format === 'mmd' ? classText(nodes, links) : outlineText(labels, links);
+      format === 'md'
+        ? outlineText(labels, links)
+        : first?.type === 'table' && first.cells[0].length === 2
+          ? entityText(nodes, links)
+          : classText(nodes, links);
   }
   bounded(new TextEncoder().encode(out).length <= diagramTextLimit);
   return out;

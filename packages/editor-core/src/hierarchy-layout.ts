@@ -11,7 +11,6 @@ import type { Scene, SceneNode } from './scene';
 import { shapeCenter } from './shapes';
 
 const siblingGap = 48;
-const rankGap = 64;
 
 interface Branch {
   node: SceneNode;
@@ -28,6 +27,7 @@ export function hierarchyGeometries(
   page: Pick<Page, 'connections'>,
   selectedIds: readonly string[],
   direction: LayoutDirection = 'top-down',
+  rankGap = 64,
 ): DiagramLayoutResult {
   const selection = readLayoutSelection(scene, page, selectedIds);
   if (!selection.ok) return selection;
