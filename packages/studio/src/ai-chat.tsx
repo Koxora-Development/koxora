@@ -58,9 +58,8 @@ export function AiChat({
       return false;
     }
   }, [selection]);
-  const [prompt, setPrompt] = useState('');
   const {
-    conversation: { turns, waiting, error },
+    conversation: { draft: prompt, turns, waiting, error },
     update,
   } = useAi()!;
   const owner = useId();
@@ -174,9 +173,8 @@ export function AiChat({
             const { id, prompt, answer, invalid, owner, result } = item;
             return { id, prompt, answer, invalid, owner, result };
           });
-        return { ...old, turns: [...recent, turn] };
+        return { ...old, draft: '', turns: [...recent, turn] };
       });
-      setPrompt('');
       requestAnimationFrame(() =>
         bottom.current?.scrollIntoView({ block: 'nearest' }),
       );
@@ -216,18 +214,17 @@ export function AiChat({
         <strong>
           {names[profile.provider]} · <bdi>{profile.model}</bdi>
         </strong>
-        {(turns.length > 0 || selection.length > 0 || attached) && (
+        {(prompt || turns.length > 0 || selection.length > 0 || attached) && (
           <button
             className="office-tool-button"
             aria-label={t('ai.clear')}
             title={t('ai.clear')}
             disabled={busy}
             onClick={() => {
-              update((old) => ({ ...old, turns: [] }));
+              update((old) => ({ ...old, draft: '', turns: [], error: null }));
               setSelection([]);
               setAttach(null);
               setGeneration((n) => n + 1);
-              setError(null);
               setWithHistory(false);
             }}
           >
@@ -344,7 +341,10 @@ export function AiChat({
           dir="auto"
           disabled={busy}
           maxLength={8192}
-          onChange={(event) => setPrompt(event.target.value)}
+          onChange={(event) => {
+            const draft = event.currentTarget.value;
+            update((old) => ({ ...old, draft }));
+          }}
         />
       </label>
       <p>{t('ai.scope')}</p>

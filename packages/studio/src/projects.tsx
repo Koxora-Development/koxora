@@ -263,20 +263,17 @@ export function Projects({
   } | null>(null);
   const [printTarget, setPrintTarget] = useState<PageExportSource | null>(null);
   const ai = useAi();
-  const [libraryChat, setLibraryChat] = useState(false);
+  // Only the chat follows the user between the library and individual pages.
+  const [chatVisible, setChatVisible] = useState(false);
   const [chatHost, setChatHost] = usePaneHost();
-  const openChatOnEntry = useRef(false);
   const [graphDialog, setGraphDialog] = useState<
     PageExportSource | 'import' | null
   >(null);
   const [htmlTarget, setHtmlTarget] = useState<PageExportSource | null>(null);
   const savedLayout = useWorkspaceLayout();
   const { layout } = savedLayout;
-  const chatOpen =
-    !!ai?.active &&
-    libraryChat &&
-    view === 'dashboard' &&
-    layout.chat !== 'hidden';
+  const showChat = !!ai?.active && chatVisible && layout.chat !== 'hidden';
+  const chatOpen = showChat && view === 'dashboard';
   const [navigatorVisible, setNavigatorVisible] = useState(
     () => layout.navigator !== 'hidden' && window.innerWidth >= 1000,
   );
@@ -794,10 +791,6 @@ export function Projects({
   }, [repository]);
   useEffect(() => {
     if (focusVersion > 0) (nameRef.current ?? titleRef.current)?.focus();
-    if (openChatOnEntry.current) {
-      openChatOnEntry.current = false;
-      canvasRef.current?.openChat();
-    }
   }, [focusVersion]);
   useEffect(() => {
     if (!dirty && !propertyDraft) return;
@@ -874,9 +867,7 @@ export function Projects({
       setConfirmation({ message: 'project.discard', action });
     else action();
   }
-  function enter(next: Project, fromChat = false) {
-    setLibraryChat(false);
-    openChatOnEntry.current = fromChat;
+  function enter(next: Project) {
     setFocusTarget(null);
     setChartInsertTarget(null);
     setPageImageTarget(null);
@@ -1160,10 +1151,10 @@ export function Projects({
       setOperation(null);
     }
   }
-  async function saveNewProject(next: Project, fromChat = false) {
+  async function saveNewProject(next: Project) {
     return preserveAndRun(async () => {
       const nextToken = await repository.save(next, null);
-      enter(next, fromChat);
+      enter(next);
       setToken(nextToken);
       setSaved(next);
       setError(null);
@@ -2613,7 +2604,7 @@ export function Projects({
         ),
       ),
       current: workspacePageId ? project : null,
-      create: (next) => saveNewProject(next, true),
+      create: saveNewProject,
       apply: (plan) => {
         if (
           navigationLock.current ||
@@ -2854,7 +2845,7 @@ export function Projects({
             onClick={() => {
               if (layout.chat === 'hidden')
                 workspace.apply({ ...layout, chat: 'right' });
-              setLibraryChat(!chatOpen);
+              setChatVisible(!chatOpen);
             }}
             disabled={busy || propertyDraft}
           >
@@ -3344,7 +3335,7 @@ export function Projects({
                   <LibraryDock
                     locale={locale}
                     chat={setChatHost}
-                    onClose={() => setLibraryChat(false)}
+                    onClose={() => setChatVisible(false)}
                   />
                 )}
                 {ai?.active && (
@@ -3373,6 +3364,14 @@ export function Projects({
                   <LayoutContext.Provider value={workspace}>
                     <NavigationContext.Provider value={projectNavigation}>
                       <Canvas
+                        initialPane={
+                          showChat
+                            ? 'chat'
+                            : window.innerWidth >= (1000 * guiScale) / 100
+                              ? 'properties'
+                              : null
+                        }
+                        onChatVisibility={setChatVisible}
                         onShowHelp={showShortcuts}
                         expanded={expanded}
                         navigatorOpen={navigatorOpen}

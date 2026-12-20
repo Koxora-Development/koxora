@@ -17,6 +17,24 @@ async function configure(page: Page) {
   return dialog;
 }
 const graph = 'flowchart LR\nA[Plan] --> B[Build]';
+test('the editor stays with its page and the library respects a newly narrowed window', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(button(page, 'New project')).toBeVisible();
+  await page.setViewportSize({ width: 760, height: 650 });
+  await button(page, 'New project').click();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await expect(page.locator('.office-properties')).toHaveCount(0);
+  await activateOfficeMenu(page, 'View', 'Editor');
+  await expect(editor(page)).toBeVisible();
+  await page.locator('.sheet-add').click();
+  await expect(page.locator('.workbook-sheet-tabs [role=tab]')).toHaveCount(2);
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.locator('.canvas-stage')).not.toHaveAttribute('inert', '');
+});
+
 test('the live source keeps its last valid preview, line number and draft while switching tabs', async ({
   page,
 }) => {

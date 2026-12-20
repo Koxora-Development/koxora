@@ -150,10 +150,12 @@ test('consent is per request, proposals never run automatically, and a profile c
   );
   await tab(page, 'AI chat').click();
   await chat(page).getByLabel('Include the current diagram text').check();
+  await chat(page).getByLabel('Your message').fill('Private draft');
   const dialog = await settings(page);
   await button(dialog, 'Save and enable').click();
   await button(dialog, 'Close').click();
   await expect(chat(page).locator('.ai-turn')).toHaveCount(0);
+  await expect(chat(page).getByLabel('Your message')).toHaveValue('');
   await expect(
     chat(page).getByLabel('Include the current diagram text'),
   ).not.toBeChecked();
@@ -411,16 +413,67 @@ test('the side chat creates a separate project after checking that the current o
   await expect(chat(page)).toHaveCount(0);
 });
 
+test('the chat and unsent message follow navigation while consent and commands stay on their original page', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  await send(page, proposal);
+  await button(chat(page), 'Create and open project').click();
+  await expect(chat(page)).toContainText('Saved on this device');
+  await send(page, 'flowchart LR\nA --> B');
+  await expect(button(chat(page), 'Review in editor')).toBeVisible();
+  await attach(page);
+  const prompt = chat(page).getByLabel('Your message');
+  const attachText = chat(page).getByLabel('Include the current diagram text');
+  const includeHistory = chat(page).getByLabel(
+    'Include the messages shown above',
+  );
+  await attachText.check();
+  await includeHistory.check();
+  await prompt.fill('Compare the two documents');
+  await tab(page, 'Goals').click();
+  await expect(tab(page, 'AI chat')).toHaveAttribute('aria-selected', 'true');
+  await expect(prompt).toHaveValue('Compare the two documents');
+  await expect(button(chat(page), 'Review in editor')).toHaveCount(0);
+  await expect(attachText).not.toBeChecked();
+  await expect(includeHistory).not.toBeChecked();
+  await expect(chat(page).locator('.ai-project')).toHaveCount(0);
+  await page
+    .locator('.sheet-document')
+    .selectOption({ label: 'Infrastructure' });
+  await expect(tab(page, 'Graph')).toHaveAttribute('aria-selected', 'true');
+  await expect(prompt).toHaveValue('Compare the two documents');
+  await expect(chat(page)).toContainText('Saved on this device');
+  await expect(page.locator('.source-projection')).toBeEmpty();
+  await button(chat(page), 'Send to Ollama').click();
+  await expect(prompt).toHaveValue('');
+  const requests = await page.evaluate(() => window.chatFixture.requests);
+  expect(requests).toHaveLength(3);
+  expect(requests[2]).toMatchObject({
+    prompt: 'Compare the two documents',
+    workspace: null,
+    source: null,
+    history: [],
+  });
+});
+
 test('docking the library chat keeps the search, draft and full set of selected pages visible', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 940 });
   await desktop(page);
   await enable(page);
+  await chat(page).getByLabel('Your message').fill('Library draft');
   await page.locator('.nav-item').first().click();
   const search = page.getByLabel('Search local projects');
   await search.fill('Untitled');
-  await button(page, 'AI chat').click();
+  await expect(button(page, 'AI chat')).toHaveAttribute('aria-pressed', 'true');
+  await expect(chat(page).getByLabel('Your message')).toHaveValue(
+    'Library draft',
+  );
+  await button(chat(page), 'Clear chat').click();
+  await expect(chat(page).getByLabel('Your message')).toHaveValue('');
   await expect(search).toHaveValue('Untitled');
   await attach(page);
   const input = chat(page).getByLabel('Your message');
@@ -451,6 +504,23 @@ test('docking the library chat keeps the search, draft and full set of selected 
   expect(
     await page.evaluate(() => window.chatFixture.requests.at(-1)?.workspace),
   ).toBeNull();
+  await input.fill('Reopen with this draft');
+  await button(page, 'Open project').click();
+  await expect(page.locator('.interactive-canvas')).toBeVisible();
+  await expect(input).toHaveValue('Reopen with this draft');
+  await expect(tab(page, 'AI chat')).toHaveAttribute('aria-selected', 'true');
+  await button(chat(page), 'Clear chat').click();
+  await expect(input).toHaveValue('');
+  await expect(chat(page).locator('.ai-turn')).toHaveCount(0);
+  await tab(page, 'Properties').click();
+  await input.fill('Still on the left');
+  await page.locator('.nav-item').first().click();
+  await expect(input).toHaveValue('Still on the left');
+  await button(page, 'Open project').click();
+  await page.locator('[data-dock=left] .office-close').click();
+  await expect(chat(page)).toHaveCount(0);
+  await page.setViewportSize({ width: 750, height: 640 });
+  await expect(page.locator('.office-properties')).toHaveCount(0);
 });
 test('a project saved before a list failure cannot be submitted twice', async ({
   page,

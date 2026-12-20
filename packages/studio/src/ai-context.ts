@@ -16,12 +16,14 @@ export type Turn = {
 
 export type Conversation = {
   revision: number;
+  draft: string;
   turns: Turn[];
   waiting: boolean;
   error: MessageKey | null;
 };
 export const emptyConversation: Conversation = {
   revision: 0,
+  draft: '',
   turns: [],
   waiting: false,
   error: null,

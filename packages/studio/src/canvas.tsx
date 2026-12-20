@@ -171,7 +171,6 @@ export interface CanvasHandle {
   browseInsert: ShapePaletteHandle['browse'];
   zoom: (action: 'in' | 'out' | 'reset' | 'fit') => void;
   toggleProperties: () => void;
-  openChat: () => void;
   openEditor: () => void;
   toggleObjects: () => void;
   snapshot: () => CanvasState;
@@ -180,6 +179,8 @@ export interface CanvasHandle {
 }
 interface Props {
   project: Project;
+  initialPane: InspectorPane | null;
+  onChatVisibility: (visible: boolean) => void;
   focusTarget?: { id: string; nonce: number; selectOnly?: boolean } | null;
   onTargetApplied: () => void;
   onFollowPage: (pageId: string) => boolean;
@@ -208,6 +209,8 @@ interface Props {
 }
 export function Canvas({
   project,
+  initialPane,
+  onChatVisibility,
   focusTarget,
   onTargetApplied,
   onFollowPage,
@@ -277,7 +280,6 @@ export function Canvas({
   } | null>(null);
   const [editorHost, setEditorHost] = usePaneHost();
   const [chatHost, setChatHost] = usePaneHost();
-  const [pane, setPane] = useState<InspectorPane>('properties');
   const [projection, setProjection] = useState<HTMLDivElement | null>(null);
   const sourceDraft = useRef(false);
   const [sourceDirty, setSourceDirty] = useState(false);
@@ -289,15 +291,21 @@ export function Canvas({
     },
     [onSourceDraft],
   );
-  const [inspectorOpen, setInspectorOpen] = useState(
-    () => window.innerWidth >= 1000,
-  );
+  const [pane, setPane] = useState<InspectorPane | null>(initialPane);
+  const inspectorOpen = pane !== null;
   const ai = useAi();
   const docks = useDocks(
-    pane === 'chat' && !ai?.active && sourceDirty ? 'editor' : pane,
+    pane === 'chat' && !ai?.active && sourceDirty
+      ? 'editor'
+      : (pane ?? 'properties'),
     inspectorOpen,
     Boolean(ai?.active),
   );
+  // A separate chat dock can remain visible while another group has focus.
+  const chatVisible = docks.visible('chat');
+  useEffect(() => {
+    onChatVisibility(chatVisible);
+  }, [chatVisible, onChatVisibility]);
   useEffect(() => {
     const shell = document.querySelector('.studio-shell');
     if (!shell) return;
@@ -307,17 +315,16 @@ export function Canvas({
         !sourceDraft.current
       ) {
         setTextEdit((edit) => (edit?.target === 'panel' ? null : edit));
-        setInspectorOpen(false);
+        setPane(chatVisible ? 'chat' : null);
       }
     };
-    collapse();
     const observer = new MutationObserver(collapse);
     observer.observe(shell, {
       attributes: true,
       attributeFilter: ['data-ui-narrow'],
     });
     return () => observer.disconnect();
-  }, []);
+  }, [chatVisible]);
   const propertyDraft = useRef(false);
   const propertyRoot = useRef<HTMLElement>(null);
   const [propertyDirty, setPropertyDirty] = useState(false);
@@ -393,7 +400,6 @@ export function Canvas({
     closeEditing();
     docks.reveal(next);
     setPane(next);
-    setInspectorOpen(true);
     return true;
   }
   function toggleProperties() {
@@ -402,15 +408,13 @@ export function Canvas({
     if (!inspectorOpen || !docks.groups.length) {
       docks.reveal('properties');
       setPane('properties');
-      setInspectorOpen(true);
-    } else setInspectorOpen(false);
+    } else setPane(null);
   }
 
   function prepare() {
     if (sourceDraft.current) {
       docks.reveal('editor');
       setPane('editor');
-      setInspectorOpen(true);
       requestAnimationFrame(() =>
         propertyRoot.current?.querySelector('textarea')?.focus(),
       );
@@ -418,7 +422,6 @@ export function Canvas({
     }
     if (!propertyDraft.current) return true;
     setPane('properties');
-    setInspectorOpen(true);
     setFeedback('office.applyOrDiscard');
     requestAnimationFrame(() => {
       const root = propertyRoot.current;
@@ -536,7 +539,6 @@ export function Canvas({
     if (!direct) {
       docks.reveal('properties');
       setPane('properties');
-      setInspectorOpen(true);
     }
     const item =
       page.nodes.find((n) => n.id === id) ??
@@ -992,7 +994,6 @@ export function Canvas({
         if (ids.length === 1) pick(ids[0]);
         else if (ids.length > 1) {
           setPane('properties');
-          setInspectorOpen(true);
           setFormatting(ids);
         }
       } else if (action === 'delete') {
@@ -1146,9 +1147,6 @@ export function Canvas({
     },
     zoom: (action) => controls.current?.camera(action),
     toggleProperties,
-    openChat: () => {
-      if (ai?.active) switchPane('chat');
-    },
     openEditor: () => {
       switchPane('editor');
     },
@@ -3634,7 +3632,7 @@ export function Canvas({
               onApply={onEdit}
               onClose={() => {
                 setFormatting(null);
-                setInspectorOpen(false);
+                setPane(null);
               }}
             />
           ) : (
