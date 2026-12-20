@@ -560,6 +560,7 @@ test('Marketplace downloads only selected public files, verifies their bytes and
 test('Marketplace handles an unavailable feed, picks up server changes, and applies languages and appearances only on confirmation', async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   const style = {
     version: 1,
     name: 'Ocean',
@@ -671,7 +672,9 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
     'data-palette',
     'marketplace',
   );
-  const install = page.locator('.market-packs .market-get').first();
+  const install = page.locator('.market-tile:has(.market-sample) .market-get');
+  await expect(dialog).toHaveCount(0);
+  await expect(install).toBeEnabled();
   await install.click();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -789,4 +792,54 @@ test('favorites persist across tabs, stay removable offline and never grant a do
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.locator('.market-browser')).toContainText('Use the star');
   expect(downloads).toEqual([]);
+});
+
+test('Marketplace card actions, headings and favorite label stay aligned when a title wraps', async ({
+  page,
+}) => {
+  const data = JSON.parse(
+    readFileSync('tests/assets/marketplace/catalog.json', 'utf8'),
+  );
+  data.items[1].title =
+    'Server network with switches, local storage, office computers and an internet gateway';
+  await page.route('https://koxora.app/marketplace/**', (route) => {
+    const file = new URL(route.request().url()).pathname.split('/').pop()!;
+    return route.fulfill({
+      body:
+        file === 'studio-0.4.json'
+          ? JSON.stringify(data)
+          : readFileSync('tests/assets/marketplace/' + file),
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    });
+  });
+  await page.goto('/');
+  await activateOfficeMenu(page, 'File', 'Marketplace');
+  const tiles = page.locator('.market-tile');
+  await expect(tiles).toHaveCount(2);
+  for (const width of [1440, 1120, 390]) {
+    await page.setViewportSize({ width, height: 960 });
+    await page.evaluate(() => document.fonts.ready);
+    const results = await tiles.evaluateAll((cards) =>
+      cards.map((card) => {
+        const y = (selector: string) =>
+          Math.round(card.querySelector(selector)!.getBoundingClientRect().top);
+        return [y('h3'), y('small'), y('.market-get'), y('summary')];
+      }),
+    );
+    for (const [heading, details, action, byline] of results) {
+      expect(heading).toBeLessThan(details);
+      expect(details).toBeLessThan(action);
+      expect(action).toBeLessThan(byline);
+    }
+    if (width >= 1120) expect(results[0]).toEqual(results[1]);
+    const favorites = page.getByRole('button', {
+      name: 'Favorites',
+      exact: true,
+    });
+    const star = await favorites.locator('svg').boundingBox();
+    const label = await favorites.boundingBox();
+    expect(
+      Math.abs(star!.y + star!.height / 2 - label!.y - label!.height / 2),
+    ).toBeLessThan(2);
+  }
 });

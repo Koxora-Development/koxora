@@ -13,7 +13,6 @@
 .market-title,
 .market-title > div,
 .market-toolbar,
-.market-info,
 .market-tools,
 .market-toolbar > div,
 .market-source,
@@ -26,8 +25,7 @@
   min-width: 0;
 }
 .market-title,
-.market-toolbar,
-.market-info {
+.market-toolbar {
   justify-content: space-between;
 }
 .market-browser h1,
@@ -127,8 +125,12 @@
   row-gap: 0;
 }
 .market-browser .market-toolbar div button {
-  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
   padding: 0.9em 0;
+  line-height: 1.25;
 }
 .market-browser .market-toolbar button[aria-pressed='true'] {
   color: var(--accent);
@@ -184,6 +186,7 @@
 .market-art {
   display: grid;
   place-items: center;
+  width: 100%;
   aspect-ratio: 2.35;
   overflow: hidden;
   color: #51517a;
@@ -201,13 +204,38 @@
   width: 3em;
 }
 .market-info {
-  padding: 1.15em 1.25em;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 0.9em;
+  padding: 1.05em 1.2em;
   flex: 1;
-}
-.market-info > div {
   min-width: 0;
 }
+.market-info > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  min-width: 0;
+}
+/* Align the preview, action and byline with the other cards in this row. */
+@supports (grid-template-rows: subgrid) {
+  .market-tile {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+}
+.market-toolbar .icon {
+  flex: none;
+}
 .studio-shell .market-info .market-get {
+  width: 100%;
+  justify-content: center;
   font-size: 0.94em;
   line-height: 1.2;
   font-weight: 650;
@@ -346,15 +374,6 @@
 .market-style .icon {
   width: 1.3em;
   height: 1.3em;
-}
-.market-sample + .market-info {
-  align-items: flex-start;
-  flex-direction: column;
-  justify-content: space-between;
-}
-.market-sample + .market-info .market-get {
-  width: 100%;
-  justify-content: center;
 }
 .market-credit {
   color: var(--muted);
