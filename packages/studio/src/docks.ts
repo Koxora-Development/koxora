@@ -1,4 +1,4 @@
-import { useState, useLayoutEffect, useContext } from 'react';
+import { useCallback, useState, useLayoutEffect, useContext } from 'react';
 import { LayoutContext, edgeNames, type Pane } from './workspace-layout';
 export function useDocks(
   requested: Pane,
@@ -40,4 +40,20 @@ export function useDocks(
       control.apply({ ...layout, [name]: 'right' });
   }
   return { groups, control, narrow, visible, reveal };
+}
+
+export function usePaneHost() {
+  const [nodeHost] = useState(() => {
+    const node = document.createElement('div');
+    node.className = 'source-pane';
+    return node;
+  });
+  const setHost = useCallback(
+    (host: HTMLDivElement | null) => {
+      if (host) host.appendChild(nodeHost);
+      else nodeHost.remove();
+    },
+    [nodeHost],
+  );
+  return [nodeHost, setHost] as const;
 }

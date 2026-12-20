@@ -1,6 +1,7 @@
 import { useAi } from './ai-context';
 import { AiChat } from './ai-chat';
-import { LibraryDock, usePaneHost } from './inspector-tabs';
+import { LibraryDock } from './inspector-tabs';
+import { usePaneHost } from './docks';
 import { useWorkspaceLayout, LayoutContext } from './workspace-layout';
 import { PanelDivider } from './panel-divider';
 import { KeyboardShortcuts } from './keyboard-shortcuts';

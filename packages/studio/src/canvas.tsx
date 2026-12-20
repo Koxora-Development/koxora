@@ -1,11 +1,7 @@
 import { useAi } from './ai-context';
 import { DiagramEditor } from './diagram-editor';
-import { useDocks } from './docks';
-import {
-  usePaneHost,
-  InspectorDocks,
-  type InspectorPane,
-} from './inspector-tabs';
+import { useDocks, usePaneHost } from './docks';
+import { InspectorDocks, type InspectorPane } from './inspector-tabs';
 import type { DiagramChange } from '@koxora/editor-core';
 import {
   brushFor,

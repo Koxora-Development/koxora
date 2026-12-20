@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useId,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useId, useState, type ReactNode, type RefObject } from 'react';
 import { translate } from '@koxora/i18n';
 import {
   edgeNames,
@@ -253,20 +247,4 @@ export function LibraryDock({
       chat={chat}
     />
   );
-}
-
-export function usePaneHost() {
-  const [nodeHost] = useState(() => {
-    const node = document.createElement('div');
-    node.className = 'source-pane';
-    return node;
-  });
-  const setHost = useCallback(
-    (host: HTMLDivElement | null) => {
-      if (host) host.appendChild(nodeHost);
-      else nodeHost.remove();
-    },
-    [nodeHost],
-  );
-  return [nodeHost, setHost] as const;
 }
