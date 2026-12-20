@@ -888,3 +888,321 @@ export const isometricBladeChassis = chassis(
     ]),
   ],
 );
+
+// Original infrastructure symbols. Faces share a projection, including the
+// round cooling fans, lenses and sockets drawn in the local panel coordinates.
+type Cabinet = ReturnType<typeof cabinet>;
+function dial(
+  face: Face,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+): Vertex[] {
+  return Array.from({ length: 24 }, (_, i) =>
+    face(
+      x + rx * Math.cos((i * Math.PI) / 12),
+      y + ry * Math.sin((i * Math.PI) / 12),
+    ),
+  );
+}
+function grille(face: Face, count: number, vertical = false): Detail[] {
+  return Array.from({ length: count }, (_, i) => {
+    const start = 0.12 + (i * 0.76) / count,
+      end = start + 0.38 / count;
+    return [
+      vertical
+        ? panel(face, start, 0.22, end, 0.78)
+        : panel(face, 0.15, start, 0.85, end),
+      'inset',
+      true,
+    ];
+  });
+}
+function rackPorts(
+  { front }: Cabinet,
+  count: number,
+  top: number,
+  bottom: number,
+): Detail[] {
+  return Array.from({ length: count }, (_, i): Detail[] => {
+    const x = 0.08 + (i * 0.84) / count,
+      w = 0.68 / count;
+    return [
+      [panel(front, x, top, x + w, bottom), 'port', true],
+      [
+        panel(front, x + w * 0.15, top + 0.02, x + w * 0.85, top + 0.06),
+        'accent',
+      ],
+    ];
+  }).flat();
+}
+const stack = cabinet(206, 162, 0.78, 0.43);
+const gateway = cabinet(174, 118, 0.68, 0.5);
+const balance = cabinet(198, 124, 0.75, 0.51);
+const wireless = cabinet(185, 115, 0.74, 0.5);
+const kvm = cabinet(182, 111, 0.76, 0.53);
+const power = cabinet(104, 242, 0.6, 0.23);
+const cooling = cabinet(168, 222, 0.63, 0.36);
+const tower = cabinet(156, 198, 0.45, 0.39);
+const laser = cabinet(182, 156, 0.65, 0.42);
+const tape = cabinet(177, 185, 0.68, 0.4);
+const camera = cabinet(162, 134, 0.42, 0.49);
+const poe = cabinet(134, 100, 0.46, 0.54);
+
+export const infrastructureDevices = {
+  'isometric-switch-stack': chassis(
+    stack,
+    [0.16, 0.41, 0.54, 0.2],
+    '#337886',
+    '#183b4e',
+    '#9ff8ae',
+    [
+      ...[0.32, 0.66].flatMap((y): Detail[] => [
+        [panel(stack.front, 0, y, 1, y + 0.035), 'port', true],
+        [panel(stack.side, 0, y, 1, y + 0.035), 'port', true],
+      ]),
+      ...[0.08, 0.42, 0.76].flatMap((y) => rackPorts(stack, 8, y, y + 0.16)),
+      [panel(stack.roof, 0.12, 0.15, 0.88, 0.85), 'trim', true],
+    ],
+  ),
+  'isometric-gateway': chassis(
+    gateway,
+    [0.13, 0.4, 0.51, 0.22],
+    '#4575ad',
+    '#1c4268',
+    '#ffa772',
+    [
+      ...rackPorts(gateway, 4, 0.28, 0.74),
+      ...[0.19, 0.58].map((x): Detail => [
+        [
+          gateway.roof(x, 0.22),
+          gateway.roof(x + 0.15, 0.22),
+          gateway.roof(x + 0.15, 0.5),
+          gateway.roof(x + 0.23, 0.5),
+          gateway.roof(x + 0.075, 0.82),
+          gateway.roof(x - 0.08, 0.5),
+          gateway.roof(x, 0.5),
+        ],
+        'shine',
+        true,
+      ]),
+      ...grille(gateway.side, 4),
+    ],
+  ),
+  'isometric-load-balancer': chassis(
+    balance,
+    [0.14, 0.42, 0.55, 0.18],
+    '#605795',
+    '#3a2a57',
+    '#ffce68',
+    [
+      ...rackPorts(balance, 6, 0.31, 0.7),
+      [panel(balance.roof, 0.47, 0.12, 0.53, 0.55), 'shine', true],
+      [panel(balance.roof, 0.19, 0.47, 0.81, 0.56), 'shine', true],
+      ...[0.22, 0.5, 0.78].map((x): Detail => [
+        panel(balance.roof, x - 0.03, 0.55, x + 0.03, 0.8),
+        'shine',
+        true,
+      ]),
+      ...[0.22, 0.5, 0.78].map((x): Detail => [
+        dial(balance.roof, x, 0.78, 0.06, 0.095),
+        'accent',
+        true,
+      ]),
+      [dial(balance.roof, 0.5, 0.17, 0.065, 0.105), 'port', true],
+    ],
+  ),
+  'isometric-wireless-controller': chassis(
+    wireless,
+    [0.13, 0.4, 0.55, 0.25],
+    '#1a7686',
+    '#144354',
+    '#8affdc',
+    [
+      [panel(wireless.front, 0.07, 0.19, 0.45, 0.81), 'port', true],
+      [panel(wireless.front, 0.11, 0.29, 0.41, 0.71), 'accent'],
+      ...[0.55, 0.69, 0.83].map((x): Detail => [
+        panel(wireless.front, x, 0.32, x + 0.105, 0.69),
+        'inset',
+        true,
+      ]),
+      ...[0.22, 0.34, 0.46].map((r): Detail => [
+        Array.from({ length: 18 }, (_, i) => {
+          const a = 0.8 + (i < 9 ? i : 17 - i) * 0.19,
+            rad = i < 9 ? r : r - 0.056;
+          return wireless.roof(
+            0.5 + rad * Math.cos(a),
+            0.21 + rad * 1.52 * Math.sin(a),
+          );
+        }),
+        'shine',
+        true,
+      ]),
+      [dial(wireless.roof, 0.5, 0.25, 0.056, 0.09), 'port', true],
+    ],
+  ),
+  'isometric-kvm': chassis(
+    kvm,
+    [0.15, 0.42, 0.52, 0.2],
+    '#476892',
+    '#273c57',
+    '#78f5a8',
+    [
+      ...[0.17, 0.39, 0.61, 0.83].flatMap((x): Detail[] => [
+        [panel(kvm.front, x - 0.087, 0.17, x + 0.087, 0.81), 'inset', true],
+        [
+          dial(kvm.front, x, 0.5, 0.043, 0.15),
+          x === 0.39 ? 'accent' : 'trim',
+          true,
+        ],
+      ]),
+      [panel(kvm.roof, 0.24, 0.21, 0.76, 0.77), 'side', true],
+      [panel(kvm.roof, 0.28, 0.29, 0.72, 0.69), 'shine'],
+      ...grille(kvm.side, 4, true),
+    ],
+  ),
+  'isometric-pdu': chassis(
+    power,
+    [0.08, 0.36, 0.45, 0.24],
+    '#49516c',
+    '#252941',
+    '#ff9f4d',
+    [
+      [panel(power.front, 0.14, 0.045, 0.86, 0.13), 'accent', true],
+      ...Array.from({ length: 6 }, (_, i): Detail[] => {
+        const y = 0.224 + i * 0.133;
+        return [
+          [panel(power.front, 0.15, y - 0.052, 0.85, y + 0.052), 'port', true],
+          ...[0.32, 0.55].map((x): Detail => [
+            panel(power.front, x, y - 0.02, x + 0.126, y + 0.022),
+            'trim',
+          ]),
+        ];
+      }).flat(),
+      [panel(power.side, 0.15, 0.05, 0.29, 0.95), 'accent', true],
+    ],
+  ),
+  'isometric-cooling-unit': chassis(
+    cooling,
+    [0.12, 0.39, 0.46, 0.23],
+    '#63849b',
+    '#2d4356',
+    '#8cfcfb',
+    [
+      ...grille(cooling.front, 12),
+      ...grille(cooling.side, 6, true),
+      ...[0.4, 0.31, 0.215, 0.11].map((r, i): Detail => [
+        dial(cooling.roof, 0.5, 0.5, r, r),
+        i % 2 ? 'trim' : 'port',
+        true,
+      ]),
+      [panel(cooling.front, 0.22, 0.33, 0.78, 0.58), 'port', true],
+      [panel(cooling.front, 0.27, 0.39, 0.73, 0.47), 'accent'],
+    ],
+  ),
+  'isometric-tower': chassis(
+    tower,
+    [0.06, 0.36, 0.34, 0.24],
+    '#42546c',
+    '#1c2a42',
+    '#6eedfe',
+    [
+      [panel(tower.front, 0.08, 0.05, 0.92, 0.95), 'side', true],
+      [panel(tower.front, 0.16, 0.12, 0.84, 0.16), 'port', true],
+      [dial(tower.front, 0.5, 0.29, 0.115, 0.056), 'accent', true],
+      ...[0.19, 0.33, 0.47, 0.61, 0.75].map((x): Detail => [
+        panel(tower.front, x, 0.57, x + 0.05, 0.86),
+        'port',
+        true,
+      ]),
+      [panel(tower.side, 0.12, 0.1, 0.88, 0.9), 'front', true],
+      [dial(tower.side, 0.5, 0.52, 0.26, 0.18), 'inset', true],
+      [dial(tower.side, 0.5, 0.52, 0.095, 0.07), 'trim'],
+    ],
+  ),
+  'isometric-laser-printer': chassis(
+    laser,
+    [0.14, 0.42, 0.47, 0.19],
+    '#8094ac',
+    '#34445e',
+    '#81efb5',
+    [
+      [panel(laser.roof, 0.09, 0.16, 0.91, 0.89), 'port', true],
+      [panel(laser.roof, 0.16, 0.23, 0.84, 0.78), 'shine', true],
+      ...[0.34, 0.46, 0.58].map((y): Detail => [
+        panel(laser.roof, 0.25, y, 0.66, y + 0.043),
+        'front',
+      ]),
+      [panel(laser.front, 0, 0.03, 1, 0.39), 'trim', true],
+      [panel(laser.front, 0.62, 0.094, 0.92, 0.304), 'port', true],
+      [panel(laser.front, 0.66, 0.132, 0.88, 0.246), 'accent'],
+      [panel(laser.front, 0.09, 0.46, 0.91, 0.87), 'side', true],
+      [panel(laser.front, 0.29, 0.5, 0.71, 0.61), 'port', true],
+      [panel(laser.side, 0, 0.3, 1, 0.39), 'inset', true],
+    ],
+  ),
+  'isometric-tape-library': chassis(
+    tape,
+    [0.1, 0.38, 0.53, 0.24],
+    '#59687b',
+    '#29364b',
+    '#ffca72',
+    [
+      [panel(tape.front, 0.06, 0.06, 0.94, 0.94), 'port', true],
+      ...Array.from({ length: 12 }, (_, i): Detail[] => {
+        const x = 0.1 + (i % 3) * 0.277,
+          y = 0.1 + Math.floor(i / 3) * 0.21;
+        return [
+          [panel(tape.front, x, y, x + 0.234, y + 0.17), 'trim', true],
+          [
+            panel(tape.front, x + 0.04, y + 0.05, x + 0.19, y + 0.105),
+            i === 7 ? 'accent' : 'side',
+          ],
+        ];
+      }).flat(),
+      ...grille(tape.side, 6),
+    ],
+  ),
+  'isometric-ip-camera': chassis(
+    camera,
+    [0.45, 0.32, 0.4, 0.25],
+    '#708697',
+    '#253954',
+    '#83ecf8',
+    [
+      ...[0.45, 0.36, 0.25, 0.12].map((r, i): Detail => [
+        dial(camera.front, 0.5, 0.5, r, r),
+        (['port', 'front', 'inset', 'accent'] as const)[i],
+        true,
+      ]),
+      [dial(camera.front, 0.425, 0.43, 0.042, 0.042), 'shine'],
+      [panel(camera.side, 0.06, 0.12, 0.92, 0.88), 'top', true],
+      [panel(camera.side, 0.5, 0.64, 0.84, 0.73), 'side', true],
+      [panel(camera.roof, 0.1, 0.06, 0.9, 0.42), 'shine', true],
+    ],
+  ),
+  'isometric-poe-injector': chassis(
+    poe,
+    [0.13, 0.39, 0.56, 0.22],
+    '#38776e',
+    '#1c423e',
+    '#ffe468',
+    [
+      ...rackPorts(poe, 2, 0.19, 0.82),
+      [
+        [
+          [0.56, 0.84],
+          [0.2, 0.46],
+          [0.45, 0.46],
+          [0.33, 0.16],
+          [0.83, 0.56],
+          [0.54, 0.56],
+        ].map(([x, y]) => poe.roof(x, y)),
+        'accent',
+        true,
+      ],
+      [panel(poe.side, 0.65, 0.24, 0.86, 0.76), 'port', true],
+    ],
+  ),
+} satisfies Record<string, IsometricDevice>;

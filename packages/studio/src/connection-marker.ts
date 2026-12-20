@@ -5,10 +5,11 @@ export function connectionMarkerGeometry(
   size: number,
 ): { path: string; filled: boolean } {
   switch (marker) {
+    case 'triangle':
     case 'arrow':
       return {
         path: `M 0 0 L ${-size} ${-size / 2} L ${-size} ${size / 2} Z`,
-        filled: true,
+        filled: marker === 'arrow',
       };
     case 'open-arrow':
       return {

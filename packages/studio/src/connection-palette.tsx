@@ -46,7 +46,7 @@ function Marker({
       fill={
         marker.filled
           ? 'currentColor'
-          : kind === 'diamond' || kind === 'circle'
+          : kind === 'diamond' || kind === 'circle' || kind === 'triangle'
             ? 'var(--surface)'
             : 'none'
       }
@@ -545,7 +545,8 @@ export function ConnectionStyleFields({
                     e.target.value,
                   [side === 'source' ? 'startArrow' : 'arrow']:
                     e.target.value === 'arrow' ||
-                    e.target.value === 'open-arrow',
+                    e.target.value === 'open-arrow' ||
+                    e.target.value === 'triangle',
                 })
               }
             >

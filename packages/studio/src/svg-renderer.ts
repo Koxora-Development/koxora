@@ -991,7 +991,10 @@ function endpointMarker(
   color: string,
   stroke: number,
 ): SVGElement {
-  const geometry = connectionMarkerGeometry(marker, Math.max(8, stroke * 3));
+  const geometry = connectionMarkerGeometry(
+    marker,
+    Math.max(marker === 'triangle' ? 14 : 8, stroke * 3),
+  );
   const head =
     marker === 'arrow'
       ? arrowhead(x, y, angle, color, stroke)
@@ -1000,7 +1003,9 @@ function endpointMarker(
           d: geometry.path,
           fill: geometry.filled
             ? color
-            : marker === 'diamond' || marker === 'circle'
+            : marker === 'diamond' ||
+                marker === 'circle' ||
+                marker === 'triangle'
               ? 'var(--surface)'
               : 'none',
           stroke: color,

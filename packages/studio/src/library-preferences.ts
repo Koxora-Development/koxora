@@ -2,6 +2,7 @@ import {
   externalLibraries,
   type ExternalLibrary,
   isometricDeviceKinds,
+  umlShapeKinds,
   tablerDeviceKinds,
   type ShapeKind,
 } from '@koxora/editor-core';
@@ -24,6 +25,7 @@ export type LibraryElement = ShapeKind;
 export const libraryCategories = [
   'basic',
   'flowchart',
+  'uml',
   'symbols',
   'polygons',
   'stars',
@@ -43,6 +45,14 @@ export type LibraryCategory = (typeof libraryCategories)[number];
 export const libraryElementKinds: Readonly<
   Record<LibraryCategory, readonly string[]>
 > = {
+  uml: [
+    ...umlShapeKinds,
+    'diamond',
+    'rounded-rectangle',
+    'note',
+    'swimlane-horizontal',
+    'swimlane-vertical',
+  ],
   'isometric-devices': isometricDeviceKinds,
   'tabler-devices': tablerDeviceKinds,
   polygons: ['kite', 'heptagon', 'nonagon', 'decagon'],

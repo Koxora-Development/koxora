@@ -27,6 +27,8 @@ export {
   LINE_STYLES,
   ENDPOINT_MARKERS,
   hasConnectionDecorations,
+  TRIANGLE_MARKERS_FEATURE,
+  hasTriangleMarker,
   validConnectionDecorations,
   isLineStyle,
   isEndpointMarker,

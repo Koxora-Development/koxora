@@ -697,9 +697,11 @@ export function Canvas({
           snap,
           text: isSwimlane(tool)
             ? t('swimlane.newTitle')
-            : tool === 'text'
-              ? t('diagram.newText')
-              : '',
+            : tool === 'uml-class' || tool === 'uml-object'
+              ? t(`shape.${tool}`)
+              : tool === 'text'
+                ? t('diagram.newText')
+                : '',
           ...(isDrawing(tool)
             ? {
                 startArrow: options.startArrow ?? false,

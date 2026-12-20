@@ -99,6 +99,8 @@ import {
   FLOATING_CONNECTIONS_FEATURE,
   CONNECTION_DECORATIONS_FEATURE,
   hasConnectionDecorations,
+  TRIANGLE_MARKERS_FEATURE,
+  hasTriangleMarker,
   validConnectionDecorations,
 } from './connections';
 import {
@@ -815,7 +817,10 @@ export function applyEdit(
       assertGeometry(command.geometry, isDrawing(command.kind));
     const created: Node = {
       id: command.id,
-      kind: command.kind,
+      kind:
+        command.kind === 'uml-class' || command.kind === 'uml-object'
+          ? 'table'
+          : command.kind,
       layerId: command.layerId,
       geometry: command.geometry ?? {
         ...p,
@@ -853,6 +858,15 @@ export function applyEdit(
       };
     const regions = defaultTextRegions(created);
     if (regions) {
+      if (
+        regions.type === 'table' &&
+        (command.kind === 'uml-class' || command.kind === 'uml-object')
+      ) {
+        regions.cells =
+          command.kind === 'uml-class' ? [[''], [''], ['']] : [[''], ['']];
+        regions.rowHeights =
+          command.kind === 'uml-class' ? [44, 56, 56] : [46, 70];
+      }
       if (regions.type === 'table' && command.text) {
         if (command.text.length > MAX_TABLE_CELL_TEXT)
           throw new EditError('invalid');
@@ -1403,6 +1417,27 @@ export function applyEdit(
         ],
       },
     };
+  if (
+    !next.manifest.requiredFeatures.includes(TRIANGLE_MARKERS_FEATURE) &&
+    next.documents.some((d) =>
+      d.pages.some((p) =>
+        p.connections.some((edge) =>
+          hasTriangleMarker(edge.extensions[CONNECTION_KEY]),
+        ),
+      ),
+    )
+  ) {
+    next = {
+      ...next,
+      manifest: {
+        ...next.manifest,
+        requiredFeatures: [
+          ...next.manifest.requiredFeatures,
+          TRIANGLE_MARKERS_FEATURE,
+        ],
+      },
+    };
+  }
   if (
     next.documents.some((d) =>
       d.pages.some((p) =>

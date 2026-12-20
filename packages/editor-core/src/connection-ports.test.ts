@@ -25,6 +25,7 @@ import {
   hasConnectionPorts,
   isConnectionAnchor,
   isometricDeviceKinds,
+  umlShapeKinds,
   LEGACY_CONNECTION_ANCHORS,
   readConnection,
   reflectPoint,
@@ -115,6 +116,7 @@ describe('adaptive contour ports', () => {
     'server',
     'network-switch',
     ...isometricDeviceKinds,
+    ...umlShapeKinds,
   ] as ShapeKind[])(
     '%s ports agree with the visible contour after reflection and rotation',
     (kind) => {
