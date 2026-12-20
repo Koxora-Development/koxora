@@ -452,6 +452,8 @@
   "pdfExport.error.save": "Det gick inte att spara PDF-filen. Försök igen eller välj en annan plats.",
   "htmlExport.menu": "Exportera HTML…",
   "htmlExport.title": "Exportera HTML",
+  "htmlExport.style": "HTML-sidans stil",
+  "htmlExport.styleHint": "Stilen gäller navigering, listor och tabeller. Ritningarna behåller sina färger mot vit bakgrund.",
   "htmlExport.scope": "Sidor",
   "htmlExport.scope.page": "Aktiv sida",
   "htmlExport.scope.document": "Dokumentets sidor",

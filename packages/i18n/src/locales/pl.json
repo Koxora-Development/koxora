@@ -454,6 +454,8 @@
   "pdfExport.error.save": "Nie udało się zapisać pliku PDF. Spróbuj ponownie lub wybierz inną lokalizację.",
   "htmlExport.menu": "Eksportuj do HTML…",
   "htmlExport.title": "Eksportuj do HTML",
+  "htmlExport.style": "Styl strony HTML",
+  "htmlExport.styleHint": "Styl dotyczy nawigacji, list i tabel. Rysunki zachowują swoje kolory na białym tle.",
   "htmlExport.scope": "Strony",
   "htmlExport.scope.page": "Aktywna strona",
   "htmlExport.scope.document": "Strony dokumentu",

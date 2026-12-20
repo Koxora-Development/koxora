@@ -37,6 +37,7 @@ export function DiagramTextDialog(props: Props) {
     translate(locale, key, values);
   const [format, setFormat] = useState<DiagramOutput>('mmd');
   const [input, setInput] = useState('');
+  const filePicker = useRef<HTMLInputElement>(null);
   const graph = useRef<SVGSVGElement>(null);
   const [draft, setDraft] = useState<Project | null>(null);
   const [name, setName] = useState('');
@@ -205,9 +206,20 @@ export function DiagramTextDialog(props: Props) {
             </select>
           </label>
           {!page && (
-            <label className="project-data-field">
-              {t('import.graph.file')}
+            <div className="project-data-file-actions">
+              <button
+                type="button"
+                className="button"
+                disabled={locked}
+                onClick={() => filePicker.current?.click()}
+              >
+                {t('data.chooseFile')}
+              </button>
+              {name && <bdi>{name}</bdi>}
               <input
+                ref={filePicker}
+                hidden
+                aria-label={t('import.graph.file')}
                 type="file"
                 accept=".mmd,.mermaid,.md,.markdown,.dot,.gv"
                 disabled={locked}
@@ -217,7 +229,7 @@ export function DiagramTextDialog(props: Props) {
                   if (file) void load(file);
                 }}
               />
-            </label>
+            </div>
           )}
           <label className="project-data-field">
             {t(page ? 'export.graph.preview' : 'import.graph.source')}

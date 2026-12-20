@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { Dialog } from '@koxora/ui';
 import { DiagramExportError } from './diagram-export';
@@ -7,17 +13,26 @@ import {
   type HtmlExportScope,
   type HtmlExportOptions,
 } from './html-export';
+import {
+  interfacePalettes,
+  type InterfacePalette,
+  type PaletteChoice,
+} from './preferences';
+import { htmlViewerColors } from './html-viewer-colors';
 import './project-data.css';
+import './html-export-dialog.css';
 
 const scopes = ['page', 'document', 'project'] as const;
 
 export function HtmlExportDialog({
   locale,
   pageCounts,
+  palettes,
   onExport,
   onClose,
 }: {
   locale: string;
+  palettes: PaletteChoice;
   pageCounts: Record<HtmlExportScope, number>;
   onExport: (
     scope: HtmlExportScope,
@@ -28,6 +43,29 @@ export function HtmlExportDialog({
   const t = (key: MessageKey, values?: Record<string, string>) =>
     translate(locale, key, values);
   const [scope, setScope] = useState<HtmlExportScope>('page');
+  const group = useId();
+  const [palette, setPalette] = useState<InterfacePalette>('classic');
+  const [dark, setDark] = useState(false);
+  const choices: InterfacePalette[] = interfacePalettes.filter(
+    (p) => p !== 'custom' || palettes.customPalette,
+  );
+  if (palettes.marketplacePalette) choices.push('marketplace');
+  const selected = choices.includes(palette) ? palette : 'classic';
+  const personal =
+    selected === 'marketplace'
+      ? palettes.marketplacePalette
+      : selected === 'custom'
+        ? palettes.customPalette
+        : undefined;
+  function styleName(item: InterfacePalette) {
+    if (item === 'marketplace')
+      return [palettes.marketplacePalette?.name, t('marketplace.title')]
+        .filter(Boolean)
+        .join(' · ');
+    if (item === 'custom' && palettes.customPalette?.name)
+      return palettes.customPalette.name + ' · ' + t('palette.custom');
+    return t(`palette.${item}`);
+  }
   const [includeValues, setIncludeValues] = useState(false);
   const [includeConnections, setIncludeConnections] = useState(false);
   const [working, setWorking] = useState(false);
@@ -52,7 +90,13 @@ export function HtmlExportDialog({
     setWorking(true);
     setFeedback(null);
     try {
-      if (await onExport(scope, { includeValues, includeConnections }))
+      if (
+        await onExport(scope, {
+          style: { palette: selected, dark, personal },
+          includeValues,
+          includeConnections,
+        })
+      )
         onClose();
     } catch (error) {
       setFeedback(
@@ -73,7 +117,7 @@ export function HtmlExportDialog({
   return (
     <Dialog
       title={t('htmlExport.title')}
-      className="project-data-dialog diagram-export-dialog"
+      className="project-data-dialog diagram-export-dialog html-export-dialog"
       onCancel={close}
     >
       <form
@@ -110,7 +154,72 @@ export function HtmlExportDialog({
               {t('htmlExport.pageCount', { count: numbers.format(count) })}
             </p>
           )}
-          <label>
+          <label className="project-data-field">
+            {t('htmlExport.style')}
+            <select
+              value={selected}
+              disabled={working}
+              onChange={(event) => {
+                const next = choices.find(
+                  (p) => p === event.currentTarget.value,
+                );
+                if (next) setPalette(next);
+              }}
+            >
+              {choices.map((item) => (
+                <option key={item} value={item}>
+                  {styleName(item)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <fieldset className="html-viewer-themes" disabled={working}>
+            <legend>{t('preferences.theme')}</legend>
+            <div>
+              {(['light', 'dark'] as const).map((theme) => {
+                const colors = htmlViewerColors({
+                  palette: selected,
+                  dark: theme === 'dark',
+                  personal,
+                });
+                return (
+                  <label key={theme}>
+                    <span
+                      className="html-theme-preview"
+                      aria-hidden="true"
+                      style={
+                        {
+                          '--sample-background': colors.background,
+                          '--sample-surface': colors.surface,
+                          '--sample-ink': colors.ink,
+                          '--sample-line': colors.line,
+                          '--sample-accent': colors.accent,
+                        } as CSSProperties
+                      }
+                    >
+                      <span>
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                    </span>
+                    <span>
+                      <input
+                        type="radio"
+                        name={group}
+                        value={theme}
+                        checked={dark === (theme === 'dark')}
+                        onChange={() => setDark(theme === 'dark')}
+                      />
+                      {t(`theme.${theme}`)}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+          <p className="project-data-meta">{t('htmlExport.styleHint')}</p>
+          <label className="html-export-option">
             <input
               type="checkbox"
               checked={includeValues}
@@ -121,7 +230,7 @@ export function HtmlExportDialog({
             />{' '}
             {t('htmlExport.chartValues')}
           </label>
-          <label>
+          <label className="html-export-option">
             <input
               type="checkbox"
               checked={includeConnections}

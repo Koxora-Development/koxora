@@ -429,6 +429,10 @@ test('uses desktop Save As for HTML and retains the scope after cancellation', a
     exact: true,
   });
   await scope.selectOption('document');
+  const style = dialog.getByRole('combobox', { name: 'HTML page style' });
+  await style.selectOption('lagoon');
+  const dark = dialog.getByRole('radio', { name: 'Dark' });
+  await dark.check();
   await submit.click();
   await expect
     .poll(() => page.evaluate(() => window.htmlNativeTest.calls.length))
@@ -442,10 +446,15 @@ test('uses desktop Save As for HTML and retains the scope after cancellation', a
   expect(Object.hasOwn(first, 'path')).toBe(false);
   const html = Buffer.from(first.bytes as number[]).toString('utf8');
   expect(html).toMatch(/^<!DOCTYPE html>/);
+  expect(html).toContain('#0e2028');
+  await expect(style).toBeDisabled();
+  await expect(dark).toBeDisabled();
   expect(html).toMatch(/<\/html>$/);
   await page.evaluate(() => window.htmlNativeTest.finish(null));
   await expect(submit).toBeFocused();
   await expect(scope).toHaveValue('document');
+  await expect(style).toHaveValue('lagoon');
+  await expect(dark).toBeChecked();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
 
   await submit.click();
@@ -572,6 +581,104 @@ test('the optional connection index filters and follows visible ends offline wit
     expect(
       await viewer.evaluate(() => window.document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(360);
+  } finally {
+    await viewer.close();
+  }
+});
+
+test('HTML styles change only the viewer, including personal and installed palettes', async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    const customPalette = {
+      version: 1,
+      name: 'Private palette',
+      accent: '#006655',
+      surface: '#114477',
+      brightness: 55,
+      contrast: 55,
+    };
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({
+        theme: 'dark',
+        palette: 'rose',
+        customPalette,
+        marketplacePalette: {
+          ...customPalette,
+          name: 'Installed palette',
+          accent: '#bd8c29',
+        },
+      }),
+    );
+  });
+  const { project } = fixture();
+  await page.goto('/');
+  await page
+    .getByRole('button', { name: 'Import .koxora', exact: true })
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByLabel('Import .koxora', { exact: true })
+    .setInputFiles({
+      name: 'viewer.koxora',
+      mimeType: 'application/zip',
+      buffer: Buffer.from(await exportProject(project)),
+    });
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  const pref = () =>
+    page.evaluate(() => localStorage.getItem('koxora.preferences.v1'));
+  const saved = await pref();
+  const viewer = await browser.newPage({
+    javaScriptEnabled: false,
+    viewport: { width: 360, height: 720 },
+  });
+  try {
+    let drawing = '';
+    const colors = new Set<string>();
+    for (const choice of ['classic', 'custom', 'marketplace']) {
+      const dialog = await openHtmlDialog(page);
+      const palette = dialog.getByRole('combobox', { name: 'HTML page style' });
+      await expect(palette).toHaveValue('classic');
+      await expect(palette.locator('option[value=custom]')).toHaveText(
+        'Private palette · Custom',
+      );
+      await expect(palette.locator('option[value=marketplace]')).toHaveText(
+        'Installed palette · Marketplace',
+      );
+      await expect(dialog.getByRole('radio', { name: 'Light' })).toBeChecked();
+      if (choice !== 'classic') {
+        await palette.selectOption(choice);
+        await dialog.getByRole('radio', { name: 'Light' }).press('ArrowRight');
+        await expect(dialog.getByRole('radio', { name: 'Dark' })).toBeChecked();
+      }
+      const preview = await dialog
+        .locator('label:has(input[type=radio]:checked) .html-theme-preview')
+        .evaluate((node) => getComputedStyle(node).backgroundColor);
+      const path = await downloadHtml(page, dialog, testInfo, choice + '.html');
+      const html = readFileSync(path, 'utf8');
+      expect(html).not.toMatch(/Private palette|Installed palette|<script>/);
+      await viewer.setContent(html);
+      await expect(viewer.locator('html')).toHaveCSS(
+        'background-color',
+        preview,
+      );
+      colors.add(
+        await viewer
+          .locator('a')
+          .first()
+          .evaluate((el) => getComputedStyle(el).color),
+      );
+      const svg = await viewer
+        .locator('svg.diagram-canvas')
+        .evaluate((node) => node.outerHTML);
+      if (!drawing) drawing = svg;
+      else expect(svg).toBe(drawing);
+      expect(await pref()).toBe(saved);
+    }
+    expect(colors.size).toBe(3);
   } finally {
     await viewer.close();
   }

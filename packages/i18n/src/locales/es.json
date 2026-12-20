@@ -452,6 +452,8 @@
   "pdfExport.error.save": "No se pudo guardar el PDF. Vuelve a intentarlo o elige otra ubicación.",
   "htmlExport.menu": "Exportar HTML…",
   "htmlExport.title": "Exportar HTML",
+  "htmlExport.style": "Estilo de la página HTML",
+  "htmlExport.styleHint": "El estilo se aplica a la navegación, las listas y las tablas. Los dibujos conservan sus colores sobre fondo blanco.",
   "htmlExport.scope": "Páginas",
   "htmlExport.scope.page": "Página activa",
   "htmlExport.scope.document": "Páginas del documento",

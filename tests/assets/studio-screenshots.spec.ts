@@ -35,6 +35,9 @@ const names = {
     import: 'Import .koxora',
     importDiagram: 'Import diagram from text',
     diagramFile: 'Local file',
+    exportHtml: 'Export HTML…',
+    htmlStyle: 'HTML page style',
+    dark: 'Dark',
     open: 'Open project',
     saved: 'Saved on this device',
     fit: 'Fit content',
@@ -78,6 +81,9 @@ const names = {
     import: '.koxora importieren',
     importDiagram: 'Diagramm aus Text importieren',
     diagramFile: 'Lokale Datei',
+    exportHtml: 'HTML exportieren…',
+    htmlStyle: 'Stil der HTML-Seite',
+    dark: 'Dunkel',
     open: 'Projekt öffnen',
     saved: 'Auf diesem Gerät gespeichert',
     fit: 'Inhalt einpassen',
@@ -675,6 +681,14 @@ async function capture(page: Page, locale: Locale) {
   await expect(sheet).toBeVisible();
   await sheet.evaluate((image: HTMLImageElement) => image.decode());
   await snap(`docs-print-${locale}`);
+  await page.keyboard.press('Escape');
+  await activateOfficeMenu(page, ui.file, ui.exportHtml);
+  await dialog
+    .getByRole('combobox', { name: ui.htmlStyle, exact: true })
+    .selectOption('lagoon');
+  await dialog.getByRole('radio', { name: ui.dark, exact: true }).check();
+  await dialog.getByRole('checkbox').last().check();
+  await snap(`docs-html-${locale}`);
   await page.keyboard.press('Escape');
 
   // Use one small, reproducible dataset for both the import and chart guides.

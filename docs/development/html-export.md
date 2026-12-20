@@ -2,6 +2,8 @@
 
 Open **File → Export HTML…** and choose the active page, its document, or the whole project. **Save as HTML** creates one file that can open offline in a regular browser. Desktop uses the native save dialog and the browser downloads the file. The export can include up to 32 pages and use up to 24 MiB.
 
+Choose **HTML page style** and select **Light** or **Dark**. The two samples preview the chosen palette. Classic and Light are the defaults for every new export. A saved custom palette and an installed Marketplace palette also appear in the list. The chosen colours apply to the page, links, contents and tables. Drawings retain the white canvas and their own colours. Exporting leaves Studio preferences and the project unchanged. Recipients need no palette files. The HTML stores only colour values and the light or dark setting.
+
 The file includes rendered drawings and charts as inline SVG. Use **Fit**, **100%** or **200%** on each drawing, and scroll the drawing area when zoomed. Text can be selected in the browser. Multi-page exports contain a table of contents and retain blank pages in document order. Follow a link on a shape or connection with the pointer or keyboard. An internal link works when its destination page and any target element are included and visible. Whole-project export can include links between documents. External HTTP, HTTPS and email links use the same URL validation as Studio and open after user activation.
 
 To share plotted values, enable **Include tables of plotted values for visible charts**. The option starts off for each export. Recipients can expand a chart’s table below the page using the keyboard or pointer, with scripts disabled. Review values and field names before sharing. Only the plotted projection of visible charts is included, within the same file size limit.
@@ -27,4 +29,5 @@ This continues [Issue #24](https://github.com/Koxora-Development/koxora/issues/2
 - Export a document with multiple pages and an empty page. Navigate from the contents and follow an internal diagram link with the mouse and keyboard.
 - Export a project with a link to a specific element in another document. Follow the link in the exported file, then export only the source page and check that the unavailable target does not produce a link.
 - Connect two visible shapes in both directions. Export with the list enabled, check all three links per row with the keyboard and filter the list. Verify that hidden content and table formulas are absent from the source. Export again with the default settings and confirm the list is absent.
-- Cancel the native picker and verify that the dialog still offers the chosen page scope. Retry and confirm the `.html` file opens in a browser.
+- Export the same page in light and dark palettes, including a named personal design. Compare SVG content and confirm the personal palette name and settings are absent. Check the focus outline on links against the white drawing.
+- Cancel the native picker and verify that the dialog still offers the chosen page scope, palette and mode. Retry and confirm the `.html` file opens in a browser.

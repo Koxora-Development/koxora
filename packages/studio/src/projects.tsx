@@ -3254,6 +3254,7 @@ export function Projects({
       {htmlTarget && htmlOpen && (
         <HtmlExportDialog
           locale={locale}
+          palettes={palette.saved}
           pageCounts={{
             page: 1,
             document: htmlTarget.document.pages.length,

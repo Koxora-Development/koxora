@@ -7,6 +7,7 @@ import {
   type Scene,
   type LinkTarget,
 } from '@koxora/editor-core';
+import { htmlViewerColors, type HtmlViewerStyle } from './html-viewer-colors';
 import { chartTable } from './chart-table';
 import { locales, resolveLocale, translate } from '@koxora/i18n';
 import {
@@ -24,6 +25,7 @@ import {
 } from './diagram-export';
 
 export type HtmlExportOptions = {
+  style?: HtmlViewerStyle;
   includeValues?: boolean;
   includeConnections?: boolean;
 };
@@ -39,45 +41,47 @@ const zoomOptions = [
 ] as const;
 
 const viewerCss = `
-  :root { background: #f3f5f8; color: #20233d; font: 1rem/1.5 system-ui, sans-serif; }
+  :root { background: var(--viewer-background); color: var(--viewer-ink); font: 1rem/1.5 system-ui, sans-serif; }
   * { box-sizing: border-box; }
   body { margin: 0 auto; max-width: 76rem; padding: clamp(1rem, 3vw, 2.5rem); overflow-wrap: anywhere; }
   h1, h2 { line-height: 1.2; margin: .25rem 0 1rem; }
-  a { color: #21499f; }
-  nav, section { background: #fff; border: 1px solid #d5dbe6; border-radius: .75rem; padding: clamp(1rem, 3vw, 1.5rem); }
+  a { color: var(--viewer-accent); }
+  nav, section { background: var(--viewer-surface); border: 1px solid var(--viewer-line); border-radius: .75rem; padding: clamp(1rem, 3vw, 1.5rem); }
   nav ol { padding-inline-start: 1.75rem; margin-block: .5rem; }
   section { margin-block-start: 1.25rem; scroll-margin-block: 1rem; }
-  section:target { border-color: #2353c4; }
+  section:target { border-color: var(--viewer-accent); }
   .chart-values { margin-block: .75rem; }
-  .chart-values summary { cursor: pointer; color: #21499f; }
+  .chart-values summary { cursor: pointer; color: var(--viewer-accent); }
   .chart-values div { max-height: 24rem; overflow: auto; }
   .chart-values table { border-collapse: collapse; inline-size: 100%; }
-  .chart-values :is(th,td) { text-align: start; padding: .5rem; border: 1px solid #d5dbe6; font-variant-numeric: tabular-nums; }
-  .chart-values th { background: #f3f5f8; }
-  .document-title { color: #4a5167; margin: 0; }
+  .chart-values :is(th,td) { text-align: start; padding: .5rem; border: 1px solid var(--viewer-line); font-variant-numeric: tabular-nums; }
+  .chart-values th { background: var(--viewer-background); }
+  .document-title { color: var(--viewer-muted); margin: 0; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .diagram { --viewport-height: min(65vh, 44rem); margin-block-end: 1rem; }
   .diagram-zoom { display: flex; flex-wrap: wrap; gap: .25rem .75rem; min-inline-size: 0; padding: 0; margin: 0 0 .75rem; border: 0; }
   .diagram-zoom legend { padding: 0; font-weight: 600; }
   .diagram-zoom label { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.5rem; cursor: pointer; }
-  .diagram-zoom input { margin: 0; accent-color: #2353c4; }
-  .diagram-viewport { max-height: var(--viewport-height); overflow: auto; outline: 1px solid #d5dbe6; border-radius: .5rem; }
-  .diagram-viewport:focus-visible { outline: 2px solid #2353c4; }
+  .diagram-zoom input { margin: 0; accent-color: var(--viewer-accent); }
+  .diagram-viewport { background: #fff; max-height: var(--viewport-height); overflow: auto; outline: 1px solid var(--viewer-line); border-radius: .5rem; }
+  .diagram-viewport:focus-visible { outline: 2px solid var(--viewer-accent); }
   .diagram-canvas { display: block; width: min(100%, var(--diagram-width), calc(var(--viewport-height) * var(--diagram-ratio))); height: auto; max-width: none; margin-inline: auto; }
   .diagram:has(input[value="actual"]:checked) .diagram-canvas { width: var(--diagram-width); }
   .diagram:has(input[value="double"]:checked) .diagram-canvas { width: calc(2 * var(--diagram-width)); }
   .diagram-canvas text { -webkit-user-select: text; user-select: text; }
   .diagram-canvas a { cursor: pointer; }
+  .diagram-canvas a:focus-visible { outline-color: #2353c4; }
   .diagram-target { scroll-margin: .5rem; }
   .diagram-target:target { outline: 2px solid #2353c4; outline-offset: 3px; }
   .connection-index { margin-block: 1rem; }
-  .connection-index summary { cursor: pointer; color: #21499f; font-weight: 600; }
+  .connection-index summary { cursor: pointer; color: var(--viewer-accent); font-weight: 600; }
   .connection-index label { display: flex; align-items: center; gap: .45rem; min-height: 2.75rem; }
-  .connection-index input { accent-color: #2353c4; }
+  .connection-index input { accent-color: var(--viewer-accent); }
   .connection-index:has(input:checked) .unlabelled { display: none; }
   .connection-index div { max-height: 24rem; overflow: auto; margin-top: .5rem; }
   .connection-index table { table-layout: fixed; border-spacing: 0; width: 100%; }
-  .connection-index :is(th,td) { text-align: start; padding: .5rem; border-bottom: 1px solid #d5dbe6; }
-  .connection-index th { position: sticky; top: 0; background: #f3f5f8; }
+  .connection-index :is(th,td) { text-align: start; padding: .5rem; border-bottom: 1px solid var(--viewer-line); }
+  .connection-index th { position: sticky; top: 0; background: var(--viewer-background); }
   .connection-index a { display: block; padding-block: .25rem; scroll-margin-block: 5rem; }
   .connection-index a:focus-visible { outline: 2px solid currentColor; }
   .diagram-area, .diagram-track { fill: none; stroke: transparent; pointer-events: none; vector-effect: non-scaling-stroke; }
@@ -422,10 +426,19 @@ function sourcePages(
   return { title, pages };
 }
 
-function viewerDocument(title: string, locale: string): globalThis.Document {
+function viewerDocument(
+  title: string,
+  locale: string,
+  design?: HtmlViewerStyle,
+): globalThis.Document {
   const result = document.implementation.createHTMLDocument(title);
   result.documentElement.lang = locale;
   result.documentElement.dir = locales[locale].direction;
+  const css = result.documentElement.style;
+  css.colorScheme = design?.dark ? 'dark' : 'light';
+  for (const [role, color] of Object.entries(htmlViewerColors(design))) {
+    css.setProperty('--viewer-' + role, color);
+  }
   const charset = result.createElement('meta');
   charset.setAttribute('charset', 'utf-8');
   const csp = result.createElement('meta');
@@ -489,7 +502,11 @@ export async function createHtmlExport(
   pageId: string,
   scope: HtmlExportScope,
   locale: string,
-  { includeValues = false, includeConnections = false }: HtmlExportOptions = {},
+  {
+    style,
+    includeValues = false,
+    includeConnections = false,
+  }: HtmlExportOptions = {},
 ): Promise<{
   bytes: Uint8Array<ArrayBuffer>;
   filename: string;
@@ -498,7 +515,7 @@ export async function createHtmlExport(
   try {
     const { title, pages } = sourcePages(project, documentId, pageId, scope);
     const viewLocale = resolveLocale(locale);
-    const output = viewerDocument(title, viewLocale);
+    const output = viewerDocument(title, viewLocale, style);
     const grouped = new Set(pages.map(({ owner }) => owner.id)).size > 1;
     if (pages.length > 1) contents(output, pages, grouped, viewLocale);
     const main = output.createElement('main');

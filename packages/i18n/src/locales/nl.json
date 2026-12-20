@@ -452,6 +452,8 @@
   "pdfExport.error.save": "Kan de PDF niet opslaan. Probeer het opnieuw of kies een andere locatie.",
   "htmlExport.menu": "Exporteren als HTML…",
   "htmlExport.title": "Exporteren als HTML",
+  "htmlExport.style": "Stijl van de HTML-pagina",
+  "htmlExport.styleHint": "De stijl geldt voor navigatie, lijsten en tabellen. Tekeningen behouden hun kleuren op een witte achtergrond.",
   "htmlExport.scope": "Pagina’s",
   "htmlExport.scope.page": "Actieve pagina",
   "htmlExport.scope.document": "Pagina’s van het document",

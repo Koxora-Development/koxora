@@ -454,6 +454,8 @@
   "pdfExport.error.save": "Dokument PDF se nepodařilo uložit. Zkuste to znovu nebo zvolte jiné umístění.",
   "htmlExport.menu": "Exportovat do HTML…",
   "htmlExport.title": "Export do HTML",
+  "htmlExport.style": "Styl stránky HTML",
+  "htmlExport.styleHint": "Styl se použije pro navigaci, seznamy a tabulky. Kresby si na bílém pozadí zachovají své barvy.",
   "htmlExport.scope": "Stránky",
   "htmlExport.scope.page": "Aktivní stránka",
   "htmlExport.scope.document": "Stránky dokumentu",

@@ -452,6 +452,8 @@
   "pdfExport.error.save": "Impossible d’enregistrer le PDF. Réessayez ou choisissez un autre emplacement.",
   "htmlExport.menu": "Exporter en HTML…",
   "htmlExport.title": "Exporter en HTML",
+  "htmlExport.style": "Style de la page HTML",
+  "htmlExport.styleHint": "Le style s’applique à la navigation, aux listes et aux tableaux. Les dessins conservent leurs couleurs sur fond blanc.",
   "htmlExport.scope": "Pages",
   "htmlExport.scope.page": "Page active",
   "htmlExport.scope.document": "Pages du document",

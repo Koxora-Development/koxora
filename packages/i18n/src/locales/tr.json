@@ -452,6 +452,8 @@
   "pdfExport.error.save": "PDF kaydedilemedi. Yeniden deneyin veya farklı bir konum seçin.",
   "htmlExport.menu": "HTML olarak dışa aktar…",
   "htmlExport.title": "HTML olarak dışa aktar",
+  "htmlExport.style": "HTML sayfasının stili",
+  "htmlExport.styleHint": "Stil gezinme öğelerine, listelere ve tablolara uygulanır. Çizimler beyaz arka planda renklerini korur.",
   "htmlExport.scope": "Sayfalar",
   "htmlExport.scope.page": "Etkin sayfa",
   "htmlExport.scope.document": "Belgedeki sayfalar",
