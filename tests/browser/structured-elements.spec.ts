@@ -87,7 +87,7 @@ async function openElement(page: Page, kind: 'container' | 'table') {
     exact: true,
   });
   if (!(await panel.isVisible()))
-    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   await panel.getByRole('tab', { name: 'Text', exact: true }).click();
   return { panel, rendered, project, nodeId };
 }
@@ -346,7 +346,7 @@ for (const locale of ['en', 'de']) {
     if (!(await panel.isVisible()))
       await page
         .getByRole('button', {
-          name: messages['office.properties'],
+          name: messages['office.inspector'],
           exact: true,
         })
         .click();

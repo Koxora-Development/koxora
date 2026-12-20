@@ -726,6 +726,7 @@
   border-radius: var(--radius);
 }
 .studio-dialog.office-settings-dialog {
+  --settings-field-height: calc(26px * var(--ui-scale, 1));
   width: min(
     calc(660px * var(--ui-scale, 1)),
     calc(100vw - calc(20px * var(--ui-scale, 1)))
@@ -789,7 +790,7 @@
 }
 .office-settings-content input:not([type='checkbox']),
 .office-settings-content select {
-  min-height: calc(26px * var(--ui-scale, 1));
+  min-height: var(--settings-field-height);
   font-size: calc(12px * var(--ui-scale, 1));
   padding: calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
 }

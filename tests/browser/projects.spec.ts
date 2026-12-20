@@ -83,7 +83,7 @@ test('create, rename, save a copy with the save shortcut, reopen offline, import
       .getByRole('complementary', { name: 'Properties', exact: true })
       .isVisible())
   )
-    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   await page.getByText('Project details', { exact: true }).click();
   await page.getByRole('button', { name: 'Recover previous save' }).click();
   await page

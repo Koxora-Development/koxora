@@ -19,6 +19,10 @@
   min-width: 0;
   max-width: 100%;
 }
+/* Browsers also match :hover on the control linked to a hovered label. */
+.layout-row > label:hover + select:not([aria-expanded='true']) {
+  border-color: var(--line);
+}
 .layout-settings fieldset {
   margin: 1em 0 0;
   border: 1px solid var(--line);

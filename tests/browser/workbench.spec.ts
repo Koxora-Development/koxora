@@ -111,7 +111,7 @@ test('expanded workbench keeps all four icon controls and sheet tabs available',
   const toolbar = page.locator('.expanded-workbench-tools');
   for (const name of [
     'Project navigator',
-    'Properties',
+    'Inspector',
     'Objects',
     'Restore workspace',
   ]) {
@@ -121,9 +121,7 @@ test('expanded workbench keeps all four icon controls and sheet tabs available',
   }
   await toolbar.getByRole('button', { name: 'Objects', exact: true }).click();
   await expect(page.locator('.objects-panel')).toBeVisible();
-  await toolbar
-    .getByRole('button', { name: 'Properties', exact: true })
-    .click();
+  await toolbar.getByRole('button', { name: 'Inspector', exact: true }).click();
   await expect(page.locator('.office-properties')).toHaveCount(0);
   await toolbar
     .getByRole('button', { name: 'Project navigator', exact: true })

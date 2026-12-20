@@ -117,11 +117,11 @@ test('pointer-centered zoom, wheel pan, drag, keyboard, resize and expanded canv
         .evaluate((root) => root.contains(document.activeElement)),
     ).toBe(true);
   }
-  const hideProperties = page.getByRole('button', {
-    name: 'Hide properties',
+  const hideInspector = page.getByRole('button', {
+    name: 'Hide inspector',
     exact: true,
   });
-  if (await hideProperties.isVisible()) await hideProperties.click();
+  if (await hideInspector.isVisible()) await hideInspector.click();
   await page
     .locator('.expanded-workbench-tools')
     .getByRole('button', { name: 'Restore workspace', exact: true })
@@ -459,7 +459,7 @@ test('recovering a previous save remounts the canvas even with identical project
     exact: true,
   });
   if (!(await properties.isVisible()))
-    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   await properties.getByText('Project details', { exact: true }).click();
   await properties
     .getByRole('button', { name: 'Recover previous save', exact: true })

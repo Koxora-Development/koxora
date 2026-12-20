@@ -4,7 +4,7 @@ Studio v0.4.0 adds local interchange for parts of DIAG-001, DIAG-005, DIAG-008, 
 
 ## Edit live
 
-Choose **View → Editor** or select Editor next to Properties. Type or open a local file. The canvas shows a temporary preview, with zoom and fit controls. An invalid edit highlights the line and leaves the last good preview visible. Studio will not apply a stale preview. You can return to the previous draft after a failed file import or a chat suggestion.
+If the inspector is hidden, choose **View → Inspector**. Select **Editor** next to Properties. Type or open a local file. The temporary preview uses the workspace zoom bar. Switching to chat keeps a pending draft visible. **Reset zoom** restores 100% and **Fit content** follows the available space. Commands in **View** zoom the preview without changing the saved page, even when the bar is hidden. An invalid edit highlights the line and leaves the last good preview visible. Studio will not apply a stale preview. You can return to the previous draft after a failed file import or a chat suggestion.
 
 Use **Apply changes** to update a blank page or a matching generated diagram. The change is undoable. If a page has independent edits, protected references or unsupported structure, the editor uses a separate page. Original element IDs are retained where the same source identifiers are available.
 

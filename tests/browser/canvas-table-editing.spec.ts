@@ -193,7 +193,7 @@ test('rotated reflected table resize follows its header and shrinking the window
   });
   const panel = page.locator('.office-properties');
   if (!(await panel.isVisible()))
-    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   await expect(panel).toBeVisible();
   await page.setViewportSize({ width: 390, height: 600 });
   await expect(panel).toHaveCount(0);

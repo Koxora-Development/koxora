@@ -1,3 +1,4 @@
+import { ZoomControls, type ZoomHandler } from './zoom-controls';
 import { useAi } from './ai-context';
 import { DiagramEditor } from './diagram-editor';
 import { useDocks, usePaneHost } from './docks';
@@ -169,9 +170,9 @@ export interface CanvasHandle {
   run: (action: CanvasCommand) => void;
   tool: (tool: DiagramTool) => void;
   browseInsert: ShapePaletteHandle['browse'];
-  zoom: (action: 'in' | 'out' | 'reset' | 'fit') => void;
+  zoom: ZoomHandler;
   toggleProperties: () => void;
-  openEditor: () => void;
+  openPane: (name: 'properties' | 'editor') => void;
   toggleObjects: () => void;
   snapshot: () => CanvasState;
   insertionLayer: () => string;
@@ -246,7 +247,7 @@ export function Canvas({
   const controls = useRef<{
     hasPendingInput: () => boolean;
     target: (id: string) => boolean;
-    camera: (action: 'in' | 'out' | 'reset' | 'fit') => void;
+    camera: ZoomHandler;
     settings: () => void;
     refresh: () => void;
     preview: (geometries: Record<string, Geometry> | null) => void;
@@ -280,6 +281,7 @@ export function Canvas({
   } | null>(null);
   const [editorHost, setEditorHost] = usePaneHost();
   const [chatHost, setChatHost] = usePaneHost();
+  const previewZoom = useRef<ZoomHandler>(null);
   const [projection, setProjection] = useState<HTMLDivElement | null>(null);
   const sourceDraft = useRef(false);
   const [sourceDirty, setSourceDirty] = useState(false);
@@ -292,15 +294,16 @@ export function Canvas({
     [onSourceDraft],
   );
   const [pane, setPane] = useState<InspectorPane | null>(initialPane);
-  const inspectorOpen = pane !== null;
+  const lastPane = useRef<InspectorPane>('properties');
   const ai = useAi();
   const docks = useDocks(
     pane === 'chat' && !ai?.active && sourceDirty
       ? 'editor'
       : (pane ?? 'properties'),
-    inspectorOpen,
+    pane !== null,
     Boolean(ai?.active),
   );
+  const inspectorOpen = docks.groups.length > 0;
   // A separate chat dock can remain visible while another group has focus.
   const chatVisible = docks.visible('chat');
   useEffect(() => {
@@ -405,10 +408,16 @@ export function Canvas({
   function toggleProperties() {
     if (!prepare()) return;
     closeEditing();
-    if (!inspectorOpen || !docks.groups.length) {
-      docks.reveal('properties');
-      setPane('properties');
-    } else setPane(null);
+    if (inspectorOpen) {
+      if (pane && docks.visible(pane)) lastPane.current = pane;
+      setPane(null);
+      return;
+    }
+    const next = docks.available.includes(lastPane.current)
+      ? lastPane.current
+      : (docks.available[0] ?? 'properties');
+    docks.reveal(next);
+    setPane(next);
   }
 
   function prepare() {
@@ -1145,10 +1154,13 @@ export function Canvas({
     browseInsert: (mode) => {
       if (prepare()) palette.current?.browse(mode);
     },
-    zoom: (action) => controls.current?.camera(action),
+    zoom: (action) => {
+      if (previewZoom.current) previewZoom.current(action);
+      else controls.current?.camera(action);
+    },
     toggleProperties,
-    openEditor: () => {
-      switchPane('editor');
+    openPane: (name) => {
+      switchPane(name);
     },
     toggleObjects: () => setObjects((value) => !value),
   }));
@@ -2819,7 +2831,8 @@ export function Canvas({
     setGrid(next);
     controls.current?.settings();
   }
-  const inEditor = docks.visible('editor') || docks.visible('chat');
+  const inEditor =
+    sourceDirty || docks.visible('editor') || docks.visible('chat');
   // A chat beside the canvas must not turn a saved diagram into a preview.
   const liveEditor =
     sourceDirty || (pane === 'editor' && docks.visible('editor'));
@@ -3475,33 +3488,11 @@ export function Canvas({
           </ContextMenu>
         )}
         <div className="canvas-navigation canvas-options">
-          <button
-            className="button compact"
-            aria-label={t('canvas.zoomOut')}
-            onClick={() => controls.current?.camera('out')}
-          >
-            {t('canvas.minus')}
-          </button>
-          <output aria-live="off" ref={percent} aria-label={t('canvas.zoom')} />
-          <button
-            className="button compact"
-            aria-label={t('canvas.zoomIn')}
-            onClick={() => controls.current?.camera('in')}
-          >
-            {t('canvas.plus')}
-          </button>
-          <button
-            className="button compact"
-            onClick={() => controls.current?.camera('reset')}
-          >
-            {t('canvas.reset')}
-          </button>
-          <button
-            className="button compact"
-            onClick={() => controls.current?.camera('fit')}
-          >
-            {t('canvas.fit')}
-          </button>
+          <ZoomControls
+            locale={locale}
+            output={percent}
+            onZoom={(action) => controls.current?.camera(action)}
+          />
           <button
             className="button compact"
             aria-pressed={grid.visible}
@@ -3645,7 +3636,7 @@ export function Canvas({
           )}
         </div>
       </InspectorDocks>
-      {(inEditor || sourceDirty || ai?.active) && (
+      {(inEditor || ai?.active) && (
         <DiagramEditor
           version={sourceVersion}
           locale={locale}
@@ -3655,6 +3646,7 @@ export function Canvas({
           editor={editorHost}
           chat={chatHost}
           preview={liveEditor ? projection : null}
+          previewZoom={previewZoom}
           onChangePane={() => switchPane('editor')}
           onDirty={reportSourceDraft}
           onApply={(change) => {

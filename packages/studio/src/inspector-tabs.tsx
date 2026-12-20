@@ -61,7 +61,7 @@ export function InspectorDocks({
   const name = (key: Pane) => translate(locale, paneKeys[key]);
   return (
     <>
-      {groups.map(({ edge, tabs, enabled, selected }) => {
+      {groups.map(({ edge, tabs, selected }) => {
         const id = base + '-' + edge;
         return (
           <aside
@@ -97,25 +97,22 @@ export function InspectorDocks({
                 aria-label={translate(locale, 'office.workbenchTools')}
                 className="inspector-tabs"
               >
-                {tabs.map((tab) => {
-                  const index = enabled.indexOf(tab),
-                    n = enabled.length;
+                {tabs.map((tab, index) => {
+                  const n = tabs.length;
                   const label = name(tab);
                   return (
                     <button
                       key={tab}
                       type="button"
                       role="tab"
-                      disabled={index < 0}
+
                       id={id + '-' + tab}
                       aria-selected={selected === tab}
                       aria-controls={id}
                       tabIndex={selected === tab ? 0 : -1}
-                      title={
-                        index < 0 ? translate(locale, 'ai.disabled') : label
-                      }
+                      title={label}
                       data-pending={tab === 'editor' && dirty}
-                      draggable={!narrow && !propertyDirty && index >= 0}
+                      draggable={!narrow && !propertyDirty}
                       onDragStart={(event) => {
                         event.dataTransfer.effectAllowed = 'move';
                         event.dataTransfer.setData(
@@ -149,9 +146,9 @@ export function InspectorDocks({
                         if (next < 0) return;
                         event.preventDefault();
                         event.stopPropagation();
-                        if (onSelect(enabled[next]))
+                        if (onSelect(tabs[next]))
                           document
-                            .getElementById(id + '-' + enabled[next])
+                            .getElementById(id + '-' + tabs[next])
                             ?.focus();
                       }}
                     >
@@ -164,7 +161,7 @@ export function InspectorDocks({
                 className="office-close"
                 aria-label={translate(
                   locale,
-                  !editor ? 'office.close' : 'office.hideProperties',
+                  !editor ? 'office.close' : 'office.hideInspector',
                 )}
                 disabled={dirty || propertyDirty}
                 onClick={() => {

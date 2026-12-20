@@ -432,13 +432,13 @@ test('enhanced accessibility at 200% keeps narrow editor controls fully reachabl
     .getByRole('button', { name: 'Open project', exact: true })
     .click();
   const properties = page.locator('.office-properties');
-  const closeProperties = properties.getByRole('button', {
-    name: 'Hide properties',
+  const closeInspector = properties.getByRole('button', {
+    name: 'Hide inspector',
     exact: true,
   });
   if (await properties.isVisible()) {
-    await accessibleTarget(closeProperties, properties.locator('header'));
-    await closeProperties.click();
+    await accessibleTarget(closeInspector, properties.locator('header'));
+    await closeInspector.click();
   }
   const palette = page.locator('.shape-palette');
   for (const name of ['Rectangle', 'Select']) {
@@ -467,7 +467,7 @@ test('enhanced accessibility at 200% keeps narrow editor controls fully reachabl
   const toolbar = page.locator('.expanded-workbench-tools');
   for (const name of [
     'Project navigator',
-    'Properties',
+    'Inspector',
     'Objects',
     'Restore workspace',
   ]) {
@@ -476,11 +476,9 @@ test('enhanced accessibility at 200% keeps narrow editor controls fully reachabl
       toolbar,
     );
   }
-  await toolbar
-    .getByRole('button', { name: 'Properties', exact: true })
-    .click();
-  await accessibleTarget(closeProperties, properties.locator('header'));
-  await closeProperties.click();
+  await toolbar.getByRole('button', { name: 'Inspector', exact: true }).click();
+  await accessibleTarget(closeInspector, properties.locator('header'));
+  await closeInspector.click();
   await toolbar
     .getByRole('button', { name: 'Project navigator', exact: true })
     .click();

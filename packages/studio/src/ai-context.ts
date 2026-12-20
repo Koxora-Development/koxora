@@ -146,6 +146,10 @@ export function aiError(value: unknown): AiFeedback {
 }
 function errorKey(value: unknown): MessageKey {
   switch (value) {
+    case 'keyRequired':
+      return 'ai.keyRequired';
+    case 'invalidServer':
+      return 'ai.invalidServer';
     case 'network':
       return 'ai.network';
     case 'timeout':

@@ -1,6 +1,14 @@
 import { useAi } from './ai-context';
 import { AiChat } from './ai-chat';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ZoomHandler } from './zoom-controls';
+import {
+  type Ref,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { Icon } from '@koxora/ui';
@@ -43,6 +51,7 @@ type Props = { locale: string; busy: boolean } & (
       editor: HTMLElement | null;
       chat: HTMLElement | null;
       preview: HTMLElement | null;
+      previewZoom: Ref<ZoomHandler>;
       onChangePane: () => void;
       onDirty: (value: boolean) => void;
       onApply: (change: DiagramChange) => boolean;
@@ -279,6 +288,7 @@ export function DiagramEditor(props: Props) {
   }
   const preview = (
     <DiagramLivePreview
+      zoomRef={page ? props.previewZoom : null}
       locale={locale}
       scene={scene}
       stale={!!scene && (!valid || failedFile)}

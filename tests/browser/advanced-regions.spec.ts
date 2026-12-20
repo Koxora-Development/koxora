@@ -232,7 +232,7 @@ async function properties(page: Page, id: string) {
   ).toBeVisible();
   await closeInline(page);
   if (!(await panel(page).isVisible()))
-    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   await panel(page).getByRole('tab', { name: 'Text', exact: true }).click();
   return panel(page);
 }
@@ -662,7 +662,7 @@ test('single clicks select labels and double clicks edit them in exactly one pla
   await expect(canvas).toBeFocused();
   await clickRegion(page, label, true);
   await expect(dialog(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Properties', exact: true }).click();
+  await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   await expect(panel(page)).toBeVisible();
   await expect(dialog(page)).toHaveCount(0);
   await waitForCanvasLayout(label);
@@ -762,7 +762,7 @@ for (const locale of ['en', 'de']) {
     if (!(await form.isVisible()))
       await page
         .getByRole('button', {
-          name: messages['office.properties'],
+          name: messages['office.inspector'],
           exact: true,
         })
         .click();

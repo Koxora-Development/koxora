@@ -65,12 +65,24 @@ async function desktop(page: Page, damaged = false, home = false) {
               return;
             }
             if (command === 'ai_test') {
+              if (args.origin === 'https://openrouter.ai/api/v1' && !args.key)
+                throw 'keyRequired';
               window.chatFixture.probes.push(String(args.model));
               if (window.chatFixture.refuse) throw 'auth';
               return null;
             }
             if (command === 'ai_models') {
               window.chatFixture.lookups.push(String(args.provider));
+              if (
+                args.provider === 'compatible' &&
+                args.origin === 'https://openrouter.ai/api/v1/models'
+              )
+                throw 'invalidServer';
+              if (
+                args.provider === 'compatible' &&
+                args.origin === 'https://openrouter.ai/api/v1'
+              )
+                return [{ id: 'example/large:free', contextWindow: 1048576 }];
               return [
                 {
                   id: 'example:small',
@@ -171,6 +183,14 @@ async function settings(page: Page) {
   await button(dialog, 'AI').click();
   return dialog;
 }
+async function openChat(page: Page) {
+  const chatTab = page
+    .locator('.inspector-tabs')
+    .getByRole('tab', { name: 'AI chat', exact: true });
+  if (!(await chatTab.isVisible()))
+    await button(page.locator('.office-quickbar'), 'Inspector').click();
+  await chatTab.click();
+}
 async function enable(page: Page) {
   const dialog = await settings(page);
   await expect(dialog.locator('.ai-state')).toHaveText('AI is off');
@@ -178,8 +198,7 @@ async function enable(page: Page) {
   await button(dialog, 'Save and enable').click();
   await expect(dialog.locator('.ai-state')).toContainText('local-test');
   await button(dialog, 'Close').click();
-  await activateOfficeMenu(page, 'View', 'Editor');
-  await tab(page, 'AI chat').click();
+  await openChat(page);
 }
 async function send(page: Page, response: string) {
   await page.evaluate((response) => {
@@ -199,6 +218,133 @@ async function attach(page: Page, index = 1) {
 }
 const actions = (...actions: Record<string, string | number>[]) =>
   JSON.stringify({ actions });
+test('the inspector restores chat and removes its tab and layout setting while AI is off', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await desktop(page);
+  const inspector = button(page.locator('.office-quickbar'), 'Inspector');
+  const tabs = page.locator('.inspector-tabs [role=tab]');
+  const input = chat(page).getByLabel('Your message');
+  await expect(tabs).toHaveText(['Properties', 'Editor']);
+  await enable(page);
+  await input.fill('Private draft');
+  await inspector.click();
+  await expect(tabs).toHaveCount(0);
+  await inspector.click();
+  await expect(tab(page, 'AI chat')).toHaveAttribute('aria-selected', 'true');
+  await expect(input).toHaveValue('Private draft');
+
+  const dialog = await settings(page);
+  const position = dialog.locator('#layout-chat');
+  await button(dialog, 'Workspace').click();
+  await position.selectOption('left');
+  await button(dialog, 'Close').click();
+  await tab(page, 'Editor').click();
+  const left = page.locator(
+    '[data-dock=left] .inspector-tabs [aria-selected=true]',
+  );
+  const right = page.locator(
+    '[data-dock=right] .inspector-tabs [aria-selected=true]',
+  );
+  await inspector.click();
+  await expect(tabs).toHaveCount(0);
+  await inspector.click();
+  await expect(left).toHaveText('AI chat');
+  await expect(right).toHaveText('Editor');
+  await expect(input).toHaveValue('Private draft');
+
+  await settings(page);
+  await button(dialog, 'Turn off AI').click();
+  await button(dialog, 'Workspace').click();
+  await expect(dialog.locator('#layout-editor')).toBeVisible();
+  await expect(position).toHaveCount(0);
+  await button(dialog, 'Close').click();
+  await expect(tabs).toHaveText(['Properties', 'Editor']);
+  await expect(right).toHaveText('Editor');
+  await expect(chat(page)).toHaveCount(0);
+
+  await settings(page);
+  await button(dialog, 'Save and enable').click();
+  await button(dialog, 'Workspace').click();
+  await expect(position).toHaveValue('left');
+  await button(dialog, 'Close').click();
+  await expect(left).toHaveText('AI chat');
+  await expect(right).toHaveText('Editor');
+  await expect(input).toHaveValue('');
+  expect(await page.evaluate(() => window.chatFixture.requests)).toEqual([]);
+});
+test('chat keeps zoom beside the canvas or the draft and respects the workspace position', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await desktop(page);
+  await enable(page);
+  const navigation = page.locator('.canvas-navigation:visible');
+  await expect(navigation).toHaveCount(1);
+  const below = (target: Locator) =>
+    target.evaluate(
+      (element) =>
+        element.getBoundingClientRect().bottom <=
+        document
+          .querySelector('.canvas-navigation:not([hidden])')!
+          .getBoundingClientRect().top +
+          1,
+    );
+  const canvas = page.locator('.interactive-canvas');
+  expect(await below(canvas)).toBe(true);
+  await expect(canvas).toHaveAttribute('data-camera', /zoom/);
+  const camera = await canvas.getAttribute('data-camera');
+  await tab(page, 'Editor').click();
+  const source = page.getByRole('textbox', { name: 'Diagram source' });
+  const draft = 'flowchart LR\nA --> B';
+  await source.fill(draft);
+  await tab(page, 'AI chat').click();
+  const preview = page.locator('.source-preview');
+  await expect(preview.locator('svg.diagram-text-preview')).toBeVisible();
+  await expect(preview.locator('.source-preview-tools button')).toHaveCount(0);
+  await expect(navigation).toHaveCount(1);
+  const order = () =>
+    preview.evaluate((root) => {
+      const bar = root
+        .querySelector('.canvas-navigation')!
+        .getBoundingClientRect();
+      const viewport = root
+        .querySelector('.source-viewport')!
+        .getBoundingClientRect();
+      return bar.top >= viewport.bottom - 1
+        ? 'bottom'
+        : bar.bottom <= viewport.top + 1
+          ? 'top'
+          : 'overlap';
+    });
+  expect(await order()).toBe('bottom');
+  await button(navigation, 'Reset zoom').click();
+  await expect(navigation.locator('output')).toHaveText('100%');
+  await button(navigation, 'Zoom in').click();
+  await expect(navigation.locator('output')).toHaveText('125%');
+  await button(navigation, 'Zoom out').click();
+  await button(navigation, 'Fit content').click();
+  await page.keyboard.press('Control+,');
+  const dialog = page.getByRole('dialog', { name: 'Settings…', exact: true });
+  await button(dialog, 'Workspace').click();
+  await dialog.locator('#layout-zoom').selectOption('top');
+  await button(dialog, 'Close').click();
+  expect(await order()).toBe('top');
+  await page.keyboard.press('Control+,');
+  await dialog.locator('#layout-zoom').selectOption('hidden');
+  await button(dialog, 'Close').click();
+  await expect(navigation).toHaveCount(0);
+  await activateOfficeMenu(page, 'View', 'Reset zoom');
+  await activateOfficeMenu(page, 'View', 'Zoom out');
+  await expect(preview.locator('output')).toHaveText('80%');
+  await tab(page, 'Properties').click();
+  await expect(preview).toBeVisible();
+  await expect(page.locator('.canvas-stage')).toBeHidden();
+  await tab(page, 'Editor').click();
+  await expect(source).toHaveValue(draft);
+  await expect(canvas).toHaveAttribute('data-camera', camera!);
+});
 test('consent is per request, proposals never run automatically, and a profile change clears the session', async ({
   page,
 }) => {
@@ -245,7 +391,7 @@ test('consent is per request, proposals never run automatically, and a profile c
   await settings(page);
   await button(dialog, 'Turn off AI').click();
   await button(dialog, 'Close').click();
-  await expect(tab(page, 'AI chat')).toBeDisabled();
+  await expect(tab(page, 'AI chat')).toHaveCount(0);
   await expect(source).toHaveValue('flowchart LR\nA[Draft] --> B[Final]');
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
     'Check layout',
@@ -491,7 +637,7 @@ test('the library and workbook share one docked chat with no project creation me
   await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
     2,
   );
-  await activateOfficeMenu(page, 'View', 'Editor');
+  await tab(page, 'Editor').click();
   await expect(
     page.getByRole('textbox', { name: 'Diagram source' }),
   ).toHaveValue('flowchart LR\nA[Plan] --> B[Build]');
@@ -522,7 +668,7 @@ test('the side chat creates a separate project after checking that the current o
   const after = await page.evaluate(() => [...window.chatFixture.records]);
   expect(after).toHaveLength(2);
   expect(after[0]).toEqual(before[0]);
-  await button(page, 'Hide properties').click();
+  await button(page, 'Hide inspector').click();
   await tab(page, 'Goals').click();
   await expect(chat(page)).toHaveCount(0);
   await tab(page, 'Steps').click();
@@ -726,6 +872,84 @@ async function checkAiFormLayout(dialog: Locator) {
   expect(layout.toggleRatio).toBeGreaterThan(1.3);
 }
 
+test('AI settings follow the same interface scale as General', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1050 });
+  await desktop(page);
+  const dialog = await settings(page);
+  const metrics = () =>
+    dialog.evaluate((root) => {
+      const section = root.querySelector(
+        '.office-settings-content > section:not([hidden])',
+      )!;
+      const field = section.querySelector('select')!;
+      return {
+        width: root.getBoundingClientRect().width,
+        height: field.getBoundingClientRect().height,
+        font: getComputedStyle(field).fontSize,
+        heading: getComputedStyle(section.querySelector('h3')!).fontSize,
+      };
+    });
+  for (const scale of [100, 125, 150, 175, 200]) {
+    await button(dialog, 'General').click();
+    await dialog
+      .getByLabel('Interface scale', { exact: true })
+      .selectOption(String(scale));
+    const general = await metrics();
+    await button(dialog, 'AI').click();
+    expect(await metrics()).toEqual(general);
+    await checkAiFormLayout(dialog);
+  }
+});
+test('a compatible base path survives discovery, connection testing and chat but a changed path clears the key hint', async ({
+  page,
+}) => {
+  await desktop(page);
+  const dialog = await settings(page);
+  await button(dialog, 'OpenAI compatible').click();
+  const server = dialog.getByLabel('API server');
+  const key = dialog.getByLabel('API key', { exact: true });
+  const url = 'https://openrouter.ai/api/v1';
+  await expect(server).toHaveAttribute('title', /openrouter[.]ai/);
+  await server.fill(url + '/models');
+  await button(dialog, 'Load models').click();
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Check the server address',
+  );
+  await server.fill(url + '/');
+  await expect(key).toBeVisible();
+  await button(dialog, 'Load models').click();
+  const model = 'example/large:free';
+  await dialog.getByLabel('Choose a model').selectOption({ label: model });
+  await button(dialog, 'Test connection').click();
+  await expect(dialog.getByRole('alert')).toContainText('Enter an API key');
+  await key.fill('temporary-test-value');
+  await button(dialog, 'Load models').click();
+  await server.fill(url);
+  await expect(key).toHaveValue('temporary-test-value');
+  await expect(dialog.getByLabel('Choose a model')).toHaveValue(model);
+  await button(dialog, 'Test connection').click();
+  await expect(dialog.locator('.ai-success')).toBeVisible();
+  expect(await page.evaluate(() => window.chatFixture.probes)).toEqual([model]);
+  await button(dialog, 'Save and enable').click();
+  await expect(key).toHaveValue('');
+  await expect(key).toHaveAttribute('placeholder', /reuse/);
+  await server.fill(url + '/other');
+  await expect(key).not.toHaveAttribute('placeholder', /reuse/);
+  await button(dialog, 'Close').click();
+  await openChat(page);
+  await chat(page).getByLabel('Your message').fill('Review the flow');
+  await chat(page).locator('.ai-send').click();
+  await expect(chat(page).locator('.ai-reply')).toHaveText('OK');
+  const request = await page.evaluate(() => window.chatFixture.requests[0]);
+  expect(request.profile).toMatchObject({
+    provider: 'compatible',
+    origin: url,
+    model,
+  });
+  expect(JSON.stringify(request)).not.toContain('temporary-test-value');
+});
 test('select a provider, retrieve its models on demand and opt into follow-up context per saved profile', async ({
   page,
 }) => {
@@ -831,8 +1055,7 @@ test('select a provider, retrieve its models on demand and opt into follow-up co
     0,
   );
   await button(dialog, 'Close').click();
-  await activateOfficeMenu(page, 'View', 'Editor');
-  await tab(page, 'AI chat').click();
+  await openChat(page);
   const root = chat(page);
   const input = root.getByLabel('Your message');
   for (const prompt of ['Hello', 'How?', 'Stop']) {
@@ -888,8 +1111,7 @@ test('progress, opt-in token totals and public summaries stay outside the outgoi
   await button(dialog, 'Save and enable').click();
   await expect(dialog.locator('.ai-state')).toContainText('local-test');
   await button(dialog, 'Close').click();
-  await activateOfficeMenu(page, 'View', 'Editor');
-  await tab(page, 'AI chat').click();
+  await openChat(page);
   const root = chat(page),
     input = root.getByLabel('Your message');
   await page.evaluate(() => {
@@ -992,8 +1214,7 @@ test('model IDs, local filters and model changes preserve only the chosen provid
   await panel.locator('summary').click();
   await save.click();
   await button(dialog, 'Close').click();
-  await activateOfficeMenu(page, 'View', 'Editor');
-  await tab(page, 'AI chat').click();
+  await openChat(page);
   const root = chat(page);
   const model = root.getByLabel('Chat model');
   await expect(model.locator('option')).toHaveCount(4);
@@ -1090,8 +1311,7 @@ test('the preview and outgoing history agree on model capacity, attachments and 
   await limit.fill('2');
   await button(dialog, 'Save and enable').click();
   await button(dialog, 'Close').click();
-  await activateOfficeMenu(page, 'View', 'Editor');
-  await tab(page, 'AI chat').click();
+  await openChat(page);
   const root = chat(page);
   const picker = root.getByLabel('Chat model');
   const input = root.getByLabel('Your message');
@@ -1255,8 +1475,7 @@ test('PDF support is provider-specific and files never follow a provider change 
     await button(dialog, 'Save and enable').click();
   }
   await button(dialog, 'Close').click();
-  await activateOfficeMenu(page, 'View', 'Editor');
-  await tab(page, 'AI chat').click();
+  await openChat(page);
   const root = chat(page);
   const picker = root.locator('.ai-file-picker');
   const names = root.locator('.ai-files .ai-file');
@@ -1322,8 +1541,7 @@ test('automatic history budgets text files and stays off when retrying a failed 
   await dialog.getByLabel('Include recent exchanges by default').check();
   await button(dialog, 'Save and enable').click();
   await button(dialog, 'Close').click();
-  await activateOfficeMenu(page, 'View', 'Editor');
-  await tab(page, 'AI chat').click();
+  await openChat(page);
   await send(page, 'A'.repeat(2048));
   const latest = 'B'.repeat(2048);
   await send(page, latest);

@@ -1,3 +1,4 @@
+import { useAi } from './ai-context';
 import { Icon } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
@@ -19,6 +20,8 @@ export function LayoutSettings({
   control: LayoutControl;
 }) {
   const { layout, apply, failed } = control;
+  const ai = useAi();
+  const panes = layout.order.filter((pane) => pane !== 'chat' || ai?.active);
   const t = (key: MessageKey) => translate(locale, key);
   return (
     <section className="layout-settings" aria-label={t('nav.workspace')}>
@@ -30,7 +33,7 @@ export function LayoutSettings({
         </button>
       </div>
       {failed && <p role="alert">{t('storage.unavailable')}</p>}
-      {(['navigator', ...layout.order] as const).map((key) => (
+      {(['navigator', ...panes] as const).map((key) => (
         <div key={key} className="layout-row">
           <label htmlFor={'layout-' + key}>
             {key === 'navigator' ? t('tree.heading') : t(paneKeys[key])}

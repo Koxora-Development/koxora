@@ -165,7 +165,19 @@ export function AiSettings({
   const [serverVersion, setServerVersion] = useState(0);
   const [loading, setLoading] = useState(false);
   const custom = provider === 'ollama' || provider === 'compatible';
-  const keyed = !!profile && (!custom || profile.authenticated);
+  const [editedServer, setEditedServer] = useState<string | null>(null);
+  const address =
+    editedServer ??
+    profile?.origin ??
+    (provider === 'ollama'
+      ? 'http://127.0.0.1:11434'
+      : 'http://127.0.0.1:1234');
+  const openRouter =
+    provider === 'compatible' &&
+    /^https:\/\/openrouter\.ai(?::\d+)?(?:\/|$)/i.test(address);
+  const keyed =
+    !!profile &&
+    (!custom || (profile.authenticated && address === profile.origin));
   const tokens = useRef<HTMLInputElement>(null);
   const includeHistory = useRef<HTMLInputElement>(null);
   const windowSize = useRef<HTMLInputElement>(null);
@@ -192,13 +204,18 @@ export function AiSettings({
   ];
   const size = windows.get(model)?.size ?? null;
   const origin = useRef<HTMLInputElement>(null);
-  const server = () => origin.current?.value.trim().replace(/\/$/, '') ?? '';
+  const server = () => {
+    const value = origin.current?.value.trim() ?? '';
+    // Leave malformed paths intact for native validation.
+    return value.endsWith('//') ? value : value.replace(/\/$/, '');
+  };
   const busy = saving || loading || testing || filtering || ai.switching;
   function resetResult() {
     setPassed(false);
     setError(null);
   }
   function setProfile(saved?: Profile) {
+    setEditedServer(null);
     setChoice(saved?.model ?? '');
     setManual(saved?.model ?? '');
     setEnabled(saved ? enabledModels(saved) : []);
@@ -346,6 +363,7 @@ export function AiSettings({
       else if (key) resetModels();
       if (action === 'forget') setProfile();
       if (action === 'activate') {
+        setEditedServer(null);
         setChoice(model);
         setManual(model);
         setEnabled(selected);
@@ -428,6 +446,12 @@ export function AiSettings({
           {t(provider === 'ollama' ? 'ai.origin' : 'ai.server')}
           <input
             ref={custom ? origin : null}
+            aria-description={
+              provider === 'compatible' ? t('ai.compatibleHint') : undefined
+            }
+            title={
+              provider === 'compatible' ? t('ai.compatibleHint') : undefined
+            }
             type="url"
             dir="ltr"
             spellCheck={false}
@@ -436,24 +460,21 @@ export function AiSettings({
             readOnly={!custom}
             maxLength={300}
             onChange={() => {
+              const next = server();
+              if (next === address) return;
               // An unsaved credential belongs only to the server it was entered for.
               if (secret.current) secret.current.value = '';
+              setEditedServer(next);
               resetModels();
               setEnabled([]);
               setWindows(new Map());
               setServerVersion((n) => n + 1);
             }}
-            defaultValue={destination(
-              provider,
-              profile?.origin ??
-                (provider === 'ollama'
-                  ? 'http://127.0.0.1:11434'
-                  : 'http://127.0.0.1:1234'),
-            )}
+            defaultValue={destination(provider, address)}
           />
         </label>
         <label>
-          {t(custom ? 'ai.optionalKey' : 'ai.key')}
+          {t(custom && !openRouter ? 'ai.optionalKey' : 'ai.key')}
           <input
             ref={secret}
             type="password"
@@ -559,6 +580,7 @@ export function AiSettings({
         />
         <details className="ai-notes">
           <summary>{t('ai.privacy')}</summary>
+          {provider === 'compatible' && <p>{t('ai.compatibleHint')}</p>}
           <p>{t(custom ? 'ai.ollama' : 'ai.cloud')}</p>
           <p>{t('ai.lookupHint')}</p>
         </details>

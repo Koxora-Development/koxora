@@ -42,8 +42,8 @@ export function WorkbenchControls({
       </button>
       <button
         className="office-tool-button"
-        aria-label={t('office.properties')}
-        title={t('office.properties')}
+        aria-label={t('office.inspector')}
+        title={t('office.inspector')}
         aria-pressed={properties}
         disabled={disabled}
         onClick={onProperties}

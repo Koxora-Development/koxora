@@ -1,18 +1,11 @@
-.studio-dialog.office-settings-dialog:has(.ai-settings) {
-  width: min(74em, calc(100vw - 20px));
-}
-.office-settings-content:has(.ai-settings) {
-  max-height: min(76dvh, 60em);
-  padding: 1.55em 1.8em;
-}
 .ai-settings {
   container-type: inline-size;
-  --field-size: max(2.85em, var(--control-height));
-  --field-gap: 1.25em;
+  --field-size: max(var(--settings-field-height), var(--control-height));
+  --field-gap: 0.85em;
 }
 .ai-settings h3 {
-  line-height: 1.4;
-  font-size: 1.13em;
+  line-height: 1.5;
+  font-size: 1em;
   font-weight: 650;
   margin: 0;
 }
@@ -29,7 +22,7 @@
 }
 .ai-heading {
   justify-content: space-between;
-  margin-bottom: 1.1em;
+  margin-bottom: 0.75em;
 }
 .ai-state strong {
   display: flex;
@@ -52,13 +45,13 @@
 }
 .ai-providers {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: 0.95fr 1.4fr 0.85fr 1.45fr;
   border: 1px solid var(--line);
   padding: 0.25em;
   gap: 0.3em;
   background: var(--canvas);
   border-radius: 0.6em;
-  margin-bottom: 1.3em;
+  margin-bottom: 0.85em;
 }
 .ai-providers button {
   display: flex;
@@ -70,7 +63,7 @@
   font: inherit;
   font-weight: 600;
   color: var(--muted);
-  padding: 0.7em 0.45em;
+  padding: 0.4em 0.3em;
   border-radius: 0.4em;
   overflow-wrap: anywhere;
   min-width: 0;
@@ -94,7 +87,7 @@
 .ai-profile {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.05em var(--field-gap);
+  gap: 0.75em var(--field-gap);
   align-items: end;
 }
 .ai-profile > :not(label) {
@@ -103,7 +96,7 @@
 .ai-profile label:not(.ai-memory) {
   display: grid;
   min-width: 0;
-  gap: 0.55em;
+  gap: 0.35em;
   align-self: stretch;
   grid-template-rows: 1fr auto;
   line-height: 1.4;
@@ -122,7 +115,6 @@
   height: var(--field-size);
   width: 100%;
   font-size: inherit;
-  padding-inline-start: 0.75em;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -156,7 +148,7 @@
 .ai-settings .ai-profile .button {
   width: auto;
   height: auto;
-  padding: 0.55em 1em;
+  padding: 0.2em 0.75em;
   white-space: normal;
 }
 .ai-probe-hint {
@@ -182,7 +174,7 @@
 }
 .ai-profile h3 {
   border-top: 1px solid var(--line);
-  padding-top: 1.25em;
+  padding-top: 0.85em;
   margin-top: 0.3em;
 }
 .ai-switches {
@@ -253,13 +245,11 @@
   background: var(--surface);
 }
 .office-settings-dialog:has(.ai-settings) > .dialog-actions .button {
-  min-height: 2.8em;
   height: auto;
-  padding: 0.55em 1em;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-@container (max-width:46em) {
+@container (max-width:37em) {
   .ai-providers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -298,9 +288,6 @@
     align-items: flex-start;
     gap: 0.4em;
   }
-}
-.studio-shell[data-ui-small='true'] .office-settings-content:has(.ai-settings) {
-  padding: 0.85em;
 }
 .studio-shell[data-ui-small='true']
   .office-settings-dialog:has(.ai-settings)

@@ -158,12 +158,25 @@
   height: 2em;
   font-size: 1.04em;
 }
+.studio-shell .source-preview .canvas-navigation {
+  justify-content: flex-start;
+}
+.source-preview .canvas-navigation .button {
+  flex-shrink: 0;
+}
 .source-viewport {
   position: relative;
   flex: 1;
   min-height: 0;
   min-width: 0;
   overflow: auto;
+}
+.source-projection .source-viewport {
+  display: flex;
+}
+.source-projection .source-viewport svg {
+  flex: none;
+  margin: auto;
 }
 .source-viewport:focus-visible {
   outline-offset: -3px;
@@ -458,7 +471,7 @@
   .source-open
   .source-projection:not(:empty) {
   flex: 1 0 37%;
-  min-height: 8em;
+  min-height: calc(120px + 72px * var(--ui-scale, 1));
 }
 .studio-shell[data-ui-narrow='true']
   .source-open:not(:has(.source-preview))

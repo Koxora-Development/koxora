@@ -45,7 +45,7 @@ test('opening a project visibly enters its workspace, focuses its name and survi
     exact: true,
   });
   if (!(await properties.isVisible()))
-    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   await expect(properties).toBeVisible();
   await properties.getByText('Project details', { exact: true }).click();
   await expect(properties.locator('.project-properties')).toBeVisible();

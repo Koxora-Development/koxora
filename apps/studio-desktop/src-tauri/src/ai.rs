@@ -17,6 +17,11 @@ const CREDENTIALS: &str = "app.koxora.studio.ai";
 const LIMIT: usize = 256 * 1024;
 const FILE_LIMIT: usize = 4 * 1024 * 1024;
 const MAX_MODELS: usize = 256;
+// Discovery includes descriptions, pricing and other untrusted provider data.
+// Expose only model IDs and capacities. Keep saved profiles independently bounded.
+const MAX_DISCOVERED: usize = 2048;
+const CATALOG_LIMIT: usize = 8 * 1024 * 1024;
+const OPENROUTER: &str = "https://openrouter.ai";
 // Four profiles with 256 enabled IDs each, numeric capacities and manual overrides.
 const SETTINGS_LIMIT: usize = 512 * 1024;
 const HISTORY_RESERVE: usize = 3072;
@@ -91,6 +96,11 @@ fn valid_model(model: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"-_.:/".contains(&c))
 }
 
+enum Endpoint {
+    Chat,
+    Models,
+}
+
 impl Profile {
     fn allows(&self, id: &str) -> bool {
         if self.models.is_empty() {
@@ -131,61 +141,111 @@ impl Profile {
     fn needs_key(&self) -> bool {
         !self.custom() || self.authenticated
     }
-    fn endpoint(&self) -> Result<Url, &'static str> {
+    fn default_openrouter(&self) -> bool {
+        self.provider == Provider::Compatible && self.origin.trim_end_matches('/') == OPENROUTER
+    }
+
+    fn openrouter(&self, url: &Url) -> bool {
+        self.provider == Provider::Compatible
+            && url.scheme() == "https"
+            && url.host_str() == Some("openrouter.ai")
+    }
+
+    // Keep legacy keyless profiles readable and removable. Require a key
+    // before activating a profile, probing a model or sending any chat data.
+    fn chat_endpoint(&self) -> Result<Url, &'static str> {
+        let url = self.endpoint(Endpoint::Chat)?;
+        if self.openrouter(&url) && !self.authenticated {
+            return Err("keyRequired");
+        }
+        Ok(url)
+    }
+
+    fn custom_base(&self) -> Result<Url, &'static str> {
+        let origin = &self.origin;
+        if origin.len() > 300
+            || !origin.is_ascii()
+            || origin
+                .bytes()
+                .any(|c| c.is_ascii_control() || c == b' ' || b"@\\%?#".contains(&c))
+            || origin.to_ascii_lowercase().contains("sk-ant-")
+            || origin.to_ascii_lowercase().contains("sk-or-")
+        {
+            return Err("invalidServer");
+        }
+        let mut url = Url::parse(origin).map_err(|_| "invalidServer")?;
+        if !url.has_host() || url.port() == Some(0) {
+            return Err("invalidServer");
+        }
+        // Compare with the raw input before modifying anything. URL parsers
+        // normalize dot segments, alternate IP spellings and other aliases.
+        let raw_path = origin
+            .strip_prefix(&url.origin().ascii_serialization())
+            .ok_or("invalidServer")?;
+        if !raw_path.is_empty() && raw_path != url.path() {
+            return Err("invalidServer");
+        }
+        let base = raw_path.strip_suffix('/').unwrap_or(raw_path);
+        if !base.is_empty()
+            && (self.provider != Provider::Compatible
+                || base.ends_with("/models")
+                || base.ends_with("/chat/completions")
+                || base[1..].split('/').any(|part| {
+                    matches!(part, "" | "." | "..")
+                        || part.to_ascii_lowercase().starts_with("sk-")
+                        || !part
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"-._~".contains(&c))
+                }))
+        {
+            return Err("invalidServer");
+        }
+        match (url.scheme(), url.host_str()) {
+            ("http", Some("localhost")) => url
+                .set_host(Some("127.0.0.1"))
+                .map_err(|_| "invalidServer")?,
+            ("http", Some("127.0.0.1" | "[::1]")) | ("https", _) => (),
+            _ => return Err("invalidServer"),
+        }
+        let path = if !base.is_empty() {
+            base
+        } else if self.provider == Provider::Ollama {
+            "/api"
+        } else if self.default_openrouter() {
+            "/api/v1"
+        } else {
+            "/v1"
+        };
+        url.set_path(&format!("{path}/"));
+        Ok(url)
+    }
+
+    fn endpoint(&self, target: Endpoint) -> Result<Url, &'static str> {
         if !self.validate_models()
             || !(1..=50).contains(&self.history_limit)
             || !(128..=32768).contains(&self.max_tokens)
             || self.context_window == Some(0)
-            || self.origin.to_ascii_lowercase().contains("sk-ant-")
         {
             return Err("invalid");
         }
-        let url = match self.provider {
+        let base = match self.provider {
             Provider::OpenAI if self.origin.is_empty() => {
-                "https://api.openai.com/v1/chat/completions"
+                Url::parse("https://api.openai.com/v1/").map_err(|_| "invalid")?
             }
             Provider::Anthropic if self.origin.is_empty() => {
-                "https://api.anthropic.com/v1/messages"
+                Url::parse("https://api.anthropic.com/v1/").map_err(|_| "invalid")?
             }
-            Provider::Ollama | Provider::Compatible => {
-                let origin = &self.origin;
-                if origin.len() > 300
-                    || !origin.is_ascii()
-                    || origin
-                        .bytes()
-                        .any(|c| c.is_ascii_control() || c == b' ' || b"@\\%?#".contains(&c))
-                {
-                    return Err("invalid");
-                }
-                let mut url = Url::parse(origin).map_err(|_| "invalid")?;
-                if !url.has_host()
-                    || url.path() != "/"
-                    || url.port() == Some(0)
-                    || origin.trim_end_matches('/') != url.origin().ascii_serialization()
-                {
-                    return Err("invalid");
-                }
-                if url.scheme() == "http" {
-                    match url.host_str() {
-                        Some("localhost") => {
-                            url.set_host(Some("127.0.0.1")).map_err(|_| "invalid")?
-                        }
-                        Some("127.0.0.1" | "[::1]") => (),
-                        _ => return Err("invalid"),
-                    }
-                } else if url.scheme() != "https" {
-                    return Err("invalid");
-                }
-                url.set_path(if self.provider == Provider::Ollama {
-                    "/api/chat"
-                } else {
-                    "/v1/chat/completions"
-                });
-                return Ok(url);
-            }
-            _ => return Err("invalid"),
+            Provider::Ollama | Provider::Compatible => self.custom_base()?,
+            _ => return Err("invalidServer"),
         };
-        Url::parse(url).map_err(|_| "invalid")
+        let resource = match (self.provider, target) {
+            (Provider::Ollama, Endpoint::Models) => "tags",
+            (_, Endpoint::Models) => "models",
+            (Provider::Ollama, Endpoint::Chat) => "chat",
+            (Provider::Anthropic, Endpoint::Chat) => "messages",
+            (_, Endpoint::Chat) => "chat/completions",
+        };
+        base.join(resource).map_err(|_| "invalidServer")
     }
 }
 
@@ -239,7 +299,7 @@ fn read(directory: &Path) -> Result<Settings, &'static str> {
             .active
             .is_some_and(|provider| !settings.profiles.iter().any(|p| p.provider == provider))
         || settings.profiles.iter().enumerate().any(|(i, profile)| {
-            profile.endpoint().is_err()
+            profile.endpoint(Endpoint::Chat).is_err()
                 || settings.profiles[..i]
                     .iter()
                     .any(|p| p.provider == profile.provider)
@@ -256,9 +316,19 @@ fn valid_key(key: &str) -> bool {
 
 // Keep the intended destination inside the credential store for user-hosted
 // servers. Changing a profile file or a host field must never forward a key.
+fn credential_scope(profile: &Profile) -> String {
+    // Older versions sent a bare OpenRouter host to /v1. Never silently
+    // repurpose that credential for /api/v1, even on the same host.
+    if profile.default_openrouter() {
+        format!("{} /api/v1", profile.origin)
+    } else {
+        profile.origin.clone()
+    }
+}
+
 fn bound_key(profile: &Profile, key: &str) -> Zeroizing<String> {
     Zeroizing::new(if profile.custom() {
-        format!("{}\n{key}", profile.origin)
+        format!("{}\n{key}", credential_scope(profile))
     } else {
         key.to_owned()
     })
@@ -267,7 +337,7 @@ fn bound_key(profile: &Profile, key: &str) -> Zeroizing<String> {
 fn unbind(profile: &Profile, stored: &str) -> Result<Zeroizing<String>, &'static str> {
     let key = if profile.custom() {
         let (origin, secret) = stored.split_once('\n').ok_or("keyring")?;
-        if origin != profile.origin {
+        if origin != credential_scope(profile) {
             return Err("destination");
         }
         secret
@@ -327,7 +397,7 @@ pub fn settings(directory: &Path, change: Option<Change>) -> Result<Settings, &'
     match change {
         Change::Activate { profile, key } => {
             let key = key.map(Zeroizing::new);
-            profile.endpoint()?;
+            let url = profile.chat_endpoint()?;
             let previous = config
                 .profiles
                 .iter()
@@ -341,7 +411,14 @@ pub fn settings(directory: &Path, change: Option<Change>) -> Result<Settings, &'
                 update = Some((profile.provider, Some(bound_key(&profile, &key))));
             } else if profile.needs_key() {
                 if !previous.is_some_and(Profile::needs_key) {
-                    return Err("invalid");
+                    return Err(if profile.openrouter(&url) {
+                        "keyRequired"
+                    } else {
+                        "invalid"
+                    });
+                }
+                if previous.is_some_and(|p| p.origin != profile.origin) {
+                    return Err("destination");
                 }
                 let saved = password(&profile)?;
                 check_secret(&profile, &saved)?;
@@ -363,6 +440,7 @@ pub fn settings(directory: &Path, change: Option<Change>) -> Result<Settings, &'
                 .iter_mut()
                 .find(|p| **p == profile && p.allows(&model))
                 .ok_or("invalid")?;
+            saved.chat_endpoint()?;
             saved.model = model;
             config.active = Some(saved.provider);
         }
@@ -649,7 +727,7 @@ pub fn prepare(directory: &Path, request: Request) -> Result<Prepared, &'static 
             return Err("invalid");
         }
     }
-    let url = profile.endpoint()?;
+    let url = profile.chat_endpoint()?;
     let provider = profile.provider;
     let secret = if profile.needs_key() {
         Some(password(&profile)?)
@@ -794,7 +872,7 @@ fn connection(
     directory: &Path,
     provider: Provider,
     origin: String,
-    model: String,
+    model: Option<String>,
     key: Option<String>,
 ) -> Result<(Profile, Prepared), &'static str> {
     let _guard = SETTINGS_LOCK.lock().map_err(|_| "settings")?;
@@ -804,10 +882,11 @@ fn connection(
         .profiles
         .iter()
         .find(|p| p.provider == provider && p.needs_key());
+    let probe = model.is_some();
     let profile = Profile {
         provider,
         origin,
-        model,
+        model: model.unwrap_or_else(|| "models".into()),
         models: Vec::new(),
         model_windows: BTreeMap::new(),
         manual_windows: Vec::new(),
@@ -820,10 +899,21 @@ fn connection(
         context_window: None,
         reasoning_off: false,
     };
-    let url = profile.endpoint()?;
+    let url = if probe {
+        profile.chat_endpoint()?
+    } else {
+        profile.endpoint(Endpoint::Models)?
+    };
     let secret = if let Some(secret) = key {
         Some(secret)
-    } else if saved.is_some() {
+    } else if url.as_str() == "https://openrouter.ai/api/v1/models" {
+        // The public catalog needs no saved credential, even when switching
+        // from another compatible server with a key in the system keyring.
+        None
+    } else if let Some(saved) = saved {
+        if saved.origin != profile.origin {
+            return Err("destination");
+        }
         Some(password(&profile)?)
     } else if profile.needs_key() {
         return Err("invalid");
@@ -850,13 +940,7 @@ pub fn prepare_models(
     origin: String,
     key: Option<String>,
 ) -> Result<Prepared, &'static str> {
-    let (_, mut request) = connection(directory, provider, origin, "models".into(), key)?;
-    request.url.set_path(if provider == Provider::Ollama {
-        "/api/tags"
-    } else {
-        "/v1/models"
-    });
-    Ok(request)
+    connection(directory, provider, origin, None, key).map(|(_, request)| request)
 }
 
 pub fn prepare_test(
@@ -867,7 +951,7 @@ pub fn prepare_test(
     key: Option<String>,
     reasoning_off: bool,
 ) -> Result<Prepared, &'static str> {
-    let (mut profile, mut request) = connection(directory, provider, origin, model, key)?;
+    let (mut profile, mut request) = connection(directory, provider, origin, Some(model), key)?;
     profile.reasoning_off = reasoning_off;
     request.body = chat_body(
         &profile,
@@ -887,7 +971,7 @@ pub fn filter_models(
         || patterns
             .iter()
             .any(|p| p.trim().is_empty() || p.len() > 256)
-        || models.len() > MAX_MODELS
+        || models.len() > MAX_DISCOVERED
         || !models.iter().all(|id| valid_model(id))
     {
         return Err("invalid");
@@ -928,6 +1012,7 @@ fn reported_window(item: &Value) -> Option<u32> {
         "/max_model_len",
         "/max_input_tokens",
         "/details/context_length",
+        "/top_provider/context_length",
     ]
     .into_iter()
     .filter_map(|path| u32::try_from(item.pointer(path)?.as_u64()?).ok())
@@ -960,7 +1045,7 @@ fn model_ids(
             return Err("response");
         }
         result.entry(id.to_owned()).or_insert(window);
-        if result.len() >= MAX_MODELS {
+        if result.len() >= MAX_DISCOVERED {
             break;
         }
     }
@@ -1036,9 +1121,14 @@ async fn fetch(request: &Prepared) -> Result<Vec<u8>, AiError> {
     }
     let mut response = builder.send().await.map_err(transport_error)?;
     let status = response.status().as_u16();
+    let size_limit = if lookup && status == 200 {
+        CATALOG_LIMIT
+    } else {
+        LIMIT * 2
+    };
     let mut data = Vec::new();
     while let Some(bytes) = response.chunk().await.map_err(transport_error)? {
-        if data.len() + bytes.len() > LIMIT * 2 {
+        if data.len() + bytes.len() > size_limit {
             if status == 200 {
                 return Err("response".into());
             }
@@ -1461,9 +1551,9 @@ mod tests {
         );
         assert!(!saved.model_windows.contains_key("user-cleared"));
         p.manual_windows.push(p.model.clone());
-        assert!(p.endpoint().is_err());
+        assert!(p.endpoint(Endpoint::Chat).is_err());
         p.manual_windows = vec!["unknown".into()];
-        assert!(p.endpoint().is_err());
+        assert!(p.endpoint(Endpoint::Chat).is_err());
     }
     #[test]
     fn full_model_lists_survive_restart_and_enforce_the_ceiling() {
@@ -1501,12 +1591,12 @@ mod tests {
         std::fs::write(location.join(SETTINGS), bytes).unwrap();
         assert!(settings(location, None).unwrap().profiles == all);
         p.manual_windows.push(p.model.clone());
-        assert!(p.endpoint().is_err());
+        assert!(p.endpoint(Endpoint::Chat).is_err());
         p.manual_windows.pop();
         activate(location, &p);
         assert!(settings(location, None).unwrap().profiles.contains(&p));
         p.models.push("overflow".into());
-        assert!(p.endpoint().is_err());
+        assert!(p.endpoint(Endpoint::Chat).is_err());
     }
     #[test]
     fn automatic_history_accounts_for_model_window_reply_utf8_and_escaped_attachments() {
@@ -1577,7 +1667,7 @@ mod tests {
             assert_eq!(filter_models(patterns, ids.clone()), Err("invalid"));
         }
         assert!(filter_models(vec![".*".into()], vec!["invalid id".into()]).is_err());
-        assert!(filter_models(vec![".*".into()], vec!["id".into(); MAX_MODELS + 1]).is_err());
+        assert!(filter_models(vec![".*".into()], vec!["id".into(); MAX_DISCOVERED + 1]).is_err());
     }
 
     #[test]
@@ -1620,10 +1710,278 @@ mod tests {
     }
 
     #[test]
+    fn large_compatible_catalogs_keep_model_ids_and_context_lengths_only() {
+        let rows: Vec<_> = (0..512)
+            .map(|i| {
+                json!({
+                    "id":format!("vendor/model-{i:04}:free"),
+                    "canonical_slug":format!("vendor/model-{i:04}-2026"),
+                    "name":"A display name",
+                    "description":"Untrusted metadata".repeat(90),
+                    "pricing":{"prompt":"0","completion":"0"},
+                    "context_length":1_048_576,
+                    "top_provider":{"context_length":524_288,"max_completion_tokens":8192},
+                    "architecture":{"input_modalities":["text","image"]},
+                    "supported_parameters":["max_tokens","temperature"],
+                    "unknown":[{"secret":"never send this to the renderer"}]
+                })
+            })
+            .collect();
+        let data = serde_json::to_vec(&json!({"data":rows})).unwrap();
+        assert!(data.len() > LIMIT * 2 && data.len() < CATALOG_LIMIT);
+        let Models::Details(list) = model_ids(Provider::Compatible, &data, None, true).unwrap()
+        else {
+            panic!("expected model details");
+        };
+        assert_eq!(list.len(), 512);
+        assert_eq!(
+            json!(list[511]),
+            json!({"id":"vendor/model-0511:free","contextWindow":524288})
+        );
+        assert_eq!(
+            filter_models(
+                vec![r"0511:free$".into()],
+                list.into_iter().map(|m| m.id).collect()
+            )
+            .unwrap(),
+            ["vendor/model-0511:free"]
+        );
+        assert_eq!(
+            reported_window(
+                &json!({"context_length":1_048_576,"top_provider":{"max_completion_tokens":4096}})
+            ),
+            Some(1_048_576)
+        );
+        assert_eq!(
+            reported_window(&json!({"top_provider":{"context_length":512_000}})),
+            Some(512_000)
+        );
+    }
+
+    #[test]
+    fn compatible_model_discovery_probe_and_chat_share_a_single_base() {
+        let dir = tempfile::tempdir().unwrap();
+        for (origin, base) in [
+            ("https://openrouter.ai", "https://openrouter.ai/api/v1"),
+            ("https://openrouter.ai/", "https://openrouter.ai/api/v1"),
+            (
+                "https://openrouter.ai/api/v1",
+                "https://openrouter.ai/api/v1",
+            ),
+            (
+                "https://openrouter.ai/api/v1/",
+                "https://openrouter.ai/api/v1",
+            ),
+            ("https://openrouter.ai/v1", "https://openrouter.ai/v1"),
+            (
+                "https://openrouter.ai.example.org",
+                "https://openrouter.ai.example.org/v1",
+            ),
+            ("https://api.example.org/v1", "https://api.example.org/v1"),
+            (
+                "https://api.example.org/team-a/v2.1/",
+                "https://api.example.org/team-a/v2.1",
+            ),
+            (
+                "http://localhost:1234/router/api/v1",
+                "http://127.0.0.1:1234/router/api/v1",
+            ),
+            ("http://[::1]:1234/", "http://[::1]:1234/v1"),
+        ] {
+            let p = Profile {
+                provider: Provider::Compatible,
+                model: "vendor/model:free".into(),
+                ..profile(origin)
+            };
+            let models = prepare_models(dir.path(), p.provider, origin.into(), None).unwrap();
+            assert_eq!(models.url.as_str(), format!("{base}/models"));
+            assert!(models.body.is_null());
+            let probe = prepare_test(
+                dir.path(),
+                p.provider,
+                origin.into(),
+                p.model.clone(),
+                Some("fixture-secret".into()),
+                false,
+            )
+            .unwrap();
+            assert_eq!(probe.url.as_str(), format!("{base}/chat/completions"));
+            assert_eq!(
+                probe.body,
+                json!({"model":p.model,"messages":[{"role":"user","content":"Reply with OK."}],"max_tokens":128,"stream":false})
+            );
+            assert_eq!(p.endpoint(Endpoint::Chat).unwrap(), probe.url);
+            if !p.openrouter(&probe.url) {
+                activate(dir.path(), &p);
+                assert_eq!(prepare(dir.path(), request(p)).unwrap().url, probe.url);
+            }
+        }
+    }
+
+    #[test]
+    fn openrouter_requires_a_key_for_chat_but_preserves_legacy_profiles_and_public_discovery() {
+        for origin in [
+            OPENROUTER,
+            "https://openrouter.ai/api/v1",
+            "https://openrouter.ai/alt/v1",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut p = Profile {
+                provider: Provider::Compatible,
+                ..profile(origin)
+            };
+            let config = json!({"active":"compatible","profiles":[p]}).to_string();
+            let path = dir.path().join(SETTINGS);
+            std::fs::write(&path, &config).unwrap();
+            assert!(settings(dir.path(), None).unwrap().profiles == vec![p.clone()]);
+            let discovery = prepare_models(dir.path(), p.provider, origin.into(), None).unwrap();
+            assert!(discovery.secret.is_none());
+            assert_eq!(
+                prepare_test(
+                    dir.path(),
+                    p.provider,
+                    origin.into(),
+                    p.model.clone(),
+                    None,
+                    false
+                )
+                .err(),
+                Some("keyRequired")
+            );
+            assert_eq!(
+                prepare(dir.path(), request(p.clone())).err(),
+                Some("keyRequired")
+            );
+            assert_eq!(
+                settings(
+                    dir.path(),
+                    Some(Change::Select {
+                        profile: p.clone(),
+                        model: p.model.clone()
+                    })
+                )
+                .err(),
+                Some("keyRequired")
+            );
+            for authenticated in [false, true] {
+                p.authenticated = authenticated;
+                assert_eq!(
+                    settings(
+                        dir.path(),
+                        Some(Change::Activate {
+                            profile: p.clone(),
+                            key: None
+                        })
+                    )
+                    .err(),
+                    Some("keyRequired")
+                );
+            }
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), config);
+            assert!(settings(
+                dir.path(),
+                Some(Change::Forget {
+                    provider: p.provider
+                })
+            )
+            .unwrap()
+            .profiles
+            .is_empty());
+        }
+    }
+
+    #[test]
+    fn ambiguous_servers_and_complete_resource_urls_fail_before_keyring_access() {
+        let dir = tempfile::tempdir().unwrap();
+        for origin in [
+            "",
+            "https://",
+            "http://openrouter.ai/api/v1",
+            "http://127.1/api/v1",
+            "https://u:p@openrouter.ai/api/v1",
+            "https://openrouter.ai/api/v1?k=v",
+            "https://openrouter.ai/api/v1#x",
+            "https://openrouter.ai/api/v1/chat/completions",
+            "https://openrouter.ai/api/v1/models/",
+            "https://openrouter.ai/api//v1",
+            "https://openrouter.ai/api/v1//",
+            "https://openrouter.ai/./v1",
+            "https://openrouter.ai/api/../v1",
+            "https://openrouter.ai/%2e%2e/v1",
+            "https://openrouter.ai/a%2fb",
+            "https://openrouter.ai/a\\b",
+            "https://openrouter.ai/api/v1\n",
+            "https://openrouter.ai/sk-or-fixture",
+            "https://example.org:0/v1",
+            "https://example.org/x y",
+        ] {
+            assert_eq!(
+                prepare_models(dir.path(), Provider::Compatible, origin.into(), None).err(),
+                Some("invalidServer"),
+                "{origin}"
+            );
+        }
+        assert_eq!(
+            profile("https://example.org/api/v1")
+                .endpoint(Endpoint::Chat)
+                .err(),
+            Some("invalidServer")
+        );
+    }
+
+    #[test]
+    fn saved_credentials_cannot_follow_a_changed_compatible_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Profile {
+            provider: Provider::Compatible,
+            authenticated: true,
+            ..profile(OPENROUTER)
+        };
+        let old = format!("{OPENROUTER}\nfixture-secret");
+        assert_eq!(unbind(&p, &old).err(), Some("destination"));
+        let current = bound_key(&p, "fixture-secret");
+        assert_eq!(unbind(&p, &current).unwrap().as_str(), "fixture-secret");
+        p.origin = "https://openrouter.ai/api/v1".into();
+        assert_eq!(unbind(&p, &current).err(), Some("destination"));
+        let explicit = bound_key(&p, "fixture-secret");
+        let config = json!({"active":"compatible","profiles":[p]});
+        std::fs::write(dir.path().join(SETTINGS), config.to_string()).unwrap();
+        p.origin = "https://openrouter.ai/other/v1".into();
+        assert_eq!(unbind(&p, &explicit).err(), Some("destination"));
+        assert_eq!(
+            prepare_models(dir.path(), p.provider, p.origin.clone(), None).err(),
+            Some("destination")
+        );
+        assert_eq!(
+            prepare_test(
+                dir.path(),
+                p.provider,
+                p.origin.clone(),
+                p.model.clone(),
+                None,
+                false
+            )
+            .err(),
+            Some("destination")
+        );
+        assert_eq!(
+            settings(
+                dir.path(),
+                Some(Change::Activate {
+                    profile: p,
+                    key: None
+                })
+            )
+            .err(),
+            Some("destination")
+        );
+    }
+
+    #[test]
     fn restrict_destinations_and_never_redirect_cloud_keys() {
         let mut mistaken = profile("https://models.example.org");
         mistaken.model = "sk-test-fixture".into();
-        assert!(mistaken.endpoint().is_err());
+        assert!(mistaken.endpoint(Endpoint::Chat).is_err());
         for origin in [
             "file:///tmp",
             "http://10.0.0.1:11434",
@@ -1635,18 +1993,21 @@ mod tests {
             "http://127.0.0.1#x",
             "http://localhost:0",
         ] {
-            assert!(profile(origin).endpoint().is_err(), "{origin}");
+            assert!(
+                profile(origin).endpoint(Endpoint::Chat).is_err(),
+                "{origin}"
+            );
         }
         assert_eq!(
             profile("http://localhost:11434")
-                .endpoint()
+                .endpoint(Endpoint::Chat)
                 .unwrap()
                 .as_str(),
             "http://127.0.0.1:11434/api/chat"
         );
         assert_eq!(
             profile("https://models.example.org")
-                .endpoint()
+                .endpoint(Endpoint::Chat)
                 .unwrap()
                 .as_str(),
             "https://models.example.org/api/chat"
@@ -1659,9 +2020,9 @@ mod tests {
                 provider,
                 ..profile("https://models.example.org")
             };
-            assert!(p.endpoint().is_err());
+            assert!(p.endpoint(Endpoint::Chat).is_err());
             p.origin.clear();
-            assert_eq!(p.endpoint().unwrap().host_str(), Some(host));
+            assert_eq!(p.endpoint(Endpoint::Chat).unwrap().host_str(), Some(host));
         }
     }
 
@@ -1848,7 +2209,7 @@ mod tests {
         p.provider = Provider::Compatible;
         for tokens in [127, 32769] {
             p.max_tokens = tokens;
-            assert!(p.endpoint().is_err());
+            assert!(p.endpoint(Endpoint::Chat).is_err());
         }
         p.max_tokens = 1024;
         settings(

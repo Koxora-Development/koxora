@@ -2336,16 +2336,9 @@ export function Projects({
           disabled: !workspacePageId,
         },
         {
-          label: t('office.properties'),
-          assistant: 'properties',
-          checked: commandState.propertiesVisible,
+          label: t('office.inspector'),
+          checked: !!workspacePageId && commandState.propertiesVisible,
           action: () => canvasRef.current?.toggleProperties(),
-          disabled: !workspacePageId,
-        },
-        {
-          label: t('source.editor'),
-          assistant: 'editor',
-          action: () => canvasRef.current?.openEditor(),
           disabled: !workspacePageId,
         },
         { label: '', separator: true },
@@ -2588,22 +2581,30 @@ export function Projects({
     },
     assistant: {
       settings: () => setSettingsCategory('ai'),
-      tools: menus.flatMap((group) =>
-        group.items.flatMap((item) =>
-          item.assistant && item.action
-            ? [
-                {
-                  id: item.assistant,
-                  label: item.label,
-                  run: () => {
-                    item.action?.();
+      tools: [
+        ...(['properties', 'editor'] as const).map((id) => ({
+          id,
+          label: t(id === 'properties' ? 'office.properties' : 'source.editor'),
+          run: () => canvasRef.current?.openPane(id),
+          disabled: !workspacePageId,
+        })),
+        ...menus.flatMap((group) =>
+          group.items.flatMap((item) =>
+            item.assistant && item.action
+              ? [
+                  {
+                    id: item.assistant,
+                    label: item.label,
+                    run: () => {
+                      item.action?.();
+                    },
+                    disabled: !!(group.disabled || item.disabled),
                   },
-                  disabled: !!(group.disabled || item.disabled),
-                },
-              ]
-            : [],
+                ]
+              : [],
+          ),
         ),
-      ),
+      ],
       current: workspacePageId ? project : null,
       create: saveNewProject,
       apply: (plan) => {
@@ -2827,7 +2828,7 @@ export function Projects({
           locale={locale}
           expanded={false}
           navigator={navigatorVisible}
-          properties={commandState.propertiesVisible}
+          properties={!!workspacePageId && commandState.propertiesVisible}
           objects={commandState.objectsVisible}
           disabled={!workspacePageId}
           onNavigator={toggleNavigator}
