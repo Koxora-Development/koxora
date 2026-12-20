@@ -1,3 +1,4 @@
+import { Icon } from '@koxora/ui';
 import type { Ref } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 
@@ -46,17 +47,23 @@ export function ZoomControls({
       </button>
       <button
         type="button"
-        className="button compact"
+        className="button compact zoom-action"
+        aria-label={t('canvas.reset')}
+        title={t('canvas.reset')}
         onClick={() => onZoom('reset')}
       >
-        {t('canvas.reset')}
+        <Icon name="resetZoom" />
+        <span>{t('canvas.reset')}</span>
       </button>
       <button
         type="button"
-        className="button compact"
+        className="button compact zoom-action"
+        aria-label={t('canvas.fit')}
+        title={t('canvas.fit')}
         onClick={() => onZoom('fit')}
       >
-        {t('canvas.fit')}
+        <Icon name="fitContent" />
+        <span>{t('canvas.fit')}</span>
       </button>
     </>
   );

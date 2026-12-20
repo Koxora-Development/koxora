@@ -29,6 +29,9 @@ export type IconName =
   | 'panel'
   | 'settings'
   | 'expand'
+  | 'fitContent'
+  | 'resetZoom'
+  | 'spacing'
   | 'trash'
   | 'info'
   | 'more';
@@ -42,6 +45,10 @@ const paths: Record<IconName, string> = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   info: 'M12 11v6m0-10v1m9 4a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+  fitContent: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 8h10v8H7z',
+  resetZoom:
+    'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Zm-2.2 5.3L21 21M9 9l2-1.6v6.2',
+  spacing: 'M2 5v14M22 5v14M5 12h14M9 8l-4 4 4 4m6-8 4 4-4 4',
   expand: 'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6',
   save: 'M4 3h13l4 4v14H3V3zM7 3v6h10V3M7 21v-8h10v8',
   undo: 'M8 5 3 10l5 5M3 10h10a7 7 0 0 1 7 7',

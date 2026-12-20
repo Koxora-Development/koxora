@@ -328,6 +328,7 @@
   border-radius: 0;
 }
 .studio-shell .canvas-navigation {
+  container: navigation / inline-size;
   flex: 0 0 auto;
   padding: calc(2px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
   min-height: calc(27px * var(--ui-scale, 1));
@@ -342,14 +343,90 @@
   height: calc(21px * var(--ui-scale, 1));
   padding: calc(2px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
 }
-.studio-shell .canvas-navigation label {
-  font-size: calc(10px * var(--ui-scale, 1));
+.studio-shell .canvas-navigation output {
+  font-size: 1.1em;
+  min-width: 4.8em;
 }
-.studio-shell .canvas-navigation input {
-  width: calc(48px * var(--ui-scale, 1));
-  padding: calc(1px * var(--ui-scale, 1)) calc(3px * var(--ui-scale, 1));
-  height: calc(21px * var(--ui-scale, 1));
-  min-height: calc(21px * var(--ui-scale, 1));
+.canvas-grid-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: inherit;
+  max-width: 100%;
+}
+.studio-shell .canvas-navigation .canvas-spacing {
+  font-size: inherit;
+  max-width: 100%;
+  gap: 0;
+  color: var(--ink);
+  font-weight: 550;
+}
+.canvas-spacing > span {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  padding-inline: 0.6em;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-inline-end: 0;
+  border-radius: 0.2em 0 0 0.2em;
+}
+.studio-shell .canvas-navigation .canvas-spacing input {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  width: 5.3em;
+  min-width: 0;
+  text-align: center;
+  padding: 0 0.4em;
+  height: 2.1em;
+  min-height: 2.1em;
+  border-radius: 0 0.2em 0.2em 0;
+}
+.canvas-navigation :is(.zoom-action, .canvas-spacing) .icon {
+  display: none;
+  width: 1.4em;
+  height: 1.4em;
+}
+@container navigation (max-width: 39em) {
+  .canvas-navigation .zoom-action span {
+    display: none;
+  }
+  .canvas-navigation .zoom-action .icon {
+    display: block;
+  }
+}
+@container navigation (max-width: 25em) {
+  .canvas-spacing > span {
+    padding-inline: 0.35em;
+  }
+  .canvas-spacing > span > span {
+    display: none;
+  }
+  .canvas-navigation .canvas-spacing .icon {
+    display: block;
+  }
+  .studio-shell .canvas-navigation .canvas-spacing input {
+    width: 4.3em;
+  }
+}
+@container navigation (max-width: 16em) {
+  .studio-shell .canvas-navigation .button {
+    padding-inline: 0.15em;
+  }
+  .studio-shell .canvas-navigation output {
+    min-width: 3.6em;
+  }
+  .canvas-spacing > span {
+    padding-inline: 0.15em;
+  }
+  .canvas-grid-controls {
+    gap: 0.15em;
+  }
+  .studio-shell .canvas-navigation .canvas-spacing input {
+    width: 3.7em;
+    padding-inline: 0.15em;
+  }
 }
 .studio-shell .canvas-disclosure,
 .studio-shell .canvas-hint,
@@ -995,7 +1072,7 @@
     min-height: calc(44px * var(--ui-scale, 1));
   }
   .studio-shell .canvas-navigation .button,
-  .studio-shell .canvas-navigation input {
+  .studio-shell .canvas-navigation .canvas-spacing input {
     min-width: 44px;
     min-height: 44px;
   }

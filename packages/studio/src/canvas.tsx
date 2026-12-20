@@ -1,3 +1,4 @@
+import { Icon } from '@koxora/ui';
 import { ZoomControls, type ZoomHandler } from './zoom-controls';
 import { useAi } from './ai-context';
 import { DiagramEditor } from './diagram-editor';
@@ -3493,39 +3494,45 @@ export function Canvas({
             output={percent}
             onZoom={(action) => controls.current?.camera(action)}
           />
-          <button
-            className="button compact"
-            aria-pressed={grid.visible}
-            disabled={!initial.writable}
-            onClick={() => updateGrid({ ...grid, visible: !grid.visible })}
-          >
-            {t('canvas.grid')}
-          </button>
-          <button
-            className="button compact"
-            aria-pressed={grid.snap}
-            title={t('canvas.snapHelp')}
-            disabled={!initial.writable}
-            onClick={() => updateGrid({ ...grid, snap: !grid.snap })}
-          >
-            {t('canvas.snap')}
-          </button>
-          <label>
-            {t('canvas.spacing')}
-            <input
-              type="number"
-              min={1}
-              max={1024}
-              step={1}
-              value={grid.spacing}
+          <div className="canvas-grid-controls">
+            <button
+              className="button compact"
+              aria-pressed={grid.visible}
               disabled={!initial.writable}
-              onChange={(event) => {
-                const spacing = event.currentTarget.valueAsNumber;
-                if (spacing >= 1 && spacing <= 1024)
-                  updateGrid({ ...grid, spacing });
-              }}
-            />
-          </label>
+              onClick={() => updateGrid({ ...grid, visible: !grid.visible })}
+            >
+              {t('canvas.grid')}
+            </button>
+            <button
+              className="button compact"
+              aria-pressed={grid.snap}
+              title={t('canvas.snapHelp')}
+              disabled={!initial.writable}
+              onClick={() => updateGrid({ ...grid, snap: !grid.snap })}
+            >
+              {t('canvas.snap')}
+            </button>
+            <label className="canvas-spacing" title={t('canvas.spacing')}>
+              <span>
+                <Icon name="spacing" />
+                <span>{t('canvas.spacing')}</span>
+              </span>
+              <input
+                aria-label={t('canvas.spacing')}
+                type="number"
+                min={1}
+                max={1024}
+                step={1}
+                value={grid.spacing}
+                disabled={!initial.writable}
+                onChange={(event) => {
+                  const spacing = event.currentTarget.valueAsNumber;
+                  if (spacing >= 1 && spacing <= 1024)
+                    updateGrid({ ...grid, spacing });
+                }}
+              />
+            </label>
+          </div>
         </div>
         {limited && (
           <p className="canvas-disclosure" role="status">

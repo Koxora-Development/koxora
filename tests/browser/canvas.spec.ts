@@ -144,6 +144,7 @@ test('zoom and grid controls stay reachable in narrow and short windows', async 
   const navigation = page.locator('.canvas-navigation');
   for (const size of [
     { width: 320, height: 568 },
+    { width: 390, height: 844 },
     { width: 844, height: 390 },
   ]) {
     await page.setViewportSize(size);
@@ -179,9 +180,32 @@ test('zoom and grid controls stay reachable in narrow and short windows', async 
     if (hasTouch) await reset.tap();
     else await reset.click();
     await expect.poll(async () => (await camera(page)).zoom).toBe(1);
-    const spacing = navigation.getByRole('spinbutton');
+    const group = navigation.locator('.canvas-grid-controls');
+    const spacing = group.getByRole('spinbutton', {
+      name: 'Spacing',
+      exact: true,
+    });
     await spacing.scrollIntoViewIfNeeded();
     await expect(spacing).toBeInViewport({ ratio: 0.95 });
+    await expect(group.getByRole('button')).toHaveText(['Grid', 'Snap']);
+    const controls = group.locator('button, .canvas-spacing > span, input');
+    await expect(controls).toHaveCount(4);
+    const row = await controls.evaluateAll((elements) =>
+      elements.map((el) => {
+        const { top, height, left, right } = el.getBoundingClientRect();
+        return { top, height, left, right };
+      }),
+    );
+    for (let i = 1; i < row.length; i++) {
+      expect(Math.abs(row[i].top - row[0].top)).toBeLessThanOrEqual(1);
+      expect(Math.abs(row[i].height - row[0].height)).toBeLessThanOrEqual(1);
+      expect(row[i].left).toBeGreaterThanOrEqual(row[i - 1].right - 1);
+    }
+    if (size.width === 320) {
+      const before = Number(await spacing.inputValue());
+      await spacing.press('ArrowUp');
+      await expect(spacing).toHaveValue(String(before + 1));
+    }
   }
 });
 
