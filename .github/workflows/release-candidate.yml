@@ -179,7 +179,7 @@ jobs:
             if (typeof data.body !== "string" || !data.body.trim()) throw new Error("Missing release notes");
             if (process.env.PROFILE === "linux-with-tests") {
               console.log("## Test builds · manual installation only");
-              console.log("Files marked _test_ are unsigned, untested previews: Windows x64 EXE and MSI and macOS Universal DMG (not notarized). They are outside the automatic update feed. Back up projects and keep system protections enabled.\n");
+              console.log("Files marked _test_ are unsigned previews and receive no automatic updates. Windows x64 downloads include EXE and MSI installers. The maintainer has tested Studio in a Windows 11 virtual machine. The macOS Universal DMG remains untested and unnotarized. Back up projects and keep system protections enabled.\n");
             }
             if (process.env.NOTES_JSON) console.log(JSON.parse(process.env.NOTES_JSON).trimEnd() + "\n");
             process.stdout.write(data.body);
