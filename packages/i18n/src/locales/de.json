@@ -568,7 +568,7 @@
   "diagram.newText": "Dein Text",
   "diagram.error.layer": "Wähle eine sichtbare, nicht gesperrte Ebene.",
   "diagram.error.endpoint": "Wähle zwei unterschiedliche bearbeitbare Formen auf dieser Seite.",
-  "diagram.error.duplicate": "Diese Formen sind bereits verbunden.",
+  "diagram.error.duplicate": "Diese Verbindung besteht bereits. Wählen Sie einen anderen Anschlusspunkt oder Verbindungsstil.",
   "diagram.error.unsupported": "Dieses Element enthält nicht unterstützte Inhalte. Es bleibt unverändert erhalten.",
   "diagram.error.invalid": "Die Änderung konnte nicht übernommen werden. Prüfe die Werte; dein Diagramm bleibt unverändert.",
   "shape.rectangle": "Rechteck",

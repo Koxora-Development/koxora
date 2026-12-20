@@ -568,7 +568,7 @@
   "diagram.newText": "Il tuo testo",
   "diagram.error.layer": "Scegli un livello visibile e sbloccato.",
   "diagram.error.endpoint": "Scegli due forme diverse e modificabili in questa pagina.",
-  "diagram.error.duplicate": "Queste forme sono già connesse.",
+  "diagram.error.duplicate": "Questo collegamento esiste già. Scegli un altro punto o stile di collegamento.",
   "diagram.error.unsupported": "Questo elemento contiene dati non supportati e viene conservato senza modifiche.",
   "diagram.error.invalid": "Impossibile applicare la modifica. Controlla i valori. Il diagramma è rimasto invariato.",
   "shape.rectangle": "Rettangolo",

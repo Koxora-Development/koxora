@@ -568,7 +568,7 @@
   "diagram.newText": "Seu texto",
   "diagram.error.layer": "Escolha uma camada visível e desbloqueada.",
   "diagram.error.endpoint": "Escolha duas formas editáveis diferentes nesta página.",
-  "diagram.error.duplicate": "Estas formas já estão conectadas.",
+  "diagram.error.duplicate": "Esta conexão já existe. Escolha outro ponto ou estilo de conexão.",
   "diagram.error.unsupported": "Parte do conteúdo deste elemento é incompatível. O elemento será preservado sem alterações.",
   "diagram.error.invalid": "Não foi possível aplicar a alteração. Verifique os valores. Seu diagrama permanece inalterado.",
   "shape.rectangle": "Retângulo",

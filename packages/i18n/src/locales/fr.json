@@ -568,7 +568,7 @@
   "diagram.newText": "Votre texte",
   "diagram.error.layer": "Choisissez un calque visible et déverrouillé.",
   "diagram.error.endpoint": "Choisissez deux formes modifiables distinctes sur cette page.",
-  "diagram.error.duplicate": "Ces formes sont déjà connectées.",
+  "diagram.error.duplicate": "Cette connexion existe déjà. Choisissez un autre point ou style de connexion.",
   "diagram.error.unsupported": "Cet élément comporte du contenu non pris en charge. Il est conservé tel quel.",
   "diagram.error.invalid": "Impossible d’appliquer la modification. Vérifiez les valeurs. Votre diagramme reste inchangé.",
   "shape.rectangle": "Rectangle",

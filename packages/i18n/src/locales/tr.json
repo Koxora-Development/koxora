@@ -568,7 +568,7 @@
   "diagram.newText": "Metniniz",
   "diagram.error.layer": "Görünür ve kilidi açık bir katman seçin.",
   "diagram.error.endpoint": "Bu sayfada düzenlenebilir iki farklı şekil seçin.",
-  "diagram.error.duplicate": "Bu şekiller zaten birbirine bağlı.",
+  "diagram.error.duplicate": "Bu bağlantı zaten var. Başka bir bağlantı noktası veya stili seçin.",
   "diagram.error.unsupported": "Bu öğede desteklenmeyen içerik var. Öğe değiştirilmeden korunur.",
   "diagram.error.invalid": "Değişiklik uygulanamadı. Değerleri kontrol edin. Diyagramınız değişmedi.",
   "shape.rectangle": "Dikdörtgen",

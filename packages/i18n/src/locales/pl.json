@@ -570,7 +570,7 @@
   "diagram.newText": "Twój tekst",
   "diagram.error.layer": "Wybierz widoczną, odblokowaną warstwę.",
   "diagram.error.endpoint": "Wybierz na tej stronie dwa różne kształty, które można edytować.",
-  "diagram.error.duplicate": "Te kształty są już połączone.",
+  "diagram.error.duplicate": "To połączenie już istnieje. Wybierz inny punkt lub styl połączenia.",
   "diagram.error.unsupported": "Ten element zawiera nieobsługiwaną zawartość. Zostanie zachowany bez zmian.",
   "diagram.error.invalid": "Nie udało się zastosować zmiany. Sprawdź wartości. Diagram pozostał bez zmian.",
   "shape.rectangle": "Prostokąt",

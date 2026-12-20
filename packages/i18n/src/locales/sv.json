@@ -568,7 +568,7 @@
   "diagram.newText": "Din text",
   "diagram.error.layer": "Välj ett synligt och olåst lager.",
   "diagram.error.endpoint": "Välj två olika redigerbara figurer på den här sidan.",
-  "diagram.error.duplicate": "Figurerna är redan sammankopplade.",
+  "diagram.error.duplicate": "Den här kopplingen finns redan. Välj en annan anslutningspunkt eller linjestil.",
   "diagram.error.unsupported": "Elementet innehåller data som inte stöds. Det bevaras oförändrat.",
   "diagram.error.invalid": "Det gick inte att genomföra ändringen. Kontrollera värdena. Diagrammet är oförändrat.",
   "shape.rectangle": "Rektangel",

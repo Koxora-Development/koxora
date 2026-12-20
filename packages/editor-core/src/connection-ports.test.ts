@@ -718,3 +718,69 @@ describe('ordinary shared junctions', () => {
     );
   });
 });
+
+describe('reusing connection points', () => {
+  it('distinguishes changing a port from changing an existing line colour', () => {
+    const first = connected('east', 'west');
+    const page = pageOf(first);
+    const [edge] = page.connections;
+    const second = run(first, {
+      type: 'connect',
+      id: id(),
+      layerId: edge.layerId,
+      sourceId: edge.sourceId,
+      targetId: edge.targetId,
+      options: { ...readConnection(edge), sourceAnchor: 'north' },
+    });
+    const other = pageOf(second).connections[1];
+    const change = {
+      type: 'updateConnection' as const,
+      id: other.id,
+      options: readConnection(edge),
+      style: resolveAppearance(other, [], CONNECTION_KEY),
+    };
+    expect(() => run(second, change)).toThrow('duplicate');
+    expect(readConnection(other).sourceAnchor).toBe('north');
+    const copy = structuredClone(second);
+    pageOf(copy).connections[1].extensions = structuredClone(edge.extensions);
+    const changed = run(copy, {
+      ...change,
+      style: { ...change.style, stroke: '#224466' },
+    });
+    expect(pageOf(changed).connections).toHaveLength(2);
+  });
+  it('keeps bends distinct from defaults, reversed paths and legacy polylines', () => {
+    const first = connected('east', 'west');
+    const page = pageOf(first);
+    const [edge] = page.connections;
+    const points = [
+      { x: 10, y: -80 },
+      { x: 60, y: -40 },
+    ];
+    const bent = run(first, { type: 'bends', id: edge.id, points });
+    const add = {
+      type: 'connect' as const,
+      id: id(),
+      layerId: edge.layerId,
+      sourceId: edge.sourceId,
+      targetId: edge.targetId,
+      options: readConnection(edge),
+    };
+    const second = run(bent, add);
+    expect(() =>
+      run(second, { type: 'bends', id: edge.id, points: [] }),
+    ).toThrow('duplicate');
+    expect(() => run(second, { type: 'bends', id: add.id, points })).toThrow(
+      'duplicate',
+    );
+    const legacy = structuredClone(second);
+    const [polyline, curve] = pageOf(legacy).connections;
+    for (const entry of [polyline, curve])
+      (entry.extensions[CONNECTION_KEY] as Record<string, Json>).routing =
+        'curved';
+    const result = run(legacy, { type: 'bends', id: curve.id, points });
+    expect(
+      pageOf(result).connections.map((c) => readConnection(c).cubicControls),
+    ).toEqual([undefined, true]);
+  });
+});

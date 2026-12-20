@@ -4,6 +4,12 @@ Status: accepted and merged in [PR #62](https://github.com/Koxora-Development/ko
 
 Relevant requirements are EDIT-003/005/007/008/015 and CORE-001–008/012/014/015/016. The existing [connection styles](connection-styles.md), [shape and connection authoring](shapes-text-connections.md), [element transforms](element-transforms.md) and [native preservation rules](../architecture/project-format.md) remain applicable.
 
+## Shared endpoints in the 0.4.0 preview
+
+A port can carry several edges. Picking a source keeps all other eligible shapes available, including ones already linked to it. A click, drag, keyboard action or endpoint change checks the chosen ports and effective markers at both physical ends. The guard against accidental duplicates also compares the layer, route, bends, line pattern and label. Reversing the stored endpoints and swapping their markers still describes the same connection. A return arrow, a different port or a different route is a separate connection. Self-links and protected endpoints remain unavailable.
+
+Hit testing uses the pointer coordinates before grid snapping. An explicit port takes priority over a shape, and a free endpoint can snap to the grid. A freehand stroke or a line drawing laid over a shape is not itself a connection target. The change needs no archive migration.
+
 ## Shared Shapes and Connections strip
 
 Shapes and connection presets share one compact area with explicit tabs. The selected tab determines which tools are visible while the armed insertion tool remains understandable. Switching tabs must not silently change the next insertion or conceal an active tool. Existing search, category selection, page controls, mouse-wheel paging and keyboard access continue to provide access to the complete enabled catalog.

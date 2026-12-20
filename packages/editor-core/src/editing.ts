@@ -373,13 +373,87 @@ function updateAppearance(
     throw new EditError('unsupported');
   return { ...extension, style: { ...jsonObject(raw), ...changes } };
 }
+function sameAnchor(
+  a: ConnectionOptions['sourceAnchor'],
+  b: ConnectionOptions['sourceAnchor'],
+) {
+  return (
+    a === b ||
+    (typeof a === 'object' &&
+      typeof b === 'object' &&
+      a.x === b.x &&
+      a.y === b.y)
+  );
+}
+// Compare the port and effective marker at each physical end. A start arrow
+// drawn backwards has the same direction as a forward end arrow.
+function sameConnection(
+  edge: Connection,
+  source: string,
+  target: string,
+  requested: ReturnType<typeof readConnection>,
+  waypoints: readonly Point[],
+) {
+  const flipped = edge.sourceId === target && edge.targetId === source;
+  if (!flipped && (edge.sourceId !== source || edge.targetId !== target))
+    return false;
+  const stored = readConnection(edge);
+  if (
+    edge.waypoints.length !== waypoints.length ||
+    edge.waypoints.some(({ x, y }, index) => {
+      const point = waypoints[flipped ? waypoints.length - 1 - index : index];
+      return x !== point.x || y !== point.y;
+    }) ||
+    stored.routing !== requested.routing ||
+    (stored.routing === 'curved' &&
+      waypoints.length === 2 &&
+      stored.cubicControls !== requested.cubicControls) ||
+    (stored.lineStyle ?? 'solid') !== (requested.lineStyle ?? 'solid') ||
+    stored.label !== requested.label
+  )
+    return false;
+  const start = (value: ConnectionOptions) =>
+    value.sourceMarker ?? (value.startArrow ? 'arrow' : 'none');
+  const end = (value: ConnectionOptions) =>
+    value.targetMarker ?? (value.arrow ? 'arrow' : 'none');
+  return (
+    sameAnchor(
+      requested.sourceAnchor,
+      flipped ? stored.targetAnchor : stored.sourceAnchor,
+    ) &&
+    sameAnchor(
+      requested.targetAnchor,
+      flipped ? stored.sourceAnchor : stored.targetAnchor,
+    ) &&
+    start(requested) === (flipped ? end(stored) : start(stored)) &&
+    end(requested) === (flipped ? start(stored) : end(stored))
+  );
+}
+function checkPathChange(page: Page, before: Connection, after: Connection) {
+  const { sourceId, targetId, layerId, waypoints } = after;
+  if (!sourceId || !targetId) return;
+  const requested = readConnection(after);
+  // Preserve unchanged parallel paths in imported documents, including edits
+  // to their colours and typography. Only a new overlap can be accidental.
+  if (sameConnection(before, sourceId, targetId, requested, waypoints)) return;
+  if (
+    page.connections.some(
+      (other) =>
+        other.id !== before.id &&
+        other.layerId === layerId &&
+        sameConnection(other, sourceId, targetId, requested, waypoints),
+    )
+  )
+    throw new EditError('duplicate');
+}
 /** Shared eligibility for pointer/keyboard linking, target hints and committed commands. */
 export function connectionError(
   page: Pick<Page, 'nodes' | 'connections' | 'layers'>,
   sourceId: string | undefined,
   targetId: string | null | undefined,
   layerId: string,
-  arrow: boolean,
+  requested: ReturnType<typeof readConnection>,
+  waypoints: readonly Point[] = [],
 ): EditError['code'] | null {
   const layers = layerStates(page.layers);
   if (!layers.get(layerId)?.editable) return 'layer';
@@ -407,8 +481,8 @@ export function connectionError(
     targetId &&
     page.connections.some(
       (c) =>
-        (c.sourceId === sourceId && c.targetId === targetId) ||
-        (!arrow && c.sourceId === targetId && c.targetId === sourceId),
+        c.layerId === layerId &&
+        sameConnection(c, sourceId, targetId, requested, waypoints),
     )
   )
     return 'duplicate';
@@ -438,7 +512,11 @@ function writeEndpoint(
   else throw new EditError('invalid');
   return next;
 }
-function validateEndpoints(page: Page, edge: Connection, arrow: boolean): void {
+function validateEndpoints(
+  page: Page,
+  edge: Connection,
+  requested: ConnectionOptions,
+): void {
   if (!readConnectionEndpoints(edge)) throw new EditError('endpoint');
   const error = connectionError(
     {
@@ -448,7 +526,8 @@ function validateEndpoints(page: Page, edge: Connection, arrow: boolean): void {
     edge.sourceId,
     edge.targetId,
     edge.layerId,
-    arrow,
+    requested,
+    edge.waypoints,
   );
   if (error) throw new EditError(error);
   if (
@@ -904,11 +983,7 @@ export function applyEdit(
         delete (edge.extensions[CONNECTION_KEY] as Record<string, unknown>)[
           key
         ];
-    validateEndpoints(
-      page,
-      edge,
-      command.options.arrow || command.options.startArrow === true,
-    );
+    validateEndpoints(page, edge, command.options);
     connections = [...connections, edge];
   } else if (command.type === 'transform' || command.type === 'move') {
     const geometries =
@@ -1120,9 +1195,9 @@ export function applyEdit(
       !Array.from(command.points).every(validConnectionPoint)
     )
       throw new EditError('invalid');
-    connections = connections.map((e) =>
-      e === edge ? withBends(e, command.points) : e,
-    );
+    const bent = withBends(edge, command.points);
+    checkPathChange(page, edge, bent);
+    connections = connections.map((e) => (e === edge ? bent : e));
   } else if (command.type === 'updateNode') {
     const n = node(command.id);
     text(command.text);
@@ -1256,12 +1331,9 @@ export function applyEdit(
       nextEdge = writeEndpoint(nextEdge, 'source', command.source);
     if (command.target !== undefined)
       nextEdge = writeEndpoint(nextEdge, 'target', command.target);
-    if (command.source !== undefined || command.target !== undefined)
-      validateEndpoints(
-        page,
-        nextEdge,
-        command.options.arrow || command.options.startArrow === true,
-      );
+    const preserveRoute =
+      command.options.routing === readConnection(edge).routing;
+    if (!preserveRoute) nextEdge = { ...nextEdge, waypoints: [] };
     const updatedExtension = {
       ...updateAppearance(
         edge,
@@ -1272,27 +1344,24 @@ export function applyEdit(
       version: 1,
       ...storedConnectionOptions(command.options),
     };
-    const preserveRoute =
-      command.options.routing === readConnection(edge).routing;
     if (!preserveRoute || !readConnection(edge).cubicControls)
       Reflect.deleteProperty(updatedExtension, 'cubicControls');
     for (const key of ['lineStyle', 'sourceMarker', 'targetMarker'] as const)
       if (command.options[key] === undefined) delete updatedExtension[key];
-    connections = connections.map((e) =>
-      e.id !== edge.id
-        ? e
-        : {
-            ...nextEdge,
-            waypoints: preserveRoute ? e.waypoints : [],
-            extensions: {
-              ...e.extensions,
-              ...(command.richText
-                ? { [RICH_TEXT_KEY]: richTextJson(command.richText) }
-                : {}),
-              [CONNECTION_KEY]: updatedExtension,
-            },
-          },
-    );
+    const updated = {
+      ...nextEdge,
+      extensions: {
+        ...edge.extensions,
+        ...(command.richText
+          ? { [RICH_TEXT_KEY]: richTextJson(command.richText) }
+          : {}),
+        [CONNECTION_KEY]: updatedExtension,
+      },
+    };
+    if (command.source !== undefined || command.target !== undefined)
+      validateEndpoints(page, updated, readConnection(updated));
+    else checkPathChange(page, edge, updated);
+    connections = connections.map((e) => (e === edge ? updated : e));
   }
   nodes = nodes.map((n) =>
     n.kind === 'freehand' &&

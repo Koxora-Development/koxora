@@ -568,7 +568,7 @@
   "diagram.newText": "Je tekst",
   "diagram.error.layer": "Kies een zichtbare, ontgrendelde laag.",
   "diagram.error.endpoint": "Kies twee verschillende bewerkbare vormen op deze pagina.",
-  "diagram.error.duplicate": "Deze vormen zijn al verbonden.",
+  "diagram.error.duplicate": "Deze verbinding bestaat al. Kies een ander aansluitpunt of een andere verbindingsstijl.",
   "diagram.error.unsupported": "Dit element bevat niet-ondersteunde inhoud. Het blijft ongewijzigd bewaard.",
   "diagram.error.invalid": "Kan de wijziging niet toepassen. Controleer de waarden. Je diagram is ongewijzigd.",
   "shape.rectangle": "Rechthoek",

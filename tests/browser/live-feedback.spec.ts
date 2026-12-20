@@ -408,11 +408,7 @@ test('connectors can start or end in empty space, detach and reattach either end
   edges = result.documents[0].pages[0].connections;
   expect(edges[0].targetId).toBe(target);
   expect(edges[0].targetPoint).toBeUndefined();
-  // The existing attached pair must be removed before another connector can use it.
-  await selectProperties(page, edges[2].id, 'Format');
-  await canvas(page).focus();
-  await page.keyboard.press('Delete');
-  await expect(page.locator('[data-connection-id]')).toHaveCount(2);
+  // The existing one-way arrow must not block a two-way connector.
   await selectProperties(page, edges[0].id, 'Format');
   await expect(endpoint('source')).toBeVisible();
   await dragEndpoint(page, endpoint('source'), { x: -200, y: 0 });
@@ -421,6 +417,8 @@ test('connectors can start or end in empty space, detach and reattach either end
     sourceId: source,
     targetId: target,
   });
+  expect(result.documents[0].pages[0].connections).toHaveLength(3);
+  expect(result.documents[0].pages[0].connections[2]).toEqual(edges[2]);
   await page.reload();
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
   expect((await exported(page)).documents).toEqual(result.documents);

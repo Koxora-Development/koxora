@@ -570,7 +570,7 @@
   "diagram.newText": "Váš text",
   "diagram.error.layer": "Vyberte viditelnou a odemčenou vrstvu.",
   "diagram.error.endpoint": "Vyberte na této stránce dva různé tvary, které lze upravovat.",
-  "diagram.error.duplicate": "Tyto tvary už jsou propojené.",
+  "diagram.error.duplicate": "Toto spojení už existuje. Vyberte jiný bod nebo styl spojení.",
   "diagram.error.unsupported": "Prvek obsahuje nepodporovaný obsah. Zůstane zachován beze změny.",
   "diagram.error.invalid": "Změnu se nepodařilo použít. Zkontrolujte hodnoty. Diagram zůstal beze změny.",
   "shape.rectangle": "Obdélník",

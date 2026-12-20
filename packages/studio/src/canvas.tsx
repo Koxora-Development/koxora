@@ -526,16 +526,12 @@ export function Canvas({
     if (!isDrawing(tool)) return;
     const sourceId = 'id' in start ? start.id : undefined;
     const targetId = 'id' in target ? target.id : undefined;
-    const attached = sourceId ?? targetId;
-    const error = attached
-      ? connectionError(
-          page,
-          attached,
-          sourceId && targetId ? targetId : null,
-          layerId,
-          options.arrow || options.startArrow === true,
-        )
-      : null;
+    const requested = {
+      ...options,
+      sourceAnchor: start.anchor,
+      targetAnchor: target.anchor,
+    };
+    const error = connectionError(page, sourceId, targetId, layerId, requested);
     if (error) {
       setEditError(`diagram.error.${error}`);
       return;
@@ -552,12 +548,7 @@ export function Canvas({
         ...(targetId
           ? { targetId }
           : { targetPoint: 'point' in target ? target.point : undefined }),
-        options: {
-          ...options,
-          arrow: options.arrow,
-          sourceAnchor: start.anchor,
-          targetAnchor: target.anchor,
-        },
+        options: requested,
       })
     ) {
       setSource(null);
@@ -576,40 +567,23 @@ export function Canvas({
     const start = sourceRef.current
       ? { id: sourceRef.current, anchor: sourceAnchor.current }
       : from;
-    const error = connectionError(
-      page,
-      start?.id ?? id,
-      start ? id : null,
-      layerId,
-      options.arrow || options.startArrow === true,
-    );
+    if (start) {
+      connectEndpoints(start, { id, anchor });
+      return;
+    }
+    const error = connectionError(page, id, null, layerId, options);
     if (error) {
       setEditError(`diagram.error.${error}`);
       return;
     }
     setEditError(null);
-    if (!start) {
-      setSource(id, anchor);
-      return;
-    }
-    connectEndpoints(start, { id, anchor });
+    setSource(id, anchor);
   }
   const candidates = useMemo(() => {
     if (!isDrawing(tool) || !layerStates(page.layers).get(layerId)?.editable)
       return [];
-    const excluded = new Set([source]);
-    if (source)
-      for (const edge of page.connections) {
-        if (edge.sourceId === source && edge.targetId)
-          excluded.add(edge.targetId);
-        if (
-          !options.arrow &&
-          !options.startArrow &&
-          edge.targetId === source &&
-          edge.sourceId
-        )
-          excluded.add(edge.sourceId);
-      }
+    // Other ports and connector types may still be available on a linked
+    // shape. Check the actual pair only after both ends are known.
     return scene.nodes
       .filter(
         (n) =>
@@ -617,19 +591,10 @@ export function Canvas({
           !isDrawing(n.kind) &&
           n.kind !== 'freehand' &&
           !isSwimlane(n.kind) &&
-          !excluded.has(n.id),
+          n.id !== source,
       )
       .map((n) => n.id);
-  }, [
-    scene,
-    source,
-    tool,
-    page.layers,
-    page.connections,
-    layerId,
-    options.arrow,
-    options.startArrow,
-  ]);
+  }, [scene, source, tool, page.layers, layerId]);
   function drawStroke(points: StrokePoint[]) {
     const previous =
       combine &&
@@ -1177,7 +1142,8 @@ export function Canvas({
                 (node) =>
                   node.editable &&
                   !isDrawing(node.kind) &&
-                  node.kind !== 'freehand',
+                  node.kind !== 'freehand' &&
+                  !isSwimlane(node.kind),
               )
               .map((node) => node.id)
           : [];
@@ -1402,15 +1368,20 @@ export function Canvas({
         point,
         6 / state.current.camera.zoom,
         false,
-        (node) => !isSwimlane(node.kind),
+        (node) =>
+          !isSwimlane(node.kind) &&
+          node.kind !== 'freehand' &&
+          !isDrawing(node.kind),
       );
-    const endpointAt = (screen: Point, raw = world(screen)): LinkEndpoint => {
+    const endpointAt = (screen: Point, loose = world(screen)): LinkEndpoint => {
       const port = ports.hit(screen);
       if (port) return { ...port };
-      const node = connectionNodeAt(raw);
+      // Snapping is only for free ends. Snapped coordinates can lie off the
+      // shape under the pointer, or inside a completely different shape.
+      const node = connectionNodeAt(world(screen));
       return node
         ? { id: node.id, anchor: 'auto' }
-        : { point: raw, anchor: 'auto' };
+        : { point: loose, anchor: 'auto' };
     };
     const freehandFieldContains = (
       node: (typeof scene.nodes)[number],

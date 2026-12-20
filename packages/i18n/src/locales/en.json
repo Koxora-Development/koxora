@@ -568,7 +568,7 @@
   "diagram.newText": "Your text",
   "diagram.error.layer": "Choose a visible, unlocked layer.",
   "diagram.error.endpoint": "Choose two different editable shapes on this page.",
-  "diagram.error.duplicate": "These shapes are already connected.",
+  "diagram.error.duplicate": "This connection already exists. Choose another point or connector style.",
   "diagram.error.unsupported": "This element contains unsupported content. It is preserved without changes.",
   "diagram.error.invalid": "The change could not be applied. Check the values; your diagram is unchanged.",
   "shape.rectangle": "Rectangle",
