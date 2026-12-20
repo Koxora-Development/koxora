@@ -226,6 +226,23 @@ describe('diagram text interchange', () => {
 describe('editable Gantt, states, flow and DOT', () => {
   const pageOf = (text: string, format: 'mmd' | 'dot' = 'mmd') =>
     importDiagramText(text, format, 'Test', uuid, now).documents[0].pages[0];
+  it('keeps date labels readable and separated at both ends of a schedule', () => {
+    for (const duration of [1, 2, 7, 9, 10, 31, 365, 3660]) {
+      const dates = pageOf(
+        'gantt\nItem :2026-01-01, ' + duration + 'd',
+      ).nodes.filter((n) =>
+        /^\d{4}-\d{2}-\d{2}$/.test(n.content.text as string),
+      );
+      expect(dates.length).toBeGreaterThanOrEqual(2);
+      dates.forEach((date, i) => {
+        expect(date.kind).toBe('rounded-rectangle');
+        if (i)
+          expect(
+            date.geometry.x - dates[i - 1].geometry.x,
+          ).toBeGreaterThanOrEqual(date.geometry.width);
+      });
+    }
+  });
   it('resolves calendar dependencies across leap days, sections and milestones', () => {
     const page = pageOf(
       'gantt\ndateFormat YYYY-MM-DD\nsection Setup\nFirst :done, a, 2028-02-28, 2d\nSecond :b, after a, 2028-03-03\nGate :milestone, after b, 0d',

@@ -96,7 +96,7 @@ export function readGantt(lines: string[]): Graph {
     right = Math.max(left + 1, ...tasks.map((t) => t.end));
   const span = right - left;
   bounded(span <= 3660);
-  const scale = Math.min(100, Math.max(MIN_SIZE, 1100 / span)),
+  const scale = Math.min(150, Math.max(MIN_SIZE, 1100 / span)),
     startX = 450,
     width = scale * span;
   const topics: Topic[] = [];
@@ -123,17 +123,22 @@ export function readGantt(lines: string[]): Graph {
     shape('rectangle', title, 0, y, width + 540, 54, '#bfdbfe');
     y += 68;
   }
-  const ticks = Math.min(span, Math.max(1, Math.floor(width / 145)));
+  // Rounding a tick to a calendar day can move two labels closer together.
+  // Reserve enough complete days between labels even for short schedules.
+  const ticks = Math.max(
+    1,
+    Math.min(12, Math.floor(span / Math.ceil(145 / scale))),
+  );
   for (let i = 0; i <= ticks; i++) {
     const offset = Math.round((span * i) / ticks);
     shape(
-      'text',
+      'rounded-rectangle',
       iso(left + offset),
       startX + offset * scale - 65,
       y,
       130,
       38,
-      'none',
+      '#f8fafc',
     );
   }
   y += 52;
