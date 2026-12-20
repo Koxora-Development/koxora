@@ -87,6 +87,8 @@
 }
 .studio-shell .office-quickbar {
   grid-area: tools;
+  /* Keep absolutely positioned screen reader labels inside the scrolling bar. */
+  position: relative;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;

@@ -149,6 +149,7 @@ test('zoom and grid controls stay reachable in narrow and short windows', async 
   ]) {
     await page.setViewportSize(size);
     await expect(navigation).toBeVisible();
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(size.width);
     const targets = await navigation
       .locator('button, input')
       .evaluateAll((els) =>
