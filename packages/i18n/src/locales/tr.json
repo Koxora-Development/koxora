@@ -1782,5 +1782,20 @@
   "ai.switchModel": "Sohbet modeli",
   "ai.modelRequired": "Bir model seçin veya model kimliği girin.",
   "ai.noHistoryRoom": "Kalan alana son soru ve yanıtı sığmıyor.",
-  "ai.activeModel": "Seçilen model"
+  "ai.activeModel": "Seçilen model",
+  "ai.filesAdd": "Dosya ekle",
+  "ai.filesRemove": "{name} dosyasını kaldır",
+  "ai.filesTo": "{target} için dosyalar",
+  "ai.filesReading": "Dosyalar okunuyor…",
+  "ai.filesInvalid": "Desteklenen ve boş olmayan bir dosya seçin. Uzantısını ve içeriğini kontrol edin. Metin dosyaları UTF-8 kodlaması kullanmalıdır.",
+  "ai.filesLimit": "En fazla 4 dosya ekleyin. Toplam boyut 4 MiB’ı, bunun içindeki metin 256 KiB’ı aşmamalıdır.",
+  "ai.filesPdf": "PDF dosyaları yalnızca OpenAI veya Anthropic ile eklenebilir.",
+  "ai.filesNoHistory": "Görsel veya PDF eklendiğinde, kaç token gerektiği bilinmediği için otomatik mod geçmişi göndermez.",
+  "ai.filesHint": "Metin, PNG, JPEG, WebP. OpenAI ve Anthropic ile PDF.",
+  "ai.filesPrivacy": "Sağlayıcı, dosyaların tamamını adları ve meta verileriyle birlikte yalnızca bu mesajla alır.",
+  "ai.filesDuplicate": "Bu dosya zaten ekli.",
+  "ai.network": "Yapay zekâ sunucusuna ulaşılamıyor. Adresi ve hizmetin çalışıp çalışmadığını kontrol edin.",
+  "ai.timeout": "Yapay zekâ sunucusu zamanında yanıt vermedi. Daha sonra tekrar deneyin.",
+  "ai.notFound": "Model veya uç nokta kullanılamıyor. Sunucu adresini ve model kimliğini kontrol edin.",
+  "ai.providerError": "Yapay zekâ sağlayıcısı bir hata bildirdi."
 }

@@ -24,6 +24,8 @@ import {
 } from '@koxora/editor-core';
 import {
   aiError,
+  feedbackText,
+  type AiFeedback,
   providerName,
   destination,
   useAi,
@@ -33,6 +35,13 @@ import {
 } from './ai-context';
 import { native } from './native-core';
 
+import {
+  type ChatFile,
+  acceptedFiles,
+  readChatFiles,
+  fileLabel,
+} from './ai-files';
+import { AiFileList, ChatPrompt } from './ai-file-list';
 import { byteSize, enabledModels, recentTurns, windowFor } from './ai-history';
 function proposedDiagram(answer: string) {
   const text = answer.trim();
@@ -176,10 +185,30 @@ export function AiChat({
     if (prompt && !pending) input.style.height = input.scrollHeight + 'px';
   }, [prompt, pending, host]);
 
-  const busy = waiting || switching || !!navigation?.busy;
-  const setError = (error: MessageKey | null) =>
+  const picker = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<ChatFile[]>([]);
+  const [reading, setReading] = useState(false);
+  const busy = waiting || switching || reading || !!navigation?.busy;
+  const setError = (error: AiFeedback | null) =>
     update((old) => ({ ...old, error }));
   const locked = useRef(false);
+  async function addFiles(chosen: File[]) {
+    if (busy || locked.current || !chosen.length) return;
+    locked.current = true;
+    setReading(true);
+    setError(null);
+    try {
+      const result = await readChatFiles(files, chosen, profile.provider);
+      if (typeof result === 'string') setError(result);
+      else {
+        setFiles(result);
+        field.current?.focus();
+      }
+    } finally {
+      setReading(false);
+      locked.current = false;
+    }
+  }
   const name = providerName(locale, profile.provider);
   const server = destination(profile.provider, profile.origin);
   const sendLabel = translate(locale, 'ai.send', { name });
@@ -192,8 +221,18 @@ export function AiChat({
         format: source.format,
         ...(scope ? { workspace: scope.payload } : {}),
         ...(attached ? { diagram: source.text } : {}),
+        ...(files.length ? { files } : {}),
       }),
-    [profile, turns, prompt, source.format, source.text, attached, scope],
+    [
+      profile,
+      turns,
+      prompt,
+      source.format,
+      source.text,
+      attached,
+      scope,
+      files,
+    ],
   );
   const attachments =
     (scope ? scope.targets.size : 0) +
@@ -219,6 +258,7 @@ export function AiChat({
       setSelection([]);
       setGeneration((n) => n + 1);
       setGrantHistory(false);
+      setFiles([]);
       setAttach(null);
       setContextOpen(false);
     } catch (e) {
@@ -239,10 +279,16 @@ export function AiChat({
     }
     locked.current = true;
     const started = Date.now();
+    const sentFiles = files.length ? files.map(fileLabel) : undefined;
     update((old) => ({
       ...old,
       waiting: true,
-      pending: { text: prompt, started },
+      pending: { text: prompt, started, sentFiles },
+      // If sending fails, removed attachments must not free room for extra
+      // history on retry. Successful replies reset this draft-only choice.
+      withoutHistory:
+        old.withoutHistory ||
+        (profile.autoHistory && Boolean(files.length || attached || scope)),
       error: null,
     }));
     setContextOpen(false);
@@ -250,6 +296,7 @@ export function AiChat({
     setGeneration((n) => n + 1);
     setAttach(null);
     setGrantHistory(false);
+    setFiles([]);
     try {
       const {
         text: answer,
@@ -262,6 +309,7 @@ export function AiChat({
           history,
           format: source.format,
           workspace: scope?.payload ?? null,
+          ...(files.length ? { files } : {}),
           source: attached ? source.text : null,
         },
       });
@@ -274,6 +322,7 @@ export function AiChat({
       const turn: Turn = {
         id: crypto.randomUUID(),
         prompt,
+        sentFiles,
         answer,
         owner,
         capacity,
@@ -354,6 +403,7 @@ export function AiChat({
             const {
               id,
               prompt,
+              sentFiles,
               answer,
               invalid,
               owner,
@@ -368,6 +418,7 @@ export function AiChat({
             return {
               id,
               prompt,
+              sentFiles,
               answer,
               invalid,
               owner,
@@ -442,7 +493,7 @@ export function AiChat({
           const proposal = !structured && proposedDiagram(turn.answer);
           return (
             <div key={turn.id} className="ai-turn">
-              <p dir="auto">{turn.prompt}</p>
+              <ChatPrompt text={turn.prompt} sentFiles={turn.sentFiles} />
               <div className="ai-answer">
                 {turn.summary && (
                   <details className="ai-summary">
@@ -550,7 +601,7 @@ export function AiChat({
         })}
         {pending && (
           <div className="ai-turn">
-            <p dir="auto">{pending.text}</p>
+            <ChatPrompt text={pending.text} sentFiles={pending.sentFiles} />
             <Progress locale={locale} started={pending.started} />
           </div>
         )}
@@ -558,7 +609,7 @@ export function AiChat({
       <div className="ai-footer">
         {error && (
           <p role="alert" className="source-feedback">
-            {t(error)}
+            {feedbackText(locale, error)}
           </p>
         )}
         {scope === false && (
@@ -617,9 +668,12 @@ export function AiChat({
           {!!turns.length && !recent.length && (
             <p role="status">
               {t(
-                profile.autoHistory && !capacity
-                  ? 'ai.noWindow'
-                  : 'ai.noHistoryRoom',
+                profile.autoHistory &&
+                  files.some((file) => file.mime !== 'text/plain')
+                  ? 'ai.filesNoHistory'
+                  : profile.autoHistory && !capacity
+                    ? 'ai.noWindow'
+                    : 'ai.noHistoryRoom',
               )}
             </p>
           )}
@@ -655,6 +709,18 @@ export function AiChat({
             </details>
           )}
         </div>
+        {reading && <p role="status">{t('ai.filesReading')}</p>}
+        <AiFileList
+          files={files}
+          busy={busy}
+          locale={locale}
+          target={name + ' · ' + server}
+          onRemove={(file) => {
+            setFiles(files.filter((item) => item !== file));
+            setError(null);
+            field.current?.focus();
+          }}
+        />
         <div className="ai-composer">
           <textarea
             ref={field}
@@ -693,7 +759,7 @@ export function AiChat({
           />
           <div className="ai-controls">
             <button
-              className="ai-add"
+              className="office-tool-button ai-add"
               type="button"
               aria-expanded={contextOpen}
               aria-controls={contextId}
@@ -704,6 +770,41 @@ export function AiChat({
             >
               <Icon name={contextOpen ? 'close' : 'plus'} />
               {attachments > 0 && <b>{attachments}</b>}
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              hidden
+              className="ai-file-picker"
+              multiple
+              accept={acceptedFiles(profile.provider)}
+              disabled={busy}
+              aria-label={t('ai.filesAdd')}
+              onChange={(event) => {
+                const chosen = Array.from(event.currentTarget.files ?? []);
+                event.currentTarget.value = '';
+                void addFiles(chosen);
+              }}
+            />
+            <button
+              type="button"
+              className="office-tool-button ai-clip"
+              aria-label={t('ai.filesAdd')}
+              aria-description={
+                files.length
+                  ? files.map((item) => item.name).join(', ')
+                  : t('ai.filesHint')
+              }
+              title={[
+                t('ai.filesAdd'),
+                t('ai.filesHint'),
+                t('ai.filesLimit'),
+              ].join('\n')}
+              disabled={busy || files.length >= 4}
+              onClick={() => picker.current?.click()}
+            >
+              <Icon name="paperclip" />
+              {files.length > 0 && <b aria-hidden="true">{files.length}</b>}
             </button>
             {navigation?.assistant && (
               <button
@@ -726,6 +827,7 @@ export function AiChat({
                 (!prompt &&
                   !turns.length &&
                   !selection.length &&
+                  !files.length &&
                   !attached &&
                   !error)
               }
@@ -738,6 +840,7 @@ export function AiChat({
                   withoutHistory: false,
                 }));
                 setSelection([]);
+                setFiles([]);
                 setAttach(null);
                 setGeneration((n) => n + 1);
                 setContextOpen(false);

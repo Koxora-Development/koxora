@@ -1,3 +1,4 @@
+import type { ChatFile } from './ai-files';
 import type { Profile, Turn } from './ai-context';
 
 export const validId = (id: string) =>
@@ -16,6 +17,7 @@ type Content = {
   format: string;
   workspace?: string;
   diagram?: string;
+  files?: ChatFile[];
 };
 
 // Same budget as the native request boundary. Count UTF-8 bytes conservatively
@@ -24,6 +26,11 @@ type Content = {
 export function recentTurns<
   T extends Pick<Turn, 'prompt' | 'answer' | 'outsideHistory'>,
 >(profile: Profile, turns: T[], content: Content): T[] {
+  if (
+    profile.autoHistory &&
+    content.files?.some((file) => file.mime !== 'text/plain')
+  )
+    return [];
   const capacity = windowFor(profile, profile.model);
   let budget = profile.autoHistory
     ? (capacity ?? 0) -

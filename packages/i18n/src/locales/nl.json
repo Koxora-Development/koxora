@@ -1782,5 +1782,20 @@
   "ai.switchModel": "Chatmodel",
   "ai.modelRequired": "Kies een model of voer een model-ID in.",
   "ai.noHistoryRoom": "Er is geen ruimte meer voor recente gespreksrondes.",
-  "ai.activeModel": "Geselecteerd model"
+  "ai.activeModel": "Geselecteerd model",
+  "ai.filesAdd": "Bestanden bijvoegen",
+  "ai.filesRemove": "{name} verwijderen",
+  "ai.filesTo": "Bestanden voor {target}",
+  "ai.filesReading": "Bestanden lezen…",
+  "ai.filesInvalid": "Kies een ondersteund bestand dat niet leeg is. Controleer de extensie en inhoud. Tekstbestanden moeten UTF-8 gebruiken.",
+  "ai.filesLimit": "Voeg maximaal 4 bestanden bij van samen hoogstens 4 MiB, waarvan maximaal 256 KiB tekst.",
+  "ai.filesPdf": "Je kunt alleen bij OpenAI of Anthropic pdf’s bijvoegen.",
+  "ai.filesNoHistory": "De automatische modus laat de geschiedenis weg bij afbeeldingen en pdf’s omdat het tokenverbruik van die bestanden onbekend is.",
+  "ai.filesHint": "Tekst, PNG, JPEG, WebP. Pdf bij OpenAI en Anthropic.",
+  "ai.filesPrivacy": "De aanbieder ontvangt de volledige bestanden, inclusief namen en metadata, alleen bij dit bericht.",
+  "ai.filesDuplicate": "Dit bestand is al bijgevoegd.",
+  "ai.network": "De AI-server is niet bereikbaar. Controleer het adres en ga na of de dienst actief is.",
+  "ai.timeout": "De AI-server heeft niet op tijd gereageerd. Probeer het later opnieuw.",
+  "ai.notFound": "Het model of eindpunt is niet beschikbaar. Controleer het serveradres en de model-ID.",
+  "ai.providerError": "De AI-aanbieder heeft een fout gemeld."
 }

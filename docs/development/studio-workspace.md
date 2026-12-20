@@ -21,9 +21,25 @@ AI-001 through AI-005 and AI-007 through AI-011 have an initial desktop implemen
 4. Expand **Models in chat**. Select individual models or filter the list and choose **Select all**. The selected model is always included. Choose another primary model before removing it. Add custom IDs one per line using **Add model IDs**. To select a family from a loaded list, open **Regular expressions** and enter patterns such as `^qwen` and `^llama` on separate lines. Choose **Add matches**. Studio runs up to 16 patterns of 256 UTF-8 bytes each locally using Rust regex. Only the matching IDs are added. Future model names require a new selection.
 5. **Test connection** submits a single fixed message to the selected model with a limit of 128 output tokens. This can incur API charges. It excludes Studio instructions, conversations, project data and diagram text. A text response confirms access for that request. It does not activate or save a profile.
 6. Choose **Save and enable**. Provider keys go to the operating system credential store. If this store is unavailable, activation with a key fails. Keys for custom origins are bound to that server. Enter a fresh key after changing servers or remove the previous profile. Disabling AI retains the local profiles. Removing a profile also removes its saved key.
-7. Use **AI chat** beside Properties and Editor. In the project library, use the speech bubble on the toolbar. Hover over the send arrow to review its destination. Press Enter to send or Shift+Enter for another line. Use the sliders beside the plus button to return to the AI settings.
+7. Use **AI chat** beside Properties and Editor. In the project library, use the speech bubble on the toolbar. Hover over the send arrow to review its destination. Press Enter to send or Shift+Enter for another line. Use the sliders beside the paperclip to return to the AI settings.
 
 When several models are enabled, use **Chat model** beside the send button. This saves the selection without contacting a provider. Models from the same provider share the conversation. Changing provider switches to a separate draft and conversation in this window. Select the previous provider to return. Attachments require fresh permission after a model change.
+
+## Send files with one message
+
+Choose the paperclip in the composer to attach up to four files. The combined limit is 4 MiB including at most 256 KiB of text. Use **+** for project pages, diagram text and history. You can use both controls for one message.
+
+- Select UTF-8 text files with the extensions `.txt`, `.md`, `.markdown`, `.csv`, `.tsv`, `.json`, `.jsonl`, `.mmd`, `.mermaid`, `.dot`, `.gv`, `.sql`, `.yaml`, `.yml`, `.xml` or `.log`. Select a filename to preview its text. A leading UTF-8 byte order mark is removed.
+- Models that accept images can receive PNG, JPEG or WebP. PDF attachments require a supporting OpenAI or Anthropic model. The provider can reject an unsupported input. Studio checks the file extension, size and signature of a binary file. It does not render PDFs or execute attachment contents.
+- Check the provider and destination on the send arrow. Remove individual files using **×**. Sending transmits filenames, text and original binary contents including metadata directly to the configured endpoint. Do not send secrets. Check the provider's handling and retention policy before sharing data.
+- The model cannot browse local files. Selecting a file makes no network request. Studio clears selected files on a model change, when clearing chat and when sending. The sent message shows each filename and a file type icon for this session. These labels and the original files are excluded from subsequent requests. Replies can quote their contents. Review earlier exchanges before including them.
+- Automatic history accounts for text attachments. With images or PDFs, it omits earlier exchanges because the provider's token cost is unknown. A fixed limit still permits history when you enable it.
+
+### If a request fails
+
+Studio keeps the draft. Reattach files or project content explicitly before retrying. In automatic mode, after a failed request with attachments, review and re-enable history using **+**. A retry must not silently include additional exchanges when the attachments are gone.
+
+Connection failures and timeouts have distinct messages. Check that the selected server is running and confirm its origin and model ID. Studio shows the HTTP error status and a short filtered message from a recognized provider field when available. Authentication failures omit the provider text. Diagnostics stay outside conversation history. The provider controls the wording and may quote submitted information. Review the message before sharing a screenshot.
 
 ## Control context and reasoning
 
@@ -51,6 +67,6 @@ The chat stays open when you switch pages, documents or projects or return to th
 
 The request accepts up to 16 selected projects, 64 pages and 1,000 visible shapes per page within 256 KiB of workspace data. A message allows up to 8 KiB. Source and optional history each allow up to 256 KiB. Provider limits may be lower. A new workbook proposal can contain up to 12 documents, 32 pages and 1,000 generated nodes in total. Separate edits allow at most 32 actions. Invalid operations, unknown fields, missing targets and unsupported source prevent approval of the batch.
 
-The native client uses fixed cloud endpoints or the configured server origin, disables redirects, bounds response sizes and exposes text and bounded usage metadata to Studio. It does not execute generated code. Workspace aliases are scoped to one request. The renderer sends neither the ID lookup nor project archives, hidden layers, raw datasets or attached files.
+The native client uses fixed cloud endpoints or the configured server origin, disables redirects, bounds response sizes and exposes text and bounded usage metadata to Studio. It does not execute generated code. Workspace aliases are scoped to one request. The project snapshot excludes the ID lookup, project archives, hidden layers, raw datasets and embedded files. External files selected with the paperclip travel separately within the same request.
 
 Run the assistant and diagram source unit tests with the browser tests in `ai-chat.spec.ts` and `live-workspace.spec.ts`. Browser tests use a deterministic desktop interface fixture. Test credentials only in an isolated system credential store. Before public activation, check native behavior on each supported desktop, provider compatibility and privacy disclosures.

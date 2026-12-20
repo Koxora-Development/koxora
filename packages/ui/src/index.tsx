@@ -5,6 +5,8 @@ export function Mark() {
 }
 export type IconName =
   | 'chat'
+  | 'paperclip'
+  | 'picture'
   | 'edit'
   | 'plus'
   | 'import'
@@ -31,6 +33,10 @@ export type IconName =
   | 'info'
   | 'more';
 const paths: Record<IconName, string> = {
+  picture:
+    'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 17l5-5 4 4 3-3 6 6M16 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
+  paperclip:
+    'm20.5 11.5-8.8 8.8a6 6 0 0 1-8.5-8.5l9.1-9.1a4 4 0 0 1 5.7 5.7l-9.1 9.1a2 2 0 0 1-2.8-2.8l8.4-8.4',
   chat: 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-6l-6 3v-3a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zm2 5h8m-8 4h5',
   edit: 'm15 4 5 5M4 20l5-1L21 7l-5-5L4 14z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',

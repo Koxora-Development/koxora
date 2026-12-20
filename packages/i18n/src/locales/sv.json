@@ -1782,5 +1782,20 @@
   "ai.switchModel": "Chattmodell",
   "ai.modelRequired": "Välj en modell eller ange ett modell-ID.",
   "ai.noHistoryRoom": "Det finns inte plats för någon av de senaste samtalsrundorna.",
-  "ai.activeModel": "Vald modell"
+  "ai.activeModel": "Vald modell",
+  "ai.filesAdd": "Bifoga filer",
+  "ai.filesRemove": "Ta bort {name}",
+  "ai.filesTo": "Filer till {target}",
+  "ai.filesReading": "Läser filer…",
+  "ai.filesInvalid": "Välj en fil som stöds och inte är tom. Kontrollera filändelse och innehåll. Textfiler måste vara kodade i UTF-8.",
+  "ai.filesLimit": "Bifoga upp till 4 filer på sammanlagt högst 4 MiB, varav högst 256 KiB text.",
+  "ai.filesPdf": "PDF-filer kan bara bifogas med OpenAI eller Anthropic.",
+  "ai.filesNoHistory": "Automatiskt läge utelämnar historiken vid bilder och PDF-filer eftersom det är okänt hur många token de kräver.",
+  "ai.filesHint": "Text, PNG, JPEG, WebP. PDF med OpenAI och Anthropic.",
+  "ai.filesPrivacy": "Leverantören får hela filerna, inklusive namn och metadata, bara med det här meddelandet.",
+  "ai.filesDuplicate": "Filen är redan bifogad.",
+  "ai.network": "Det går inte att nå AI-servern. Kontrollera adressen och att tjänsten är igång.",
+  "ai.timeout": "AI-servern svarade inte i tid. Försök igen senare.",
+  "ai.notFound": "Modellen eller slutpunkten är inte tillgänglig. Kontrollera serveradressen och modellens ID.",
+  "ai.providerError": "AI-leverantören rapporterade ett fel."
 }

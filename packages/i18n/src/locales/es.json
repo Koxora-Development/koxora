@@ -1782,5 +1782,20 @@
   "ai.switchModel": "Modelo de chat",
   "ai.modelRequired": "Elige un modelo o introduce su ID.",
   "ai.noHistoryRoom": "No queda espacio para ninguno de los últimos intercambios.",
-  "ai.activeModel": "Modelo seleccionado"
+  "ai.activeModel": "Modelo seleccionado",
+  "ai.filesAdd": "Adjuntar archivos",
+  "ai.filesRemove": "Quitar {name}",
+  "ai.filesTo": "Archivos para {target}",
+  "ai.filesReading": "Leyendo archivos…",
+  "ai.filesInvalid": "Elige un archivo compatible que no esté vacío. Comprueba la extensión y el contenido. Los archivos de texto deben usar UTF-8.",
+  "ai.filesLimit": "Adjunta hasta 4 archivos con un máximo de 4 MiB en total, de los que hasta 256 KiB pueden ser texto.",
+  "ai.filesPdf": "Solo puedes adjuntar PDF con OpenAI o Anthropic.",
+  "ai.filesNoHistory": "El modo automático omite el historial al adjuntar imágenes o PDF porque se desconoce cuántos tokens consumen.",
+  "ai.filesHint": "Texto, PNG, JPEG, WebP. PDF con OpenAI y Anthropic.",
+  "ai.filesPrivacy": "El proveedor recibe los archivos completos, incluidos los nombres y los metadatos, solo con este mensaje.",
+  "ai.filesDuplicate": "Este archivo ya está adjunto.",
+  "ai.network": "No se puede acceder al servidor de IA. Comprueba la dirección y si el servicio está en funcionamiento.",
+  "ai.timeout": "El servidor de IA no respondió a tiempo. Vuelve a intentarlo más tarde.",
+  "ai.notFound": "El modelo o el punto de conexión no está disponible. Comprueba la dirección del servidor y el ID del modelo.",
+  "ai.providerError": "El proveedor de IA ha informado de un error."
 }

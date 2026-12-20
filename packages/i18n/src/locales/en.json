@@ -1782,5 +1782,20 @@
   "ai.switchModel": "Chat model",
   "ai.modelRequired": "Choose a model or enter a model ID.",
   "ai.noHistoryRoom": "No recent exchange fits the remaining budget.",
-  "ai.activeModel": "Selected model"
+  "ai.activeModel": "Selected model",
+  "ai.filesAdd": "Attach files",
+  "ai.filesRemove": "Remove {name}",
+  "ai.filesTo": "Files for {target}",
+  "ai.filesReading": "Reading files…",
+  "ai.filesInvalid": "Choose a supported, non-empty file. Check its extension, contents and UTF-8 encoding for text.",
+  "ai.filesLimit": "Attach up to 4 files, 4 MiB in total, including at most 256 KiB of text.",
+  "ai.filesPdf": "PDF attachments require OpenAI or Anthropic.",
+  "ai.filesNoHistory": "Automatic mode omits history with images or PDFs because their token cost is unknown.",
+  "ai.filesHint": "Text, PNG, JPEG, WebP. PDF with OpenAI and Anthropic.",
+  "ai.filesPrivacy": "The provider receives entire files, including names and metadata, with this message only.",
+  "ai.filesDuplicate": "This file is already attached.",
+  "ai.network": "Cannot reach the AI server. Check the address and whether the service is running.",
+  "ai.timeout": "The AI server did not respond in time. Try again later.",
+  "ai.notFound": "The model or endpoint is unavailable. Check the server address and model ID.",
+  "ai.providerError": "The AI provider reported an error."
 }

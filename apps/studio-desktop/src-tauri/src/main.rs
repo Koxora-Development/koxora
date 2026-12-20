@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod ai;
+mod ai_error;
 mod desktop_update;
 mod dialog_directory;
 mod export;
@@ -34,7 +35,7 @@ async fn ai_models(
     origin: String,
     key: Option<String>,
     details: Option<bool>,
-) -> Result<ai::Models, &'static str> {
+) -> Result<ai::Models, ai_error::AiError> {
     let directory = ai_directory(&app)?;
     let prepared = tauri::async_runtime::spawn_blocking(move || {
         ai::prepare_models(&directory, provider, origin, key)
@@ -62,7 +63,7 @@ async fn ai_test(
     model: String,
     key: Option<String>,
     reasoning_off: bool,
-) -> Result<(), &'static str> {
+) -> Result<(), ai_error::AiError> {
     let directory = ai_directory(&app)?;
     let prepared = tauri::async_runtime::spawn_blocking(move || {
         ai::prepare_test(&directory, provider, origin, model, key, reasoning_off)
@@ -72,7 +73,10 @@ async fn ai_test(
     ai::send(prepared).await.map(|_| ())
 }
 #[tauri::command]
-async fn ai_chat(app: tauri::AppHandle, request: ai::Request) -> Result<ai::Reply, &'static str> {
+async fn ai_chat(
+    app: tauri::AppHandle,
+    request: ai::Request,
+) -> Result<ai::Reply, ai_error::AiError> {
     let directory = ai_directory(&app)?;
     let prepared = tauri::async_runtime::spawn_blocking(move || ai::prepare(&directory, request))
         .await

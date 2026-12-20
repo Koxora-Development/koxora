@@ -24,6 +24,29 @@
   line-height: 1.55;
   white-space: pre-wrap;
 }
+.ai-sent-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45em;
+  margin-top: 0.65em;
+  font-size: 0.94em;
+}
+.ai-sent-files > span {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  min-width: 0;
+  padding: 0.22em 0.6em;
+  border-radius: 0.5em;
+  background: var(--surface-muted);
+}
+.ai-sent-files .icon {
+  color: var(--accent);
+  flex: none;
+}
+.ai-sent-files bdi {
+  min-width: 0;
+}
 .source-chat .ai-reply {
   white-space: pre-wrap;
   line-height: 1.5;
@@ -270,32 +293,6 @@
   gap: 0.35em;
   margin-top: 0.5em;
 }
-.ai-add {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.35em;
-  min-width: 2.3em;
-  min-height: 2.3em;
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 2em;
-  color: var(--muted);
-  font: inherit;
-  gap: 0.35em;
-}
-.ai-add b {
-  color: var(--accent);
-}
-.ai-add:hover,
-.ai-add[aria-expanded='true'] {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.ai-add .icon {
-  width: 1.15em;
-  height: 1.15em;
-}
 .ai-submit {
   display: flex;
   flex: 1 1 8em;
@@ -418,4 +415,99 @@
   .ai-chat-model:is(:hover, :focus-visible, [aria-expanded='true']) {
   color: var(--ink);
   background-color: var(--accent-soft);
+}
+.source-chat .ai-file-picker {
+  display: none;
+}
+.ai-files {
+  display: grid;
+  gap: 0.4em;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 0 0.65em;
+  max-height: max(12em, 36cqh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.source-chat .ai-files p {
+  font-size: 0.92em;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.source-chat .ai-files p,
+.ai-file small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.ai-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.45em;
+  align-items: start;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  border-radius: 0.6em;
+  padding: 0.25em 0.35em 0.25em 0.8em;
+}
+.source-chat .ai-file summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  list-style: none;
+  color: var(--ink);
+  padding: 0.35em 0;
+  line-height: 1.45;
+  font-weight: 500;
+}
+.ai-file summary::-webkit-details-marker {
+  display: none;
+}
+.ai-file summary .icon {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  color: var(--accent);
+}
+.ai-file summary bdi {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source-chat .ai-file summary:is(:hover, :focus-visible),
+.source-chat .ai-file details[open] summary {
+  color: var(--accent);
+}
+.ai-file small {
+  font-size: 0.9em;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.ai-file .office-tool-button {
+  color: var(--muted);
+}
+.source-chat .ai-file pre {
+  padding: 0.7em;
+  margin: 0.35em 0;
+  background: var(--canvas);
+  max-height: 9em;
+  border-radius: 0.5em;
+}
+.ai-controls :is(.ai-clip, .ai-add) {
+  position: relative;
+}
+.ai-controls :is(.ai-clip, .ai-add):has(b),
+.ai-controls .ai-add[aria-expanded='true'] {
+  color: var(--accent);
+}
+.ai-controls :is(.ai-clip, .ai-add) b {
+  position: absolute;
+  inset-block-start: -0.25em;
+  inset-inline-end: -0.2em;
+  min-width: 1.4em;
+  padding: 0.1em 0.25em;
+  border-radius: 1em;
+  text-align: center;
+  font-size: 0.8em;
+  line-height: 1.2;
+  color: var(--accent);
+  background: var(--accent-soft);
 }

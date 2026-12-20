@@ -1784,5 +1784,20 @@
   "ai.switchModel": "Model chatu",
   "ai.modelRequired": "Vyberte model nebo zadejte jeho ID.",
   "ai.noHistoryRoom": "Do zbývajícího prostoru se nevejde ani poslední otázka s odpovědí.",
-  "ai.activeModel": "Vybraný model"
+  "ai.activeModel": "Vybraný model",
+  "ai.filesAdd": "Přiložit soubory",
+  "ai.filesRemove": "Odebrat {name}",
+  "ai.filesTo": "Soubory pro {target}",
+  "ai.filesReading": "Načítání souborů…",
+  "ai.filesInvalid": "Vyberte podporovaný soubor, který není prázdný. Zkontrolujte příponu a obsah. Textové soubory musí mít kódování UTF-8.",
+  "ai.filesLimit": "Přiložte nejvýše 4 soubory o celkové velikosti do 4 MiB, z toho nejvýše 256 KiB textu.",
+  "ai.filesPdf": "Přílohy PDF lze použít jen s OpenAI nebo Anthropic.",
+  "ai.filesNoHistory": "U obrázků a PDF automatický režim vynechá historii, protože není znám počet tokenů potřebných pro tyto soubory.",
+  "ai.filesHint": "Text, PNG, JPEG, WebP. PDF s OpenAI a Anthropic.",
+  "ai.filesPrivacy": "Poskytovatel obdrží celé soubory včetně názvů a metadat pouze s touto zprávou.",
+  "ai.filesDuplicate": "Tento soubor je už přiložen.",
+  "ai.network": "Server AI není dostupný. Zkontrolujte adresu a ověřte, zda je služba spuštěná.",
+  "ai.timeout": "Server AI neodpověděl včas. Zkuste to znovu později.",
+  "ai.notFound": "Model nebo koncový bod není dostupný. Zkontrolujte adresu serveru a ID modelu.",
+  "ai.providerError": "Poskytovatel AI nahlásil chybu."
 }

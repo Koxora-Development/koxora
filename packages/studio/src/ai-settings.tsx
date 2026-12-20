@@ -15,6 +15,8 @@ import {
   context,
   useAi,
   aiError,
+  feedbackText,
+  type AiFeedback,
   providerName,
   destination,
   type Provider,
@@ -149,7 +151,7 @@ export function AiSettings({
   const profile = ai.settings.profiles.find(
     (item) => item.provider === provider,
   );
-  const [error, setError] = useState<MessageKey | null>(null);
+  const [error, setError] = useState<AiFeedback | null>(null);
   const [saving, setSaving] = useState(false);
   const [forget, setForget] = useState(false);
   const [models, setModels] = useState<ModelOption[] | null>(null);
@@ -367,7 +369,7 @@ export function AiSettings({
         >
           {t('ai.disable')}
         </button>
-        {error && <p role="alert">{t(error)}</p>}
+        {error && <p role="alert">{feedbackText(locale, error)}</p>}
         {footer && createPortal(closeAction, footer)}
       </section>
     );
@@ -532,7 +534,7 @@ export function AiSettings({
         )}
         {error && (
           <p role="alert" className="source-feedback" ref={feedback}>
-            {t(error)}
+            {feedbackText(locale, error)}
           </p>
         )}
         <AiModels

@@ -1782,5 +1782,20 @@
   "ai.switchModel": "Modèle de chat",
   "ai.modelRequired": "Choisissez un modèle ou saisissez son identifiant.",
   "ai.noHistoryRoom": "L’espace restant ne suffit pour aucun des derniers échanges.",
-  "ai.activeModel": "Modèle sélectionné"
+  "ai.activeModel": "Modèle sélectionné",
+  "ai.filesAdd": "Joindre des fichiers",
+  "ai.filesRemove": "Retirer {name}",
+  "ai.filesTo": "Fichiers pour {target}",
+  "ai.filesReading": "Lecture des fichiers…",
+  "ai.filesInvalid": "Choisissez un fichier pris en charge et non vide. Vérifiez son extension et son contenu. Les fichiers texte doivent être encodés en UTF-8.",
+  "ai.filesLimit": "Joignez jusqu’à 4 fichiers pour un total de 4 Mio maximum, dont 256 Kio de texte au plus.",
+  "ai.filesPdf": "Seuls OpenAI et Anthropic acceptent les pièces jointes PDF.",
+  "ai.filesNoHistory": "En mode automatique, l’historique est omis pour les images et les PDF, car leur consommation de jetons est inconnue.",
+  "ai.filesHint": "Texte, PNG, JPEG, WebP. PDF avec OpenAI et Anthropic.",
+  "ai.filesPrivacy": "Le fournisseur reçoit les fichiers complets, noms et métadonnées compris, uniquement avec ce message.",
+  "ai.filesDuplicate": "Ce fichier est déjà joint.",
+  "ai.network": "Impossible de joindre le serveur d’IA. Vérifiez son adresse et assurez-vous que le service fonctionne.",
+  "ai.timeout": "Le serveur d’IA n’a pas répondu à temps. Réessayez plus tard.",
+  "ai.notFound": "Le modèle ou le point de terminaison est indisponible. Vérifiez l’adresse du serveur et l’identifiant du modèle.",
+  "ai.providerError": "Le fournisseur d’IA a signalé une erreur."
 }

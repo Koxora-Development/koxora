@@ -11,6 +11,7 @@ interface ChatFixture {
   records: Map<string, string>;
   requests: Record<string, unknown>[];
   response: string;
+  failures?: { code: string; status: number | null; message: string | null }[];
   networkError?: boolean;
   lookups: string[];
   probes: string[];
@@ -138,6 +139,8 @@ async function desktop(page: Page, damaged = false, home = false) {
               window.chatFixture.requests.push(
                 structuredClone(args.request as Record<string, unknown>),
               );
+              const failure = window.chatFixture.failures?.shift();
+              if (failure) throw failure;
               if (window.chatFixture.networkError) throw 'network';
               if (window.chatFixture.pause)
                 await new Promise<void>((resolve) => {
@@ -1155,4 +1158,280 @@ test('a fresh model list updates reported sizes but preserves manual sizes and c
   await settings(page);
   await refresh.click();
   await expect(size).toHaveValue('');
+});
+
+const textFile = (name: string, text: string) => ({
+  name,
+  mimeType: 'text/plain',
+  buffer: Buffer.from(text),
+});
+
+test('the library previews selected files and sends only the retained file once without creating a project', async ({
+  page,
+}) => {
+  await desktop(page, false, true);
+  const dialog = await settings(page);
+  await dialog.getByLabel('Model ID', { exact: true }).fill('local-test');
+  await dialog.getByLabel('Include recent exchanges by default').check();
+  await button(dialog, 'Save and enable').click();
+  await button(dialog, 'Close').click();
+  await button(page, 'AI chat').click();
+  const root = chat(page);
+  const choosing = page.waitForEvent('filechooser');
+  await button(root, 'Attach files').click();
+  const chooser = await choosing;
+  expect(chooser.isMultiple()).toBe(true);
+  const data = 'Café → Library\nSecond floor';
+  await chooser.setFiles([
+    textFile('plan.txt', data),
+    textFile('draft.txt', 'Keep local'),
+  ]);
+  const files = root.locator('.ai-files');
+  await expect(files).toHaveAccessibleName(
+    'Files for Ollama · http://127.0.0.1:11434',
+  );
+  await expect(files).not.toContainText('http://127.0.0.1:11434');
+  await expect(root.locator('.ai-send')).toHaveAttribute(
+    'title',
+    /127\.0\.0\.1/,
+  );
+  const plan = files.locator('details').filter({ hasText: 'plan.txt' });
+  await expect(plan.locator('summary')).toHaveCSS('list-style-type', 'none');
+  await plan.locator('summary').press('Enter');
+  await expect(plan.locator('pre')).toHaveText(data);
+  await button(files, 'Remove draft.txt').click();
+  await expect(files).not.toContainText('draft.txt');
+  expect(await page.evaluate(() => window.chatFixture.requests)).toEqual([]);
+  await send(page, 'OK');
+  await expect(files.locator('summary')).toHaveCount(0);
+  const sent = root.locator('.ai-turn').first().locator('.ai-sent-files');
+  await expect(sent.getByRole('listitem')).toHaveText(['plan.txt']);
+  await expect(root.locator('.ai-transcript')).not.toContainText('Café');
+  await send(page, 'OK');
+  await expect(sent.getByRole('listitem')).toHaveText(['plan.txt']);
+  await expect(
+    root.locator('.ai-turn').last().locator('.ai-sent-files'),
+  ).toHaveCount(0);
+  const requests = await page.evaluate(() => window.chatFixture.requests);
+  expect(requests[0].files).toEqual([
+    { name: 'plan.txt', mime: 'text/plain', data },
+  ]);
+  expect(requests[1]).not.toHaveProperty('files');
+  expect(requests[1].history).toEqual([
+    { prompt: 'Check layout', answer: 'OK' },
+  ]);
+  expect(await page.evaluate(() => window.chatFixture.records.size)).toBe(0);
+});
+
+// A one-page PDF with an empty resources dictionary and no external content.
+const pdfFile = {
+  name: 'blank.pdf',
+  mimeType: 'application/pdf',
+  buffer: Buffer.from(
+    '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n' +
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n' +
+      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 12 12] /Resources <<>> >>\nendobj\n' +
+      'xref\n0 4\n0000000000 65535 f\r\n0000000009 00000 n\r\n' +
+      '0000000058 00000 n\r\n0000000115 00000 n\r\n' +
+      'trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n200\n%%EOF\n',
+  ),
+};
+
+test('PDF support is provider-specific and files never follow a provider change or a failed request', async ({
+  page,
+}) => {
+  await desktop(page);
+  const dialog = await settings(page);
+  for (const name of [
+    'OpenAI',
+    'Anthropic · Claude',
+    'OpenAI compatible',
+    'Ollama',
+  ]) {
+    await button(dialog, name).click();
+    if (name === 'OpenAI' || name === 'Anthropic · Claude')
+      await dialog.getByLabel('API key').fill('temporary-test-value');
+    await dialog.getByLabel('Model ID', { exact: true }).fill('fixture');
+    await button(dialog, 'Save and enable').click();
+  }
+  await button(dialog, 'Close').click();
+  await activateOfficeMenu(page, 'View', 'Editor');
+  await tab(page, 'AI chat').click();
+  const root = chat(page);
+  const picker = root.locator('.ai-file-picker');
+  const names = root.locator('.ai-files .ai-file');
+  const model = root.getByLabel('Chat model');
+  async function switchTo(provider: string) {
+    const id = provider + ':fixture';
+    await model.selectOption(id);
+    await expect(model).toHaveValue(id);
+    await expect(model).toBeEnabled();
+  }
+  for (const provider of ['ollama', 'compatible']) {
+    await switchTo(provider);
+    await picker.setInputFiles([textFile('valid.txt', 'Keep local'), pdfFile]);
+    await expect(root.getByRole('alert')).toContainText(
+      'PDF attachments require OpenAI or Anthropic',
+    );
+    await expect(names).toHaveCount(0);
+  }
+  await switchTo('anthropic');
+  await picker.setInputFiles(pdfFile);
+  await expect(names).toContainText('blank.pdf');
+  await switchTo('openai');
+  await expect(names).toHaveCount(0);
+  await picker.setInputFiles(pdfFile);
+  await expect(names).toContainText('blank.pdf');
+  await page.evaluate(() => {
+    window.chatFixture.networkError = true;
+  });
+  const input = root.getByLabel('Your message');
+  await input.fill('Review the page');
+  await input.press('Enter');
+  await expect(root.getByRole('alert')).toBeVisible();
+  await expect(names).toHaveCount(0);
+  await expect(input).toHaveValue('Review the page');
+  await page.evaluate(() => {
+    window.chatFixture.networkError = false;
+  });
+  await input.press('Enter');
+  await expect(root.locator('.ai-turn').last()).toContainText('OK');
+  const requests = await page.evaluate(() => window.chatFixture.requests);
+  expect(requests).toHaveLength(2);
+  expect(requests[0].files).toEqual([
+    {
+      name: pdfFile.name,
+      mime: pdfFile.mimeType,
+      data: pdfFile.buffer.toString('base64'),
+    },
+  ]);
+  expect(requests[1]).not.toHaveProperty('files');
+  await switchTo('anthropic');
+  await expect(names).toHaveCount(0);
+});
+
+test('automatic history budgets text files and stays off when retrying a failed image request', async ({
+  page,
+}) => {
+  await desktop(page);
+  const dialog = await settings(page);
+  await dialog.getByLabel('Model ID', { exact: true }).fill('local-test');
+  // With 5120 tokens left, two 2 KiB answers fit until the 2 KiB file is added.
+  await dialog.getByLabel('Context window in tokens').fill('12288');
+  await dialog.getByLabel('History length').selectOption('auto');
+  await dialog.getByLabel('Include recent exchanges by default').check();
+  await button(dialog, 'Save and enable').click();
+  await button(dialog, 'Close').click();
+  await activateOfficeMenu(page, 'View', 'Editor');
+  await tab(page, 'AI chat').click();
+  await send(page, 'A'.repeat(2048));
+  const latest = 'B'.repeat(2048);
+  await send(page, latest);
+  const root = chat(page);
+  const picker = root.locator('.ai-file-picker');
+  const names = root.locator('.ai-files .ai-file');
+  const data = 'C'.repeat(2048);
+  await picker.setInputFiles(textFile('notes.txt', data));
+  await expect(names).toContainText('notes.txt');
+  await send(page, 'OK');
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await picker.setInputFiles({
+    name: 'pixel.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(png, 'base64'),
+  });
+  await expect(names).toContainText('pixel.png');
+  await page.evaluate(() => {
+    window.chatFixture.networkError = true;
+  });
+  const input = root.getByLabel('Your message');
+  await input.fill('Describe this image');
+  await input.press('Enter');
+  await expect(root.getByRole('alert')).toContainText('Cannot reach');
+  await expect(names).toHaveCount(0);
+  await expect(input).toHaveValue('Describe this image');
+  await page.evaluate(() => {
+    window.chatFixture.networkError = false;
+  });
+  // The missing image frees space but cannot expand consent for this draft.
+  await input.press('Enter');
+  await expect(root.locator('.ai-reply')).toHaveCount(4);
+  await send(page, 'OK');
+  const requests = await page.evaluate(() => window.chatFixture.requests);
+  expect(requests[2].files).toEqual([
+    { name: 'notes.txt', mime: 'text/plain', data },
+  ]);
+  expect(requests[2].history).toEqual([
+    { prompt: 'Check layout', answer: latest },
+  ]);
+  expect(requests[3].files).toEqual([
+    { name: 'pixel.png', mime: 'image/png', data: png },
+  ]);
+  expect(requests[3].history).toEqual([]);
+  expect(requests[4]).not.toHaveProperty('files');
+  expect(requests[4]).toMatchObject({
+    prompt: 'Describe this image',
+    history: [],
+  });
+  expect(requests[5].history).toHaveLength(4);
+});
+
+test('provider and connection errors preserve the draft while retries leave files and project data behind', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  await attach(page);
+  const root = chat(page);
+  const input = root.getByLabel('Your message');
+  const alert = root.getByRole('alert');
+  await root
+    .locator('.ai-file-picker')
+    .setInputFiles(textFile('note.txt', 'Private'));
+  await expect(root.locator('.ai-files')).toContainText('note.txt');
+  await page.evaluate(() => {
+    window.chatFixture.failures = [
+      { code: 'notFound', status: 404, message: 'Local model is unavailable' },
+      { code: 'timeout', status: null, message: null },
+      { code: 'network', status: null, message: null },
+    ];
+  });
+  const prompt = 'Review the draft';
+  await input.fill(prompt);
+  await input.press('Enter');
+  await expect(alert).toContainText('HTTP 404');
+  await expect(alert).toContainText('Local model is unavailable');
+  await expect(root.locator('.ai-files')).toHaveCount(0);
+  await expect(input).toHaveValue(prompt);
+  for (const reason of [
+    'did not respond in time',
+    'Cannot reach the AI server',
+  ]) {
+    await input.press('Enter');
+    await expect(alert).toContainText(reason);
+    await expect(alert).not.toContainText('HTTP 404');
+    await expect(input).toHaveValue(prompt);
+  }
+  await input.press('Enter');
+  await expect(root.locator('.ai-reply')).toHaveText('OK');
+  await expect(alert).toHaveCount(0);
+  const [first, ...retries] = await page.evaluate(
+    () => window.chatFixture.requests,
+  );
+  expect(first.files).toHaveLength(1);
+  expect(first.workspace).toEqual(expect.any(String));
+  expect(retries).toHaveLength(3);
+  for (const retry of retries) {
+    expect(retry).not.toHaveProperty('files');
+    expect(retry).toMatchObject({
+      prompt,
+      workspace: null,
+      source: null,
+      history: [],
+    });
+  }
 });

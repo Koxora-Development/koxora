@@ -7,9 +7,12 @@ export type Reply = {
   usage: { input: number; output: number; reasoning: number | null } | null;
   summary: string | null;
 };
+// Local transcript only. Never keep file payloads in the conversation.
+export type SentFile = { name: string; icon: 'file' | 'picture' };
 export type Turn = Pick<Reply, 'usage' | 'summary'> & {
   id: string;
   prompt: string;
+  sentFiles?: SentFile[];
   answer: string;
   plans?: AssistantPlan[];
   project?: Project;
@@ -23,14 +26,16 @@ export type Turn = Pick<Reply, 'usage' | 'summary'> & {
   tool?: string;
 };
 
+export type AiFeedback =
+  MessageKey | { key: MessageKey; status?: number; detail?: string };
 export type Conversation = {
   revision: number;
   draft: string;
   turns: Turn[];
   waiting: boolean;
-  pending?: { text: string; started: number };
+  pending?: { text: string; started: number; sentFiles?: SentFile[] };
   withoutHistory?: boolean;
-  error: MessageKey | null;
+  error: AiFeedback | null;
 };
 export const emptyConversation: Conversation = {
   revision: 0,
@@ -101,8 +106,56 @@ export const context = createContext<{
 export function useAi() {
   return useContext(context);
 }
-export function aiError(value: unknown): MessageKey {
+export function feedbackText(locale: string, error: AiFeedback) {
+  if (typeof error === 'string') return translate(locale, error);
+  return [
+    error.status ? 'HTTP ' + error.status : '',
+    translate(locale, error.key),
+    error.detail,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export function aiError(value: unknown): AiFeedback {
+  if (!value || typeof value !== 'object' || !('code' in value))
+    return errorKey(value);
+  const { code, status, message } = value as {
+    code: unknown;
+    status?: unknown;
+    message?: unknown;
+  };
+  const key = errorKey(code);
+  if (key === 'ai.failed') return key;
+  return {
+    key,
+    status:
+      typeof status === 'number' &&
+      Number.isInteger(status) &&
+      status >= 400 &&
+      status <= 599
+        ? status
+        : undefined,
+    detail:
+      typeof message === 'string' &&
+      message.length <= 640 &&
+      ['provider', 'reasoning', 'limit', 'notFound'].includes(String(code))
+        ? message
+        : undefined,
+  };
+}
+function errorKey(value: unknown): MessageKey {
   switch (value) {
+    case 'network':
+      return 'ai.network';
+    case 'timeout':
+      return 'ai.timeout';
+    case 'notFound':
+      return 'ai.notFound';
+    case 'provider':
+      return 'ai.providerError';
+    case 'unsupportedFile':
+      return 'ai.filesPdf';
     case 'keyring':
       return 'ai.keyringError';
     case 'invalid':

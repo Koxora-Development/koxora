@@ -1784,5 +1784,20 @@
   "ai.switchModel": "Model czatu",
   "ai.modelRequired": "Wybierz model lub wpisz jego identyfikator.",
   "ai.noHistoryRoom": "Brak miejsca na ostatnie pytanie z odpowiedzią.",
-  "ai.activeModel": "Wybrany model"
+  "ai.activeModel": "Wybrany model",
+  "ai.filesAdd": "Załącz pliki",
+  "ai.filesRemove": "Usuń {name}",
+  "ai.filesTo": "Pliki dla {target}",
+  "ai.filesReading": "Odczytywanie plików…",
+  "ai.filesInvalid": "Wybierz obsługiwany plik, który nie jest pusty. Sprawdź rozszerzenie i zawartość. Pliki tekstowe muszą mieć kodowanie UTF-8.",
+  "ai.filesLimit": "Załącz do 4 plików o łącznym rozmiarze do 4 MiB, w tym maksymalnie 256 KiB tekstu.",
+  "ai.filesPdf": "Pliki PDF można załączać tylko w przypadku OpenAI lub Anthropic.",
+  "ai.filesNoHistory": "Tryb automatyczny pomija historię przy załączaniu obrazów lub plików PDF, ponieważ nie wiadomo, ile tokenów zużyją.",
+  "ai.filesHint": "Tekst, PNG, JPEG, WebP. PDF w OpenAI i Anthropic.",
+  "ai.filesPrivacy": "Dostawca otrzyma całe pliki wraz z nazwami i metadanymi tylko z tą wiadomością.",
+  "ai.filesDuplicate": "Ten plik jest już załączony.",
+  "ai.network": "Nie można połączyć się z serwerem AI. Sprawdź adres i upewnij się, że usługa działa.",
+  "ai.timeout": "Serwer AI nie odpowiedział na czas. Spróbuj ponownie później.",
+  "ai.notFound": "Model lub punkt końcowy jest niedostępny. Sprawdź adres serwera i identyfikator modelu.",
+  "ai.providerError": "Dostawca AI zgłosił błąd."
 }

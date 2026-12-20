@@ -1782,5 +1782,20 @@
   "ai.switchModel": "Chatmodell",
   "ai.modelRequired": "Wähle ein Modell oder gib eine Modell-ID ein.",
   "ai.noHistoryRoom": "Für die letzte Gesprächsrunde ist zu wenig Platz.",
-  "ai.activeModel": "Ausgewähltes Modell"
+  "ai.activeModel": "Ausgewähltes Modell",
+  "ai.filesAdd": "Dateien anhängen",
+  "ai.filesRemove": "{name} entfernen",
+  "ai.filesTo": "Dateien für {target}",
+  "ai.filesReading": "Dateien werden gelesen …",
+  "ai.filesInvalid": "Wähle eine unterstützte Datei mit Inhalt. Prüfe Dateiendung und Inhalt. Textdateien müssen in UTF-8 kodiert sein.",
+  "ai.filesLimit": "Hänge bis zu 4 Dateien mit insgesamt höchstens 4 MiB an, davon maximal 256 KiB Text.",
+  "ai.filesPdf": "PDF-Anhänge sind nur mit OpenAI oder Anthropic möglich.",
+  "ai.filesNoHistory": "Bei Bildern oder PDFs lässt die Automatik den Verlauf weg, weil der Tokenbedarf dieser Dateien unbekannt ist.",
+  "ai.filesHint": "Text, PNG, JPEG, WebP. PDF bei OpenAI und Anthropic.",
+  "ai.filesPrivacy": "Der Anbieter erhält die vollständigen Dateien samt Namen und Metadaten nur mit dieser Nachricht.",
+  "ai.filesDuplicate": "Diese Datei ist bereits angehängt.",
+  "ai.network": "Der KI-Server ist nicht erreichbar. Prüfe die Adresse und ob der Dienst läuft.",
+  "ai.timeout": "Der KI-Server hat nicht rechtzeitig geantwortet. Versuche es später erneut.",
+  "ai.notFound": "Das Modell oder der Endpunkt ist nicht verfügbar. Prüfe die Serveradresse und die Modell-ID.",
+  "ai.providerError": "Der KI-Anbieter hat einen Fehler gemeldet."
 }
