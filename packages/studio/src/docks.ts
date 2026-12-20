@@ -1,0 +1,43 @@
+import { useState, useLayoutEffect, useContext } from 'react';
+import { LayoutContext, edgeNames, type Pane } from './workspace-layout';
+export function useDocks(
+  requested: Pane,
+  open: boolean,
+  canChat: boolean,
+  chatOnly = false,
+) {
+  const control = useContext(LayoutContext)!;
+  const { layout } = control;
+  const [narrow, setNarrow] = useState(window.innerWidth < 1000);
+  useLayoutEffect(() => {
+    const shell = document.querySelector('.studio-shell')!;
+    const sync = () =>
+      setNarrow(shell.getAttribute('data-ui-narrow') === 'true');
+    const observer = new MutationObserver(sync);
+    observer.observe(shell, {
+      attributes: true,
+      attributeFilter: ['data-ui-narrow'],
+    });
+    sync();
+    return () => observer.disconnect();
+  }, []);
+  const groups = edgeNames.flatMap((edge) => {
+    if (!open) return [];
+    const tabs = layout.order.filter(
+      (name) =>
+        (!chatOnly || name === 'chat') &&
+        layout[name] !== 'hidden' &&
+        (narrow ? edge === 'right' : layout[name] === edge),
+    );
+    const enabled = tabs.filter((tab) => tab !== 'chat' || canChat);
+    if (!enabled.length) return [];
+    const selected = enabled.includes(requested) ? requested : enabled[0];
+    return [{ edge, tabs, enabled, selected }];
+  });
+  const visible = (name: Pane) => groups.some((g) => g.selected === name);
+  function reveal(name: Pane) {
+    if (layout[name] === 'hidden' && (name !== 'chat' || canChat))
+      control.apply({ ...layout, [name]: 'right' });
+  }
+  return { groups, control, narrow, visible, reveal };
+}

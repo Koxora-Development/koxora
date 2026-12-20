@@ -1,3 +1,4 @@
+import { AiProvider } from './ai-settings';
 import { StorageGate } from './storage-settings';
 import './phase25.css';
 import './bundled-fonts.css';
@@ -207,36 +208,38 @@ export function Studio() {
         localePreference={preferences.locale}
         onLocale={(locale) => updatePreferences({ locale })}
       >
-        <Projects
-          serviceWorker={serviceWorker}
-          locale={locale}
-          localePreference={preferences.locale}
-          theme={preferences.theme}
-          palette={{
-            saved: preferences,
-            dark: theme === 'dark',
-            preview: previewPalette,
-            onPreview: setPreviewPalette,
-            onApply: (choice) => {
-              updatePreferences(choice);
-              setPreviewPalette(null);
-            },
-            storageFailed,
-          }}
-          guiScale={preferences.guiScale}
-          accessibility={preferences.accessibility}
-          updateStatus={updateStatus}
-          checkForUpdatesOnStartup={preferences.checkForUpdatesOnStartup}
-          onGuiScale={(guiScale) => updatePreferences({ guiScale })}
-          onAccessibility={(accessibility) =>
-            updatePreferences({ accessibility })
-          }
-          onCheckForUpdatesOnStartup={(checkForUpdatesOnStartup) =>
-            updatePreferences({ checkForUpdatesOnStartup })
-          }
-          onLocale={(locale) => updatePreferences({ locale })}
-          onTheme={(theme) => updatePreferences({ theme })}
-        />
+        <AiProvider>
+          <Projects
+            serviceWorker={serviceWorker}
+            locale={locale}
+            localePreference={preferences.locale}
+            theme={preferences.theme}
+            palette={{
+              saved: preferences,
+              dark: theme === 'dark',
+              preview: previewPalette,
+              onPreview: setPreviewPalette,
+              onApply: (choice) => {
+                updatePreferences(choice);
+                setPreviewPalette(null);
+              },
+              storageFailed,
+            }}
+            guiScale={preferences.guiScale}
+            accessibility={preferences.accessibility}
+            updateStatus={updateStatus}
+            checkForUpdatesOnStartup={preferences.checkForUpdatesOnStartup}
+            onGuiScale={(guiScale) => updatePreferences({ guiScale })}
+            onAccessibility={(accessibility) =>
+              updatePreferences({ accessibility })
+            }
+            onCheckForUpdatesOnStartup={(checkForUpdatesOnStartup) =>
+              updatePreferences({ checkForUpdatesOnStartup })
+            }
+            onLocale={(locale) => updatePreferences({ locale })}
+            onTheme={(theme) => updatePreferences({ theme })}
+          />
+        </AiProvider>
       </StorageGate>
     </div>
   );

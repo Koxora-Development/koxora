@@ -90,3 +90,7 @@ The desktop advisory gate detected three RustSec advisories in `serde_json` 1.0.
 ## Desktop updater
 
 The official Tauri updater is pinned to 2.14.1 under MIT or Apache-2.0. The native TLS feature uses the platform trust stack and the existing Linux OpenSSL prerequisite. Cargo's license, advisory and source gates cover the locked updater graph under the current policy. The [desktop update guide](desktop-updates.md) documents artifact verification and release configuration. [Tauri updater source](https://github.com/tauri-apps/plugins-workspace/tree/updater-v2.14.1/plugins/updater)
+
+## Optional desktop provider access
+
+Studio v0.4.0 uses keyring 4.2.0 for system credentials on supported desktop targets. The provider client reuses reqwest 0.13.5 with native TLS and zeroize 1.x from the existing dependency graph. These direct dependencies use MIT or Apache-2.0 terms. Cargo.lock pins transitive versions. Check the existing cargo-deny policy for all targets before release. On Linux, test Secret Service in a disposable session. Missing access must fail without a plaintext fallback. Neither Web Studio nor Flatpak can activate this feature.

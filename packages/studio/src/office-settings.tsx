@@ -1,3 +1,7 @@
+import { useAi } from './ai-context';
+import { AiSettings } from './ai-settings';
+import { LayoutSettings } from './layout-settings';
+import { type LayoutControl } from './workspace-layout';
 import { useId, useState, type ReactNode } from 'react';
 import {
   InterfacePalettePicker,
@@ -17,6 +21,8 @@ import {
 } from './preferences';
 export function OfficeSettings({
   locale,
+  workspace,
+  onBusy,
   localePreference,
   theme,
   palette,
@@ -35,6 +41,8 @@ export function OfficeSettings({
   onClose,
 }: {
   locale: string;
+  workspace: LayoutControl;
+  onBusy: (value: boolean) => void;
   localePreference: string;
   theme: Theme;
   palette: PaletteControl;
@@ -47,7 +55,7 @@ export function OfficeSettings({
   storage?: ReactNode;
   appImageInvoke?: Invoke;
   updates?: ReactNode;
-  initialCategory: 'general' | 'updates';
+  initialCategory: 'general' | 'updates' | 'workspace';
   blocked: boolean;
   busy: boolean;
   onClose: () => void;
@@ -61,9 +69,12 @@ export function OfficeSettings({
     style: 'percent',
     maximumFractionDigits: 0,
   });
+  const ai = useAi();
   const categories = [
     'general',
     'appearance',
+    'workspace',
+    ...(ai ? ['ai'] : []),
     ...(storage ? ['storage'] : []),
     ...(integration ? ['files'] : []),
     ...(updates ? ['updates'] : []),
@@ -94,7 +105,9 @@ export function OfficeSettings({
               }
               onClick={() => setCategory(key)}
             >
-              {t(`office.settings.${key}` as MessageKey)}
+              {key === 'workspace'
+                ? t('nav.workspace')
+                : t(`office.settings.${key}` as MessageKey)}
             </button>
           ))}
         </nav>
@@ -189,6 +202,12 @@ export function OfficeSettings({
           >
             {storage}
           </section>
+          {ai && category === 'ai' && (
+            <AiSettings locale={locale} onBusy={onBusy} />
+          )}
+          {category === 'workspace' && (
+            <LayoutSettings locale={locale} control={workspace} />
+          )}
           {integration && (
             <section
               hidden={category !== 'files'}

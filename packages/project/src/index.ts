@@ -34,6 +34,7 @@ import {
 import { withSwimlaneFeature } from './editor-features';
 import { readZip, writeZip } from './zip';
 export * from './artwork';
+export { canonical };
 export * from './connection-endpoints';
 export * from './connection-decorations';
 export * from './connection-ports';

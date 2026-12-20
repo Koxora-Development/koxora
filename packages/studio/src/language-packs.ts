@@ -17,7 +17,7 @@ const builtIn = new Set(Object.keys(locales));
 const destructive =
   /erase|purge|transfer|restore|trash|delete|overwrite|discard|replace|confirm|remove/i;
 const reserved =
-  /^(?:marketplace|packs|app|storage|updates|legal|license|opening|integration|confirmation|links|export|import)\.|^office\.(?:menu\.(?:file|help)$|settings|version|testVersion|windowTitle)|^preferences\.language$|^project\.(?:error|discard|recover|confirm|cancel)/;
+  /^(?:ai|source|panels|marketplace|packs|app|storage|updates|legal|license|opening|integration|confirmation|links|export|import)\.|^office\.(?:menu\.(?:file|help)$|settings|version|testVersion|windowTitle)|^nav\.workspace$|^preferences\.language$|^project\.(?:error|discard|recover|confirm|cancel)/;
 export type PackFailure =
   'invalid' | 'duplicate' | 'storage' | 'limit' | 'changed';
 export class PackError extends Error {

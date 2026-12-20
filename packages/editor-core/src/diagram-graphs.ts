@@ -25,7 +25,7 @@ function graphReader() {
     if (!ids.has(id)) {
       bounded(topics.length < nodeLimit);
       ids.set(id, topics.length);
-      topics.push({ title: id, fields: [], methods: [], kind });
+      topics.push({ sourceId: id, title: id, fields: [], methods: [], kind });
     }
     const index = ids.get(id)!;
     if (title !== undefined) {
@@ -65,12 +65,15 @@ export function readFlow(lines: string[]): Graph {
       return from
         ? node('@initial', line, '', 'uml-initial')
         : node('@final', line, '', 'uml-final');
+    if (state) {
+      if (!/^[\p{L}_][\p{L}\p{M}\p{N}_]{0,62}$/u.test(token)) invalid(line);
+      return node(token, line, token, 'uml-state');
+    }
     const m =
       /^([A-Za-z_]\w{0,62})(?:\[([^[\]<>]+)\]|\(([^()<>]+)\)|\{([^{}<>]+)\})?$/.exec(
         token,
       );
-    if (!m || (state && token !== m[1])) invalid(line);
-    if (state) return node(m[1], line, m[1], 'uml-state');
+    if (!m) invalid(line);
     const title = m[2] ?? m[3] ?? m[4];
     return node(
       m[1],
@@ -93,7 +96,9 @@ export function readFlow(lines: string[]): Graph {
     }
     if (state) {
       const edge =
-        /^(\w+|\[\*\])\s*-->\s*(\w+|\[\*\])(?:\s*:\s*([^<>]+))?$/.exec(s);
+        /^([\p{L}\p{M}\p{N}_]+|\[\*\])\s*-->\s*([\p{L}\p{M}\p{N}_]+|\[\*\])(?:\s*:\s*([^<>]+))?$/u.exec(
+          s,
+        );
       if (!edge || (edge[1] === '[*]' && edge[2] === '[*]')) invalid(line);
       link(
         endpoint(edge[1], line, true),

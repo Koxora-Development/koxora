@@ -22,6 +22,7 @@ export function bounded(condition: boolean) {
 }
 
 export type Topic = {
+  sourceId?: string;
   title: string;
   fields: string[];
   methods: string[];

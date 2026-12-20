@@ -1,3 +1,12 @@
+import { useAi } from './ai-context';
+import { DiagramEditor } from './diagram-editor';
+import { useDocks } from './docks';
+import {
+  usePaneHost,
+  InspectorDocks,
+  type InspectorPane,
+} from './inspector-tabs';
+import type { DiagramChange } from '@koxora/editor-core';
 import {
   brushFor,
   eraseSweep,
@@ -166,6 +175,8 @@ export interface CanvasHandle {
   browseInsert: ShapePaletteHandle['browse'];
   zoom: (action: 'in' | 'out' | 'reset' | 'fit') => void;
   toggleProperties: () => void;
+  openChat: () => void;
+  openEditor: () => void;
   toggleObjects: () => void;
   snapshot: () => CanvasState;
   insertionLayer: () => string;
@@ -191,6 +202,9 @@ interface Props {
   locale: string;
   projectDetails?: ReactNode;
   onPropertyDraft: (dirty: boolean) => void;
+  onSourceDraft: (dirty: boolean) => void;
+  onDiagramChange: (change: DiagramChange) => boolean;
+  sourceVersion: number;
   onCommandState: (state: CanvasCommandState) => void;
   onCommit: (state: CanvasState) => void;
   onPending: (pending: boolean) => void;
@@ -218,6 +232,9 @@ export function Canvas({
   onPending,
   projectDetails,
   onPropertyDraft,
+  onSourceDraft,
+  onDiagramChange,
+  sourceVersion,
   onCommandState,
   ref,
 }: Props) {
@@ -262,14 +279,37 @@ export function Canvas({
     region: TextRegionTarget | null;
     selection: 'all' | 'end';
   } | null>(null);
+  const [editorHost, setEditorHost] = usePaneHost();
+  const [chatHost, setChatHost] = usePaneHost();
+  const [pane, setPane] = useState<InspectorPane>('properties');
+  const [projection, setProjection] = useState<HTMLDivElement | null>(null);
+  const sourceDraft = useRef(false);
+  const [sourceDirty, setSourceDirty] = useState(false);
+  const reportSourceDraft = useCallback(
+    (dirty: boolean) => {
+      sourceDraft.current = dirty;
+      setSourceDirty(dirty);
+      onSourceDraft(dirty);
+    },
+    [onSourceDraft],
+  );
   const [inspectorOpen, setInspectorOpen] = useState(
     () => window.innerWidth >= 1000,
+  );
+  const ai = useAi();
+  const docks = useDocks(
+    pane === 'chat' && !ai?.active && sourceDirty ? 'editor' : pane,
+    inspectorOpen,
+    Boolean(ai?.active),
   );
   useEffect(() => {
     const shell = document.querySelector('.studio-shell');
     if (!shell) return;
     const collapse = () => {
-      if (shell.getAttribute('data-ui-narrow') === 'true') {
+      if (
+        shell.getAttribute('data-ui-narrow') === 'true' &&
+        !sourceDraft.current
+      ) {
         setTextEdit((edit) => (edit?.target === 'panel' ? null : edit));
         setInspectorOpen(false);
       }
@@ -333,6 +373,10 @@ export function Canvas({
     region: TextRegionTarget | null,
     selection: 'all' | 'end' = 'end',
   ) {
+    if (inspectorOpen && region?.type !== 'table-cell') {
+      docks.reveal('properties');
+      setPane('properties');
+    }
     const target =
       region?.type === 'table-cell'
         ? 'table'
@@ -341,14 +385,43 @@ export function Canvas({
           : 'floating';
     setTextEdit({ id, target, region, selection });
   }
+  function switchPane(next: InspectorPane) {
+    if (
+      propertyDraft.current ||
+      controls.current?.hasPendingInput() ||
+      sourceRef.current
+    ) {
+      if (propertyDraft.current) prepare();
+      return false;
+    }
+    closeEditing();
+    docks.reveal(next);
+    setPane(next);
+    setInspectorOpen(true);
+    return true;
+  }
   function toggleProperties() {
     if (!prepare()) return;
     closeEditing();
-    setInspectorOpen((open) => !open);
+    if (!inspectorOpen || !docks.groups.length) {
+      docks.reveal('properties');
+      setPane('properties');
+      setInspectorOpen(true);
+    } else setInspectorOpen(false);
   }
 
   function prepare() {
+    if (sourceDraft.current) {
+      docks.reveal('editor');
+      setPane('editor');
+      setInspectorOpen(true);
+      requestAnimationFrame(() =>
+        propertyRoot.current?.querySelector('textarea')?.focus(),
+      );
+      return false;
+    }
     if (!propertyDraft.current) return true;
+    setPane('properties');
     setInspectorOpen(true);
     setFeedback('office.applyOrDiscard');
     requestAnimationFrame(() => {
@@ -464,7 +537,11 @@ export function Canvas({
   }
   function pick(id: string, direct = false, point?: Point) {
     if (!prepare()) return;
-    if (!direct) setInspectorOpen(true);
+    if (!direct) {
+      docks.reveal('properties');
+      setPane('properties');
+      setInspectorOpen(true);
+    }
     const item =
       page.nodes.find((n) => n.id === id) ??
       page.connections.find((e) => e.id === id);
@@ -857,6 +934,10 @@ export function Canvas({
       );
   }
   function command(action: CanvasCommand) {
+    if (sourceDraft.current) {
+      prepare();
+      return;
+    }
     if (propertyDraft.current && action !== 'properties') {
       prepare();
       return;
@@ -914,6 +995,7 @@ export function Canvas({
       } else if (action === 'properties') {
         if (ids.length === 1) pick(ids[0]);
         else if (ids.length > 1) {
+          setPane('properties');
           setInspectorOpen(true);
           setFormatting(ids);
         }
@@ -1042,12 +1124,13 @@ export function Canvas({
     )
       interaction.current.select([]);
   }, [scene]);
-  const callbacks = useRef({ onCommit, onPending });
+  const callbacks = useRef({ onCommit, onPending, prepare });
   useEffect(() => {
-    callbacks.current = { onCommit, onPending };
-  }, [onCommit, onPending]);
+    callbacks.current = { onCommit, onPending, prepare };
+  });
   useImperativeHandle(ref, () => ({
     hasPendingInput: () =>
+      sourceDraft.current ||
       propertyDraft.current ||
       !!textEdit ||
       !!sourceRef.current ||
@@ -1067,6 +1150,12 @@ export function Canvas({
     },
     zoom: (action) => controls.current?.camera(action),
     toggleProperties,
+    openChat: () => {
+      if (ai?.active) switchPane('chat');
+    },
+    openEditor: () => {
+      switchPane('editor');
+    },
     toggleObjects: () => setObjects((value) => !value),
   }));
   const patternId = useId().replace(/:/g, '');
@@ -2296,7 +2385,7 @@ export function Canvas({
         )
       ) {
         event.preventDefault();
-        prepare();
+        callbacks.current.prepare();
         return;
       }
       const active = interaction.current;
@@ -2736,6 +2825,10 @@ export function Canvas({
     setGrid(next);
     controls.current?.settings();
   }
+  const inEditor = docks.visible('editor') || docks.visible('chat');
+  // A chat beside the canvas must not turn a saved diagram into a preview.
+  const liveEditor =
+    sourceDirty || (pane === 'editor' && docks.visible('editor'));
   const editingItem =
     page.nodes.find((node) => node.id === editing) ??
     page.connections.find((edge) => edge.id === editing);
@@ -2744,9 +2837,14 @@ export function Canvas({
       id={`sheet-page-${page.id}`}
       role="tabpanel"
       aria-label={page.title}
-      className={`office-canvas-layout ${expanded ? 'expanded-workbench' : ''} ${inspectorOpen ? '' : 'properties-hidden'}`}
+      className={`office-canvas-layout ${expanded ? 'expanded-workbench' : ''} ${inspectorOpen ? '' : 'properties-hidden'} ${inEditor ? 'source-open' : ''}`}
       onKeyDown={(event) => {
-        if (event.target instanceof Element && event.target.closest('dialog'))
+        if (
+          event.target instanceof Element &&
+          event.target.closest(
+            'dialog, .source-editor, .source-chat, .inspector-tabs',
+          )
+        )
           return;
         if (event.key === 'Escape' && previewing.current) {
           event.preventDefault();
@@ -2800,6 +2898,7 @@ export function Canvas({
       )}
       <section
         ref={stage}
+        inert={liveEditor || sourceDirty}
         className={`canvas-stage interactive-stage ${expanded ? 'canvas-expanded' : ''}`}
         aria-label={t('workspace.canvas')}
       >
@@ -3466,103 +3565,114 @@ export function Canvas({
           </p>
         )}
       </section>
-      {inspectorOpen && (
-        <aside
-          ref={propertyRoot}
-          className="office-properties"
-          onKeyDownCapture={(event) => {
-            // Handle finish shortcuts before the rich-text editor consumes them.
-            if (
-              (event.key === 'Escape' ||
-                (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) &&
-              !event.nativeEvent.isComposing &&
-              event.target instanceof HTMLElement &&
-              event.target.isContentEditable
-            ) {
-              event.preventDefault();
-              event.stopPropagation();
-              focusCanvas();
-            }
-          }}
-          aria-label={t('office.properties')}
-        >
-          <header>
-            <h2>{t('office.properties')}</h2>
+      <div ref={setProjection} className="source-projection" />
+      <InspectorDocks
+        locale={locale}
+        docks={docks}
+        onSelect={switchPane}
+        dirty={sourceDirty}
+        propertyDirty={propertyDirty}
+        propertyRoot={propertyRoot}
+        onClose={toggleProperties}
+        onFinish={focusCanvas}
+        editor={setEditorHost}
+        chat={setChatHost}
+      >
+        {sourceDirty && !docks.visible('editor') && (
+          <button
+            className="button source-return"
+            onClick={() => switchPane('editor')}
+          >
+            {t('source.pending')}
+          </button>
+        )}
+        {propertyDirty && (
+          <p className="office-draft-note" role="status">
+            {t('office.unapplied')}
+          </p>
+        )}
+        <div className="office-property-scroll" inert={sourceDirty}>
+          {selectedLink.state !== 'none' && (
             <button
-              className="office-close"
-              aria-label={t('office.hideProperties')}
-              onClick={toggleProperties}
+              className="button compact"
+              title={linkDescription(selected[0])}
+              disabled={
+                propertyDirty ||
+                navigation?.busy ||
+                selectedLink.state !== 'ready' ||
+                editableSelection.length !== 1
+              }
+              onClick={() => command('followLink')}
             >
-              ×
+              {t('links.open')}
             </button>
-          </header>
-          {propertyDirty && (
-            <p className="office-draft-note" role="status">
-              {t('office.unapplied')}
-            </p>
           )}
-          <div className="office-property-scroll">
-            {selectedLink.state !== 'none' && (
-              <button
-                className="button compact"
-                title={linkDescription(selected[0])}
-                disabled={
-                  propertyDirty ||
-                  navigation?.busy ||
-                  selectedLink.state !== 'ready' ||
-                  editableSelection.length !== 1
-                }
-                onClick={() => command('followLink')}
-              >
-                {t('links.open')}
-              </button>
-            )}
-            {propertyId && propertyItem ? (
-              <ElementDialog
-                portNodes={scene.nodes}
-                panel
-                project={project}
-                key={`${propertyId}:${propertyReset}`}
-                page={page}
-                styles={styles}
-                id={propertyId}
-                focusText={
-                  textEdit?.target === 'panel' && textEdit.id === propertyId
-                    ? textEdit
-                    : undefined
-                }
-                grips={
-                  scene.connections.find((e) => e.id === propertyId)?.grips
-                }
-                locale={locale}
-                onApply={commitEdit}
-                onCancel={resetProperties}
-                onDraftChange={reportPropertyDraft}
-                onEditChart={() => pick(propertyId, true)}
-              />
-            ) : !inline && editableSelection.length > 1 ? (
-              <FormatSelection
-                panel
-                ids={editableSelection}
-                page={page}
-                styles={styles}
-                locale={locale}
-                onApply={onEdit}
-                onClose={() => {
-                  setFormatting(null);
-                  setInspectorOpen(false);
-                }}
-              />
-            ) : (
-              <>
-                <p className="office-property-hint">
-                  {t(inline ? 'office.inlineEditing' : 'office.selectElement')}
-                </p>
-                {projectDetails}
-              </>
-            )}
-          </div>
-        </aside>
+          {propertyId && propertyItem ? (
+            <ElementDialog
+              portNodes={scene.nodes}
+              panel
+              project={project}
+              key={`${propertyId}:${propertyReset}`}
+              page={page}
+              styles={styles}
+              id={propertyId}
+              focusText={
+                textEdit?.target === 'panel' && textEdit.id === propertyId
+                  ? textEdit
+                  : undefined
+              }
+              grips={scene.connections.find((e) => e.id === propertyId)?.grips}
+              locale={locale}
+              onApply={commitEdit}
+              onCancel={resetProperties}
+              onDraftChange={reportPropertyDraft}
+              onEditChart={() => pick(propertyId, true)}
+            />
+          ) : !inline && editableSelection.length > 1 ? (
+            <FormatSelection
+              panel
+              ids={editableSelection}
+              page={page}
+              styles={styles}
+              locale={locale}
+              onApply={onEdit}
+              onClose={() => {
+                setFormatting(null);
+                setInspectorOpen(false);
+              }}
+            />
+          ) : (
+            <>
+              <p className="office-property-hint">
+                {t(inline ? 'office.inlineEditing' : 'office.selectElement')}
+              </p>
+              {projectDetails}
+            </>
+          )}
+        </div>
+      </InspectorDocks>
+      {(inEditor || sourceDirty || ai?.active) && (
+        <DiagramEditor
+          version={sourceVersion}
+          locale={locale}
+          busy={Boolean(navigation?.busy)}
+          page={page}
+          project={project}
+          editor={editorHost}
+          chat={chatHost}
+          preview={liveEditor ? projection : null}
+          onChangePane={() => switchPane('editor')}
+          onDirty={reportSourceDraft}
+          onApply={(change) => {
+            if (propertyDraft.current || !onDiagramChange(change)) return false;
+            reportSourceDraft(false);
+            setPane('properties');
+            select([]);
+            if (change.destination === 'current')
+              requestAnimationFrame(() => controls.current?.camera('fit'));
+            return true;
+          }}
+        />
       )}
     </div>
   );

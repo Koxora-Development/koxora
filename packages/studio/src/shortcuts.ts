@@ -148,6 +148,7 @@ export const SHORTCUT_GROUPS: {
       { keys: 'shortcuts.keys.rename', action: 'shortcuts.rename' },
       { keys: 'shortcuts.keys.enterEscape', action: 'shortcuts.renameCommit' },
       { keys: 'shortcuts.keys.tab', action: 'shortcuts.projectActions' },
+      { keys: 'panels.shortcut', action: 'nav.workspace' },
       { keys: 'shortcuts.keys.help', action: 'shortcuts.openHelp' },
     ],
   },

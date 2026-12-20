@@ -39,3 +39,5 @@ export * from './dataset-transform-recipe';
 export * from './dataset-transform-mapping';
 export * from './data-charts';
 export * from './diagram-text';
+export * from './diagram-source';
+export * from './assistant';

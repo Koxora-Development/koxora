@@ -731,6 +731,12 @@ async function capture(page: Page, locale: Locale) {
   await expect(graph.locator('[data-node-id]')).toHaveCount(4);
   await expect(graph.locator('[data-connection-id]')).toHaveCount(3);
   await expect(graph).toContainText('FK reader_id');
+  await dialog.locator('.source-actions .primary').click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator('.inspector-tabs [role=tab]').nth(1).click();
+  await expect(
+    page.locator('.source-projection .diagram-text-preview'),
+  ).toContainText('FK reader_id');
   await snap(`docs-diagram-${locale}`);
 }
 test('capture studio screenshots for the website', async ({ browser }) => {

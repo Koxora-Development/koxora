@@ -169,7 +169,9 @@ test('native page exports cancel quietly and keep save errors visible', async ({
     await exportImage.click();
     calls += 1;
     await expect
-      .poll(() => page.evaluate(() => window.nativeTest.calls.length))
+      .poll(() => page.evaluate(() => window.nativeTest.calls.length), {
+        timeout: 15_000, // The first PNG also waits for fonts and rasterisation.
+      })
       .toBe(calls);
   };
 

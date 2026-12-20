@@ -1,0 +1,547 @@
+import {
+  DATA_CHART_KIND,
+  createProject,
+  validateProject,
+  synchronizeIndexes,
+  fromPlainText,
+  plainText,
+  type RichText,
+  type Page,
+  type Project,
+} from '@koxora/project';
+import { applyWorkbook } from './workbook';
+import { applyEdit, renameProject, type EditCommand } from './editing';
+import { buildScene } from './scene';
+import { selectPage } from './project-view';
+import { applyDiagramChange, compileDiagram } from './diagram-source';
+import { DEFAULT_CONNECTION, readConnection } from './connections';
+import { readRichText } from './rich-text';
+import { isShapeKind, layerStates, resolveAppearance } from './shapes';
+import { readTextRegions, tableCellAnchor } from './text-regions';
+import { evaluateTable } from './table-formulas';
+import { tidyGeometries } from './interaction';
+
+export type AssistantSelection = { project: Project; pages: string[] };
+interface Target {
+  project: Project;
+  documentId: string;
+  page: Page;
+  nodes: Map<string, string>;
+  wholeDocument: boolean;
+  wholeProject: boolean;
+}
+export interface AssistantScope {
+  payload: string;
+  targets: Map<string, Target>;
+}
+function check(value: unknown): asserts value {
+  if (!value) throw new Error('Invalid workspace proposal');
+}
+const limit = 256 * 1024;
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+// One local lookup per request. Never send the lookup, real IDs, files, raw
+// extensions, source comments, links, formula expressions or data bindings.
+export function assistantScope(
+  selection: AssistantSelection[],
+): AssistantScope {
+  const targets = new Map<string, Target>();
+  const pages: unknown[] = [];
+  let size = 0;
+  const seen = new Set<string>();
+  for (const { project, pages: ids } of selection) {
+    const selected = new Set(ids);
+    check(
+      selected.size === ids.length && !seen.has(project.manifest.projectId),
+    );
+    seen.add(project.manifest.projectId);
+    if (!ids.length) continue;
+    check(seen.size <= 16);
+    const wholeProject = project.documents.every((d) =>
+      d.pages.every((p) => selected.has(p.id)),
+    );
+    for (const doc of project.documents) {
+      const wholeDocument = doc.pages.every((p) => selected.has(p.id));
+      for (const page of doc.pages) {
+        if (!selected.delete(page.id)) continue;
+        check(pages.length < 64);
+        const key = 'p' + (pages.length + 1);
+        const scene = buildScene(page);
+        const edges = new Set(scene.connections.map((edge) => edge.id));
+        const nodes = new Map<string, string>(),
+          aliases = new Map<string, string>();
+        const shapes = scene.nodes.flatMap((n) => {
+          if (
+            !isShapeKind(n.kind) &&
+            n.kind !== DATA_CHART_KIND &&
+            n.kind !== 'freehand'
+          )
+            return [];
+          check(nodes.size < 1000);
+          const id = 'n' + (nodes.size + 1);
+          aliases.set(n.id, id);
+          nodes.set(id, n.id);
+          const { x, y, width, height, rotation } = n.geometry;
+          const region = n.textRegions;
+          const text =
+            region?.type === 'table'
+              ? evaluateTable(region).map((row, r) =>
+                  row.map((v, c) => {
+                    const anchor = tableCellAnchor(region, r, c);
+                    return anchor.row === r && anchor.column === c ? v : '';
+                  }),
+                )
+              : n.kind === DATA_CHART_KIND || n.kind === 'table'
+                ? ''
+                : n.label;
+          return [
+            {
+              id,
+              kind: n.kind,
+              text,
+              ...(region?.type === 'container' ? { title: region.title } : {}),
+              x,
+              y,
+              width,
+              height,
+              rotation,
+              editable: n.editable,
+            },
+          ];
+        });
+        const connections = page.connections.flatMap((c) => {
+          const from = aliases.get(c.sourceId ?? ''),
+            to = aliases.get(c.targetId ?? '');
+          if (!from || !to || !edges.has(c.id)) return [];
+          const { label, arrow, startArrow, routing } = readConnection(c);
+          return [{ from, to, label, arrow, startArrow, routing }];
+        });
+        const item = {
+          page: key,
+          project: project.manifest.title,
+          document: doc.title,
+          title: page.title,
+          wholeDocument,
+          wholeProject,
+          shapes,
+          connections,
+        };
+        size += bytes(JSON.stringify(item));
+        check(size <= limit);
+        pages.push(item);
+        targets.set(key, {
+          project,
+          documentId: doc.id,
+          page,
+          nodes,
+          wholeDocument,
+          wholeProject,
+        });
+      }
+    }
+    check(!selected.size);
+  }
+  const payload = JSON.stringify({ pages });
+  check(pages.length && bytes(payload) <= limit);
+  return { payload, targets };
+}
+
+const fields = {
+  renameProject: ['title'],
+  renameDocument: ['title'],
+  renamePage: ['title'],
+  newDocument: ['title'],
+  newPage: ['title'],
+  duplicatePage: ['title'],
+  diagram: ['title', 'format', 'text'],
+  shape: ['id', 'kind', 'x', 'y', 'text'],
+  connect: ['from', 'to', 'label'],
+  move: ['id', 'dx', 'dy'],
+  label: ['id', 'text'],
+  cell: ['id', 'row', 'column', 'text'],
+  color: ['id', 'fill'],
+  stack: ['id', 'position'],
+  tidy: [],
+} as const;
+export type AssistantOperation = keyof typeof fields;
+export interface AssistantPlan {
+  before: Project;
+  after: Project;
+  changes: {
+    op: AssistantOperation;
+    page: string;
+    document: string;
+    details: string;
+  }[];
+}
+type Row = Record<string, unknown>;
+function object(data: unknown): asserts data is Row {
+  check(data && typeof data === 'object' && !Array.isArray(data));
+}
+function word(s: unknown) {
+  check(
+    typeof s === 'string' &&
+      s.length <= 4096 &&
+      !/[\u202a-\u202e\u2066-\u2069]/u.test(s),
+  );
+  return s;
+}
+function coordinate(n: unknown) {
+  check(typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1000000);
+  return n;
+}
+// Only replace uniformly styled text. A plain proposal cannot express how
+// to redistribute different run styles across a rewritten label.
+function rewrite(previous: RichText, text: string) {
+  if (plainText(previous) === text) return null;
+  const first = previous.paragraphs[0];
+  const runs = previous.paragraphs.flatMap((p) => p.runs);
+  check(
+    previous.paragraphs.every((p) => p.align === first.align) &&
+      runs.every(
+        (r) => JSON.stringify(r.style) === JSON.stringify(runs[0].style),
+      ),
+  );
+  const result = fromPlainText(text, first.align);
+  if (runs.length)
+    for (const p of result.paragraphs)
+      for (const run of p.runs) run.style = { ...runs[0].style };
+  return result;
+}
+export function proposedActions(answer: string): unknown {
+  check((answer.match(/^`{3}/gm)?.length ?? 0) <= 2);
+
+  const fenced = /^`{3}json[ \t]*\r?\n([\s\S]*?)\r?\n`{3}[ \t]*$/im;
+  const text =
+    fenced.exec(answer)?.[1] ?? (answer.trim().startsWith('{') ? answer : null);
+  if (!text) return null;
+  check(bytes(text) <= limit);
+  const parsed: unknown = JSON.parse(text);
+  object(parsed);
+  check(
+    Object.keys(parsed).length === 1 &&
+      Array.isArray(parsed.actions) &&
+      parsed.actions.length > 0 &&
+      parsed.actions.length <= 32,
+  );
+  return parsed.actions;
+}
+
+// Compile the whole response into validated immutable projects before enabling
+// any approval. A single out-of-scope target invalidates the entire proposal.
+export function assistantPlans(
+  scope: AssistantScope,
+  actions: unknown,
+  makeId: () => string,
+  now: string,
+): AssistantPlan[] {
+  check(Array.isArray(actions) && actions.length > 0 && actions.length <= 32);
+  const plans = new Map<Project, AssistantPlan>();
+  const aliases = new Map<string, Map<string, string>>();
+  for (const action of actions) {
+    object(action);
+    const key = word(action.page),
+      target = scope.targets.get(key);
+    const op = word(action.op) as AssistantOperation;
+    check(target && Object.hasOwn(fields, op));
+    const args = fields[op];
+    check(
+      Object.keys(action).length === args.length + 2 &&
+        args.every((k) => Object.hasOwn(action, k)),
+    );
+    const { project, documentId } = target;
+    const plan: AssistantPlan = plans.get(project) ?? {
+      before: project,
+      after: project,
+      changes: [],
+    };
+    const current = plan.after,
+      doc = current.documents.find((d) => d.id === documentId)!;
+    const page = doc.pages.find((p) => p.id === target.page.id)!;
+    const ids = aliases.get(key) ?? new Map(target.nodes);
+    aliases.set(key, ids);
+    function node(id: unknown) {
+      const actual = ids.get(word(id));
+      check(actual);
+      return actual;
+    }
+    function layer() {
+      const state = layerStates(page.layers);
+      const value = page.layers.find((l) => state.get(l.id)?.editable);
+      check(value);
+      return value.id;
+    }
+    function edit(command: EditCommand) {
+      return applyEdit(current, documentId, page.id, command, now);
+    }
+    function alignment(id: string) {
+      const styles = [
+        ...current.themes.flatMap((t) => t.styles),
+        ...current.documents.flatMap((d) => d.styles),
+      ];
+      return resolveAppearance(
+        page.nodes.find((n) => n.id === id)!,
+        styles,
+      ).align;
+    }
+    switch (op) {
+      case 'renameProject':
+        check(target.wholeProject);
+        plan.after = renameProject(current, word(action.title), now);
+        break;
+      case 'renameDocument':
+      case 'newDocument':
+      case 'newPage':
+      case 'renamePage':
+      case 'duplicatePage':
+        check(op !== 'renameDocument' || target.wholeDocument);
+        plan.after = applyWorkbook(
+          current,
+          { type: op, documentId, pageId: page.id, title: word(action.title) },
+          makeId,
+          now,
+        );
+        break;
+      case 'diagram': {
+        const { format, text } = action;
+        check(
+          (format === 'dot' || format === 'md' || format === 'mmd') &&
+            typeof text === 'string',
+        );
+        plan.after = applyDiagramChange(
+          selectPage(current, documentId, page.id),
+          {
+            destination: 'new',
+            pageId: page.id,
+            title: word(action.title),
+            source: { format, text },
+            remember: true,
+          },
+          makeId,
+          now,
+        );
+        break;
+      }
+      case 'shape': {
+        const id = word(action.id),
+          kind = word(action.kind);
+        check(
+          /^s[0-9]{1,3}$/.test(id) &&
+            !ids.has(id) &&
+            isShapeKind(kind) &&
+            !['artwork', 'freehand', 'data-chart'].includes(kind),
+        );
+        const next = makeId();
+        plan.after = edit({
+          type: 'insert',
+          id: next,
+          layerId: layer(),
+          kind,
+          position: { x: coordinate(action.x), y: coordinate(action.y) },
+          text: word(action.text),
+          snap: false,
+        });
+        ids.set(id, next);
+        break;
+      }
+      case 'connect':
+        plan.after = edit({
+          type: 'connect',
+          id: makeId(),
+          sourceId: node(action.from),
+          targetId: node(action.to),
+          options: { ...DEFAULT_CONNECTION, label: word(action.label) },
+          layerId: layer(),
+        });
+        break;
+      case 'label': {
+        const id = node(action.id),
+          n = page.nodes.find((n) => n.id === id)!;
+        check(n.kind !== 'table' && n.kind !== DATA_CHART_KIND);
+        const value = rewrite(
+          readRichText(n) ??
+            fromPlainText(
+              typeof n.content.text === 'string' ? n.content.text : '',
+              alignment(id),
+            ),
+          word(action.text),
+        );
+        if (!value) continue;
+        plan.after = edit({ type: 'richText', id, value });
+        break;
+      }
+      case 'cell': {
+        const id = node(action.id),
+          row = coordinate(action.row) - 1,
+          column = coordinate(action.column) - 1;
+        const region = readTextRegions(page.nodes.find((n) => n.id === id)!);
+        check(
+          region?.type === 'table' &&
+            Number.isInteger(row) &&
+            Number.isInteger(column) &&
+            region.cells[row]?.[column] !== undefined &&
+            !region.formulas,
+        );
+        const anchor = tableCellAnchor(region, row, column);
+        check(anchor.row === row && anchor.column === column);
+        const value = rewrite(
+          region.cellRichText?.[row][column] ??
+            fromPlainText(region.cells[row][column], alignment(id)),
+          word(action.text),
+        );
+        if (!value) continue;
+        plan.after = edit({
+          type: 'regionText',
+          id,
+          target: { type: 'table-cell', row, column },
+          value,
+        });
+        break;
+      }
+      case 'move':
+        plan.after = edit({
+          type: 'move',
+          ids: [node(action.id)],
+          delta: { x: coordinate(action.dx), y: coordinate(action.dy) },
+          snap: false,
+          spacing: 1,
+        });
+        break;
+      case 'color': {
+        const item = page.nodes.find((n) => n.id === node(action.id))!;
+        check(!['text', 'line', 'arrow', 'freehand'].includes(item.kind));
+        const fill = word(action.fill);
+        check(/^#[a-fA-F0-9]{6}$/.test(fill));
+        plan.after = edit({
+          type: 'format',
+          ids: [node(action.id)],
+          patch: { fill },
+        });
+        break;
+      }
+      case 'stack': {
+        const { position } = action;
+        check(
+          position === 'front' ||
+            position === 'back' ||
+            position === 'forward' ||
+            position === 'backward',
+        );
+        plan.after = edit({
+          type: 'stack',
+          ids: [node(action.id)],
+          action: position,
+        });
+        break;
+      }
+      case 'tidy': {
+        const geometries = tidyGeometries(buildScene(page), [...ids.values()]);
+        check(Object.keys(geometries).length > 0);
+        plan.after = edit({ type: 'transform', geometries });
+        break;
+      }
+    }
+    const involved = [action.id, action.from, action.to].flatMap((alias) => {
+      const item = page.nodes.find((n) => n.id === ids.get(String(alias)));
+      if (!item || typeof alias !== 'string') return [];
+      const { x, y } = item.geometry;
+      const regions = readTextRegions(item);
+      const old =
+        regions?.type === 'table'
+          ? op === 'cell'
+            ? regions.cells[Number(action.row) - 1][Number(action.column) - 1]
+            : regions.cells[0][0]
+          : String(item.content.text ?? '').slice(0, 4096);
+      return [{ id: alias, kind: item.kind, x, y, text: old }];
+    });
+    plan.changes.push({
+      op,
+      page: page.title,
+      document: doc.title,
+      details: JSON.stringify(
+        {
+          op,
+          page: key,
+          ...(involved.length ? { before: involved } : {}),
+          ...Object.fromEntries(args.map((k) => [k, action[k]])),
+        },
+        null,
+        2,
+      ),
+    });
+    plans.set(project, plan);
+  }
+  return [...plans.values()];
+}
+
+// A generated project starts from native constructors only. All document, layer,
+// graph and project identifiers are local. Never import model-provided archives.
+export function assistantProject(
+  proposal: unknown,
+  makeId: () => string,
+  now: string,
+): Project {
+  function title(value: unknown) {
+    const text = word(value).trim();
+    check(
+      text.length > 0 &&
+        text.length <= 256 &&
+        Array.from(text).every(
+          (ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127,
+        ),
+    );
+    return text;
+  }
+  object(proposal);
+  check(
+    Object.keys(proposal).length === 3 &&
+      proposal.op === 'createProject' &&
+      Array.isArray(proposal.documents) &&
+      proposal.documents.length > 0 &&
+      proposal.documents.length <= 12,
+  );
+  const project = createProject(title(proposal.title), makeId, now);
+  const required = new Set(project.manifest.requiredFeatures);
+  let count = 0,
+    nodes = 0,
+    total = 0;
+  project.documents = proposal.documents.map((doc: unknown) => {
+    object(doc);
+    check(
+      Object.keys(doc).length === 2 &&
+        Array.isArray(doc.pages) &&
+        doc.pages.length > 0,
+    );
+    const document = createProject(title(doc.title), makeId, now).documents[0];
+    document.pages = doc.pages.map((item: unknown) => {
+      object(item);
+      const { format, text } = item;
+      check(
+        ++count <= 32 &&
+          Object.keys(item).length === 3 &&
+          typeof text === 'string' &&
+          (format === 'dot' || format === 'md' || format === 'mmd'),
+      );
+      total += bytes(text);
+      check(total <= limit);
+      const generated = compileDiagram(
+        { format, text },
+        true,
+        title(item.title),
+        makeId,
+        now,
+      );
+      const page = generated.documents[0].pages[0];
+      nodes += page.nodes.length;
+      check(nodes <= 1000);
+      for (const feature of generated.manifest.requiredFeatures)
+        required.add(feature);
+      return page;
+    });
+    return document;
+  });
+  project.manifest.requiredFeatures = [...required];
+  const result = synchronizeIndexes(project);
+  validateProject(result);
+  return result;
+}

@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod ai;
 mod desktop_update;
 mod dialog_directory;
 mod export;
@@ -9,6 +10,31 @@ mod opening;
 mod storage;
 use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, MessageDialogButtons, MessageDialogKind};
+fn ai_directory(app: &tauri::AppHandle) -> Result<std::path::PathBuf, &'static str> {
+    #[cfg(target_os = "linux")]
+    if in_flatpak() {
+        return Err("unavailable");
+    }
+    app.path().app_config_dir().map_err(|_| "settings")
+}
+#[tauri::command]
+async fn ai_settings(
+    app: tauri::AppHandle,
+    change: Option<ai::Change>,
+) -> Result<ai::Settings, &'static str> {
+    let directory = ai_directory(&app)?;
+    tauri::async_runtime::spawn_blocking(move || ai::settings(&directory, change))
+        .await
+        .map_err(|_| "settings")?
+}
+#[tauri::command]
+async fn ai_chat(app: tauri::AppHandle, request: ai::Request) -> Result<String, &'static str> {
+    let directory = ai_directory(&app)?;
+    let prepared = tauri::async_runtime::spawn_blocking(move || ai::prepare(&directory, request))
+        .await
+        .map_err(|_| "settings")??;
+    ai::send(prepared).await
+}
 #[tauri::command]
 async fn appimage_integration(action: integration::Action) -> Result<integration::Status, String> {
     tauri::async_runtime::spawn_blocking(move || integration::run(action))
@@ -340,6 +366,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            ai_settings,
+            ai_chat,
             appimage_integration,
             storage_status,
             storage_keep,

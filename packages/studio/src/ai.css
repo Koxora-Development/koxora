@@ -1,0 +1,170 @@
+.ai-settings .ai-state,
+.ai-actions,
+.source-chat .ai-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55em;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.ai-settings .ai-state {
+  background: var(--surface-muted);
+  padding: 0.8em;
+  margin-bottom: 1em;
+  min-height: 3.9em;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+.ai-state strong {
+  font-size: 1.04em;
+  color: var(--accent);
+}
+.ai-actions {
+  justify-content: flex-end;
+  margin-block: 1em;
+}
+.ai-profile label {
+  display: grid;
+  gap: 0.5em;
+  margin: 0.9em 0;
+  min-width: 0;
+}
+.ai-profile input,
+.ai-settings select {
+  min-width: 0;
+  width: 100%;
+}
+.ai-settings p {
+  font-size: 1em;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.ai-settings .source-feedback,
+.source-chat p.source-feedback {
+  color: var(--error);
+}
+.source-chat .ai-turn > p {
+  background: var(--accent-soft);
+  padding: 0.8em;
+  color: var(--ink);
+  border-radius: var(--control-radius);
+  white-space: pre-wrap;
+}
+.source-chat .ai-turn pre {
+  max-height: 35dvh;
+}
+.ai-turn .button {
+  margin-top: 0.65em;
+}
+.source-chat label.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+}
+.source-chat input {
+  accent-color: var(--accent);
+}
+.source-chat .ai-turn,
+.source-chat p,
+.source-chat pre,
+.source-chat label {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.source-chat summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  padding: 0.55em 0.1em;
+  overflow-wrap: anywhere;
+}
+.ai-picker,
+.ai-review {
+  border: 1px solid var(--line);
+  padding: 0.4em 0.7em;
+  border-radius: var(--control-radius);
+  background: var(--surface-muted);
+}
+.ai-picker fieldset {
+  margin: 0.6em 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.ai-picker select {
+  width: 100%;
+  min-width: 0;
+}
+.ai-project {
+  margin-top: 0.7em;
+}
+.ai-project .checkbox-label {
+  min-height: 2.1em;
+}
+.ai-project > label {
+  font-weight: 700;
+}
+.ai-project div {
+  margin-inline-start: 0.85em;
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 0.45em;
+}
+.ai-review {
+  margin-top: 1em;
+}
+.ai-review h4 {
+  font-size: 1.04em;
+  margin: 0.4em 0;
+}
+.ai-review .button {
+  width: 100%;
+  height: auto;
+  white-space: normal;
+}
+.ai-review summary {
+  font-weight: 400;
+}
+.ai-review p {
+  padding: 0.6em 0;
+}
+.ai-share,
+.ai-picker {
+  min-width: 0;
+}
+
+.ai-turn ul {
+  padding-inline-start: 1.3em;
+  line-height: 1.6;
+}
+.ai-turn .ai-actions {
+  justify-content: flex-start;
+  margin: 0;
+}
+.ai-turn .ai-actions .button {
+  white-space: normal;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+.studio-shell .office-dashboard .office-canvas-layout > .dashboard-main {
+  overflow: auto;
+  padding: 0;
+  min-height: 0;
+  grid-column: 2;
+  grid-row: 3;
+}
+.studio-shell[data-ui-narrow='true']
+  .office-dashboard
+  .office-canvas-layout
+  > .dashboard-main {
+  flex: 1 0 35%;
+}
+
+.library-passthrough {
+  display: contents;
+}
+.ai-turn > strong {
+  display: block;
+  margin-top: 0.8em;
+}

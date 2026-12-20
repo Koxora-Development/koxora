@@ -1,3 +1,8 @@
+import { useAi } from './ai-context';
+import { AiChat } from './ai-chat';
+import { LibraryDock, usePaneHost } from './inspector-tabs';
+import { useWorkspaceLayout, LayoutContext } from './workspace-layout';
+import { PanelDivider } from './panel-divider';
 import { KeyboardShortcuts } from './keyboard-shortcuts';
 import {
   editingShortcut,
@@ -97,6 +102,7 @@ import {
   writeCanvas,
   type CanvasState,
   type DiagramOutput,
+  type DiagramChange,
 } from '@koxora/editor-core';
 import {
   createProject,
@@ -224,7 +230,7 @@ export function Projects({
   const [dropFailed, setDropFailed] = useState(false);
   const [dropCopy, setDropCopy] = useState(false);
   const [settingsCategory, setSettingsCategory] = useState<
-    'general' | 'updates' | null
+    'general' | 'updates' | 'workspace' | null
   >(null);
   const settingsOpen = settingsCategory !== null;
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -255,12 +261,23 @@ export function Projects({
     planError: MessageKey | null;
   } | null>(null);
   const [printTarget, setPrintTarget] = useState<PageExportSource | null>(null);
+  const ai = useAi();
+  const [libraryChat, setLibraryChat] = useState(false);
+  const [chatHost, setChatHost] = usePaneHost();
+  const openChatOnEntry = useRef(false);
   const [graphDialog, setGraphDialog] = useState<
     PageExportSource | 'import' | null
   >(null);
   const [htmlTarget, setHtmlTarget] = useState<PageExportSource | null>(null);
+  const savedLayout = useWorkspaceLayout();
+  const { layout } = savedLayout;
+  const chatOpen =
+    !!ai?.active &&
+    libraryChat &&
+    view === 'dashboard' &&
+    layout.chat !== 'hidden';
   const [navigatorVisible, setNavigatorVisible] = useState(
-    () => window.innerWidth >= 1000,
+    () => layout.navigator !== 'hidden' && window.innerWidth >= 1000,
   );
   useEffect(() => {
     const media = window.matchMedia(
@@ -276,7 +293,27 @@ export function Projects({
     media.addEventListener('change', collapse);
     return () => media.removeEventListener('change', collapse);
   }, [guiScale]);
-  const [propertyDraft, setPropertyDraft] = useState(false);
+  const workspace: typeof savedLayout = {
+    ...savedLayout,
+    apply(next) {
+      if (!next || next.navigator !== layout.navigator)
+        setNavigatorVisible(
+          next?.navigator !== 'hidden' &&
+            window.innerWidth >= (1000 * guiScale) / 100,
+        );
+      savedLayout.apply(next);
+    },
+  };
+  function toggleNavigator() {
+    if (layout.navigator === 'hidden') {
+      savedLayout.apply({ ...layout, navigator: 'left' });
+      setNavigatorVisible(true);
+    } else setNavigatorVisible((value) => !value);
+  }
+  const [pendingProperties, setPropertyDraft] = useState(false);
+  const [pendingSource, setPendingSource] = useState(false);
+  const [sourceVersion, setSourceVersion] = useState(0);
+  const propertyDraft = pendingProperties || pendingSource;
   const [commandState, setCommandState] = useState<CanvasCommandState>(() => ({
     selected: 0,
     selectedNodes: 0,
@@ -572,6 +609,7 @@ export function Projects({
         new Date().toISOString(),
       );
       if (next === current) return false;
+      setSourceVersion((n) => n + 1);
       setProject(next);
       setFocusTarget(null);
       setPageId(activePageId(next));
@@ -594,6 +632,37 @@ export function Projects({
     setPageId(id);
     setPendingNavigation(false);
     return true;
+  }
+  function changeDiagram(change: DiagramChange): boolean {
+    if (
+      navigationLock.current ||
+      pendingProperties ||
+      session.current !== loadVersion ||
+      workspacePageRef.current !== change.pageId ||
+      !project ||
+      (busy && operation !== 'saving')
+    )
+      return false;
+    const current = snapshot();
+    if (!current || current.manifest.projectId !== project.manifest.projectId)
+      return false;
+    try {
+      const next = history.diagram(
+        current,
+        change,
+        () => crypto.randomUUID(),
+        new Date().toISOString(),
+      );
+      setFocusTarget(null);
+      setProject(next);
+      setPageId(activePageId(next));
+      setSourceVersion((n) => n + 1);
+      setPendingNavigation(false);
+      setError(null);
+      return true;
+    } catch {
+      return false;
+    }
   }
   function workbook(command: WorkbookCommand): boolean {
     if (canvasRef.current && !canvasRef.current.prepare()) return false;
@@ -724,6 +793,10 @@ export function Projects({
   }, [repository]);
   useEffect(() => {
     if (focusVersion > 0) (nameRef.current ?? titleRef.current)?.focus();
+    if (openChatOnEntry.current) {
+      openChatOnEntry.current = false;
+      canvasRef.current?.openChat();
+    }
   }, [focusVersion]);
   useEffect(() => {
     if (!dirty && !propertyDraft) return;
@@ -800,7 +873,9 @@ export function Projects({
       setConfirmation({ message: 'project.discard', action });
     else action();
   }
-  function enter(next: Project) {
+  function enter(next: Project, fromChat = false) {
+    setLibraryChat(false);
+    openChatOnEntry.current = fromChat;
     setFocusTarget(null);
     setChartInsertTarget(null);
     setPageImageTarget(null);
@@ -1084,6 +1159,15 @@ export function Projects({
       setOperation(null);
     }
   }
+  async function saveNewProject(next: Project, fromChat = false) {
+    return preserveAndRun(async () => {
+      const nextToken = await repository.save(next, null);
+      enter(next, fromChat);
+      setToken(nextToken);
+      setSaved(next);
+      setError(null);
+    });
+  }
   async function preserveAndRun(
     action: (latest: string | null) => Promise<void>,
   ): Promise<boolean> {
@@ -1109,7 +1193,8 @@ export function Projects({
         setSaved(current);
       }
       await action(latest);
-      await refresh();
+      // A stale list must not invite a second write after a successful action.
+      await refresh().catch(report);
       return true;
     } catch (error) {
       report(error);
@@ -1843,6 +1928,17 @@ export function Projects({
   }, [queuedExport, busy, navigationBusy, dialogOpen, propertyDraft]);
   const workspaceShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
+    if (
+      event.key === ',' &&
+      event.ctrlKey !== event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      !document.querySelector('dialog[open]')
+    ) {
+      event.preventDefault();
+      if (!event.repeat) setSettingsCategory('workspace');
+      return;
+    }
     if (helpShortcut(event)) {
       event.preventDefault();
       if (!event.repeat && !shortcutsOpen) showShortcuts();
@@ -1862,7 +1958,7 @@ export function Projects({
           '.office-quickbar, .office-menubar, .canvas-workbook',
         ) ||
         event.target.closest(
-          '.interactive-canvas,[role=tree],[role=menu],a[href]',
+          '.interactive-canvas, .source-open, .inspector-tabs, .panel-divider, [role=tree],[role=menu],a[href]',
         ) ||
         (edit === 'copy' && window.getSelection()?.isCollapsed === false)
       )
@@ -2073,6 +2169,7 @@ export function Projects({
         },
         {
           label: t('marketplace.title'),
+          assistant: 'marketplace',
           action: showMarketplace,
           disabled: busy || propertyDraft,
         },
@@ -2093,6 +2190,7 @@ export function Projects({
         },
         {
           label: t('import.graph.title'),
+          assistant: 'importDiagram',
           action: () => setGraphDialog('import'),
           disabled: busy || propertyDraft,
         },
@@ -2114,21 +2212,25 @@ export function Projects({
           : []),
         {
           label: t('templates.saveAs'),
+          assistant: 'saveTemplate',
           action: beginSaveTemplate,
           disabled: !project || view !== 'workspace' || busy || propertyDraft,
         },
         {
           label: t('diagramExport.menu'),
+          assistant: 'exportImage',
           action: beginPageImageExport,
           disabled: unavailable || propertyDraft || !workspacePageId,
         },
         {
           label: t('htmlExport.menu'),
+          assistant: 'exportHtml',
           action: beginHtmlExport,
           disabled: unavailable || propertyDraft || !workspacePageId,
         },
         {
           label: t('export.graph.title'),
+          assistant: 'exportStructure',
           action: () => {
             const source = capturePage();
             if (source) setGraphDialog(source);
@@ -2137,6 +2239,7 @@ export function Projects({
         },
         {
           label: t('pdfExport.printMenu'),
+          assistant: 'print',
           action: beginPrint,
           disabled: unavailable || propertyDraft || !workspacePageId,
           shortcut: 'Ctrl+P',
@@ -2222,40 +2325,59 @@ export function Projects({
       label: t('office.menu.view'),
       items: [
         {
+          label: t('nav.workspace'),
+          assistant: 'workspace',
+          action: () => setSettingsCategory('workspace'),
+          shortcut: 'Ctrl+,',
+        },
+        {
           label: t('tree.heading'),
+          assistant: 'navigator',
           checked: navigatorVisible,
-          action: () => setNavigatorVisible((value) => !value),
+          action: toggleNavigator,
         },
         {
           label: t('format.objects'),
+          assistant: 'objects',
           checked: commandState.objectsVisible,
           action: () => canvasRef.current?.toggleObjects(),
           disabled: !workspacePageId,
         },
         {
           label: t('office.properties'),
+          assistant: 'properties',
           checked: commandState.propertiesVisible,
           action: () => canvasRef.current?.toggleProperties(),
+          disabled: !workspacePageId,
+        },
+        {
+          label: t('source.editor'),
+          assistant: 'editor',
+          action: () => canvasRef.current?.openEditor(),
           disabled: !workspacePageId,
         },
         { label: '', separator: true },
         {
           label: t('canvas.zoomIn'),
+          assistant: 'zoomIn',
           action: () => canvasRef.current?.zoom('in'),
           disabled: !workspacePageId,
         },
         {
           label: t('canvas.zoomOut'),
+          assistant: 'zoomOut',
           action: () => canvasRef.current?.zoom('out'),
           disabled: !workspacePageId,
         },
         {
           label: t('canvas.reset'),
+          assistant: 'resetZoom',
           action: () => canvasRef.current?.zoom('reset'),
           disabled: !workspacePageId,
         },
         {
           label: t('canvas.fit'),
+          assistant: 'fit',
           action: () => canvasRef.current?.zoom('fit'),
           disabled: !workspacePageId,
         },
@@ -2276,21 +2398,25 @@ export function Projects({
       items: [
         {
           label: t('office.menu.insertShapes'),
+          assistant: 'shapes',
           action: () => canvasRef.current?.browseInsert('shapes'),
           disabled: insertDisabled,
         },
         {
           label: t('shape.text'),
+          assistant: 'text',
           action: () => canvasRef.current?.tool('text'),
           disabled: insertDisabled,
         },
         {
           label: t('shape.table'),
+          assistant: 'table',
           action: () => canvasRef.current?.tool('table'),
           disabled: insertDisabled,
         },
         {
           label: t('chart.insert'),
+          assistant: 'chart',
           action: beginChartInsert,
           disabled: insertDisabled,
         },
@@ -2307,11 +2433,13 @@ export function Projects({
         { label: '', separator: true },
         {
           label: t('office.menu.insertConnections'),
+          assistant: 'connections',
           action: () => canvasRef.current?.browseInsert('connections'),
           disabled: insertDisabled,
         },
         {
           label: t('shape.freehand'),
+          assistant: 'draw',
           action: () => canvasRef.current?.tool('freehand'),
           disabled: insertDisabled,
         },
@@ -2401,10 +2529,19 @@ export function Projects({
       label: t('office.menu.data'),
       disabled: dataUnavailable,
       items: [
-        { label: t('data.menu'), action: () => openProjectData() },
-        { label: t('data.importMenu'), action: importDataset },
+        {
+          label: t('data.menu'),
+          assistant: 'data',
+          action: () => openProjectData(),
+        },
+        {
+          label: t('data.importMenu'),
+          assistant: 'importData',
+          action: importDataset,
+        },
         {
           label: t('data.exportMenu'),
+          assistant: 'exportData',
           action: exportDataset,
           disabled: csvUnavailable,
         },
@@ -2426,6 +2563,7 @@ export function Projects({
       items: [
         {
           label: t('canvas.help'),
+          assistant: 'shortcuts',
           action: showShortcuts,
           shortcut: 'F1',
         },
@@ -2445,8 +2583,126 @@ export function Projects({
       ],
     },
   ];
+  const projectNavigation: import('react').ContextType<
+    typeof NavigationContext
+  > = {
+    projects: items,
+    busy: busy && operation !== 'saving',
+    loadProject: async (id) => {
+      const current = projectRef.current;
+      return current?.manifest.projectId === id
+        ? current
+        : (await repository.open(id)).project;
+    },
+    assistant: {
+      tools: menus.flatMap((group) =>
+        group.items.flatMap((item) =>
+          item.assistant && item.action
+            ? [
+                {
+                  id: item.assistant,
+                  label: item.label,
+                  run: () => {
+                    item.action?.();
+                  },
+                  disabled: !!(group.disabled || item.disabled),
+                },
+              ]
+            : [],
+        ),
+      ),
+      current: workspacePageId ? project : null,
+      create: (next) => saveNewProject(next, true),
+      apply: (plan) => {
+        if (
+          navigationLock.current ||
+          busy ||
+          propertyDraft ||
+          session.current !== loadVersion ||
+          canvasRef.current?.hasPendingInput() ||
+          snapshot() !== plan.before
+        )
+          return false;
+        try {
+          const next = history.workspace(plan);
+          setProject(next);
+          setFocusTarget(null);
+          setPendingNavigation(false);
+          setSourceVersion((n) => n + 1);
+          setError(null);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      saveCopy: async (next) => {
+        if (navigationLock.current || busy) return false;
+        try {
+          const now = new Date().toISOString();
+          const copy = copyTemplateProject(
+            next,
+            () => crypto.randomUUID(),
+            now,
+          );
+          const name = t('tabs.copyName', {
+            name: next.manifest.title.slice(0, 980),
+          });
+          await repository.save(renameProject(copy, name, now), null);
+        } catch {
+          // A failed copy must never suspend autosave of the original.
+          return false;
+        }
+        try {
+          await refresh();
+        } catch {
+          // The copy already exists. Never write it twice on a list error.
+        }
+        return true;
+      },
+    },
+    follow: followTarget,
+  };
+  const library = (
+    <StartPage
+      project={project}
+      items={items}
+      busy={busy}
+      operation={operation}
+      locale={locale}
+      native={!!native}
+      titleRef={titleRef}
+      onCreate={() => replace(create)}
+      onMarketplace={showMarketplace}
+      onImport={openImport}
+      onRefresh={() => {
+        setOperation('loading');
+        void refresh()
+          .catch(report)
+          .finally(() => setOperation(null));
+      }}
+      onOpen={(id) => replace(() => void open(id))}
+      onRecover={(id) =>
+        setConfirmation({
+          message: 'project.recoverConfirm',
+          action: () => replace(() => void open(id, true)),
+        })
+      }
+      onRename={renameStored}
+    />
+  );
   return (
     <div
+      data-navigator={layout.navigator}
+      data-inspector={layout.properties}
+      data-header={layout.header}
+      data-quick={layout.quick}
+      data-menu={layout.menu}
+      data-tools={layout.tools}
+      data-title={layout.title}
+      data-objects={layout.objects}
+      data-pages={layout.pages}
+      data-status={layout.status}
+      data-zoom={layout.zoom}
       className={`application-body office-application ${view !== 'workspace' || !project ? 'office-dashboard' : ''} ${navigatorVisible ? '' : 'navigator-hidden'}`}
       onDragOver={(event) => {
         if (!native && event.dataTransfer.types.includes('Files'))
@@ -2464,6 +2720,17 @@ export function Projects({
         setDropped((current) => [...current, ...files]);
       }}
     >
+      {view === 'workspace' && project && layout.quick === 'hidden' && (
+        <button
+          type="button"
+          className="layout-access office-tool-button"
+          aria-label={t('office.settings')}
+          title={t('nav.workspace')}
+          onClick={() => setSettingsCategory('workspace')}
+        >
+          <Icon name="settings" />
+        </button>
+      )}
       <OfficeMenubar label={t('office.menu.label')} menus={menus} />
       <input
         hidden
@@ -2570,13 +2837,29 @@ export function Projects({
           properties={commandState.propertiesVisible}
           objects={commandState.objectsVisible}
           disabled={!workspacePageId}
-          onNavigator={() => setNavigatorVisible((value) => !value)}
+          onNavigator={toggleNavigator}
           onProperties={() => canvasRef.current?.toggleProperties()}
           onObjects={() => canvasRef.current?.toggleObjects()}
           onExpand={() => {
             if (canvasRef.current?.prepare()) setExpanded(true);
           }}
         />
+        {ai?.active && view === 'dashboard' && (
+          <button
+            className="office-tool-button"
+            aria-label={t('source.chat')}
+            title={t('source.chat')}
+            aria-pressed={chatOpen}
+            onClick={() => {
+              if (layout.chat === 'hidden')
+                workspace.apply({ ...layout, chat: 'right' });
+              setLibraryChat(!chatOpen);
+            }}
+            disabled={busy || propertyDraft}
+          >
+            <Icon name="chat" />
+          </button>
+        )}
         {project && view === 'workspace' && (
           <div className="office-document-name">
             <h1 className="sr-only">{project.manifest.title}</h1>
@@ -2593,13 +2876,15 @@ export function Projects({
           className={`save-status ${dirty || propertyDraft ? 'pending' : ''}`}
           aria-live="polite"
         >
-          {propertyDraft
-            ? t('office.unapplied')
-            : operation
-              ? t(`operation.${operation}`)
-              : project
-                ? t(dirty ? 'project.unsaved' : 'project.saved')
-                : t('status.local')}
+          {pendingSource
+            ? t('source.pending')
+            : propertyDraft
+              ? t('office.unapplied')
+              : operation
+                ? t(`operation.${operation}`)
+                : project
+                  ? t(dirty ? 'project.unsaved' : 'project.saved')
+                  : t('status.local')}
         </p>
         <span className="sr-only" aria-live="polite">
           {updateVersion && t('updates.available', { version: updateVersion })}
@@ -2616,36 +2901,6 @@ export function Projects({
             <span>{t('updates.notice')}</span>
           </button>
         )}
-        {serviceWorker && (
-          <WebUpdateNotice
-            manualCheck={manualWebCheck}
-            workers={serviceWorker}
-            locale={locale}
-            blocked={
-              dirty ||
-              propertyDraft ||
-              busy ||
-              navigationBusy ||
-              pickingFile ||
-              !!queuedFollow ||
-              !!queuedExport ||
-              !!dropped.length ||
-              !!pendingArtwork ||
-              dialogOpen ||
-              expanded
-            }
-            canReload={() =>
-              !navigationLock.current &&
-              !dropRunning.current &&
-              !document.querySelector('dialog[open], .inline-title-field') &&
-              (!nameRef.current ||
-                nameRef.current.value === project?.manifest.title) &&
-              !canvasRef.current?.hasPendingInput() &&
-              projectRef.current === saved &&
-              snapshot() === saved
-            }
-          />
-        )}
         <button
           className="office-tool-button"
           aria-label={t('office.settings')}
@@ -2655,6 +2910,36 @@ export function Projects({
           <Icon name="settings" />
         </button>
       </header>
+      {serviceWorker && (
+        <WebUpdateNotice
+          manualCheck={manualWebCheck}
+          workers={serviceWorker}
+          locale={locale}
+          blocked={
+            dirty ||
+            propertyDraft ||
+            busy ||
+            navigationBusy ||
+            pickingFile ||
+            !!queuedFollow ||
+            !!queuedExport ||
+            !!dropped.length ||
+            !!pendingArtwork ||
+            dialogOpen ||
+            expanded
+          }
+          canReload={() =>
+            !navigationLock.current &&
+            !dropRunning.current &&
+            !document.querySelector('dialog[open], .inline-title-field') &&
+            (!nameRef.current ||
+              nameRef.current.value === project?.manifest.title) &&
+            !canvasRef.current?.hasPendingInput() &&
+            projectRef.current === saved &&
+            snapshot() === saved
+          }
+        />
+      )}
       {native && (
         <NativeOpen
           invoke={native.invoke}
@@ -2757,6 +3042,12 @@ export function Projects({
         aria-label={t('tree.heading')}
         hidden={!navigatorVisible}
       >
+        <PanelDivider
+          key={workspace.revision + layout.navigator}
+          edge={layout.navigator === 'hidden' ? 'left' : layout.navigator}
+          navigator
+          locale={locale}
+        />
         <div className="sidebar-label">{t('nav.studio')}</div>
         <button
           className={`nav-item ${view === 'dashboard' ? 'selected' : ''}`}
@@ -2795,7 +3086,9 @@ export function Projects({
         id="workspace"
         tabIndex={-1}
         className={
-          view === 'workspace' && project ? 'workspace-main' : 'dashboard-main'
+          (view === 'workspace' && project) || chatOpen
+            ? 'workspace-main'
+            : 'dashboard-main'
         }
         aria-busy={busy}
       >
@@ -3030,32 +3323,41 @@ export function Projects({
             }}
           />
         ) : view === 'dashboard' || !project ? (
-          <StartPage
-            project={project}
-            items={items}
-            busy={busy}
-            operation={operation}
-            locale={locale}
-            native={!!native}
-            titleRef={titleRef}
-            onCreate={() => replace(create)}
-            onMarketplace={showMarketplace}
-            onImport={openImport}
-            onRefresh={() => {
-              setOperation('loading');
-              void refresh()
-                .catch(report)
-                .finally(() => setOperation(null));
-            }}
-            onOpen={(id) => replace(() => void open(id))}
-            onRecover={(id) =>
-              setConfirmation({
-                message: 'project.recoverConfirm',
-                action: () => replace(() => void open(id, true)),
-              })
-            }
-            onRename={renameStored}
-          />
+          <LayoutContext.Provider value={workspace}>
+            <NavigationContext.Provider value={projectNavigation}>
+              <div
+                className={
+                  chatOpen
+                    ? 'office-canvas-layout source-open'
+                    : 'library-passthrough'
+                }
+              >
+                <div
+                  className={
+                    chatOpen ? 'dashboard-main' : 'library-passthrough'
+                  }
+                >
+                  {library}
+                </div>
+                {chatOpen && (
+                  <LibraryDock
+                    locale={locale}
+                    chat={setChatHost}
+                    onClose={() => setLibraryChat(false)}
+                  />
+                )}
+                {ai?.active && (
+                  <AiChat
+                    key={ai.revision}
+                    locale={locale}
+                    profile={ai.active}
+                    host={chatHost}
+                    source={{ format: 'mmd', text: '' }}
+                  />
+                )}
+              </div>
+            </NavigationContext.Provider>
+          </LayoutContext.Provider>
         ) : (
           <>
             <div className="workspace-layout">
@@ -3067,79 +3369,73 @@ export function Projects({
                   aria-modal={expanded ? true : undefined}
                   aria-label={t('workspace.canvas')}
                 >
-                  <NavigationContext.Provider
-                    value={{
-                      projects: items,
-                      busy: busy && operation !== 'saving',
-                      loadProject: async (id) => {
-                        const current = projectRef.current;
-                        return current?.manifest.projectId === id
-                          ? current
-                          : (await repository.open(id)).project;
-                      },
-                      follow: followTarget,
-                    }}
-                  >
-                    <Canvas
-                      onShowHelp={showShortcuts}
-                      expanded={expanded}
-                      navigatorOpen={navigatorOpen}
-                      onNavigate={() => setNavigatorOpen(true)}
-                      onExpanded={setExpanded}
-                      key={`${loadVersion}:${project.manifest.projectId}:${activePage.id}`}
-                      ref={canvasRef}
-                      project={project}
-                      projectDetails={projectDetails}
-                      onPropertyDraft={setPropertyDraft}
-                      onCommandState={setCommandState}
-                      focusTarget={navigationBusy ? null : focusTarget}
-                      onTargetApplied={() => setFocusTarget(null)}
-                      onEditChart={(nodeId) =>
-                        setChartEditor({
-                          nodeId,
-                          pageId: activePage.id,
-                          loadVersion,
-                        })
-                      }
-                      onFollowPage={(id) => {
-                        const doc = projectRef.current?.documents.find((d) =>
-                          d.pages.some((p) => p.id === id),
-                        );
-                        if (
-                          !doc ||
-                          navigationLock.current ||
-                          (canvasRef.current && !canvasRef.current.prepare())
-                        )
-                          return false;
-                        switchPage(doc.id, id);
-                        setNotice(
-                          t('links.navigated', {
-                            page: doc.pages.find((p) => p.id === id)!.title,
-                          }),
-                        );
-                        requestAnimationFrame(() =>
-                          document
-                            .querySelector<HTMLElement>('.interactive-canvas')
-                            ?.focus(),
-                        );
-                        return true;
-                      }}
-                      page={activePage}
-                      styles={renderStyles}
-                      onEdit={edit}
-                      history={history.status(
-                        project,
-                        activeDocument.id,
-                        activePage.id,
-                      )}
-                      onHistory={travel}
-                      documentTitle={activeDocument.title}
-                      locale={locale}
-                      onCommit={commitCanvas}
-                      onPending={setPendingNavigation}
-                    />
-                  </NavigationContext.Provider>
+                  <LayoutContext.Provider value={workspace}>
+                    <NavigationContext.Provider value={projectNavigation}>
+                      <Canvas
+                        onShowHelp={showShortcuts}
+                        expanded={expanded}
+                        navigatorOpen={navigatorOpen}
+                        onNavigate={() => setNavigatorOpen(true)}
+                        onExpanded={setExpanded}
+                        key={`${loadVersion}:${project.manifest.projectId}:${activePage.id}`}
+                        ref={canvasRef}
+                        project={project}
+                        projectDetails={projectDetails}
+                        onPropertyDraft={setPropertyDraft}
+                        onSourceDraft={setPendingSource}
+                        sourceVersion={sourceVersion}
+                        onDiagramChange={changeDiagram}
+                        onCommandState={setCommandState}
+                        focusTarget={navigationBusy ? null : focusTarget}
+                        onTargetApplied={() => setFocusTarget(null)}
+                        onEditChart={(nodeId) =>
+                          setChartEditor({
+                            nodeId,
+                            pageId: activePage.id,
+                            loadVersion,
+                          })
+                        }
+                        onFollowPage={(id) => {
+                          const doc = projectRef.current?.documents.find((d) =>
+                            d.pages.some((p) => p.id === id),
+                          );
+                          if (
+                            !doc ||
+                            navigationLock.current ||
+                            (canvasRef.current && !canvasRef.current.prepare())
+                          )
+                            return false;
+                          switchPage(doc.id, id);
+                          setNotice(
+                            t('links.navigated', {
+                              page: doc.pages.find((p) => p.id === id)!.title,
+                            }),
+                          );
+                          requestAnimationFrame(() =>
+                            document
+                              .querySelector<HTMLElement>('.interactive-canvas')
+                              ?.focus(),
+                          );
+                          return true;
+                        }}
+                        page={activePage}
+                        styles={renderStyles}
+                        onEdit={edit}
+                        history={history.status(
+                          project,
+                          activeDocument.id,
+                          activePage.id,
+                        )}
+                        onHistory={travel}
+                        documentTitle={activeDocument.title}
+                        locale={locale}
+                        onCommit={commitCanvas}
+                        onPending={setPendingNavigation}
+                      />
+                    </NavigationContext.Provider>
+                  </LayoutContext.Provider>
                   <WorkbookTabs
+                    layout={layout}
                     documents={project.documents}
                     document={activeDocument}
                     pageId={activePage.id}
@@ -3206,15 +3502,7 @@ export function Projects({
           page={null}
           busy={busy || propertyDraft}
           onClose={() => setGraphDialog(null)}
-          onImport={(next) =>
-            preserveAndRun(async () => {
-              const nextToken = await repository.save(next, null);
-              enter(next);
-              setToken(nextToken);
-              setSaved(next);
-              setError(null);
-            })
-          }
+          onImport={saveNewProject}
         />
       )}
       {graphDialog &&
@@ -3336,6 +3624,8 @@ export function Projects({
       )}
       {settingsCategory && (
         <OfficeSettings
+          workspace={workspace}
+          onBusy={setSettingsBusy}
           initialCategory={settingsCategory}
           localePreference={localePreference}
           locale={locale}

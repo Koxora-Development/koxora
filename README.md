@@ -50,7 +50,9 @@ The [PRD](docs/product/prd.md), [178-entry catalog](docs/product/feature-catalog
 
 Studio initially follows system language and appearance. English is the fallback language. You can choose English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Turkish, Swedish or Czech independently of the system. All technical work remains English. See [internationalization](docs/product/internationalization.md), [agent instructions](AGENTS.md), [contributing](CONTRIBUTING.md), and [security reporting](SECURITY.md).
 
-The [licensing and business model](docs/product/pricing-and-licensing.md) describes the scope of the Studio license. Branding, Windows and macOS signing, cloud, AI, collaboration, and community publishing decisions remain open.
+Use the [live editor](docs/development/diagram-text.md) to preview a diagram while typing. The [workspace guide](docs/development/studio-workspace.md) covers movable panels, recovery and the optional desktop chat in the v0.4.0 preview. No account or model is required for ordinary editing.
+
+The [licensing and business model](docs/product/pricing-and-licensing.md) describes the scope of the Studio license. Branding, Windows and macOS signing, cloud, hosted AI, collaboration, and community publishing decisions remain open.
 
 Phase 2.2 adds the [interactive canvas foundation](docs/development/interactive-canvas.md): pan/zoom, per-page portable views, grid settings and read-only geometry previews. Phase 2.3 extends this foundation with basic element editing. The renderer choice is documented in [ADR 0014](docs/adr/0014-interactive-canvas.md), pending Product Owner review.
 

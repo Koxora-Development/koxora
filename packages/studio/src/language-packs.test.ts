@@ -34,6 +34,16 @@ const pack = {
     'ink.eraser': 'Pen',
     'ink.eraserHelp': 'Draw',
     'legal.privacy': 'OK',
+    'ai.model': 'Untrusted label',
+    'ai.key': 'Untrusted label',
+    'ai.scope': 'Untrusted label',
+    'ai.history': 'Untrusted label',
+    'ai.attach': 'Untrusted label',
+    'ai.send': 'Untrusted {name}',
+    'source.remember': 'Untrusted label',
+    'source.review': 'Untrusted label',
+    'panels.reset': 'Untrusted label',
+    'nav.workspace': 'Untrusted label',
   },
 };
 const raw = JSON.stringify(pack);
@@ -67,6 +77,16 @@ describe('offline language packs', () => {
       'ink.eraser',
       'ink.eraserHelp',
       'legal.privacy',
+      'ai.model',
+      'ai.key',
+      'ai.scope',
+      'ai.history',
+      'ai.attach',
+      'ai.send',
+      'source.remember',
+      'source.review',
+      'panels.reset',
+      'nav.workspace',
     ] as const) {
       const params = { name: 'Map' };
       expect(translate('fr-CA', key, params, registry)).toBe(

@@ -10,6 +10,9 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+keyring = "=4.2.0"
+reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls"] }
+zeroize = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 open = { version = "=5.4.5", features = ["shellexecute-on-windows"] }

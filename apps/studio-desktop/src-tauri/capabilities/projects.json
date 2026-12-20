@@ -1,8 +1,10 @@
 {
   "identifier": "projects",
-  "description": "Project storage, exports, printing, validated external links, and signed desktop updates for the main Studio window.",
+  "description": "Project storage, exports, printing, validated external links, optional diagram chat, and signed desktop updates for the main Studio window.",
   "windows": ["main"],
   "permissions": [
+    "allow-ai-settings",
+    "allow-ai-chat",
     "allow-project-list",
     "allow-project-read",
     "allow-project-write",

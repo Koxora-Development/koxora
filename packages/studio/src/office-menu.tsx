@@ -10,6 +10,7 @@ import {
 import { ContextMenu } from './context-menu';
 import { menuAnchor, type MenuAnchor } from './menu-anchor';
 export type OfficeMenuItem = {
+  assistant?: string;
   label: string;
   action?: () => void;
   href?: `https://koxora.app/${'de' | 'en'}/${'legal-notice' | 'privacy-policy'}/`;

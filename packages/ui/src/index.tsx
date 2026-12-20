@@ -4,6 +4,7 @@ export function Mark() {
   return <img className="brand-mark" src={logo} alt="" aria-hidden="true" />;
 }
 export type IconName =
+  | 'chat'
   | 'edit'
   | 'plus'
   | 'import'
@@ -30,6 +31,7 @@ export type IconName =
   | 'info'
   | 'more';
 const paths: Record<IconName, string> = {
+  chat: 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-6l-6 3v-3a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zm2 5h8m-8 4h5',
   edit: 'm15 4 5 5M4 20l5-1L21 7l-5-5L4 14z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',

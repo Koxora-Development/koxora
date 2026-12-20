@@ -1,0 +1,135 @@
+.studio-shell[data-ui-narrow='false']
+  .office-application:not(.navigator-hidden) {
+  grid-template-columns:
+    var(--navigator-width, calc(232px * var(--ui-scale, 1)))
+    minmax(0, 1fr);
+}
+.studio-shell[data-ui-narrow='false']
+  .office-application
+  :is(.project-sidebar, .office-properties) {
+  position: relative;
+}
+.panel-divider {
+  position: absolute;
+  inset-block: 0;
+  width: 6px;
+  touch-action: none;
+  user-select: none;
+  cursor: col-resize;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.left-divider {
+  right: 0;
+}
+.right-divider {
+  left: 0;
+}
+.panel-divider::after {
+  content: '';
+  border-radius: 1em;
+  width: 2px;
+  height: 2.6em;
+  background: var(--muted);
+  opacity: 0.55;
+}
+.panel-divider:is(:hover, :active, :focus-visible) {
+  outline: none;
+  background: var(--accent-soft);
+}
+.panel-divider:is(:hover, :active, :focus-visible)::after {
+  background: var(--accent);
+  opacity: 1;
+  height: 100%;
+}
+.studio-shell[data-ui-narrow='true'] .panel-divider {
+  display: none;
+}
+@media (pointer: coarse) {
+  .panel-divider {
+    width: 12px;
+  }
+}
+
+.panel-divider:is(.top-divider, .bottom-divider) {
+  inset-inline: 0;
+  inset-block: auto;
+  height: 7px;
+  width: auto;
+  cursor: row-resize;
+}
+.panel-divider.top-divider {
+  bottom: 0;
+}
+.panel-divider.bottom-divider {
+  top: 0;
+}
+.panel-divider:is(.top-divider, .bottom-divider)::after {
+  width: 2.6em;
+  height: 2px;
+}
+.panel-divider:is(.top-divider, .bottom-divider):is(
+    :hover,
+    :active,
+    :focus-visible
+  )::after {
+  width: 100%;
+}
+.studio-shell[data-ui-narrow='false']
+  .office-application[data-navigator='right']:not(.navigator-hidden) {
+  grid-template-areas: 'menu menu' 'tools tools' 'workspace navigator';
+  grid-template-columns: minmax(0, 1fr) var(
+      --navigator-width,
+      calc(232px * var(--ui-scale, 1))
+    );
+}
+.studio-shell[data-ui-narrow='false']
+  [data-navigator='right']
+  .project-sidebar {
+  border-inline-start: 1px solid var(--line);
+  border-inline-end: 0;
+}
+[data-inspector='left'] .workbench-controls [data-icon='panel'] {
+  transform: scaleX(-1);
+}
+.studio-shell[data-ui-narrow='false']
+  .office-application:not(.navigator-hidden):is(
+    [data-navigator='top'],
+    [data-navigator='bottom']
+  ) {
+  grid-template-columns: minmax(0, 1fr);
+  --nav-row: min(var(--navigator-y-height, 185px), 32dvh);
+}
+.studio-shell[data-ui-narrow='false']
+  .office-application:not(.navigator-hidden)[data-navigator='top'] {
+  grid-template-areas: 'menu' 'tools' 'navigator' 'workspace' 'lower-tools' 'lower-menu';
+  grid-template-rows:
+    var(--top-menu, var(--menu-height)) var(--top-tools, var(--tools-height))
+    var(--nav-row) minmax(0, 1fr) var(--bottom-tools, 0px) var(
+      --bottom-menu,
+      0px
+    );
+}
+.studio-shell[data-ui-narrow='false']
+  .office-application:not(.navigator-hidden)[data-navigator='bottom'] {
+  grid-template-areas: 'menu' 'tools' 'workspace' 'navigator' 'lower-tools' 'lower-menu';
+  grid-template-rows:
+    var(--top-menu, var(--menu-height)) var(--top-tools, var(--tools-height))
+    minmax(0, 1fr) var(--nav-row) var(--bottom-tools, 0px) var(
+      --bottom-menu,
+      0px
+    );
+}
+.studio-shell[data-ui-narrow='false']
+  .office-application:is([data-navigator='top'], [data-navigator='bottom'])
+  .project-sidebar {
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.studio-shell[data-ui-narrow='false']
+  .office-application:is([data-navigator='top'], [data-navigator='bottom'])
+  .studio-navigator {
+  min-height: 110px;
+}

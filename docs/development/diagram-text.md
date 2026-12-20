@@ -2,6 +2,14 @@
 
 Studio v0.4.0 adds local interchange for parts of DIAG-001, DIAG-005, DIAG-008, DIAG-010, DIAG-011, DIAG-013 and IO-010. The [catalog](../product/feature-catalog.md) describes the longer-term scope.
 
+## Edit live
+
+Choose **View → Editor** or select Editor next to Properties. Type or open a local file. The canvas shows a temporary preview, with zoom and fit controls. An invalid edit highlights the line and leaves the last good preview visible. Studio will not apply a stale preview. You can return to the previous draft after a failed file import or a chat suggestion.
+
+Use **Apply changes** to update a blank page or a matching generated diagram. The change is undoable. If a page has independent edits, protected references or unsupported structure, the editor uses a separate page. Original element IDs are retained where the same source identifiers are available.
+
+The source option stores the complete text, including comments, in the page extension `org.koxora.diagram-source`. Clear it before applying if you want to omit the text. Treat that source as part of the file when sharing projects and templates. Studio regenerates and compares the diagram before permitting replacement. The source is never executed.
+
 ## Try it
 
 1. Choose **File → Import diagram from text**. Paste source text or select a UTF-8 file. Try the [energy campus](../examples/energy-campus.mmd) with 57 classes and 56 relationships, the [library database](../examples/library.mmd) or the [release schedule](../examples/release-plan.mmd).
@@ -43,7 +51,7 @@ Choose **File → Export diagram structure** and review the plain text before sa
 
 ## Limits and safety
 
-The parsers accept up to 256 KiB, 250 nodes and 500 connections. A pair of shapes can have at most eight relationships in total across both directions for Mermaid and DOT exchange. A Gantt schedule can cover at most 3,660 days and 100 tasks, subject to the same overall node budget. Labels, sections, ticks and bars consume separate nodes. Parsers enforce additional line, member and connection bounds. Unsupported features such as active links, callbacks and embedded markup are rejected. Parsing, layout and preview use local code. No diagram source goes to an external renderer or AI service.
+The parsers accept up to 256 KiB, 250 nodes and 500 connections. A pair of shapes can have at most eight relationships in total across both directions for Mermaid and DOT exchange. A Gantt schedule can cover at most 3,660 days and 100 tasks, subject to the same overall node budget. Labels, sections, ticks and bars consume separate nodes. Parsers enforce additional line, member and connection bounds. Unsupported features such as active links, callbacks and embedded markup are rejected. Parsing, layout and preview use local code. Preview and import never send source to an external renderer or an AI service. [Optional desktop chat](studio-workspace.md) can include diagram text when you select it for an individual message.
 
 Use the same review path for text from another tool or a future AI assistant. Future work includes broader grammar coverage, semantic scheduling and explicit review of proposed changes to an existing page. Automatic synchronization with source files and AI execution are outside this milestone.
 
