@@ -74,7 +74,7 @@ export function parseCatalog(payload: unknown): Offer[] {
     !record(payload) ||
     payload.schema !== 1 ||
     !Array.isArray(payload.items) ||
-    payload.items.length > 80
+    payload.items.length > 160
   )
     return invalid();
   // The trusted site assigns publishers independently of the files.
@@ -169,7 +169,7 @@ export function parseCatalog(payload: unknown): Offer[] {
 }
 
 export async function fetchCatalog(signal: AbortSignal): Promise<Catalog> {
-  const bytes = await requestFile(catalogFile, 64 * 1024, signal);
+  const bytes = await requestFile(catalogFile, 96 * 1024, signal);
   return {
     items: parseCatalog(
       JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),

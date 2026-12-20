@@ -1,3 +1,4 @@
+import { startFixture } from './marketplace-local';
 import { hideProperties } from './canvas-layout';
 import { expect, test, type Locator, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
@@ -869,20 +870,7 @@ test('tree mind map SVG defines clips and positions plain labels independently',
     ),
   );
   await page.goto('/');
-  await page
-    .locator('.start-actions')
-    .getByRole('button', { name: messages['templates.heading'], exact: true })
-    .click();
-  await page
-    .locator('.template-card')
-    .filter({
-      has: page.getByRole('heading', {
-        name: messages['templates.mindmap-tree.title'],
-        exact: true,
-      }),
-    })
-    .getByRole('button', { name: messages['templates.use'], exact: true })
-    .click();
+  await startFixture(page, 'mindmap-tree', messages);
   await expect(page.locator('.save-status')).toHaveText(
     messages['project.saved'],
   );

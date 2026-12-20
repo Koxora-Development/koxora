@@ -18,6 +18,7 @@ export type IconName =
   | 'layers'
   | 'close'
   | 'refresh'
+  | 'star'
   | 'shield'
   | 'save'
   | 'undo'
@@ -53,6 +54,7 @@ const paths: Record<IconName, string> = {
   layers: 'm12 3 9 5-9 5-9-5 9-5m-9 9 9 5 9-5m-18 5 9 5 9-5',
   close: 'm6 6 12 12M6 18 18 6',
   refresh: 'M20 9a8 8 0 1 0 0 6M20 3v6h-6',
+  star: 'M12 2.5l2.93 5.94 6.56.95-4.75 4.63 1.12 6.54L12 17.47l-5.86 3.09 1.12-6.54-4.75-4.63 6.56-.95Z',
   shield: 'm12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM8 12l3 3 5-6',
 };
 export function Icon({ name }: { name: IconName }) {

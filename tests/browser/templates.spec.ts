@@ -1,3 +1,9 @@
+import {
+  startFixture,
+  addFixture,
+  gallery,
+  useLocal,
+} from './marketplace-local';
 import { createHash } from 'node:crypto';
 import {
   expect,
@@ -7,7 +13,8 @@ import {
   type Page,
 } from './download-test';
 import { readFileSync } from 'node:fs';
-import { importProject, type Project } from '../../packages/project/src/index';
+import { activateOfficeMenu } from './office-menu-path';
+import { importProject } from '../../packages/project/src/index';
 
 async function saved(page: Page) {
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
@@ -21,25 +28,6 @@ async function exported(page: Page, waitForSave = true) {
   return importProject(
     new Uint8Array(readFileSync((await (await pending).path())!)),
   );
-}
-async function gallery(page: Page) {
-  if (await page.locator('.start-actions').isVisible()) {
-    await page
-      .locator('.start-actions')
-      .getByRole('button', { name: 'Templates', exact: true })
-      .click();
-  } else {
-    await page
-      .getByRole('menubar')
-      .getByRole('menuitem', { name: 'File', exact: true })
-      .click();
-    await page
-      .getByRole('menuitem', { name: 'Templates', exact: true })
-      .click();
-  }
-  await expect(
-    page.getByRole('heading', { name: 'Templates', exact: true }),
-  ).toBeVisible();
 }
 function card(page: Page, title: string) {
   return page
@@ -64,20 +52,6 @@ async function restartOffline(page: Page, context: BrowserContext) {
   await context.setOffline(true);
   await page.reload();
 }
-function identities(project: Project) {
-  return [
-    project.manifest.projectId,
-    ...project.documents.flatMap((d) => [
-      d.id,
-      ...d.pages.flatMap((p) => [
-        p.id,
-        ...p.layers.map((l) => l.id),
-        ...p.nodes.map((n) => n.id),
-        ...p.connections.map((e) => e.id),
-      ]),
-    ]),
-  ];
-}
 async function reachable(locator: Locator) {
   await locator.scrollIntoViewIfNeeded();
   await expect(locator).toBeInViewport();
@@ -94,92 +68,30 @@ async function reachable(locator: Locator) {
   ).toBe(true);
 }
 
-test('templates have real previews, category/search filtering and cancellation does not create a project', async ({
+test('the Marketplace replaces the bundled gallery and keeps a local library when offline', async ({
   page,
 }) => {
   await page.goto('/');
   await expect(
-    page.getByRole('button', { name: 'New mind map', exact: true }),
+    page.getByRole('button', { name: 'Templates', exact: true }),
   ).toHaveCount(0);
   await gallery(page);
-  await expect(page.locator('.template-card')).toHaveCount(10);
-  await page
-    .getByRole('combobox', { name: 'Template category', exact: true })
-    .selectOption('mindmap');
-  await expect(page.locator('.template-card')).toHaveCount(3);
-  await card(page, 'Tree mind map')
-    .getByRole('button', { name: 'Preview', exact: true })
-    .click();
-  const preview = page.getByRole('dialog', {
-    name: 'Tree mind map',
-    exact: true,
-  });
-  await expect(
-    preview.locator('svg.template-preview > g path').first(),
-  ).toBeVisible();
-  await expect(preview).toContainText('freely editable');
-  await page.keyboard.press('Escape');
-  await expect(preview).toHaveCount(0);
-  await page
-    .getByRole('combobox', { name: 'Template category', exact: true })
-    .selectOption('planning');
-  await card(page, 'Weekly plan')
-    .getByRole('button', { name: 'Preview', exact: true })
-    .click();
-  const weekly = page.getByRole('dialog', { name: 'Weekly plan', exact: true });
-  const mainLine = weekly
-    .locator('tspan')
-    .filter({ hasText: /^Main task$/ })
-    .first();
-  const notesLine = weekly
-    .locator('tspan')
-    .filter({ hasText: /^Notes$/ })
-    .first();
-  const mainBox = await mainLine.evaluate((element) => {
-    const text = element as SVGTextContentElement;
-    return {
-      y: text.getStartPositionOfChar(0).y,
-      height: text.getExtentOfChar(0).height,
-    };
-  });
-  const notesBox = await notesLine.evaluate((element) => {
-    const text = element as SVGTextContentElement;
-    return {
-      y: text.getStartPositionOfChar(0).y,
-      height: text.getExtentOfChar(0).height,
-    };
-  });
-  expect(mainBox.height).toBeGreaterThan(0);
-  expect(notesBox.height).toBeGreaterThan(0);
-  expect(notesBox.y - mainBox.y).toBeGreaterThan(mainBox.height * 1.5);
-  await page.keyboard.press('Escape');
-  await expect(weekly).toHaveCount(0);
-  await page
-    .getByRole('searchbox', { name: 'Search templates', exact: true })
-    .fill('not-a-template');
   await expect(page.locator('.template-card')).toHaveCount(0);
-  await expect(
-    page.getByText('No templates match your search.', { exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole('button', { name: 'Clear filters', exact: true })
-    .click();
-  await expect(page.locator('.template-card')).toHaveCount(10);
+  await expect(page.locator('.template-empty')).toBeVisible();
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(page.locator('.market-status')).toContainText('unavailable');
+  await expect(page.locator('.market-tile')).toHaveCount(0);
   await page
     .getByRole('button', { name: 'Back to projects', exact: true })
     .click();
   await expect(page.locator('.start-project-row')).toHaveCount(0);
 });
-
 test('each use creates fresh ordinary editable content with standard duplication, deletion and history', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
-  await gallery(page);
-  await card(page, 'Radial mind map')
-    .getByRole('button', { name: 'Use template', exact: true })
-    .click();
+  await startFixture(page, 'mindmap-radial');
   const original = await exported(page);
   const sheet = original.documents[0].pages[0];
   expect(sheet.nodes.length).toBeGreaterThan(3);
@@ -213,12 +125,9 @@ test('each use creates fresh ordinary editable content with standard duplication
   await expect(page.locator('[data-node-id]')).toHaveCount(sheet.nodes.length);
   await saved(page);
   await gallery(page);
-  await card(page, 'Radial mind map')
-    .getByRole('button', { name: 'Use template', exact: true })
-    .click();
+  await useLocal(page, 'mindmap-radial');
   const second = await exported(page);
-  const firstIds = new Set(identities(original));
-  expect(identities(second).some((id) => firstIds.has(id))).toBe(false);
+  expect(second.manifest.projectId).not.toBe(original.manifest.projectId);
   expect(second.documents[0].pages[0].nodes.map((n) => n.content)).toEqual(
     sheet.nodes.map((n) => n.content),
   );
@@ -228,6 +137,9 @@ test('template browsing preserves unsaved work and using a template requires rep
   page,
 }) => {
   await page.goto('/');
+  await gallery(page);
+  await addFixture(page, 'planning-week');
+  await page.getByRole('button', { name: 'Back to projects' }).click();
   await page.getByRole('button', { name: 'New project', exact: true }).click();
   await saved(page);
   await page.evaluate(() => {
@@ -243,9 +155,7 @@ test('template browsing preserves unsaved work and using a template requires rep
     .press('Enter');
   await expect(page.getByRole('alert')).toContainText('Local storage');
   await gallery(page);
-  await card(page, 'Weekly plan')
-    .getByRole('button', { name: 'Use template', exact: true })
-    .click();
+  await useLocal(page, 'planning-week');
   const confirm = page.getByRole('dialog');
   await expect(confirm).toContainText('unsaved');
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -266,21 +176,15 @@ test('templates and created diagrams remain available after an offline restart',
 }) => {
   await page.goto('/');
   await gallery(page);
-  await card(page, 'Simple process')
-    .getByRole('button', { name: 'Use template', exact: true })
-    .click();
+  await addFixture(page, 'organization-team');
+  await addFixture(page, 'flowchart-process');
+  await useLocal(page, 'flowchart-process');
   const initial = await exported(page);
   await restartOffline(page, context);
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
   expect((await exported(page)).documents).toEqual(initial.documents);
   await gallery(page);
-  await card(page, 'Small team')
-    .getByRole('button', { name: 'Preview', exact: true })
-    .click();
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Use template', exact: true })
-    .click();
+  await useLocal(page, 'organization-team');
   const next = await exported(page);
   expect(next.manifest.title).toBe('Small team');
   expect(next.manifest.projectId).not.toBe(initial.manifest.projectId);
@@ -308,10 +212,7 @@ test('a saved local template is an offline snapshot with independent projects an
   });
 
   await page.goto('/');
-  await gallery(page);
-  await card(page, 'Simple process')
-    .getByRole('button', { name: 'Use template', exact: true })
-    .click();
+  await startFixture(page, 'flowchart-process');
   await addPage.click();
   await expect(pages.getByRole('tab')).toHaveCount(2);
   await pages.getByRole('tab').first().click();
@@ -344,12 +245,9 @@ test('a saved local template is an offline snapshot with independent projects an
   await saved(page);
   await restartOffline(page, context);
   await gallery(page);
-  await page
-    .getByRole('combobox', { name: 'Template category', exact: true })
-    .selectOption({ label: 'My templates' });
   await expect(local).toBeVisible();
-  await expect(card(page, 'Simple process')).toHaveCount(0);
-  const search = page.getByRole('searchbox', { name: 'Search templates' });
+  await expect(card(page, 'Simple process')).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Search Marketplace' });
   await search.fill('does not match');
   await expect(local).toHaveCount(0);
   await search.fill('design review');
@@ -433,11 +331,10 @@ test('the German template flow captures edits even when project autosave fails',
   await name.press('Enter');
   await expect(dialog).toHaveCount(0);
 
-  await page.getByRole('menuitem', { name: 'Datei', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Vorlagen', exact: true }).click();
-  await page
-    .getByRole('combobox', { name: 'Vorlagenkategorie' })
-    .selectOption('local');
+  await gallery(
+    page,
+    JSON.parse(readFileSync('packages/i18n/src/locales/de.json', 'utf8')),
+  );
   const local = card(page, 'Teamplanung');
   await expect(local).toContainText('Seiten: 2');
   await local
@@ -455,7 +352,7 @@ test('the German template flow captures edits even when project autosave fails',
 
 for (const locale of ['en', 'de'])
   for (const width of [800, 390]) {
-    test(`templates search, preview and use remain reachable at ${width}px and 200% in ${locale}`, async ({
+    test(`local Marketplace search, import and use remain reachable at ${width}px and 200% in ${locale}`, async ({
       page,
     }) => {
       const messages: Record<string, string> = JSON.parse(
@@ -477,33 +374,24 @@ for (const locale of ['en', 'de'])
       await page.setViewportSize({ width, height: 600 });
       await page.goto('/');
       const entry = page.locator('.start-actions').getByRole('button', {
-        name: messages['templates.heading'],
+        name: messages['marketplace.title'],
         exact: true,
       });
       await reachable(entry);
+      await page.route('https://koxora.app/marketplace/**', (r) => r.abort());
       await entry.click();
       const search = page.getByRole('searchbox', {
-        name: messages['templates.search'],
+        name: messages['marketplace.search'],
         exact: true,
       });
-      const category = page.getByRole('combobox', {
-        name: messages['templates.category'],
-        exact: true,
-      });
+      const local = page.locator('.market-library');
       await reachable(search);
-      await reachable(category);
-      await category.selectOption('mindmap');
+      await reachable(local);
+      await local.click();
+      await addFixture(page, 'mindmap-study', messages);
       await search.fill(messages['templates.mindmap-study.title']);
       await expect(page.locator('.template-card')).toHaveCount(1);
-      const preview = page.locator('.template-card').getByRole('button', {
-        name: messages['templates.preview'],
-        exact: true,
-      });
-      await reachable(preview);
-      await preview.click();
-      const use = page
-        .getByRole('dialog')
-        .getByRole('button', { name: messages['templates.use'], exact: true });
+      const use = page.locator('.template-card').getByRole('button').first();
       await reachable(use);
       await use.focus();
       await page.keyboard.press('Enter');
@@ -525,17 +413,20 @@ test('template files round-trip offline without replacing the open project or a 
   const original = await importProject(new Uint8Array(readFileSync(file)));
   await page.goto('/');
   await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await saved(page);
+  await expect(page.locator('.interactive-canvas')).toBeVisible();
   const projectName = page.getByRole('textbox', {
     name: 'Project name',
     exact: true,
   });
   await projectName.fill('Keep this project');
+  await expect(projectName).toHaveValue('Keep this project');
   await projectName.press('Enter');
   await saved(page);
   await gallery(page);
   await waitForOfflineSupport(page);
   await context.setOffline(true);
-  const input = page.locator('.template-exchange input[type=file]');
+  const input = page.locator('.market-browser input[type=file]');
   const dialog = page.getByRole('dialog', { name: 'Import template' });
   const copies = page.locator('.template-local .template-card');
   await input.setInputFiles(file);
@@ -622,7 +513,6 @@ test('Marketplace downloads only selected public files, verifies their bytes and
     });
   });
   await page.goto('/');
-  await gallery(page);
   expect(requests).toEqual([]);
   await page
     .getByRole('menubar')
@@ -631,6 +521,8 @@ test('Marketplace downloads only selected public files, verifies their bytes and
   await page
     .getByRole('menuitem', { name: 'Marketplace', exact: true })
     .click();
+  await expect(page.locator('.market-art img').first()).toBeVisible();
+  await page.locator('.market-art').last().scrollIntoViewIfNeeded();
   await expect(page.locator('.market-art img')).toHaveCount(2);
   expect(requests[0]).toBe('studio-0.4.json');
   expect(requests).toHaveLength(3);
@@ -645,7 +537,9 @@ test('Marketplace downloads only selected public files, verifies their bytes and
   const search = page.getByRole('searchbox', { name: 'Search Marketplace' });
   await search.fill('server');
   await expect(page.locator('.market-tile')).toHaveCount(1);
-  const offer = page.getByRole('button', { name: /Server network/ });
+  const offer = page.getByRole('button', {
+    name: /Get template.*Server network/,
+  });
   await offer.click();
   await expect(page.getByRole('alert')).toContainText('verify');
   await expect(page.locator('.template-local')).toHaveCount(0);
@@ -742,8 +636,15 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
     .click();
   await expect(page.locator('.market-status')).toContainText('unavailable');
   await expect(page.locator('.market-tile')).toHaveCount(0);
+  await expect(page.locator('.market-status [role=alert]')).toContainText(
+    'koxora.app',
+  );
+  await page.locator('.market-library').click();
+  await expect(page.locator('.market-status')).toHaveCount(0);
+  await expect(page.locator('.template-empty')).toBeVisible();
+  await page.locator('.market-toolbar div button').first().click();
   available = true;
-  await page.getByRole('button', { name: 'Refresh catalog' }).click();
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.locator('.market-tile')).toHaveCount(2);
   await expect(page.locator('.market-credit .market-badge')).toHaveText(
     'Verified',
@@ -754,6 +655,11 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
       .filter({ hasText: 'First artist' })
       .locator('.market-badge'),
   ).toHaveCount(0);
+  await page.locator('.market-tile:has(.market-sample) .market-star').click();
+  await page.locator('.market-tile:has(.market-style) .market-star').click();
+  await page.getByRole('button', { name: 'Favorites', exact: true }).click();
+  await expect(page.locator('.market-star[aria-pressed=true]')).toHaveCount(2);
+  await page.getByRole('button', { name: 'All', exact: true }).click();
   const apply = page.getByRole('button', { name: /Apply palette.*Ocean/ });
   await apply.click();
   const dialog = page.getByRole('dialog');
@@ -822,9 +728,65 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
     ),
   ).toBeLessThanOrEqual(1);
   await expect(
-    page.locator('.market-tile:has(.market-sample) button'),
+    page.locator('.market-tile:has(.market-sample) .market-get'),
   ).toHaveCount(0);
   expect(
     await page.evaluate(() => localStorage.getItem('koxora.languages.v1')),
   ).toContain('Projet local');
+});
+
+test('favorites persist across tabs, stay removable offline and never grant a download or a badge', async ({
+  page,
+  context,
+}) => {
+  let available = true;
+  const downloads: string[] = [];
+  await context.route('https://koxora.app/marketplace/**', async (route) => {
+    if (!available) return route.abort();
+    const file = new URL(route.request().url()).pathname.split('/').pop()!;
+    if (file.endsWith('.koxora')) downloads.push(file);
+    await route.fulfill({
+      body: readFileSync(
+        'tests/assets/marketplace/' +
+          (file === 'studio-0.4.json' ? 'catalog.json' : file),
+      ),
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    });
+  });
+  const open = async (p: Page) => {
+    await p.goto('/');
+    await activateOfficeMenu(p, 'File', 'Marketplace');
+  };
+  await open(page);
+  const second = await context.newPage();
+  await open(second);
+  const favorites = (p: Page) =>
+    p.getByRole('button', { name: 'Favorites', exact: true });
+  await favorites(second).click();
+  await expect(second.locator('.market-browser')).toContainText('Use the star');
+  await page
+    .getByRole('button', { name: 'Add Office network to favorites' })
+    .press('Enter');
+  await expect(second.locator('.market-tile')).toHaveCount(1);
+  await expect(second.locator('.market-star')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await second.close();
+  available = false;
+  await open(page);
+  await favorites(page).click();
+  await expect(page.locator('.market-status [role=alert]')).toContainText(
+    'koxora.app',
+  );
+  await expect(page.locator('.market-missing')).toContainText('Office network');
+  await expect(page.locator('.market-get,.market-badge')).toHaveCount(0);
+  await page
+    .getByRole('button', { name: 'Remove Office network from favorites' })
+    .click();
+  await expect(page.locator('.market-missing')).toHaveCount(0);
+  available = true;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.locator('.market-browser')).toContainText('Use the star');
+  expect(downloads).toEqual([]);
 });

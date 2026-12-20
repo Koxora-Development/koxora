@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { activateOfficeMenu } from '../browser/office-menu-path';
 import { hideProperties } from '../browser/canvas-layout';
@@ -9,7 +9,6 @@ import {
   applyWorkbook,
   selectPage,
   resolveAppearance,
-  templateCatalog,
   DEFAULT_CONNECTION,
   type EditCommand,
   type ShapeKind,
@@ -42,7 +41,7 @@ const names = {
     close: 'Close',
     expand: 'Expand canvas',
     restore: 'Restore workspace',
-    templates: 'Templates',
+    templates: 'Marketplace',
     back: 'Back to projects',
     objects: 'Objects',
     element: 'Diagram element',
@@ -83,7 +82,7 @@ const names = {
     close: 'Schließen',
     expand: 'Zeichenfläche erweitern',
     restore: 'Arbeitsbereich wiederherstellen',
-    templates: 'Vorlagen',
+    templates: 'Marketplace',
     back: 'Zurück zu Projekten',
     objects: 'Objekte',
     element: 'Diagrammelement',
@@ -420,7 +419,22 @@ async function capture(page: Page, locale: Locale) {
   const appearance = (theme: 'dark' | 'light') =>
     preference(page, ui.settings, ui.appearance, theme, ui.close);
   await appearance('dark');
-  // The template overview, reached from the library the way a reader would.
+  // The Marketplace gets a pinned first-party test feed for offline capture.
+  const source = process.env.KOXORA_MARKETPLACE_ASSETS;
+  await page.route('https://koxora.app/marketplace/**', (route) => {
+    const file = new URL(route.request().url()).pathname.split('/').pop()!;
+    if (!/^[a-zA-Z0-9._-]+$/.test(file) || file.includes('..'))
+      return route.abort();
+    return route.fulfill({
+      body: readFileSync(
+        join(
+          source ?? 'tests/assets/marketplace',
+          !source && file === 'studio-0.4.json' ? 'catalog.json' : file,
+        ),
+      ),
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    });
+  });
   await page
     .locator('.start-actions')
     .getByRole('button', { name: ui.templates, exact: true })
@@ -428,9 +442,30 @@ async function capture(page: Page, locale: Locale) {
   await expect(
     page.getByRole('heading', { name: ui.templates, exact: true, level: 1 }),
   ).toBeVisible();
-  await expect(page.locator('.template-card')).toHaveCount(
-    templateCatalog.length,
-  );
+  await expect(page.locator('.market-art img').first()).toBeVisible();
+  await expect
+    .poll(() =>
+      page.locator('.market-art').evaluateAll(async (tiles) => {
+        const visible = tiles.filter((tile) => {
+          const bounds = tile.getBoundingClientRect();
+          return bounds.bottom > 0 && bounds.top < window.innerHeight;
+        });
+        return (
+          visible.length > 0 &&
+          (
+            await Promise.all(
+              visible.map(async (tile) => {
+                const image = tile.querySelector('img');
+                if (!image) return false;
+                await image.decode();
+                return image.naturalWidth > 0;
+              }),
+            )
+          ).every(Boolean)
+        );
+      }),
+    )
+    .toBe(true);
   await settle(page);
   await shoot(page, `docs-templates-${locale}`);
   await page.getByRole('button', { name: ui.back, exact: true }).click();

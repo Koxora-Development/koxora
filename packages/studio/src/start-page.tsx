@@ -18,7 +18,7 @@ export interface StartPageProps {
   native: boolean;
   titleRef?: Ref<HTMLHeadingElement>;
   onCreate: () => void;
-  onTemplates: () => void;
+  onMarketplace: () => void;
   onImport: () => void;
   onRefresh: () => void;
   onOpen: (id: string) => void;
@@ -36,7 +36,7 @@ export function StartPage({
   native,
   titleRef,
   onCreate,
-  onTemplates,
+  onMarketplace,
   onImport,
   onRefresh,
   onOpen,
@@ -87,9 +87,9 @@ export function StartPage({
             <Icon name="plus" />
             {t('start.blank')}
           </button>
-          <button className="button" disabled={busy} onClick={onTemplates}>
-            <Icon name="layers" />
-            {t('templates.heading')}
+          <button className="button" disabled={busy} onClick={onMarketplace}>
+            <Icon name="store" />
+            {t('marketplace.title')}
           </button>
           <button className="button" disabled={busy} onClick={onImport}>
             <Icon name="import" />

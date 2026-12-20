@@ -5,7 +5,7 @@ import {
   savePickedProject,
 } from './browser-save';
 import { StartPage } from './start-page';
-import { TemplateBrowser } from './template-browser';
+import { LocalTemplates } from './local-templates';
 import { MarketplaceBrowser } from './marketplace-browser';
 import { languagePacks, parseLanguagePack, PackError } from './language-packs';
 import { type PersonalPalette } from './interface-colors';
@@ -66,7 +66,6 @@ import { automaticLayoutActions } from './automatic-layout-actions';
 import {
   activePageId,
   copyTemplateProject,
-  createFromTemplate,
   DatasetCsvError,
   DatasetRefreshError,
   exportDatasetCsv,
@@ -178,7 +177,6 @@ export function Projects({
   );
   const [localTemplatesLoading, setLocalTemplatesLoading] = useState(false);
   const [templateListFailed, setTemplateListFailed] = useState(false);
-  const [localOnly, setLocalOnly] = useState(false);
   const [templateError, setTemplateError] = useState<MessageKey | null>(null);
   const [templateName, setTemplateName] = useState<string | null>(null);
   const [templateSaveError, setTemplateSaveError] = useState<MessageKey | null>(
@@ -206,9 +204,9 @@ export function Projects({
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [items, setItems] = useState<ProjectSummary[]>([]),
     [operation, setOperation] = useState<Operation | null>('loading');
-  const [view, setView] = useState<
-      'dashboard' | 'workspace' | 'templates' | 'marketplace'
-    >('dashboard'),
+  const [view, setView] = useState<'dashboard' | 'workspace' | 'marketplace'>(
+      'dashboard',
+    ),
     [pageId, setPageId] = useState<string | null>(null);
   const [dropped, setDropped] = useState<File[]>([]);
   const dropRunning = useRef(false);
@@ -816,20 +814,12 @@ export function Projects({
     setToken(null);
     setError(null);
   }
-  function showTemplates() {
-    showGallery('templates');
-  }
   function showMarketplace() {
-    showGallery('marketplace');
-  }
-  function showGallery(target: 'marketplace' | 'templates', local = false) {
     if (busy || propertyDraft || navigationLock.current) return;
     if (canvasRef.current && !canvasRef.current.prepare()) return;
     snapshot();
     setTemplateError(null);
-    setLocalOnly(local);
-    setView(target);
-    if (target === 'templates') void loadLocalTemplates();
+    setView('marketplace');
     if (window.innerWidth < 1000 * (guiScale / 100)) setNavigatorVisible(false);
     setFocusVersion((n) => n + 1);
   }
@@ -878,23 +868,6 @@ export function Projects({
       );
     } finally {
       setOperation(null);
-    }
-  }
-  function createTemplate(id: string, title: string) {
-    try {
-      const next = createFromTemplate(
-        id,
-        title,
-        (key) => translate(locale, key as MessageKey),
-        () => crypto.randomUUID(),
-        new Date().toISOString(),
-      );
-      enter(next);
-      setSaved(null);
-      setToken(null);
-      setError(null);
-    } catch (error) {
-      report(error);
     }
   }
   async function addTemplate(source: Project, showAdded?: () => void) {
@@ -959,7 +932,6 @@ export function Projects({
   async function importLibraryItem(
     source: File | Offer,
     showAdded?: () => void,
-    fromMarketplace = false,
   ) {
     if (busy || localTemplatesLoading || navigationLock.current) return;
     setOperation('importing');
@@ -973,7 +945,7 @@ export function Projects({
         if (file.kind === 'appearance')
           return confirmAppearance(file.appearance);
         bytes = file.bytes;
-      } else if (fromMarketplace && /\.json$/i.test(source.name)) {
+      } else if (/\.json$/i.test(source.name)) {
         if (source.size > packByteLimit) throw new ProjectError('tooLarge');
         const text = new TextDecoder('utf-8', { fatal: true }).decode(
           await source.arrayBuffer(),
@@ -1013,9 +985,7 @@ export function Projects({
             ? `packs.${error.reason}`
             : 'kind' in source
               ? 'marketplace.failed'
-              : fromMarketplace
-                ? 'marketplace.invalid'
-                : 'project.error.invalid',
+              : 'marketplace.invalid',
       );
     } finally {
       setOperation(null);
@@ -2058,11 +2028,6 @@ export function Projects({
           shortcut: '',
         },
         {
-          label: t('templates.heading'),
-          action: showTemplates,
-          disabled: busy || propertyDraft,
-        },
-        {
           label: t('marketplace.title'),
           action: showMarketplace,
           disabled: busy || propertyDraft,
@@ -2754,15 +2719,6 @@ export function Projects({
           <span className="count">{items.length}</span>
         </button>
         <button
-          className={`nav-item ${view === 'templates' ? 'selected' : ''}`}
-          aria-current={view === 'templates' ? 'page' : undefined}
-          disabled={busy || propertyDraft}
-          onClick={showTemplates}
-        >
-          <Icon name="layers" />
-          {t('templates.heading')}
-        </button>
-        <button
           className={`nav-item ${view === 'marketplace' ? 'selected' : ''}`}
           aria-current={view === 'marketplace' ? 'page' : undefined}
           disabled={busy || propertyDraft}
@@ -2946,7 +2902,7 @@ export function Projects({
             </button>
           </div>
         )}
-        {(view === 'marketplace' || view === 'templates') && templateError && (
+        {view === 'marketplace' && templateError && (
           <div className="notification error" role="alert">
             <span>{t(templateError)}</span>
             <button
@@ -2966,63 +2922,56 @@ export function Projects({
             flatpak={updateStatus?.mode === 'flatpak'}
             onActivate={onLocale}
             onGet={(item) => void importLibraryItem(item)}
-            onImport={(file) => void importLibraryItem(file, undefined, true)}
+            onImport={(file, clear) => void importLibraryItem(file, clear)}
             dark={palette.dark}
             appearance={
               palette.saved.palette === 'marketplace'
                 ? palette.saved.marketplacePalette
                 : undefined
             }
-            onLocal={() => showGallery('templates', true)}
+            onLocal={() => void loadLocalTemplates()}
+            local={(query, clear) => (
+              <>
+                {templateListFailed && (
+                  <div className="notification error" role="alert">
+                    <span>{t('templates.storageError')}</span>
+                    <button
+                      className="button"
+                      onClick={() => void loadLocalTemplates()}
+                    >
+                      {t('templates.retry')}
+                    </button>
+                  </div>
+                )}
+                <LocalTemplates
+                  query={query}
+                  clear={clear}
+                  locale={locale}
+                  busy={busy || propertyDraft}
+                  localTemplates={localTemplates}
+                  localTemplatesLoading={localTemplatesLoading}
+                  localTemplatesUnavailable={templateListFailed}
+                  onUseLocal={(id) =>
+                    replace(() => void createLocalTemplate(id))
+                  }
+                  onExport={(item) =>
+                    setConfirmation({
+                      title: 'marketplace.export',
+                      message: 'marketplace.shareConfirm',
+                      values: { title: item.title },
+                      confirmLabel: 'marketplace.export',
+                      action: () => void exportTemplate(item.id),
+                    })
+                  }
+                  onRemoveLocal={confirmRemoveTemplate}
+                />
+              </>
+            )}
             onBack={() => {
               setView('dashboard');
               setFocusVersion((n) => n + 1);
             }}
           />
-        ) : view === 'templates' ? (
-          <>
-            {templateListFailed && (
-              <div className="notification error" role="alert">
-                <span>{t('templates.storageError')}</span>
-                <button
-                  className="button"
-                  onClick={() => void loadLocalTemplates()}
-                >
-                  {t('templates.retry')}
-                </button>
-              </div>
-            )}
-            <TemplateBrowser
-              key={String(localOnly)}
-              initialLocal={localOnly}
-              locale={locale}
-              busy={busy || propertyDraft}
-              titleRef={titleRef}
-              localTemplates={localTemplates}
-              localTemplatesLoading={localTemplatesLoading}
-              localTemplatesUnavailable={templateListFailed}
-              onBack={() => {
-                setView('dashboard');
-                setFocusVersion((n) => n + 1);
-              }}
-              onBlank={() => replace(create)}
-              onUse={(id, title) => replace(() => createTemplate(id, title))}
-              onUseLocal={(id) => replace(() => void createLocalTemplate(id))}
-              onImport={(source, showAdded) =>
-                void importLibraryItem(source, showAdded)
-              }
-              onExport={(item) =>
-                setConfirmation({
-                  title: 'marketplace.export',
-                  message: 'marketplace.shareConfirm',
-                  values: { title: item.title },
-                  confirmLabel: 'marketplace.export',
-                  action: () => void exportTemplate(item.id),
-                })
-              }
-              onRemoveLocal={confirmRemoveTemplate}
-            />
-          </>
         ) : view === 'dashboard' || !project ? (
           <StartPage
             project={project}
@@ -3033,7 +2982,7 @@ export function Projects({
             native={!!native}
             titleRef={titleRef}
             onCreate={() => replace(create)}
-            onTemplates={showTemplates}
+            onMarketplace={showMarketplace}
             onImport={openImport}
             onRefresh={() => {
               setOperation('loading');

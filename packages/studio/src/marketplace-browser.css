@@ -130,7 +130,7 @@
   position: relative;
   padding: 0.9em 0;
 }
-.market-browser .market-toolbar div button[aria-pressed='true'] {
+.market-browser .market-toolbar button[aria-pressed='true'] {
   color: var(--accent);
   box-shadow: inset 0 -2px var(--accent);
   border-radius: 0;
@@ -139,8 +139,18 @@
   color: var(--accent);
 }
 .market-status {
-  font-size: 0.95em;
-  color: var(--muted);
+  margin-block: 1.6em;
+  border-inline-start: 3px solid var(--accent);
+  padding: 1.15em 1.4em;
+  background: var(--surface);
+  color: var(--ink);
+}
+.market-status p {
+  margin: 0;
+  max-width: 62ch;
+}
+.market-status button {
+  margin-block-start: 1em;
 }
 .market-grid {
   display: grid;
@@ -227,7 +237,7 @@
   align-items: flex-start;
   gap: 0.8em;
   overflow: hidden;
-  padding: 1.1em 1.3em;
+  padding: 1.1em 3.3em 1.1em 1.3em;
   background: linear-gradient(
     112deg,
     color-mix(in srgb, var(--swatch) 19%, var(--surface)),
@@ -285,13 +295,13 @@
     font-size: 0.94em;
   }
 }
-.market-browser footer {
+.market-browser .market-files {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.6em;
-  margin-top: 1.75em;
+  margin-top: 0.8em;
 }
 .market-style {
   display: grid;
@@ -397,4 +407,39 @@
 .market-badge[data-status='verified'] {
   color: var(--ink);
   background: var(--surface-muted);
+}
+
+.market-tile {
+  position: relative;
+}
+.studio-shell .market-browser .market-star {
+  width: 2.45em;
+  height: 2.45em;
+  flex: none;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 50%;
+}
+.market-tile > .market-star {
+  position: absolute;
+  inset-block-start: 0.65em;
+  inset-inline-end: 0.65em;
+  z-index: 1;
+}
+.studio-shell .market-browser .market-star:is(:hover, [aria-pressed='true']) {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.market-star[aria-pressed='true'] .icon {
+  fill: currentColor;
+}
+.market-missing {
+  padding: 0;
+}
+.market-missing li {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  margin-block: 0.6em;
 }

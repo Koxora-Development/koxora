@@ -1,3 +1,4 @@
+import { startFixture } from './marketplace-local';
 import { hideProperties } from './canvas-layout';
 import { expect, test, useProjectDownloads, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
@@ -368,43 +369,15 @@ test('German catalog places both swimlane orientations and groups a step by its 
   expect(vertical.geometry.height).toBeGreaterThan(vertical.geometry.width);
 });
 
-test('service request previews named lanes and moves a lane with its connected steps in one undoable edit', async ({
+test('service request imports named lanes and moves a lane with its connected steps in one undoable edit', async ({
   page,
   browser,
   baseURL,
 }) => {
   const messages = messagesFor('en');
-  const title = messages['templates.swimlane-service-request.title'];
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
-  await page
-    .locator('.start-actions')
-    .getByRole('button', { name: messages['templates.heading'], exact: true })
-    .click();
-  const card = page.locator('.template-card').filter({
-    has: page.getByRole('heading', { name: title, exact: true }),
-  });
-  await card
-    .getByRole('button', { name: messages['templates.preview'], exact: true })
-    .click();
-  const preview = page.getByRole('dialog', { name: title, exact: true });
-  await expect(preview).toBeVisible();
-  const previewLabels = await preview
-    .locator('svg.template-preview text')
-    .evaluateAll((labels) =>
-      labels.map((label) =>
-        [...label.querySelectorAll('tspan')]
-          .map((span) => span.textContent)
-          .join(' '),
-      ),
-    );
-  expect(previewLabels).toEqual(
-    expect.arrayContaining(['Requester', 'Service desk', 'Fulfillment']),
-  );
-  await preview
-    .getByRole('button', { name: messages['templates.use'], exact: true })
-    .click();
-
+  await startFixture(page, 'swimlane-service-request', messages);
   const canvas = canvasFor(page, messages);
   const original = await exported(page, messages);
   expect(original.project.manifest.requiredFeatures).toContain('swimlanes-v1');

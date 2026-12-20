@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, type Ref } from 'react';
+import { useEffect, useState, useRef, type ReactNode, type Ref } from 'react';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
 import { Icon } from '@koxora/ui';
 import {
@@ -10,24 +10,40 @@ import {
 } from './marketplace';
 import { interfaceColors, type PersonalPalette } from './interface-colors';
 import { openExternalLink } from './external-links';
+import { favoriteId, useFavorites } from './marketplace-favorites';
 import './marketplace-browser.css';
 
 type ProjectOffer = Extract<Offer, { kind: 'project' }>;
 function ProjectPreview({ item }: { item: ProjectOffer }) {
+  const container = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
-    void previewImage(item.preview, controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setSrc(value);
-      })
-      .catch(() => {
-        /* The listing and verified file still work without artwork. */
-      });
-    return () => controller.abort();
+    function load() {
+      void previewImage(item.preview, controller.signal)
+        .then((value) => {
+          if (!controller.signal.aborted) setSrc(value);
+        })
+        .catch(() => {
+          /* The listing and verified file still work without artwork. */
+        });
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        load();
+      },
+      { rootMargin: '480px' },
+    );
+    if (container.current) observer.observe(container.current);
+    return () => {
+      observer.disconnect();
+      controller.abort();
+    };
   }, [item]);
   return (
-    <div className="market-art">
+    <div className="market-art" ref={container}>
       {src ? (
         <img src={src} width="800" height="400" alt="" />
       ) : (
@@ -85,7 +101,8 @@ function InstalledLanguage({
   );
 }
 
-type Filter = 'all' | 'projects' | 'languages' | 'appearances';
+type Filter =
+  'favorites' | 'local' | 'all' | 'projects' | 'languages' | 'appearances';
 export function MarketplaceBrowser({
   locale,
   busy,
@@ -97,6 +114,7 @@ export function MarketplaceBrowser({
   onGet,
   onActivate,
   onLocal,
+  local,
   onBack,
 }: {
   locale: string;
@@ -104,11 +122,12 @@ export function MarketplaceBrowser({
   flatpak: boolean;
   appearance?: PersonalPalette;
   dark: boolean;
-  onImport: (file: File) => void;
+  onImport: (file: File, clear: () => void) => void;
   titleRef: Ref<HTMLHeadingElement>;
   onActivate: (locale: string) => void;
   onGet: (item: Offer) => void;
   onLocal: () => void;
+  local: (query: string, clear: () => void) => ReactNode;
   onBack: () => void;
 }) {
   const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
@@ -120,6 +139,8 @@ export function MarketplaceBrowser({
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [linkFailed, setLinkFailed] = useState(false);
+  const favorites = useFavorites();
+  const onlyFavorites = filter === 'favorites';
   const languageNames = new Intl.DisplayNames(locale, { type: 'language' });
   const base = locale.split('-')[0];
   const german = base === 'de';
@@ -136,11 +157,20 @@ export function MarketplaceBrowser({
       });
     return () => controller.abort();
   }, [revision, flatpak]);
+  function refresh() {
+    setCatalog(null);
+    setFailed(false);
+    setRevision((n) => n + 1);
+  }
   const data = flatpak ? null : catalog;
   const variants = new Map<string, ProjectOffer>();
   const appearances: Extract<Offer, { kind: 'appearance' }>[] = [];
   const languages: Extract<Offer, { kind: 'language' }>[] = [];
+  const available = new Set<string>();
   for (const item of data?.items ?? []) {
+    const id = favoriteId(item);
+    available.add(id);
+    if (onlyFavorites && !favorites.values.has(id)) continue;
     if (item.kind === 'appearance') {
       appearances.push(item);
       continue;
@@ -163,13 +193,13 @@ export function MarketplaceBrowser({
   const matches = (text: string) =>
     terms.every((term) => text.toLocaleLowerCase(locale).includes(term));
   const projects =
-    filter !== 'all' && filter !== 'projects'
+    !onlyFavorites && filter !== 'all' && filter !== 'projects'
       ? []
       : [...variants.values()].filter((item) =>
           matches(item.title + ' ' + item.locale + ' ' + item.publisher.name),
         );
   const packs =
-    filter !== 'all' && filter !== 'languages'
+    !onlyFavorites && filter !== 'all' && filter !== 'languages'
       ? []
       : languages
           .filter((item) =>
@@ -188,11 +218,35 @@ export function MarketplaceBrowser({
               Number(a.locale.split('-')[0] === base),
           );
   const styles =
-    filter === 'all' || filter === 'appearances'
+    onlyFavorites || filter === 'all' || filter === 'appearances'
       ? appearances.filter((item) =>
           matches(item.preview.name + ' ' + item.publisher.name),
         )
       : [];
+  const missing =
+    onlyFavorites && (failed || flatpak || data)
+      ? [...favorites.values].filter(
+          ([id, title]) => !available.has(id) && matches(title),
+        )
+      : [];
+  function star(id: string, title: string) {
+    const saved = favorites.values.has(id);
+    const label = t(saved ? 'marketplace.unstar' : 'marketplace.star', {
+      title,
+    });
+    return (
+      <button
+        type="button"
+        className="icon-button market-star"
+        aria-label={label}
+        title={label}
+        aria-pressed={saved}
+        onClick={() => favorites.toggle(id, title)}
+      >
+        <Icon name="star" />
+      </button>
+    );
+  }
   function attribution(item: Offer) {
     const { name, status } = item.publisher;
     return (
@@ -282,17 +336,13 @@ export function MarketplaceBrowser({
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
-          {!flatpak && (
+          {!flatpak && filter !== 'local' && (
             <button
               className="icon-button"
               disabled={busy || (!catalog && !failed)}
               title={t('marketplace.refresh')}
               aria-label={t('marketplace.refresh')}
-              onClick={() => {
-                setCatalog(null);
-                setFailed(false);
-                setRevision((n) => n + 1);
-              }}
+              onClick={refresh}
             >
               <Icon name="refresh" />
             </button>
@@ -301,29 +351,89 @@ export function MarketplaceBrowser({
       </header>
       <div className="market-toolbar">
         <div role="group" aria-label={t('templates.category')}>
-          {(['all', 'projects', 'languages', 'appearances'] as const).map(
-            (key) => (
-              <button
-                type="button"
-                key={key}
-                aria-pressed={key === filter}
-                onClick={() => setFilter(key)}
-              >
-                {t(`marketplace.${key}`)}
-              </button>
-            ),
-          )}
+          {(
+            [
+              'all',
+              'favorites',
+              'projects',
+              'languages',
+              'appearances',
+            ] as const
+          ).map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={key === filter}
+              onClick={() => {
+                if (filter === 'local') setQuery('');
+                setFilter(key);
+              }}
+            >
+              {key === 'favorites' && <Icon name="star" />}
+              {t(`marketplace.${key}`)}
+            </button>
+          ))}
         </div>
-        <button className="market-library" disabled={busy} onClick={onLocal}>
+        <button
+          className="market-library"
+          disabled={busy}
+          aria-pressed={filter === 'local'}
+          onClick={() => {
+            setFilter('local');
+            setQuery('');
+            onLocal();
+          }}
+        >
           <Icon name="layers" />
           {t('templates.category.local')}
         </button>
       </div>
+      <div className="market-files">
+        <input
+          type="file"
+          hidden
+          ref={picker}
+          accept=".json,.koxora"
+          aria-label={t('marketplace.fromFile')}
+          disabled={busy}
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            if (file) onImport(file, () => setQuery(''));
+          }}
+        />
+        <button
+          className="button subtle"
+          disabled={busy}
+          onClick={() => picker.current?.click()}
+        >
+          <Icon name="import" />
+          {t('marketplace.fromFile')}
+        </button>
+        <button
+          className="button subtle market-back"
+          disabled={busy}
+          onClick={onBack}
+        >
+          {t('templates.back')}
+        </button>
+      </div>
+      {favorites.failed && <p role="alert">{t('marketplace.starFailure')}</p>}
       {linkFailed && <p role="alert">{t('marketplace.failed')}</p>}
-      {flatpak || failed ? (
-        <p className="market-status" role="status">
-          {t(flatpak ? 'marketplace.offline' : 'marketplace.fallback')}
-        </p>
+      {filter === 'local' ? (
+        local(query, () => setQuery(''))
+      ) : flatpak || failed ? (
+        <div className="market-status">
+          <p role={flatpak ? 'status' : 'alert'}>
+            {t(flatpak ? 'marketplace.offline' : 'marketplace.fallback')}
+          </p>
+          {!flatpak && (
+            <button className="button" disabled={busy} onClick={refresh}>
+              <Icon name="refresh" />
+              {t('templates.retry')}
+            </button>
+          )}
+        </div>
       ) : !data ? (
         <p role="status">{t('marketplace.loading')}</p>
       ) : (
@@ -337,6 +447,7 @@ export function MarketplaceBrowser({
                     key={item.publisher.id + '/' + item.id}
                     className="market-tile"
                   >
+                    {star(favoriteId(item), item.title)}
                     <ProjectPreview key={item.preview.sha256} item={item} />
                     <div className="market-info">
                       <div>
@@ -366,6 +477,7 @@ export function MarketplaceBrowser({
                   const name = languageNames.of(item.locale) ?? item.locale;
                   return (
                     <article className="market-tile" key={item.locale}>
+                      {star(favoriteId(item), name)}
                       <div className="market-sample" lang={item.locale}>
                         <span>{item.locale}</span>
                         <bdi>{item.preview}</bdi>
@@ -399,6 +511,7 @@ export function MarketplaceBrowser({
                       className="market-tile"
                       key={item.publisher.id + '/' + item.id}
                     >
+                      {star(favoriteId(item), item.preview.name)}
                       <div
                         className="market-style"
                         aria-hidden="true"
@@ -442,41 +555,33 @@ export function MarketplaceBrowser({
               </div>
             </section>
           )}
-          {!projects.length && !packs.length && !styles.length && (
-            <p role="status">{t('marketplace.empty')}</p>
-          )}
+          {!projects.length &&
+            !packs.length &&
+            !styles.length &&
+            !missing.length && (
+              <p role="status">
+                {t(
+                  onlyFavorites && !favorites.values.size
+                    ? 'marketplace.noFavorites'
+                    : 'marketplace.empty',
+                )}
+              </p>
+            )}
         </>
       )}
-      <footer>
-        <input
-          type="file"
-          hidden
-          ref={picker}
-          accept=".json,.koxora"
-          aria-label={t('marketplace.fromFile')}
-          disabled={busy}
-          onChange={(e) => {
-            const file = e.currentTarget.files?.[0];
-            e.currentTarget.value = '';
-            if (file) onImport(file);
-          }}
-        />
-        <button
-          className="button subtle"
-          disabled={busy}
-          onClick={() => picker.current?.click()}
-        >
-          <Icon name="import" />
-          {t('marketplace.fromFile')}
-        </button>
-        <button
-          className="button subtle market-back"
-          disabled={busy}
-          onClick={onBack}
-        >
-          {t('templates.back')}
-        </button>
-      </footer>
+      {!!missing.length && (
+        <section>
+          <h2>{t('marketplace.unavailableFavorites')}</h2>
+          <ul className="market-missing">
+            {missing.map(([id, title]) => (
+              <li key={id}>
+                {star(id, title)}
+                <bdi>{title}</bdi>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

@@ -8,11 +8,11 @@ import {
   type Project,
 } from '@koxora/project';
 import { richFixture } from '../../project/src/fixture';
+import { copyTemplateProject } from './templates';
 import {
-  copyTemplateProject,
   createFromTemplate,
   templateCatalog,
-} from './templates';
+} from '../../../tests/fixtures/official-templates';
 import { applyEdit, copyElements } from './editing';
 import { connectionPath, readConnection } from './connections';
 import { elementLink, LINK_KEY } from './links';
