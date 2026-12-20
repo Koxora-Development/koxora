@@ -961,7 +961,8 @@ test('model IDs, local filters and model changes preserve only the chosen provid
   const dialog = await settings(page);
   const save = button(dialog, 'Save and enable');
   await button(dialog, 'OpenAI compatible').click();
-  await dialog.getByLabel('Model ID', { exact: true }).fill('personal');
+  const longId = 'personal/' + 'model-'.repeat(25);
+  await dialog.getByLabel('Model ID', { exact: true }).fill(longId);
   await save.click();
   await button(dialog, 'Ollama').click();
   await button(dialog, 'Load models').click();
@@ -1003,6 +1004,22 @@ test('model IDs, local filters and model changes preserve only the chosen provid
     );
   });
   expect(labelHeight).toBeGreaterThanOrEqual(1.8);
+  async function checkPlacement() {
+    const box = (await model.boundingBox())!;
+    const send = (await root.locator('.ai-send').boundingBox())!;
+    const controls = (await root.locator('.ai-controls').boundingBox())!;
+    const gap = send.x - box.x - box.width;
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(16);
+    expect(
+      Math.abs(box.y + box.height / 2 - send.y - send.height / 2),
+    ).toBeLessThan(2);
+    expect(send.x + send.width).toBeLessThanOrEqual(
+      controls.x + controls.width + 1,
+    );
+    expect(box.width).toBeGreaterThan(40);
+  }
+  await checkPlacement();
   await send(page, 'Local reply');
   const input = root.getByLabel('Your message');
   await input.fill('Ollama draft');
@@ -1013,8 +1030,15 @@ test('model IDs, local filters and model changes preserve only the chosen provid
   await expect(root).toContainText('Local reply');
   await expect(input).toHaveValue('Ollama draft');
   await expect(root.getByLabel('Include recent exchanges')).not.toBeChecked();
-  await model.selectOption('compatible:personal');
-  await expect(model).toHaveValue('compatible:personal');
+  await model.selectOption('compatible:' + longId);
+  await expect(model).toHaveValue('compatible:' + longId);
+  const controls = root.locator('.ai-controls');
+  await controls.evaluate((el) => {
+    el.style.maxWidth = '15em';
+  });
+  await checkPlacement();
+  await expect(model).toHaveAttribute('title', new RegExp(longId));
+  await controls.evaluate((el) => el.style.removeProperty('max-width'));
   await expect(input).toHaveValue('');
   await expect(root).not.toContainText('Local reply');
   await input.fill('Other draft');
@@ -1024,7 +1048,7 @@ test('model IDs, local filters and model changes preserve only the chosen provid
   await page.evaluate(() => {
     window.chatFixture.refuse = true;
   });
-  await model.selectOption('compatible:personal');
+  await model.selectOption('compatible:' + longId);
   await expect(root.getByRole('alert')).toBeVisible();
   await expect(model).toHaveValue('ollama:custom/one');
   await input.press('Enter');

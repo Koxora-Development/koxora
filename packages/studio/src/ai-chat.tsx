@@ -747,42 +747,44 @@ export function AiChat({
             >
               <Icon name="trash" />
             </button>
-            {options.length > 1 && (
-              <select
-                className="ai-chat-model"
-                aria-label={t('ai.switchModel')}
-                title={name + ' · ' + profile.model + ' · ' + server}
-                value={profile.provider + ':' + profile.model}
-                disabled={busy}
-                onChange={(event) =>
-                  void selectModel(event.currentTarget.value)
-                }
+            <div className="ai-submit">
+              {options.length > 1 && (
+                <select
+                  className="ai-chat-model"
+                  aria-label={t('ai.switchModel')}
+                  title={name + ' · ' + profile.model + ' · ' + server}
+                  value={profile.provider + ':' + profile.model}
+                  disabled={busy}
+                  onChange={(event) =>
+                    void selectModel(event.currentTarget.value)
+                  }
+                >
+                  {options.map((item) => (
+                    <option value={item.id} key={item.id} dir="ltr">
+                      {settings.profiles.length > 1
+                        ? providerName(locale, item.profile.provider) +
+                          ' · ' +
+                          item.model
+                        : item.model}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                className="button primary ai-send"
+                aria-label={sendLabel}
+                aria-description={profile.model + ' · ' + server}
+                title={sendLabel + ' · ' + profile.model + ' · ' + server}
+                disabled={busy || !prompt.trim() || scope === false}
+                onClick={() => {
+                  field.current?.focus();
+                  void send();
+                }}
               >
-                {options.map((item) => (
-                  <option value={item.id} key={item.id} dir="ltr">
-                    {settings.profiles.length > 1
-                      ? providerName(locale, item.profile.provider) +
-                        ' · ' +
-                        item.model
-                      : item.model}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button
-              type="button"
-              className="button primary ai-send"
-              aria-label={sendLabel}
-              aria-description={profile.model + ' · ' + server}
-              title={sendLabel + ' · ' + profile.model + ' · ' + server}
-              disabled={busy || !prompt.trim() || scope === false}
-              onClick={() => {
-                field.current?.focus();
-                void send();
-              }}
-            >
-              <Icon name="arrow" />
-            </button>
+                <Icon name="arrow" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
