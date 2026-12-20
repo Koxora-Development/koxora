@@ -350,7 +350,7 @@ export class SvgRenderer {
   labelIntersects(id: string, box: Bounds): boolean {
     const group =
       this.elements.get('edge:' + id) ?? this.elements.get('node:' + id);
-    const label = group?.querySelector('.scene-edge-label');
+    const label = group?.querySelector('.scene-edge-label, .scene-label');
     const matrix = this.root.getScreenCTM();
     if (!label || !matrix) return false;
     const start = new DOMPoint(box.x, box.y).matrixTransform(matrix);

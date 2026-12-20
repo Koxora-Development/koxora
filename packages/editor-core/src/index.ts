@@ -15,6 +15,7 @@ export * from './workbook';
 export * from './transfer';
 export * from './studio-history';
 export * from './freehand';
+export * from './ink-eraser';
 export * from './stacking';
 export * from './contrast';
 export * from './links';

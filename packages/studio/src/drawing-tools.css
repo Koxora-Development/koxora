@@ -166,3 +166,32 @@
     width: max(32px, 2.25em);
   }
 }
+
+.ink-grouping,
+.eraser-size,
+.ink-grouping label {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ink-grouping label {
+  cursor: pointer;
+}
+.ink-grouping input,
+.eraser-size input {
+  accent-color: var(--accent);
+}
+.studio-shell .ink-grouping .button {
+  font-size: inherit;
+  white-space: normal;
+  max-width: 100%;
+}
+.studio-shell .eraser-size input {
+  width: 14em;
+}
+.eraser-size output {
+  font-variant-numeric: tabular-nums;
+}

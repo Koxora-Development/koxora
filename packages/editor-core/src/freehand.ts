@@ -1,5 +1,7 @@
 import {
   BRUSH_KEY,
+  PARTS_KEY,
+  validParts,
   FREEHAND_KEY,
   MAX_FREEHAND_POINTS,
   strokeCoordinates,
@@ -18,29 +20,47 @@ import {
 import { segmentDistance } from './interaction';
 import type { Point } from './viewport';
 
-export type StrokePoint = Point & { width?: number };
+export type StrokePoint = Point & { width?: number; start?: true };
 export function readFreehand(
   node: Pick<Node, 'extensions'>,
 ): StrokePoint[] | undefined {
   const values = strokeCoordinates(node.extensions[FREEHAND_KEY]);
   if (!values) return;
   const profile = node.extensions[BRUSH_KEY];
-  if (profile === undefined) return values.map(([x, y]) => ({ x, y }));
-  if (validBrush(profile, values.length))
-    return values.map(([x, y], i) => ({ x, y, width: profile.widths[i] }));
+  const parts = node.extensions[PARTS_KEY];
+  if (parts !== undefined && !validParts(parts, values.length)) return;
+  if (profile !== undefined && !validBrush(profile, values.length)) return;
+  const points: StrokePoint[] = values.map(([x, y], i) =>
+    profile ? { x, y, width: profile.widths[i] } : { x, y },
+  );
+  for (const start of parts?.starts ?? []) points[start].start = true;
+  return points;
+}
+export function strokeParts(points: StrokePoint[]): StrokePoint[][] {
+  const parts: StrokePoint[][] = [];
+  for (const p of points) {
+    if (!parts.length || p.start) parts.push([]);
+    parts[parts.length - 1].push(p);
+  }
+  return parts;
+}
+function partsExtension(points: StrokePoint[]): Record<string, Json> {
+  const starts = points.flatMap((p, i) => (i && p.start ? [i] : []));
+  return starts.length ? { [PARTS_KEY]: { version: 1, starts } } : {};
 }
 export function brushExtension(
   points: StrokePoint[],
   brush?: Brush,
 ): Record<string, Json> {
-  if (!brush) return {};
+  const parts = partsExtension(points);
+  if (!brush) return parts;
   const profile = {
     version: 1,
     brush,
     widths: points.map((point) => point.width ?? 1),
   };
   if (!validBrush(profile, points.length)) throw new Error('Invalid brush');
-  return { [BRUSH_KEY]: profile };
+  return { ...parts, [BRUSH_KEY]: profile };
 }
 /** Store bounded coordinates relative to the node so move/resize/copy remain ordinary node operations. */
 export function freehandGeometry(points: Point[]): {
@@ -82,7 +102,15 @@ export function freehandGeometry(points: Point[]): {
     },
   };
 }
-export function freehandPath(points: Point[], geometry: Geometry): string {
+export function freehandPath(
+  points: StrokePoint[],
+  geometry: Geometry,
+): string {
+  return strokeParts(points)
+    .map((part) => partPath(part, geometry))
+    .join(' ');
+}
+function partPath(points: Point[], geometry: Geometry): string {
   return (
     points
       .map(
@@ -95,6 +123,11 @@ export function freehandPath(points: Point[], geometry: Geometry): string {
 /** A single nonzero fill keeps opacity uniform across overlapping segments.
  * Join the common tangents of consecutive disks with round outer caps. */
 export function brushPath(points: StrokePoint[], g: Geometry, width: number) {
+  return strokeParts(points)
+    .map((part) => brushPart(part, g, width))
+    .join('');
+}
+function brushPart(points: StrokePoint[], g: Geometry, width: number) {
   const n = (value: number) => Math.round(value * 1000) / 1000;
   const disk = (p: StrokePoint) => ({
     x: p.x * g.width,
@@ -165,11 +198,16 @@ export function editStroke(node: Node, edit: StrokeEdit): Node {
   }));
   if (edit.type === 'remove') {
     if (points.length === 1) throw new Error('Empty stroke');
+    if (points[i].start && points[i + 1]) points[i + 1].start = true;
     points.splice(i, 1);
   } else {
     const point = untransform(edit.point, g);
     if (edit.type === 'move') Object.assign(points[i], point);
-    else if (edit.type === 'insert' && i + 1 < points.length) {
+    else if (
+      edit.type === 'insert' &&
+      i + 1 < points.length &&
+      !points[i + 1].start
+    ) {
       const a = points[i],
         b = points[i + 1];
       const dx = b.x - a.x,
@@ -189,6 +227,60 @@ export function editStroke(node: Node, edit: StrokeEdit): Node {
       points.splice(i + 1, 0, { ...point, width });
     } else throw new Error('Invalid segment');
   }
+  return refitStroke(node, points, samples.length);
+}
+
+/** Append in the original axes. Keep all styles, identity and external references. */
+export function appendStroke(node: Node, samples: StrokePoint[]): Node {
+  const old = readFreehand(node);
+  if (node.kind !== 'freehand' || !old || !samples.length)
+    throw new Error('Invalid stroke');
+  const g = node.geometry;
+  return refitStroke(
+    node,
+    [
+      ...old.map((p) => ({
+        ...p,
+        x: g.x + p.x * g.width,
+        y: g.y + p.y * g.height,
+      })),
+      ...samples.map((p, i) => ({
+        ...p,
+        ...untransform(p, g),
+        ...(i === 0 ? { start: true as const } : {}),
+      })),
+    ],
+    old.length,
+  );
+}
+
+/** Erasing works in the original normalized frame until the gesture commits. */
+export function trimStroke(node: Node, remaining: StrokePoint[]): Node {
+  const old = readFreehand(node);
+  if (
+    node.kind !== 'freehand' ||
+    !old ||
+    remaining.some((p) => p.x < 0 || p.y < 0 || p.x > 1 || p.y > 1)
+  )
+    throw new Error('Invalid stroke');
+  const g = node.geometry;
+  return refitStroke(
+    node,
+    remaining.map((p) => ({
+      ...p,
+      x: g.x + p.x * g.width,
+      y: g.y + p.y * g.height,
+    })),
+    old.length,
+  );
+}
+
+function refitStroke(
+  node: Node,
+  points: StrokePoint[],
+  previousCount: number,
+): Node {
+  const g = node.geometry;
   const fitted = freehandGeometry(points);
   const box = fitted.geometry;
   const center = rotatePoint(
@@ -204,12 +296,14 @@ export function editStroke(node: Node, edit: StrokeEdit): Node {
     height: box.height,
   };
   const profile = node.extensions[BRUSH_KEY];
-  const brush = validBrush(profile, samples.length) ? profile.brush : undefined;
+  const brush = validBrush(profile, previousCount) ? profile.brush : undefined;
+  const extensions = { ...node.extensions };
+  delete extensions[PARTS_KEY];
   return {
     ...node,
     geometry,
     extensions: {
-      ...node.extensions,
+      ...extensions,
       [FREEHAND_KEY]: fitted.extension,
       ...brushExtension(points, brush),
     },
@@ -238,6 +332,10 @@ export function freehandContains(
   for (let i = 1; i < points.length; i++) {
     const b = scaled(points[i]);
     if (segmentDistance(b, start, finish) <= b.r) return true;
+    if (points[i].start) {
+      a = b;
+      continue;
+    }
     const dx = b.x - a.x,
       dy = b.y - a.y,
       dr = b.r - a.r;

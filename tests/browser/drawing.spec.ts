@@ -120,7 +120,7 @@ test('stylus strokes store widths, render as filled paths and erase together in 
       brush: i ? 'tilt' : 'pressure',
     });
   }
-  await tool(page, 'eraser').click();
+  await tool(page, 'strokeEraser').click();
   await canvas(page).press('Enter');
   await expect(strokes(page)).toHaveCount(2);
   const b = (await canvas(page).boundingBox())!;
@@ -186,9 +186,19 @@ test('editing samples supports pointer, keyboard, touch controls, cancellation a
   await expect(page.getByText('Point 3 of 4')).toBeVisible();
   await page.getByRole('button', { name: 'Remove point' }).click();
   await expect(page.getByText('Point 3 of 3')).toBeVisible();
-  await tool(page, 'eraser').click();
-  const stroke = (await strokes(page).locator('.scene-node').boundingBox())!;
-  await page.mouse.move(stroke.x + 2, stroke.y + 1);
+  await tool(page, 'strokeEraser').click();
+  // The ribbon changes height when leaving point editing. Wait for the
+  // painted stroke to settle, then touch a point on the path itself.
+  const path = strokes(page).locator('.scene-node');
+  await path.hover({ trial: true, force: true });
+  const first = await path.evaluate(async (el) => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const line = el as SVGPathElement;
+    const p = line.getPointAtLength(0).matrixTransform(line.getScreenCTM()!);
+    return { x: p.x, y: p.y };
+  });
+  await page.mouse.move(first.x, first.y);
   await page.mouse.down();
   await expect(strokes(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -221,7 +231,14 @@ test('drawing controls remain reachable at 390px and 200% in German', async ({
     .getByRole('button', { name: 'Neues Projekt', exact: true })
     .click();
   await page.locator('[data-ribbon-tab="drawing"]').click();
-  for (const name of ['pressure', 'tilt', 'eraser', 'points']) {
+  for (const name of [
+    'pressure',
+    'tilt',
+    'highlighter',
+    'eraser',
+    'strokeEraser',
+    'points',
+  ]) {
     await tool(page, name).click();
     await expect(tool(page, name)).toHaveAttribute('aria-pressed', 'true');
   }
@@ -335,4 +352,131 @@ test('typing a short hex code switches from erasing to drawing before the first 
   await size.blur();
   await expect(size).toHaveValue('3');
   await expect(bar.getByRole('slider')).toHaveValue('3');
+});
+
+test('handwriting groups strokes without connecting gaps, moves as one and starts fresh on demand', async ({
+  page,
+}) => {
+  await start(page);
+  await tool(page, 'pen').click();
+  const group = page.getByRole('checkbox', { name: 'Group strokes' });
+  await expect(group).toBeChecked();
+  await penSamples(page, -48);
+  await expect(strokes(page)).toHaveCount(1);
+  await penSamples(page, 48);
+  const path = strokes(page).locator('.scene-node');
+  await expect(path).toHaveAttribute('d', /^M[^M]+M/);
+  const original = (await archive(page)).documents[0].pages[0].nodes;
+  expect(original).toHaveLength(1);
+  expect(readFreehand(original[0])?.[3].start).toBe(true);
+  await canvas(page).press('ControlOrMeta+z');
+  await expect(path).toHaveAttribute('d', /^M[^M]+$/);
+  await canvas(page).press('ControlOrMeta+Shift+z');
+  await expect(path).toHaveAttribute('d', /^M[^M]+M/);
+  await canvas(page).press('ControlOrMeta+z');
+  await expect(path).toHaveAttribute('d', /^M[^M]+$/);
+  await penSamples(page, 48);
+  await expect(path).toHaveAttribute('d', /^M[^M]+M/);
+  await tool(page, 'select').click();
+  await canvas(page).press('Alt+ArrowRight');
+  const moved = (await archive(page)).documents[0].pages[0].nodes[0];
+  expect(moved.geometry.x).toBeCloseTo(original[0].geometry.x + 1);
+  expect(readFreehand(moved)).toEqual(readFreehand(original[0]));
+  await tool(page, 'pen').click();
+  await penSamples(page, -22);
+  await expect(strokes(page)).toHaveCount(2);
+  await page.getByRole('button', { name: 'New element', exact: true }).click();
+  await penSamples(page, 0);
+  await expect(strokes(page)).toHaveCount(3);
+  await group.uncheck();
+  await penSamples(page, 22);
+  await expect(strokes(page)).toHaveCount(4);
+  await penSamples(page, 32);
+  await expect(strokes(page)).toHaveCount(5);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await page.reload();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await expect(strokes(page)).toHaveCount(5);
+  await expect(strokes(page).first().locator('.scene-node')).toHaveAttribute(
+    'd',
+    /^M[^M]+M/,
+  );
+});
+
+test('the local eraser previews a cut and retains the other strokes across undo and reload', async ({
+  page,
+}) => {
+  await start(page);
+  await tool(page, 'pen').click();
+  await penSamples(page, -50);
+  await expect(strokes(page)).toHaveCount(1);
+  await penSamples(page, 50);
+  const path = strokes(page).locator('.scene-node');
+  await expect(path).toHaveAttribute('d', /^M[^M]+M/);
+  const before = (await archive(page)).documents;
+  await tool(page, 'eraser').click();
+  await page.getByRole('slider', { name: /Eraser size/ }).press('ArrowRight');
+  await expect(page.locator('.eraser-size output')).toHaveText('20 px');
+  const hit = async () =>
+    path.evaluate(async (el) => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const line = el as SVGPathElement;
+      const p = line.getPointAtLength(50).matrixTransform(line.getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    });
+  const point = await hit();
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await expect(path).toHaveAttribute('d', /^M[^M]+M[^M]+M/);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(path).toHaveAttribute('d', /^M[^M]+M[^M]+$/);
+  await tool(page, 'eraser').click();
+  const again = await hit();
+  await page.mouse.click(again.x, again.y);
+  await expect(path).toHaveAttribute('d', /^M[^M]+M[^M]+M/);
+  const after = (await archive(page)).documents;
+  const nodes = after[0].pages[0].nodes;
+  expect(nodes).toHaveLength(1);
+  expect(nodes[0].id).toBe(before[0].pages[0].nodes[0].id);
+  expect(readFreehand(nodes[0])!.filter((p) => p.start)).toHaveLength(2);
+  await canvas(page).press('ControlOrMeta+z');
+  await expect(path).toHaveAttribute('d', /^M[^M]+M[^M]+$/);
+  expect((await archive(page)).documents).toEqual(before);
+  await canvas(page).press('ControlOrMeta+Shift+z');
+  await expect(path).toHaveAttribute('d', /^M[^M]+M[^M]+M/);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await page.reload();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await expect(path).toHaveAttribute('d', /^M[^M]+M[^M]+M/);
+  expect((await archive(page)).documents).toEqual(after);
+});
+
+test('the highlighter keeps separate defaults and the three pen previews differ', async ({
+  page,
+}) => {
+  await start(page);
+  const previews = new Set();
+  for (const name of ['pen', 'pressure', 'tilt']) {
+    await tool(page, name).click();
+    previews.add(
+      await page.locator('.ink-preview path').last().getAttribute('d'),
+    );
+  }
+  expect(previews.size).toBe(3);
+  await tool(page, 'highlighter').click();
+  const size = page.getByRole('spinbutton', { name: 'Brush size' });
+  await expect(size).toHaveValue('18');
+  await penSamples(page, -30);
+  const path = strokes(page).first().locator('.scene-node');
+  await expect(path).toHaveAttribute('stroke', '#facc15');
+  await expect(path).toHaveAttribute('opacity', '0.35');
+  await size.fill('24');
+  await tool(page, 'pen').click();
+  await expect(size).toHaveValue('3');
+  await penSamples(page, 30);
+  await expect(strokes(page)).toHaveCount(2);
+  await tool(page, 'highlighter').click();
+  await expect(size).toHaveValue('24');
 });

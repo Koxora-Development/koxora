@@ -20,13 +20,14 @@ Versions 0.1/0.3/0.5/0.7/0.9/1.0 and 1.x/2.x are illustrative maturity markers, 
 
 The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 initial engineering-item IDs. No issues, labels, milestones, workflows, or infrastructure are created by these planning tables. Each implementation needs a separate assignment and test evidence.
 
-## Release status on 2026-12-19
+## Release status on 2026-12-20
 
 [Studio v0.3.1](https://github.com/Koxora-Development/koxora/releases/tag/v0.3.1) is the released baseline for this work. It includes pressure and tilt brushes, point editing, an eraser, the initial web update notice and eleven interface languages.
 
 ### Studio v0.4.0 in development
 
 - Editor and distribution, #129–#133. Verify explicit update checks and safe activation, independent project expansion with positioned moves, the Draw and Shapes tools, palette-aware workspaces and category navigation at high scale. Check mixed font sizes across wrapped paragraphs in the editor and export.
+- [Draw](development/drawing-and-web-updates.md) (DIAG-026) adds grouped handwriting, partial erasing, a highlighter and variable widths on devices without stylus sensors. Check pen hardware before release.
 - Phase 3 adds [line-delimited JSON](development/json-and-clipboard-import.md) and [chart value tables](development/data-charts.md) with an opt-in [offline HTML view](development/html-export.md). Live data connections and general HTML filtering remain open.
 - Phase 4 adds three isometric network and server shapes and contour-based connection choices. Technical port metadata, topology checks and device templates remain separate work.
 - [Local template exchange](development/local-templates.md) extends EDIT-012 with confirmed imports and exports. The Marketplace (SITE-011, PLAT-007) has a dedicated Studio tab with a versioned catalog hosted on koxora.app. The first items are editable projects, regional languages and interface palettes. The website and assets require separate review and deployment. Flatpak users import files from the website. Executable plugins depend on the planned sandbox.

@@ -95,9 +95,17 @@ describe('drawing input', () => {
     const page = project.documents[0].pages[0];
     page.layers[1].locked = true;
     const scene = buildScene(page);
-    const removed = new Set<string>();
-    eraseSweep(scene, { x: 50, y: -30 }, { x: 50, y: 130 }, 1, removed);
-    expect([...removed]).toEqual(ids.slice(0, 2));
+    const removed = new Map();
+    eraseSweep(
+      scene,
+      { x: 50, y: -30 },
+      { x: 50, y: 130 },
+      1,
+      removed,
+      18,
+      true,
+    );
+    expect([...removed.keys()]).toEqual(ids.slice(0, 2));
     expect(strokeHit(scene, { x: 50, y: 100 }, 1)).toBeUndefined();
     expect(strokeHit(scene, { x: 50, y: 0 }, 1, ids[0])?.edit).toMatchObject({
       type: 'insert',
@@ -127,4 +135,25 @@ describe('drawing input', () => {
       point: { x: 50, y: 0 },
     });
   });
+});
+
+it('differentiates speed and stroke direction on mouse and touch without recording timing', () => {
+  for (const pointerType of ['touch', 'mouse']) {
+    const source = { ...pen, pointerType };
+    const origin = { x: 0, y: 0, width: 1 };
+    const east = { x: 50, y: 0 },
+      south = { x: 0, y: 50 };
+    const fast = sampleInk('pressure', east, source, origin, 12);
+    expect(fast.width).toBeLessThan(
+      sampleInk('pressure', east, source, origin, 150).width!,
+    );
+    expect(sampleInk('pressure', south, source, origin, 12).width).toBe(
+      fast.width,
+    );
+    expect(sampleInk('tilt', south, source, origin, 12).width).toBeGreaterThan(
+      sampleInk('tilt', east, source, origin, 12).width!,
+    );
+    expect(Object.keys(fast)).toEqual(['x', 'y', 'width']);
+    expect(sampleInk('pen', east, source, origin, 12)).toEqual(east);
+  }
 });

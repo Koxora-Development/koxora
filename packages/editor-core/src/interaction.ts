@@ -1,4 +1,5 @@
 import { isSwimlaneKind, type Node, type Page } from '@koxora/project';
+import { freehandContains, strokePosition } from './freehand';
 import { type Bounds, type Point, snapPoint, intersects } from './viewport';
 import {
   reflectPoint,
@@ -247,6 +248,39 @@ function strokeSelected(
     )
       return true;
   }
+  if (!edge && n.strokePoints) {
+    // A disconnected part can be entirely inside the selection or cross
+    // an edge. Its bounding box alone would select erased space.
+    const corners = [
+      { x: box.x, y: box.y },
+      { x: box.x + box.width, y: box.y },
+      { x: box.x + box.width, y: box.y + box.height },
+      { x: box.x, y: box.y + box.height },
+    ];
+    const samples = n.strokePoints;
+    return (
+      samples.some((p, i) => {
+        if (i && !p.start) return false;
+        const pos = strokePosition(p, n.geometry);
+        return (
+          pos.x >= box.x &&
+          pos.y >= box.y &&
+          pos.x <= box.x + box.width &&
+          pos.y <= box.y + box.height
+        );
+      }) ||
+      corners.some((corner, i) =>
+        freehandContains(
+          samples,
+          n.geometry,
+          corner,
+          0,
+          n.style.strokeWidth,
+          corners[(i + 1) % 4],
+        ),
+      )
+    );
+  }
   if (edge && n.cubic)
     return curveCrosses(points[0], points[1], points[2], points[3], hit);
   return points.some((p, i) => i > 0 && crossesBox(points[i - 1], p, hit));
@@ -269,7 +303,7 @@ export function marqueeSelection(
           b.x + b.width <= box.x + box.width &&
           b.y + b.height <= box.y + box.height
         );
-      return 'kind' in n && !isDrawing(n.kind)
+      return 'kind' in n && !isDrawing(n.kind) && !n.strokePoints
         ? intersects(b, box)
         : strokeSelected(n, box, zoom, labelHit);
     })

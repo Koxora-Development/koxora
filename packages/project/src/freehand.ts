@@ -2,6 +2,8 @@ import type { Json } from './types';
 
 export const FREEHAND_KEY = 'org.koxora.freehand';
 export const MAX_FREEHAND_POINTS = 8192;
+export const PARTS_FEATURE = 'freehand-parts-v1';
+export const PARTS_KEY = 'org.koxora.freehand-parts';
 export const BRUSH_FEATURE = 'freehand-brushes-v1';
 export const BRUSH_KEY = 'org.koxora.brush';
 export type Brush = 'pressure' | 'tilt';
@@ -50,5 +52,28 @@ export function validBrush(
     pointCount <= MAX_FREEHAND_POINTS &&
     profile.widths.length === pointCount &&
     profile.widths.every((n) => typeof n === 'number' && n >= 0.1 && n <= 1)
+  );
+}
+
+/** Each index begins a disconnected subpath. The first point always starts one. */
+export function validParts(
+  value: Json | undefined,
+  count: number,
+): value is { version: 1; starts: number[] } {
+  const parts = object(value);
+  return (
+    parts.version === 1 &&
+    Object.keys(parts).length === 2 &&
+    Array.isArray(parts.starts) &&
+    parts.starts.length > 0 &&
+    parts.starts.length < count &&
+    parts.starts.every(
+      (n, i, all) =>
+        typeof n === 'number' &&
+        Number.isSafeInteger(n) &&
+        n > 0 &&
+        n < count &&
+        (i === 0 || n > (all[i - 1] as number)),
+    )
   );
 }

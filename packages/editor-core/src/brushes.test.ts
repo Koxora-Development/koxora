@@ -5,6 +5,8 @@ import {
   importProject,
   validateProject,
   BRUSH_KEY,
+  PARTS_KEY,
+  PARTS_FEATURE,
   BRUSH_FEATURE,
   type Project,
   type Brush,
@@ -13,6 +15,9 @@ import {
   applyEdit,
   buildScene,
   brushPath,
+  eraseInk,
+  freehandPath,
+  marqueeSelection,
   editStroke,
   freehandContains,
   readFreehand,
@@ -209,4 +214,204 @@ describe('portable brush strokes', () => {
     p.layers[0].locked = true;
     expect(() => edit(project, remove)).toThrow();
   });
+});
+
+describe('handwriting and erasing', () => {
+  function stroke() {
+    const first = draw('tilt', [
+      { x: 0, y: 0, width: 0.2 },
+      { x: 120, y: 0, width: 1 },
+    ]);
+    const node = page(first).nodes[0];
+    node.content.text = 'Notes';
+    node.extensions['org.example.keep'] = { hello: 'world' };
+    const project = edit(first, {
+      type: 'appendStroke',
+      id: node.id,
+      points: [
+        { x: 120, y: 80, width: 1 },
+        { x: 0, y: 80, width: 0.4 },
+      ],
+    });
+    return { project, node: page(project).nodes[0] };
+  }
+  it('keeps separate contours through export, import, point edits and duplication', async () => {
+    const { project, node } = stroke();
+    expect(page(project).nodes).toHaveLength(1);
+    expect(project.manifest.requiredFeatures).toContain(PARTS_FEATURE);
+    const points = readFreehand(node)!;
+    expect(points[2].start).toBe(true);
+    expect(freehandPath(points, node.geometry).match(/M/g)).toHaveLength(2);
+    expect(brushPath(points, node.geometry, 20).match(/M/g)).toHaveLength(2);
+    expect(
+      freehandContains(points, node.geometry, { x: 120, y: 40 }, 1, 20),
+    ).toBe(false);
+    expect(() =>
+      editStroke(node, { type: 'insert', index: 1, point: { x: 120, y: 40 } }),
+    ).toThrow();
+    const removed = editStroke(node, { type: 'remove', index: 2 });
+    const next = readFreehand(removed)!;
+    expect(next[2].start).toBe(true);
+    expect(freehandPath(next, removed.geometry)).toContain('l 0.001 0');
+    expect(brushPath(next, removed.geometry, 20)).toMatch(/Z.*M.*Z/);
+    const copied = edit(project, {
+      type: 'duplicate',
+      ids: [node.id],
+      idMap: { [node.id]: id() },
+      offset: { x: 10, y: 15 },
+    });
+    expect(
+      (await importProject(await exportProject(copied))).documents,
+    ).toEqual(copied.documents);
+  });
+  it('rejects unknown, missing and malformed part boundaries', () => {
+    const { project, node } = stroke();
+    const feature = project.manifest.requiredFeatures;
+    project.manifest.requiredFeatures = feature.filter(
+      (key) => key !== PARTS_FEATURE,
+    );
+    expect(() => validateProject(project)).toThrow();
+    project.manifest.requiredFeatures = feature;
+    for (const starts of [[], [0], [4], [1.2], [1, 1], [2, 1], ['1']]) {
+      node.extensions[PARTS_KEY] = { version: 1, starts };
+      expect(() => validateProject(project)).toThrow();
+      expect(readFreehand(node)).toBeUndefined();
+    }
+  });
+  it('removes just the swept interval and interpolates widths in rotated and mirrored strokes', () => {
+    const { project, node } = stroke();
+    const g = (node.geometry = { ...node.geometry, rotation: 31, flipY: true });
+    const samples = readFreehand(node)!;
+    const at = (x: number, y: number) => strokePosition({ x, y }, g);
+    const from = at(0.5, -1),
+      to = at(0.5, 0.3);
+    const trimmed = eraseInk(samples, g, from, to, 9, 20);
+    expect(trimmed).toHaveLength(6);
+    expect(trimmed[1].width).toBeCloseTo(0.2 + 0.8 * trimmed[1].x);
+    expect(trimmed[2].width).toBeCloseTo(0.2 + 0.8 * trimmed[2].x);
+    expect(trimmed[2].start).toBe(true);
+    expect(trimmed[4].start).toBe(true);
+    expect(eraseInk(trimmed, g, from, to, 9, 20)).toBe(trimmed);
+    expect(freehandContains(trimmed, g, at(0.5, 0), 8.99, 20)).toBe(false);
+    expect(freehandContains(trimmed, g, at(0.5, 1), 2, 20)).toBe(true);
+    const change = {
+      type: 'eraseInk',
+      changes: [{ id: node.id, points: trimmed }],
+    } as const;
+    const history = new StudioHistory();
+    const doc = project.documents[0],
+      p = page(project);
+    const result = history.execute(
+      project,
+      doc.id,
+      p.id,
+      { ...change, changes: [...change.changes] },
+      now,
+    );
+    const next = page(result).nodes[0];
+    expect(next.id).toBe(node.id);
+    expect(next.content).toEqual(node.content);
+    expect(next.extensions['org.example.keep']).toEqual({ hello: 'world' });
+    const pos = strokePosition(readFreehand(next)![0], next.geometry);
+    expect(pos.x).toBeCloseTo(at(0, 0).x);
+    expect(pos.y).toBeCloseTo(at(0, 0).y);
+    const undone = history.travel(result, doc.id, p.id, 'undo', now);
+    expect(page(undone).nodes).toEqual(p.nodes);
+    expect(
+      page(history.travel(undone, doc.id, p.id, 'redo', now)).nodes,
+    ).toEqual(page(result).nodes);
+    p.layers[0].locked = true;
+    expect(() =>
+      edit(project, { type: 'eraseInk', changes: [...change.changes] }),
+    ).toThrow();
+  });
+  it('handles single dots, repeated cuts, endpoints, misses and whole strokes independently', () => {
+    const g = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
+    const pen: StrokePoint[] = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 0.5, y: 1, start: true },
+    ];
+    const cut = (x: number, y: number, pts = pen, whole = false) =>
+      eraseInk(pts, g, { x, y }, { x, y }, 9, 2, whole);
+    expect(cut(70, 50)).toBe(pen);
+    expect(cut(50, 100)).toEqual(pen.slice(0, 2));
+    expect(cut(50, 0, pen, true)).toEqual([{ x: 0.5, y: 1 }]);
+    expect(cut(0, 0)[0].x).toBeCloseTo(0.1);
+    const one = cut(30, 0);
+    expect(one.map((p) => p.x)).toEqual([
+      0,
+      expect.closeTo(0.2),
+      expect.closeTo(0.4),
+      1,
+      0.5,
+    ]);
+    const two = cut(70, 0, one);
+    expect(two.filter((p) => p.start)).toHaveLength(3);
+    expect(cut(50, 100, [{ x: 0.5, y: 1 }])).toEqual([]);
+  });
+});
+
+it('undo restores the original feature set after splitting an older pen stroke', () => {
+  const project = draw(undefined, [
+    { x: 0, y: 0 },
+    { x: 120, y: 0 },
+  ]);
+  const doc = project.documents[0],
+    p = page(project),
+    node = p.nodes[0];
+  const history = new StudioHistory();
+  const at = { x: 60, y: 0 };
+  const points = eraseInk(readFreehand(node)!, node.geometry, at, at, 10, 20);
+  const next = history.execute(
+    project,
+    doc.id,
+    p.id,
+    { type: 'eraseInk', changes: [{ id: node.id, points }] },
+    now,
+  );
+  expect(next.manifest.requiredFeatures).toContain(PARTS_FEATURE);
+  const undone = history.travel(next, doc.id, p.id, 'undo', now);
+  expect(undone.manifest.requiredFeatures).toEqual(
+    project.manifest.requiredFeatures,
+  );
+  expect(
+    history.travel(undone, doc.id, p.id, 'redo', now).manifest.requiredFeatures,
+  ).toEqual(next.manifest.requiredFeatures);
+  const remove: EditCommand = {
+    type: 'eraseInk',
+    changes: [{ id: node.id, points: [] }],
+  };
+  expect(page(edit(project, remove)).nodes).toHaveLength(0);
+  node.content.text = 'Notes';
+  expect(() => edit(project, remove)).toThrow();
+});
+
+it('does not marquee-select empty space between separate strokes', () => {
+  const p = draw(undefined, [
+    { x: 0, y: 0 },
+    { x: 120, y: 0 },
+  ]);
+  const id = page(p).nodes[0].id;
+  const joined = edit(p, {
+    type: 'appendStroke',
+    id,
+    points: [
+      { x: 120, y: 80 },
+      { x: 0, y: 80 },
+    ],
+  });
+  const scene = buildScene(page(joined));
+  expect(
+    marqueeSelection(scene, { x: 40, y: 20, width: 50, height: 25 }),
+  ).toEqual([]);
+  expect(
+    marqueeSelection(scene, { x: 110, y: 30, width: 20, height: 20 }),
+  ).toEqual([]);
+  expect(
+    marqueeSelection(scene, { x: 40, y: 1, width: 20, height: 10 }),
+  ).toEqual([id]);
+  expect(
+    marqueeSelection(scene, { x: -20, y: 60, width: 200, height: 45 }),
+  ).toEqual([id]);
 });

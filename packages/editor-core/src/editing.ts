@@ -19,6 +19,8 @@ import {
   readFreehand,
   brushExtension,
   editStroke,
+  appendStroke,
+  trimStroke,
   type StrokeEdit,
   type StrokePoint,
 } from './freehand';
@@ -38,6 +40,8 @@ import {
   ARTWORK_KEY,
   BRUSH_FEATURE,
   BRUSH_KEY,
+  PARTS_KEY,
+  PARTS_FEATURE,
   type Brush,
   FREEHAND_TEXT_FEATURE,
   FREEHAND_TEXT_KEY,
@@ -129,9 +133,12 @@ export type EditCommand =
       layerId: string;
       points: StrokePoint[];
       brush?: Brush;
+      highlighter?: boolean;
       stroke: string;
       strokeWidth: number;
     }
+  | { type: 'appendStroke'; id: string; points: StrokePoint[] }
+  | { type: 'eraseInk'; changes: { id: string; points: StrokePoint[] }[] }
   | { type: 'strokePoint'; id: string; edit: StrokeEdit }
   | { type: 'stack'; ids: string[]; action: StackAction }
   | { type: 'format'; ids: string[]; patch: Partial<Appearance> }
@@ -213,6 +220,26 @@ export type EditCommand =
       source?: ConnectionEndpoint;
       target?: ConnectionEndpoint;
     };
+// Erasing all ink must never silently discard a label, link or opaque payload.
+// Explicit deletion of the selected element still uses the normal reference checks.
+export function inkOnly(node: Node, project: Project) {
+  return (
+    node.kind === 'freehand' &&
+    !node.content.text &&
+    Object.keys(node.content).every((k) => k === 'text') &&
+    !node.assetIds.length &&
+    !node.dataBindings.length &&
+    !Object.keys(node.metadata).length &&
+    Object.keys(node.extensions).every((k) =>
+      [FREEHAND_KEY, BRUSH_KEY, PARTS_KEY, ELEMENT_KEY].includes(k),
+    ) &&
+    !project.documents.some((d) =>
+      d.actions.some(
+        (a) => a.targetId === node.id || a.parameters.nodeId === node.id,
+      ),
+    )
+  );
+}
 export class EditError extends Error {
   constructor(
     public code: 'layer' | 'endpoint' | 'duplicate' | 'unsupported' | 'invalid',
@@ -486,11 +513,17 @@ export function applyEdit(
         ids: stackOrder(page, command.ids, command.action),
       },
     };
-  } else if (command.type === 'strokePoint') {
+  } else if (
+    command.type === 'strokePoint' ||
+    command.type === 'appendStroke'
+  ) {
     const current = node(command.id);
     let next;
     try {
-      next = editStroke(current, command.edit);
+      next =
+        command.type === 'appendStroke'
+          ? appendStroke(current, command.points)
+          : editStroke(current, command.edit);
     } catch {
       throw new EditError('invalid');
     }
@@ -532,6 +565,7 @@ export function applyEdit(
               fill: 'none',
               stroke: command.stroke,
               strokeWidth: command.strokeWidth,
+              ...(command.highlighter ? { opacity: 0.35 } : {}),
             },
           },
         },
@@ -886,8 +920,31 @@ export function applyEdit(
         ? { ...n, geometry: { ...n.geometry, ...geometries[n.id] } }
         : n,
     );
-  } else if (command.type === 'delete') {
-    const removed = new Set(command.ids);
+  } else if (command.type === 'delete' || command.type === 'eraseInk') {
+    const removed = new Set<string>(
+      command.type === 'delete' ? command.ids : [],
+    );
+    if (command.type === 'eraseInk') {
+      const changed = new Map<string, Node>();
+      for (const { id, points } of command.changes) {
+        const current = node(id);
+        if (current.kind !== 'freehand' || changed.has(id) || removed.has(id))
+          throw new EditError('invalid');
+        if (!points.length) {
+          if (!inkOnly(current, project)) throw new EditError('unsupported');
+          removed.add(id);
+          continue;
+        }
+        try {
+          const next = trimStroke(current, points);
+          assertGeometry(next.geometry);
+          changed.set(id, next);
+        } catch {
+          throw new EditError('invalid');
+        }
+      }
+      nodes = nodes.map((n) => changed.get(n.id) ?? n);
+    }
     for (const id of removed) {
       const n = nodes.find((n) => n.id === id);
       if (n) node(id);
@@ -1255,6 +1312,14 @@ export function applyEdit(
           },
     ),
   };
+  if (
+    !next.manifest.requiredFeatures.includes(PARTS_FEATURE) &&
+    nodes.some((n) => n.extensions[PARTS_KEY] !== undefined)
+  )
+    next.manifest.requiredFeatures = [
+      ...next.manifest.requiredFeatures,
+      PARTS_FEATURE,
+    ];
   if (
     !next.manifest.requiredFeatures.includes(BRUSH_FEATURE) &&
     nodes.some((n) => n.extensions[BRUSH_KEY] !== undefined)

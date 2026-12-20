@@ -1,6 +1,7 @@
 import {
   brushFor,
   eraseSweep,
+  isEraser,
   paintDrawingOverlay,
   pointCommand,
   sampleInk,
@@ -55,6 +56,7 @@ import {
   pageLinks,
   buildScene,
   freehandGeometry,
+  inkOnly,
   clippedSegment,
   visibleBounds,
   brushExtension,
@@ -240,7 +242,12 @@ export function Canvas({
   const [repeat, setRepeat] = useState(false);
   const [inkTool, setInkTool] = useState<InkTool>('pen');
   const [activePoint, setActivePoint] = useState({ id: '', index: 0 });
-  const [ink, setInk] = useState({ stroke: '#7c3aed', strokeWidth: 3 });
+  const [pen, setPen] = useState({ stroke: '#7c3aed', strokeWidth: 3 });
+  const [marker, setMarker] = useState({ stroke: '#facc15', strokeWidth: 18 });
+  const [combine, setCombine] = useState(true);
+  const [diameter, setDiameter] = useState(18);
+  const lastStroke = useRef<string | null>(null);
+  const ink = inkTool === 'highlighter' && tool === 'freehand' ? marker : pen;
   const [selected, setSelectedState] = useState<string[]>([]);
   const selection = useRef<string[]>([]);
   const clipboard = useRef<ReturnType<typeof copyElements> | null>(null);
@@ -447,6 +454,7 @@ export function Canvas({
     cancelInput.current();
     if (next !== 'select' && next !== 'pan') closeEditing();
     setTool(next);
+    lastStroke.current = null;
     if (next === 'freehand') setInkTool(pen);
     if (isDrawing(next))
       setOptions((previous) => ({ ...previous, arrow: next === 'arrow' }));
@@ -623,6 +631,25 @@ export function Canvas({
     options.startArrow,
   ]);
   function drawStroke(points: StrokePoint[]) {
+    const previous =
+      combine &&
+      selection.current.length === 1 &&
+      selection.current[0] === lastStroke.current
+        ? scene.nodes.find(
+            (n) =>
+              n.id === lastStroke.current &&
+              n.editable &&
+              n.style.stroke === ink.stroke &&
+              n.style.strokeWidth === ink.strokeWidth,
+          )
+        : undefined;
+    if (
+      previous?.strokePoints &&
+      previous.strokePoints.length + points.length <= MAX_FREEHAND_POINTS
+    ) {
+      onEdit({ type: 'appendStroke', id: previous.id, points });
+      return;
+    }
     const id = crypto.randomUUID();
     if (
       onEdit({
@@ -631,10 +658,13 @@ export function Canvas({
         layerId,
         points,
         brush: brushFor(inkTool),
+        highlighter: inkTool === 'highlighter',
         ...ink,
       })
-    )
+    ) {
+      lastStroke.current = id;
       select([id]);
+    }
   }
   function insertAt(point: Point, geometry?: Geometry, snap?: boolean) {
     if (tool === 'freehand') return;
@@ -887,7 +917,15 @@ export function Canvas({
         if (selection.current.length === 1) followLink(selection.current[0]);
       } else if (action === 'undo' || action === 'redo') {
         if (!onHistory(action)) setFeedback('editing.noHistory');
-        else if (!pointTarget) select([]);
+        else if (
+          !pointTarget &&
+          !(
+            combine &&
+            lastStroke.current &&
+            selection.current[0] === lastStroke.current
+          )
+        )
+          select([]);
       } else if (action === 'text') {
         if (ids.length === 1) pick(ids[0], true);
       } else if (['forward', 'backward', 'front', 'back'].includes(action)) {
@@ -972,7 +1010,9 @@ export function Canvas({
     tool: DiagramTool;
     options: typeof options;
     drawStroke: typeof drawStroke;
+    canErase: (node: Node) => boolean;
     inkTool: InkTool;
+    diameter: number;
     pointIndex: number;
     pointCount: number;
     changePoint: typeof changePoint;
@@ -994,8 +1034,10 @@ export function Canvas({
       tool,
       options,
       drawStroke,
+      canErase: (node) => inkOnly(node, project),
       ink,
       inkTool,
+      diameter,
       pointIndex,
       pointCount,
       changePoint,
@@ -1012,6 +1054,15 @@ export function Canvas({
       onEdit,
     };
   });
+  useEffect(() => {
+    // Undo of an entire handwriting element can remove the selected node.
+    if (
+      lastStroke.current &&
+      selection.current[0] === lastStroke.current &&
+      !scene.nodes.some((n) => n.id === lastStroke.current)
+    )
+      interaction.current.select([]);
+  }, [scene]);
   const callbacks = useRef({ onCommit, onPending });
   useEffect(() => {
     callbacks.current = { onCommit, onPending };
@@ -1163,6 +1214,7 @@ export function Canvas({
         cursorPoint,
         state.current.camera,
         size,
+        active.diameter,
       );
       if (nextLimited !== lastLimited) {
         lastLimited = nextLimited;
@@ -1299,7 +1351,12 @@ export function Canvas({
         | 'point';
       points?: StrokePoint[];
       stylus?: boolean;
-      erasing?: { from: Point; removed: Set<string>; visible: typeof scene };
+      lastSampleTime?: number;
+      erasing?: {
+        from: Point;
+        changes: Map<string, StrokePoint[]>;
+        visible: typeof scene;
+      };
       pointEdit?: { id: string; index: number; edit?: StrokeEdit };
       start: Point;
       screen: Point;
@@ -1406,7 +1463,7 @@ export function Canvas({
         if (
           !writableLayer &&
           active.inkTool !== 'points' &&
-          active.inkTool !== 'eraser'
+          !isEraser(active.inkTool)
         )
           return;
         keyboardStroke = null;
@@ -1428,11 +1485,11 @@ export function Canvas({
             (n) => n.strokePoints && renderer.hasNode(n.id),
           ),
         });
-        if (active.inkTool === 'eraser') {
+        if (isEraser(active.inkTool)) {
           gesture = {
             ...base,
             kind: 'erase',
-            erasing: { from: start, removed: new Set(), visible: visibleInk() },
+            erasing: { from: start, changes: new Map(), visible: visibleInk() },
           };
           updateGesture(event);
         } else if (active.inkTool === 'points') {
@@ -1451,7 +1508,12 @@ export function Canvas({
           schedule();
         } else {
           const points = [sampleInk(active.inkTool, start, event)];
-          gesture = { ...base, kind: 'freehand', points };
+          gesture = {
+            ...base,
+            kind: 'freehand',
+            points,
+            lastSampleTime: event.timeStamp,
+          };
           inkPreview(points);
         }
         return;
@@ -1604,7 +1666,13 @@ export function Canvas({
           ...brushExtension(points, brushFor(interaction.current.inkTool)),
           [ELEMENT_KEY]: {
             version: 1,
-            style: { ...interaction.current.ink, fill: 'none' },
+            style: {
+              ...interaction.current.ink,
+              fill: 'none',
+              ...(interaction.current.inkTool === 'highlighter'
+                ? { opacity: 0.35 }
+                : {}),
+            },
           },
         },
       };
@@ -1657,8 +1725,8 @@ export function Canvas({
         return false;
       }
       if (gesture.erasing) {
-        const erasing = gesture.erasing,
-          before = erasing.removed.size;
+        const erasing = gesture.erasing;
+        let changed = false;
         for (const sample of [...(event.getCoalescedEvents?.() ?? []), event]) {
           const next = world(local(sample));
           // Pointer capture continues outside the canvas. Never erase off-screen content.
@@ -1668,20 +1736,47 @@ export function Canvas({
             visibleBounds(state.current.camera, size),
           );
           if (segment)
-            eraseSweep(
-              erasing.visible,
-              segment[0],
-              segment[1],
-              state.current.camera.zoom,
-              erasing.removed,
-            );
+            try {
+              if (
+                eraseSweep(
+                  erasing.visible,
+                  segment[0],
+                  segment[1],
+                  state.current.camera.zoom,
+                  erasing.changes,
+                  interaction.current.diameter,
+                  interaction.current.inkTool === 'strokeEraser',
+                )
+              )
+                changed = true;
+            } catch {
+              cancelGesture();
+              setEditError('freehand.limit');
+              return true;
+            }
           erasing.from = next;
         }
-        if (erasing.removed.size !== before)
+        if (changed) {
+          for (const [id, points] of erasing.changes) {
+            if (points.length) continue;
+            const sourceNode = content.nodes.find((n) => n.id === id);
+            if (sourceNode && !interaction.current.canErase(sourceNode)) {
+              erasing.changes.delete(id);
+              setEditError('ink.eraserProtected');
+            }
+          }
           preview = {
             ...scene,
-            nodes: scene.nodes.filter((n) => !erasing.removed.has(n.id)),
+            nodes: scene.nodes.flatMap((node) => {
+              const points = erasing.changes.get(node.id);
+              return !points
+                ? [node]
+                : points.length
+                  ? [{ ...node, strokePoints: points }]
+                  : [];
+            }),
           };
+        }
         cursorPoint = local(event);
         schedule();
         return true;
@@ -1724,7 +1819,8 @@ export function Canvas({
       }
       if (gesture.kind === 'freehand' && gesture.points) {
         const points = gesture.points;
-        for (const sample of [...(event.getCoalescedEvents?.() ?? []), event])
+        for (const sample of [...(event.getCoalescedEvents?.() ?? []), event]) {
+          const length = points.length;
           if (
             !appendInk(
               points,
@@ -1733,10 +1829,15 @@ export function Canvas({
                 world(local(sample)),
                 sample,
                 points.at(-1),
+                sample.timeStamp -
+                  (gesture.lastSampleTime ?? sample.timeStamp - 16),
+                state.current.camera.zoom,
               ),
             )
           )
             return true;
+          if (points.length > length) gesture.lastSampleTime = sample.timeStamp;
+        }
         inkPreview(points);
         return true;
       }
@@ -1971,7 +2072,7 @@ export function Canvas({
       if (
         isDrawing(interaction.current.tool) ||
         (interaction.current.tool === 'freehand' &&
-          interaction.current.inkTool === 'eraser')
+          isEraser(interaction.current.inkTool))
       )
         schedule();
       if (gesture?.id === event.pointerId) {
@@ -2027,13 +2128,16 @@ export function Canvas({
       if (done && event.type === 'pointerup') {
         commit();
         if (done.erasing) {
-          const removed = done.erasing.removed;
+          const changes = done.erasing.changes;
           if (
-            removed.size &&
-            interaction.current.onEdit({ type: 'delete', ids: [...removed] })
+            changes.size &&
+            interaction.current.onEdit({
+              type: 'eraseInk',
+              changes: [...changes].map(([id, points]) => ({ id, points })),
+            })
           )
             interaction.current.select(
-              selection.current.filter((id) => !removed.has(id)),
+              selection.current.filter((id) => changes.get(id)?.length !== 0),
             );
         } else if (done.pointEdit) {
           const { id, index, edit } = done.pointEdit;
@@ -2254,10 +2358,10 @@ export function Canvas({
       }
       if (
         active.tool === 'freehand' &&
-        (active.inkTool === 'points' || active.inkTool === 'eraser')
+        (active.inkTool === 'points' || isEraser(active.inkTool))
       ) {
         const remove = event.key === 'Delete' || event.key === 'Backspace';
-        if (active.inkTool === 'eraser' && remove) {
+        if (isEraser(active.inkTool) && remove) {
           event.preventDefault();
           const ids = scene.nodes
             .filter(
@@ -2770,6 +2874,7 @@ export function Canvas({
           setLayer={(id) => {
             cancelInput.current();
             setSource(null);
+            lastStroke.current = null;
             setLayerId(id);
           }}
           activate={activate}
@@ -2779,11 +2884,28 @@ export function Canvas({
           repeat={repeat}
           setRepeat={setRepeat}
           inkTool={inkTool}
+          inkOptions={{
+            combine,
+            diameter,
+            resize: setDiameter,
+            toggle: () => {
+              lastStroke.current = null;
+              setCombine(!combine);
+            },
+            separate: () => {
+              if (tool !== 'freehand' || inkTool === 'points')
+                activate('freehand');
+              lastStroke.current = null;
+              select([]);
+              focusCanvas();
+            },
+          }}
           pointControls={
             pointTarget
               ? {
                   index: pointIndex,
                   count: pointCount,
+                  canInsert: !!pointCommand(pointTarget, pointIndex, 'insert'),
                   pick: choosePoint,
                   insert: () => changePoint('insert'),
                   remove: () => changePoint('remove'),
@@ -2791,7 +2913,12 @@ export function Canvas({
               : undefined
           }
           ink={ink}
-          setInk={setInk}
+          setInk={(next) => {
+            lastStroke.current = null;
+            (tool === 'freehand' && inkTool === 'highlighter'
+              ? setMarker
+              : setPen)(next);
+          }}
         />
         <div
           className="editing-toolbar"

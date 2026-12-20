@@ -13,6 +13,7 @@ import {
 import {
   exportProject,
   ARTWORK_FEATURE,
+  PARTS_FEATURE,
   MANAGED_ARTWORK_KEY,
   readArtwork,
   sha256,
@@ -29,6 +30,7 @@ import { applyEdit, type EditCommand } from './editing';
 import { applyWorkbook, WorkbookError, type WorkbookCommand } from './workbook';
 import { activePageId, selectPage } from './project-view';
 interface DocumentEntry {
+  addedPartsFeature?: boolean;
   addedArtworkFeature?: boolean;
   artwork?: { asset: Asset; data: Uint8Array };
   delta: DocumentDelta;
@@ -335,6 +337,10 @@ export class StudioHistory {
       }
     }
     const entry: DocumentEntry = {
+      addedPartsFeature:
+        (replace && previous?.addedPartsFeature) ||
+        (!before.manifest.requiredFeatures.includes(PARTS_FEATURE) &&
+          after.manifest.requiredFeatures.includes(PARTS_FEATURE)),
       delta,
       beforePage: replace ? previous!.beforePage : beforePage,
       afterPage,
@@ -638,6 +644,13 @@ export class StudioHistory {
               (name) => name !== ARTWORK_FEATURE,
             )
           : [...next.manifest.requiredFeatures, ARTWORK_FEATURE];
+    if (entry.addedPartsFeature)
+      next.manifest.requiredFeatures =
+        direction === 'undo'
+          ? next.manifest.requiredFeatures.filter(
+              (name) => name !== PARTS_FEATURE,
+            )
+          : [...next.manifest.requiredFeatures, PARTS_FEATURE];
     const pageId = direction === 'undo' ? entry.beforePage : entry.afterPage;
     const doc = documents.find((d) => d.pages.some((p) => p.id === pageId));
     if (doc) next = selectPage(next, doc.id, pageId);
