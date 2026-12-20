@@ -19,7 +19,7 @@ Each symbol supports a readable editable label, normal selection, sizing, rotati
 
 ## Development build after v0.3.1
 
-Three additional original isometric shapes represent a modem, a media converter and a blade chassis. All fifteen devices support colour and outline views. Connector choices follow projected edges or the curved access point boundary. Longer edges offer additional attachment points. Rotation and reflection preserve local anchors. Panel artwork does not create cable endpoints or individual hardware interfaces. Use Connections for actual links and junctions.
+The release candidate adds a modem, media converter, blade chassis, switch stack, gateway, load balancer, wireless controller, KVM switch, power distribution unit, cooling unit, tower PC, laser printer, tape library, IP camera and PoE injector. All 27 devices support colour and outline views. Connector choices follow projected edges or the curved access point boundary. Longer edges offer additional attachment points. Rotation and reflection preserve local anchors. Panel artwork does not create cable endpoints or individual hardware interfaces. Use Connections for actual links and junctions.
 
 ## Shipped equipment libraries
 
@@ -33,7 +33,7 @@ Double-click a symbol or its label to edit it in the **Text** tab of **Propertie
 
 ## Isometric library expansion
 
-Phase 4 should expand the twelve existing isometric devices in several groups. Start with rack equipment and networking, including blade chassis, stacked switches, gateways, modems, media converters, load balancers and wireless controllers. Follow with workstations, printers, conferencing equipment and cameras, then data center infrastructure such as power distribution, cooling, raised floors and cable trays. Add complementary room, building and cloud infrastructure shapes for site diagrams.
+Continue Phase 4 with conferencing equipment, raised floors and cable trays. Add complementary room, building and cloud infrastructure shapes for site diagrams.
 
 Use consistent projection, proportions and lighting so neighboring shapes fit together. Keep Color and Outline as styles on one entry. Verify each silhouette and its useful connection points at several sizes and after rotation and mirroring. Check preview, placement, offline reopening and export together. A drawn port or cable is decorative unless the editor models it as an actual connection. Track provenance and license with each delivered family.
 

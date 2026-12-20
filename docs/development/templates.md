@@ -1,5 +1,7 @@
 # Studio Phase 2.7: simple templates and a categorized element library
 
+**Version note.** This document records the Phase 2.7 baseline. Starting in v0.4.0 the standalone catalog moves to [Marketplace and My templates](local-templates.md). The historical examples remain regression fixtures. Studio downloads current offers from the website.
+
 **Status: accepted by the Product Owner and merged in [PR #61](https://github.com/Koxora-Development/koxora/pull/61) on 2026-11-15 (`7efb135`), resolving the corrected [Issue #60](https://github.com/Koxora-Development/koxora/issues/60) scope. Public release remains a separate decision.** The Product Owner requested a shared template selection with several simple mind-map layouts and other small starters. More detailed templates must follow the availability of additional editor functions and a broader element library.
 
 Relevant requirements are the initial built-in portion of EDIT-012 (template management), EDIT-015 (element libraries), EDIT-003/004/005/007/008 (ordinary elements, editing, connections and styles), and CORE-001/002/003/005/006/008/015/016 (shared local-first editing, portability, history and localization). The examples contribute editable starter content for DIAG-001/003/005/007. See the [feature catalog](../product/feature-catalog.md) and the [phase table](../roadmap.md).
