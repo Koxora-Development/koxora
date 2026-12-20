@@ -370,3 +370,28 @@
 .chart-values th {
   background: var(--surface-muted);
 }
+
+.diagram-text-source {
+  min-width: 0;
+  width: 100%;
+  height: clamp(8rem, 27dvh, 23rem);
+  resize: vertical;
+  font: inherit;
+  font-family: ui-monospace, monospace;
+  line-height: 1.5;
+  tab-size: 2;
+  padding: 0.65em 0.8em;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.35em;
+}
+
+.diagram-text-preview {
+  width: 100%;
+  height: clamp(9rem, 26dvh, 24rem);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 0.35em;
+  pointer-events: none;
+}

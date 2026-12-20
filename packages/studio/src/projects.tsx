@@ -31,6 +31,7 @@ import {
   DiagramExportDialog,
   type DiagramExportSelection,
 } from './diagram-export-dialog';
+import { DiagramTextDialog } from './diagram-text-dialog';
 import { PdfExportDialog } from './pdf-export-dialog';
 import { HtmlExportDialog } from './html-export-dialog';
 import { createHtmlExport, type HtmlExportScope } from './html-export';
@@ -38,6 +39,7 @@ import { clearPrintDocument, printStudioDocument } from './print-document';
 import type { PrintSelection } from './print-layout';
 import {
   createDiagramExport,
+  diagramExportFilename,
   DiagramExportError,
   planDiagramExport,
   type DiagramExportPlan,
@@ -84,6 +86,7 @@ import {
   selectPage,
   writeCanvas,
   type CanvasState,
+  type DiagramOutput,
 } from '@koxora/editor-core';
 import {
   createProject,
@@ -241,6 +244,9 @@ export function Projects({
     planError: MessageKey | null;
   } | null>(null);
   const [printTarget, setPrintTarget] = useState<PageExportSource | null>(null);
+  const [graphDialog, setGraphDialog] = useState<
+    PageExportSource | 'import' | null
+  >(null);
   const [htmlTarget, setHtmlTarget] = useState<PageExportSource | null>(null);
   const [navigatorVisible, setNavigatorVisible] = useState(
     () => window.innerWidth >= 1000,
@@ -788,6 +794,7 @@ export function Projects({
     setPageImageTarget(null);
     setPrintTarget(null);
     setHtmlTarget(null);
+    setGraphDialog(null);
     history.clear();
     session.current += 1;
     setLoadVersion(session.current);
@@ -1736,10 +1743,15 @@ export function Projects({
   }
   async function saveDiagramFile(
     file: Awaited<ReturnType<typeof createDiagramExport>>,
-    format: DiagramExportSelection['format'] | 'pdf' | 'html',
+    format: DiagramExportSelection['format'] | 'pdf' | 'html' | DiagramOutput,
     suggestedName: string,
   ) {
     if (native) {
+      const graph =
+        format === 'mmd' ||
+        format === 'md' ||
+        format === 'dot' ||
+        format === 'json';
       const messageGroup =
         format === 'pdf' || format === 'html'
           ? (`${format}Export` as const)
@@ -1749,14 +1761,18 @@ export function Projects({
         bytes: Array.from(file.bytes),
         suggestedName,
         labels: {
-          title: t(`${messageGroup}.saveAs`),
+          title: graph ? t('export.graph.title') : t(`${messageGroup}.saveAs`),
           filter: t(
-            format === 'pdf' || format === 'html'
-              ? `${format}Export.fileType`
-              : `diagramExport.format.${format}`,
+            graph
+              ? `export.graph.${format}`
+              : format === 'pdf' || format === 'html'
+                ? `${format}Export.fileType`
+                : `diagramExport.format.${format}`,
           ),
           overwriteTitle: t('export.overwriteTitle'),
-          overwriteMessage: t(`${messageGroup}.overwrite`),
+          overwriteMessage: graph
+            ? t('export.graph.overwrite')
+            : t(`${messageGroup}.overwrite`),
           overwrite: t('export.replace'),
           cancel: t('project.cancel'),
         },
@@ -1922,6 +1938,7 @@ export function Projects({
     </InfoDisclosure>
   );
   function storageChanged() {
+    setGraphDialog(null);
     setQueuedFollow(null);
     setQueuedExport(null);
     setFocusTarget(null);
@@ -2065,6 +2082,11 @@ export function Projects({
           action: openImport,
           disabled: busy || propertyDraft,
         },
+        {
+          label: t('import.graph.title'),
+          action: () => setGraphDialog('import'),
+          disabled: busy || propertyDraft,
+        },
         { label: '', separator: true },
         {
           label: t(projectSaveLabel),
@@ -2094,6 +2116,14 @@ export function Projects({
         {
           label: t('htmlExport.menu'),
           action: beginHtmlExport,
+          disabled: unavailable || propertyDraft || !workspacePageId,
+        },
+        {
+          label: t('export.graph.title'),
+          action: () => {
+            const source = capturePage();
+            if (source) setGraphDialog(source);
+          },
           disabled: unavailable || propertyDraft || !workspacePageId,
         },
         {
@@ -2612,6 +2642,7 @@ export function Projects({
             busy ||
             propertyDraft ||
             importing ||
+            !!graphDialog ||
             !!confirmation ||
             templateName !== null ||
             navigationBusy ||
@@ -3162,6 +3193,57 @@ export function Projects({
           onClose={() => setPrintTarget(null)}
         />
       )}
+      {graphDialog === 'import' && (
+        <DiagramTextDialog
+          locale={locale}
+          page={null}
+          busy={busy || propertyDraft}
+          onClose={() => setGraphDialog(null)}
+          onImport={(next) =>
+            preserveAndRun(async () => {
+              const nextToken = await repository.save(next, null);
+              enter(next);
+              setToken(nextToken);
+              setSaved(next);
+              setError(null);
+            })
+          }
+        />
+      )}
+      {graphDialog &&
+        graphDialog !== 'import' &&
+        graphDialog.loadVersion === loadVersion &&
+        graphDialog.page.id === workspacePageId && (
+          <DiagramTextDialog
+            locale={locale}
+            page={graphDialog.page}
+            busy={busy}
+            onClose={() => setGraphDialog(null)}
+            onExport={async (format, content) => {
+              const { page, project, loadVersion } = graphDialog;
+              if (
+                !currentExportPage(
+                  project.manifest.projectId,
+                  page.id,
+                  loadVersion,
+                )
+              )
+                throw new DiagramExportError('encoding');
+              return saveDiagramFile(
+                {
+                  filename: diagramExportFilename(page.title, format),
+                  bytes: new TextEncoder().encode(content),
+                  mimeType:
+                    format === 'json'
+                      ? 'application/json'
+                      : 'text/plain;charset=utf-8',
+                },
+                format,
+                page.title,
+              );
+            }}
+          />
+        )}
       {htmlTarget && htmlOpen && (
         <HtmlExportDialog
           locale={locale}

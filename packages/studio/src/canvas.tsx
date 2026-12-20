@@ -686,6 +686,17 @@ export function Canvas({
     }
     if (isShapeKind(tool)) {
       const id = crypto.randomUUID();
+      function nextClassName() {
+        const used = new Set(
+          page.nodes.map(
+            (node) => String(node.content.text ?? '').split('\n')[0],
+          ),
+        );
+        const prefix = t('diagram.newClass');
+        let i = 1;
+        while (used.has(prefix + i)) i++;
+        return prefix + i;
+      }
       if (
         onEdit({
           type: 'insert',
@@ -697,11 +708,13 @@ export function Canvas({
           snap,
           text: isSwimlane(tool)
             ? t('swimlane.newTitle')
-            : tool === 'uml-class' || tool === 'uml-object'
-              ? t(`shape.${tool}`)
-              : tool === 'text'
-                ? t('diagram.newText')
-                : '',
+            : tool === 'uml-class'
+              ? nextClassName()
+              : tool === 'uml-object'
+                ? t(`shape.${tool}`)
+                : tool === 'text'
+                  ? t('diagram.newText')
+                  : '',
           ...(isDrawing(tool)
             ? {
                 startArrow: options.startArrow ?? false,

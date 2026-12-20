@@ -1,0 +1,286 @@
+classDiagram
+%% Campus energy and operations. Seven branches, eight layers per branch.
+  class Campus {
+    -String name
+    +inspect()
+  }
+  class Building {
+    -String address
+    +locate()
+  }
+  class PowerStation {
+    -Number capacity
+    +supply()
+  }
+  class SolarFarm {
+    -Number area
+    +produce()
+  }
+  class ChargingSite {
+    -String address
+    +locate()
+  }
+  class BatteryPark {
+    -Number capacity
+    +store()
+  }
+  class WaterPlant {
+    -Number capacity
+    +process()
+  }
+  class ControlCenter {
+    -String name
+    +manage()
+  }
+  class Floor {
+    -Number floorCount
+    +inspect()
+  }
+  class Transformer {
+    -Number voltage
+    +transform()
+  }
+  class Array {
+    -Number tilt
+    +orient()
+  }
+  class ChargingBank {
+    -Number ports
+    +assign()
+  }
+  class Container {
+    -String code
+    +cool()
+  }
+  class PumpStation {
+    -String address
+    +inspect()
+  }
+  class Dashboard {
+    -String owner
+    +render()
+  }
+  class Room {
+    -String roomId
+    +reserve()
+  }
+  class Switchboard {
+    -Number rating
+    +route()
+  }
+  class Inverter {
+    -Number power
+    +invert()
+  }
+  class Charger {
+    -Number maxPower
+    +charge()
+  }
+  class Rack {
+    -String rackId
+    +mount()
+  }
+  class Pump {
+    -Number rpm
+    +start()
+  }
+  class Widget {
+    -String title
+    +refresh()
+  }
+  class ClimateZone {
+    -Number setPoint
+    +regulate()
+  }
+  class Circuit {
+    -Number amps
+    +isolate()
+  }
+  class Tracker {
+    -Number angle
+    +align()
+  }
+  class Socket {
+    -bool connected
+    +lock()
+  }
+  class Drawer {
+    -Number slot
+    +insert()
+  }
+  class Pipe {
+    -Number diameter
+    +connect()
+  }
+  class DataStream {
+    -String topic
+    +publish()
+  }
+  class Thermostat {
+    -Number currentTemp
+    +adjust()
+  }
+  class Breaker {
+    -bool tripped
+    +reset()
+  }
+  class SolarString {
+    -Number length
+    +connect()
+  }
+  class ChargingSession {
+    -Number startTime
+    +stop()
+  }
+  class BatteryPack {
+    -Number health
+    +balance()
+  }
+  class Valve {
+    -bool open
+    +close()
+  }
+  class Subscription {
+    -Number interval
+    +cancel()
+  }
+  class TemperatureSensor {
+    -String serial
+    +measure()
+  }
+  class PowerMeter {
+    -Number watts
+    +read()
+  }
+  class Module {
+    -String model
+    +track()
+  }
+  class Tariff {
+    -String name
+    +quote()
+  }
+  class BatteryCell {
+    -Number voltage
+    +test()
+  }
+  class FlowMeter {
+    -Number flow
+    +read()
+  }
+  class Event {
+    -Number time
+    +trigger()
+  }
+  class Probe {
+    -Number offset
+    +sample()
+  }
+  class Sample {
+    -Number timestamp
+    +capture()
+  }
+  class Cell {
+    -String grade
+    +test()
+  }
+  class PriceBand {
+    -Number duration
+    +select()
+  }
+  class VoltageMonitor {
+    -Number limit
+    +check()
+  }
+  class Totalizer {
+    -Number counter
+    +count()
+  }
+  class Notification {
+    -String message
+    +send()
+  }
+  class Calibration {
+    -Number tolerance
+    +calibrate()
+  }
+  class Reading {
+    -Number value
+    +convert()
+  }
+  class EfficiencyCurve {
+    -Number factor
+    +estimate()
+  }
+  class Rate {
+    -Number cost
+    +calculate()
+  }
+  class Threshold {
+    -Number value
+    +compare()
+  }
+  class Volume {
+    -Number liters
+    +convert()
+  }
+  class Delivery {
+    -String destination
+    +retry()
+  }
+  Campus o-- Building
+  Building *-- Floor
+  Floor *-- Room
+  Room --> ClimateZone
+  ClimateZone o-- Thermostat
+  Thermostat *-- TemperatureSensor
+  TemperatureSensor ..> Probe
+  Probe --> Calibration
+  Campus o-- PowerStation
+  PowerStation *-- Transformer
+  Transformer *-- Switchboard
+  Switchboard --> Circuit
+  Circuit o-- Breaker
+  Breaker *-- PowerMeter
+  PowerMeter ..> Sample
+  Sample --> Reading
+  Campus o-- SolarFarm
+  SolarFarm *-- Array
+  Array *-- Inverter
+  Inverter --> Tracker
+  Tracker o-- SolarString
+  SolarString *-- Module
+  Module ..> Cell
+  Cell --> EfficiencyCurve
+  Campus o-- ChargingSite
+  ChargingSite *-- ChargingBank
+  ChargingBank *-- Charger
+  Charger --> Socket
+  Socket o-- ChargingSession
+  ChargingSession *-- Tariff
+  Tariff ..> PriceBand
+  PriceBand --> Rate
+  Campus o-- BatteryPark
+  BatteryPark *-- Container
+  Container *-- Rack
+  Rack --> Drawer
+  Drawer o-- BatteryPack
+  BatteryPack *-- BatteryCell
+  BatteryCell ..> VoltageMonitor
+  VoltageMonitor --> Threshold
+  Campus o-- WaterPlant
+  WaterPlant *-- PumpStation
+  PumpStation *-- Pump
+  Pump --> Pipe
+  Pipe o-- Valve
+  Valve *-- FlowMeter
+  FlowMeter ..> Totalizer
+  Totalizer --> Volume
+  Campus o-- ControlCenter
+  ControlCenter *-- Dashboard
+  Dashboard *-- Widget
+  Widget --> DataStream
+  DataStream o-- Subscription
+  Subscription *-- Event
+  Event ..> Notification
+  Notification --> Delivery
