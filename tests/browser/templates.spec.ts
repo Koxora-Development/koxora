@@ -500,7 +500,12 @@ test('template files round-trip offline without replacing the open project or a 
   expect(newProject.documents[0].pages[0].connections).toHaveLength(4);
 });
 
-test('Marketplace downloads only selected public files, verifies their bytes and asks before adding a project', async ({
+// A worker claiming the page can bypass Playwright's route handlers in
+// WebKit. Only these simulated servers must see catalog and download requests.
+// The offline restart tests above keep the production worker enabled.
+const it = test.extend({ serviceWorkers: 'block' });
+
+it('Marketplace downloads only selected public files, verifies their bytes and asks before adding a project', async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -570,7 +575,7 @@ test('Marketplace downloads only selected public files, verifies their bytes and
   ]);
 });
 
-test('Marketplace handles an unavailable feed, picks up server changes, and applies languages and appearances only on confirmation', async ({
+it('Marketplace handles an unavailable feed, picks up server changes, and applies languages and appearances only on confirmation', async ({
   page,
 }) => {
   test.setTimeout(60_000);
@@ -620,10 +625,12 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
       },
     ],
   };
+  const downloads: string[] = [];
   let available = false;
   await page.route('https://koxora.app/marketplace/**', async (route) => {
     if (!available) return route.abort();
     const name = new URL(route.request().url()).pathname.split('/').pop()!;
+    if (files.has(name)) downloads.push(name);
     await route.fulfill({
       body:
         name === 'studio-0.4.json' ? JSON.stringify(catalog) : files.get(name),
@@ -701,6 +708,12 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
   await dialog.getByRole('button', { name: 'Install' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr-CA');
   await expect(install).toBeDisabled();
+  expect(downloads).toEqual([
+    'ocean.appearance.json',
+    'ocean.appearance.json',
+    'fr-CA.json',
+    'fr-CA.json',
+  ]);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr-CA');
   await expect(page.locator('body')).toHaveAttribute(
@@ -757,7 +770,7 @@ test('Marketplace handles an unavailable feed, picks up server changes, and appl
   ).toContain('Projet local');
 });
 
-test('favorites persist across tabs, stay removable offline and never grant a download or a badge', async ({
+it('favorites persist across tabs, stay removable offline and never grant a download or a badge', async ({
   page,
   context,
 }) => {
@@ -817,7 +830,7 @@ test('favorites persist across tabs, stay removable offline and never grant a do
   expect(downloads).toEqual([]);
 });
 
-test('Marketplace card actions, headings and favorite label stay aligned when a title wraps', async ({
+it('Marketplace card actions, headings and favorite label stay aligned when a title wraps', async ({
   page,
 }) => {
   const data = JSON.parse(
