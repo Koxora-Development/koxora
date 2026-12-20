@@ -1,3 +1,10 @@
+import { KeyboardShortcuts } from './keyboard-shortcuts';
+import {
+  editingShortcut,
+  helpShortcut,
+  fieldShortcutTarget,
+  isMacPlatform,
+} from './shortcuts';
 import { InfoDisclosure } from './info-disclosure';
 import {
   canPickProjectFile,
@@ -216,6 +223,8 @@ export function Projects({
     'general' | 'updates' | null
   >(null);
   const settingsOpen = settingsCategory !== null;
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const showShortcuts = () => setShortcutsOpen(true);
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [settingsBusy, setSettingsBusy] = useState(false);
   const manualWebCheck = useRef<() => void>(() => {});
@@ -539,6 +548,7 @@ export function Projects({
     }
   }
   function travel(direction: 'undo' | 'redo'): boolean {
+    if (!workspacePageId) return false;
     if (canvasRef.current && !canvasRef.current.prepare()) return false;
     if (navigationLock.current) return false;
     if (
@@ -1824,14 +1834,41 @@ export function Projects({
     const timer = window.setTimeout(() => resumeExport(), 0);
     return () => window.clearTimeout(timer);
   }, [queuedExport, busy, navigationBusy, dialogOpen, propertyDraft]);
-  const fileShortcut = useEffectEvent((event: KeyboardEvent) => {
+  const workspaceShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (helpShortcut(event)) {
+      event.preventDefault();
+      if (!event.repeat && !shortcutsOpen) showShortcuts();
+      return;
+    }
+    const edit = editingShortcut(event);
+    if (edit) {
+      if (
+        !workspacePageId ||
+        navigationBusy ||
+        propertyDraft ||
+        (busy && operation !== 'saving') ||
+        fieldShortcutTarget(event.target) ||
+        document.querySelector('dialog[open]') ||
+        !(event.target instanceof Element) ||
+        !event.target.closest(
+          '.office-quickbar, .office-menubar, .canvas-workbook',
+        ) ||
+        event.target.closest(
+          '.interactive-canvas,[role=tree],[role=menu],a[href]',
+        ) ||
+        (edit === 'copy' && window.getSelection()?.isCollapsed === false)
+      )
+        return;
+      event.preventDefault();
+      canvasRef.current?.run(edit);
+      return;
+    }
     const key = event.key.toLowerCase();
     const print =
       key === 'p' && !event.shiftKey && Boolean(workspacePageRef.current);
     if (
-      event.defaultPrevented ||
-      event.isComposing ||
-      (!event.ctrlKey && !event.metaKey) ||
+      event.ctrlKey === event.metaKey ||
       event.altKey ||
       (key !== 's' && !print) ||
       !projectRef.current
@@ -1851,7 +1888,7 @@ export function Projects({
     else void exportFile();
   });
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => fileShortcut(event);
+    const handleKeyDown = (event: KeyboardEvent) => workspaceShortcut(event);
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
@@ -2106,6 +2143,7 @@ export function Projects({
     },
     {
       label: t('office.menu.edit'),
+      disabled: !workspacePageId,
       items: [
         {
           label: t('editing.undo'),
@@ -2154,7 +2192,7 @@ export function Projects({
           label: t('editing.delete'),
           action: command('delete'),
           disabled: unavailable || !selected || propertyDraft,
-          shortcut: 'Del',
+          shortcut: 'Delete',
         },
         {
           label: t('office.selectAll'),
@@ -2185,34 +2223,34 @@ export function Projects({
           label: t('format.objects'),
           checked: commandState.objectsVisible,
           action: () => canvasRef.current?.toggleObjects(),
-          disabled: !project,
+          disabled: !workspacePageId,
         },
         {
           label: t('office.properties'),
           checked: commandState.propertiesVisible,
           action: () => canvasRef.current?.toggleProperties(),
-          disabled: !project,
+          disabled: !workspacePageId,
         },
         { label: '', separator: true },
         {
           label: t('canvas.zoomIn'),
           action: () => canvasRef.current?.zoom('in'),
-          disabled: !project,
+          disabled: !workspacePageId,
         },
         {
           label: t('canvas.zoomOut'),
           action: () => canvasRef.current?.zoom('out'),
-          disabled: !project,
+          disabled: !workspacePageId,
         },
         {
           label: t('canvas.reset'),
           action: () => canvasRef.current?.zoom('reset'),
-          disabled: !project,
+          disabled: !workspacePageId,
         },
         {
           label: t('canvas.fit'),
           action: () => canvasRef.current?.zoom('fit'),
-          disabled: !project,
+          disabled: !workspacePageId,
         },
         {
           label: t(expanded ? 'canvas.restore' : 'canvas.expand'),
@@ -2221,7 +2259,7 @@ export function Projects({
             if (!canvasRef.current || canvasRef.current.prepare())
               setExpanded((value) => !value);
           },
-          disabled: !project,
+          disabled: !workspacePageId,
         },
       ],
     },
@@ -2381,8 +2419,7 @@ export function Projects({
       items: [
         {
           label: t('canvas.help'),
-          action: () => canvasRef.current?.showHelp(),
-          disabled: !project,
+          action: showShortcuts,
           shortcut: 'F1',
         },
         {
@@ -2437,6 +2474,12 @@ export function Projects({
         aria-label={t('artwork.svg')}
         onChange={(event) => void insertArtwork(event.currentTarget, true)}
       />
+      {shortcutsOpen && (
+        <KeyboardShortcuts
+          locale={locale}
+          onClose={() => setShortcutsOpen(false)}
+        />
+      )}
       {licenseOpen && (
         <LicenseDialog locale={locale} onClose={() => setLicenseOpen(false)} />
       )}
@@ -2466,7 +2509,14 @@ export function Projects({
         <button
           className="office-tool-button"
           aria-label={t(projectSaveLabel)}
-          title={`${t(projectSaveLabel)} · Ctrl+S`}
+          title={
+            t(projectSaveLabel) +
+            ' · ' +
+            (isMacPlatform(navigator.platform)
+              ? '⌘ Cmd'
+              : t('shortcuts.ctrl')) +
+            '+S'
+          }
           disabled={unavailable || propertyDraft || pickingFile}
           onClick={() => void exportFile()}
         >
@@ -2480,10 +2530,10 @@ export function Projects({
           disabled={
             unavailable ||
             propertyDraft ||
-            !activePage ||
+            !workspacePageId ||
             !activeDocument ||
             !project ||
-            !history.status(project, activeDocument.id, activePage.id).undo
+            !history.status(project, activeDocument.id, workspacePageId).undo
           }
           onClick={command('undo')}
         >
@@ -2496,10 +2546,10 @@ export function Projects({
           disabled={
             unavailable ||
             propertyDraft ||
-            !activePage ||
+            !workspacePageId ||
             !activeDocument ||
             !project ||
-            !history.status(project, activeDocument.id, activePage.id).redo
+            !history.status(project, activeDocument.id, workspacePageId).redo
           }
           onClick={command('redo')}
         >
@@ -2512,7 +2562,7 @@ export function Projects({
           navigator={navigatorVisible}
           properties={commandState.propertiesVisible}
           objects={commandState.objectsVisible}
-          disabled={!project}
+          disabled={!workspacePageId}
           onNavigator={() => setNavigatorVisible((value) => !value)}
           onProperties={() => canvasRef.current?.toggleProperties()}
           onObjects={() => canvasRef.current?.toggleObjects()}
@@ -2527,7 +2577,7 @@ export function Projects({
               inputRef={nameRef}
               title={project.manifest.title}
               locale={locale}
-              disabled={busy || propertyDraft}
+              disabled={unavailable || propertyDraft}
               onRename={renameActive}
             />
           </div>
@@ -3024,6 +3074,7 @@ export function Projects({
                     }}
                   >
                     <Canvas
+                      onShowHelp={showShortcuts}
                       expanded={expanded}
                       navigatorOpen={navigatorOpen}
                       onNavigate={() => setNavigatorOpen(true)}

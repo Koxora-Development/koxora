@@ -202,3 +202,39 @@ test('rotated reflected table resize follows its header and shrinking the window
   await expect(fit).toBeInViewport();
   await fit.click();
 });
+
+test('F1 and composing Enter preserve the active table cell', async ({
+  page,
+}) => {
+  const { toolbar, grid } = await open(page);
+  const field = grid.locator('[contenteditable]');
+  await field.fill('A?');
+  await field.press('F1');
+  const help = page.getByRole('dialog', {
+    name: 'Keyboard shortcuts',
+    exact: true,
+  });
+  await help.getByRole('searchbox').click();
+  await page.keyboard.press('Escape');
+  await expect(field).toBeFocused();
+  await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(toolbar.locator('.canvas-table-address')).toHaveText('A1');
+  await expect(field).toHaveText('A?');
+  await expect(field).toBeFocused();
+});
+
+test('undo restores the previous cell after replacing it with one typed character', async ({
+  page,
+}) => {
+  const { grid } = await open(page);
+  const field = grid.locator('[contenteditable]');
+  await field.press('Escape');
+  const cell = grid.locator('[data-canvas-cell="0-0"]');
+  await expect(cell).toBeFocused();
+  await cell.press('x');
+  await expect(field).toHaveText('x');
+  await field.press('Control+z');
+  await expect(
+    page.locator('[data-node-id] [data-text-region="cell-0-0"]'),
+  ).toHaveText('Header');
+});

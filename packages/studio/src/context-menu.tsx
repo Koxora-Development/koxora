@@ -1,3 +1,4 @@
+import { inShortcutDialog } from './shortcuts';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -39,6 +40,7 @@ export function ContextMenu({
     ).focus({ preventScroll: true });
     const outside = (e: Event) => {
       if (
+        !inShortcutDialog(e.target) &&
         !element.contains(e.target as Node) &&
         !(keepTrigger && anchor.trigger.contains(e.target as Node))
       )
@@ -83,6 +85,7 @@ export function ContextMenu({
       onBlur={(e) => {
         if (
           e.relatedTarget &&
+          !inShortcutDialog(e.relatedTarget) &&
           !e.currentTarget.contains(e.relatedTarget) &&
           !(keepTrigger && anchor.trigger.contains(e.relatedTarget))
         )

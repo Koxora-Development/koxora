@@ -120,7 +120,6 @@ import {
 import { SvgRenderer } from './svg-renderer';
 import { ConnectionPorts, type Port } from './connection-ports';
 import { parsePortAnchor } from './port-anchor';
-import { KeyboardShortcuts } from './keyboard-shortcuts';
 import {
   editingShortcut,
   helpShortcut,
@@ -167,7 +166,6 @@ export interface CanvasHandle {
   browseInsert: ShapePaletteHandle['browse'];
   zoom: (action: 'in' | 'out' | 'reset' | 'fit') => void;
   toggleProperties: () => void;
-  showHelp: () => void;
   toggleObjects: () => void;
   snapshot: () => CanvasState;
   insertionLayer: () => string;
@@ -179,6 +177,7 @@ interface Props {
   onTargetApplied: () => void;
   onFollowPage: (pageId: string) => boolean;
   onNavigate: () => void;
+  onShowHelp: () => void;
   navigatorOpen: boolean;
   expanded: boolean;
   onExpanded: (value: boolean) => void;
@@ -203,6 +202,7 @@ export function Canvas({
   onTargetApplied,
   onFollowPage,
   onNavigate,
+  onShowHelp,
   navigatorOpen,
   expanded,
   onExpanded: setExpanded,
@@ -1011,7 +1011,6 @@ export function Canvas({
   function handleStack(event: React.MouseEvent<HTMLButtonElement>) {
     command(event.currentTarget.dataset.stack as StackAction);
   }
-  const [help, setHelp] = useState(false);
   const [limited, setLimited] = useState(false);
   const stage = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null),
@@ -1103,7 +1102,6 @@ export function Canvas({
     },
     zoom: (action) => controls.current?.camera(action),
     toggleProperties,
-    showHelp: () => setHelp(true),
     toggleObjects: () => setObjects((value) => !value),
   }));
   const patternId = useId().replace(/:/g, '');
@@ -2305,7 +2303,17 @@ export function Canvas({
       }
     };
     const key = (event: KeyboardEvent) => {
-      if ((event.target as Element).closest('[data-direct-table]')) return;
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        (event.target as Element).closest('[data-direct-table]')
+      )
+        return;
+      if (helpShortcut(event)) {
+        // Changing focus would discard the transient drawing in progress.
+        if (gesture || pointers.size || keyboardStroke) event.preventDefault();
+        return;
+      }
       if (propertyDraft.current && event.key === 'Tab') return;
       if (
         propertyDraft.current &&
@@ -2335,7 +2343,14 @@ export function Canvas({
         schedule();
         return;
       }
-      if (event.key === 'Enter' && event.altKey && active.tool === 'select') {
+      if (
+        event.key === 'Enter' &&
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        active.tool === 'select'
+      ) {
         event.preventDefault();
         active.command('followLink');
         return;
@@ -2371,6 +2386,8 @@ export function Canvas({
         } else active.command(shortcut);
         return;
       }
+      if (modifier || (event.altKey && !Object.hasOwn(PAN_KEYS, event.key)))
+        return;
       if (
         active.tool === 'freehand' &&
         (active.inkTool === 'points' || isEraser(active.inkTool))
@@ -2473,7 +2490,6 @@ export function Canvas({
         } else active.command('properties');
         return;
       }
-      if (modifier) return;
       const directions: Record<string, Point> = PAN_KEYS;
       if (directions[event.key]) {
         event.preventDefault();
@@ -2761,42 +2777,6 @@ export function Canvas({
       onKeyDown={(event) => {
         if (event.target instanceof Element && event.target.closest('dialog'))
           return;
-        if (
-          helpShortcut(event.key) &&
-          !(
-            event.target instanceof Element &&
-            event.target.closest(
-              'input,textarea,select,[role=listbox],dialog,[contenteditable="true"]',
-            )
-          )
-        ) {
-          event.preventDefault();
-          cancelInput.current();
-          setHelp(true);
-          return;
-        }
-        if (
-          (event.ctrlKey || event.metaKey) &&
-          !event.defaultPrevented &&
-          event.target instanceof Element &&
-          !event.target.closest(
-            'input, textarea, select, [role=listbox], dialog, [contenteditable="true"], .interactive-canvas',
-          )
-        ) {
-          const shortcut = editingShortcut(event);
-          if (shortcut === 'selectAll') {
-            event.preventDefault();
-            select(
-              [...scene.nodes, ...scene.connections]
-                .filter((n) => n.editable)
-                .map((n) => n.id),
-            );
-          } else if (shortcut) {
-            event.preventDefault();
-            command(shortcut);
-          }
-        }
-
         if (event.key === 'Escape' && previewing.current) {
           event.preventDefault();
           event.stopPropagation();
@@ -2842,7 +2822,7 @@ export function Canvas({
           <span className="expanded-workbench-title" dir="auto">
             {documentTitle} / {page.title}
           </span>
-          <button className="button compact" onClick={() => setHelp(true)}>
+          <button className="button compact" onClick={onShowHelp}>
             {t('canvas.help')}
           </button>
         </div>
@@ -2864,7 +2844,7 @@ export function Canvas({
             <span dir="auto">{page.title}</span>
           </span>
           <div className="canvas-header-actions">
-            <button className="button compact" onClick={() => setHelp(true)}>
+            <button className="button compact" onClick={onShowHelp}>
               {t('canvas.help')}
             </button>
             <button
@@ -3513,9 +3493,6 @@ export function Canvas({
           <p className="canvas-disclosure" role="status">
             {t(initial.writable ? 'canvas.adjusted' : 'canvas.future')}
           </p>
-        )}
-        {help && (
-          <KeyboardShortcuts locale={locale} onClose={() => setHelp(false)} />
         )}
       </section>
       {inspectorOpen && (

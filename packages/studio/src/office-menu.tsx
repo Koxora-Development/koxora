@@ -1,3 +1,4 @@
+import { isMacPlatform } from './shortcuts';
 import {
   useId,
   useEffect,
@@ -169,6 +170,7 @@ function Entry({ item, close }: { item: OfficeMenuItem; close: () => void }) {
     preview.current = item.preview;
   }, [item.preview]);
   useEffect(() => () => preview.current?.(false), []);
+  const mac = isMacPlatform(navigator.platform);
   if (item.href)
     return (
       <a
@@ -192,7 +194,10 @@ function Entry({ item, close }: { item: OfficeMenuItem; close: () => void }) {
       type="button"
       role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
       aria-label={item.label}
-      aria-keyshortcuts={item.shortcut?.replace('Ctrl+', 'Control+')}
+      aria-keyshortcuts={item.shortcut?.replace(
+        'Ctrl+',
+        mac ? 'Meta+' : 'Control+',
+      )}
       aria-checked={item.checked}
       disabled={item.disabled}
       onFocus={(event) => {
@@ -215,7 +220,11 @@ function Entry({ item, close }: { item: OfficeMenuItem; close: () => void }) {
         {item.checked && <span aria-hidden="true">{'✓ '}</span>}
         {item.label}
       </span>
-      {item.shortcut && <kbd>{item.shortcut}</kbd>}
+      {item.shortcut && (
+        <kbd>
+          {mac ? item.shortcut.replace('Ctrl+', '⌘ Cmd+') : item.shortcut}
+        </kbd>
+      )}
     </button>
   );
 }

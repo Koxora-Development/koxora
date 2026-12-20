@@ -7,6 +7,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
+import { editingShortcut, inShortcutDialog } from './shortcuts';
 import { createPortal } from 'react-dom';
 import { translate, type MessageKey } from '@koxora/i18n';
 import type { Node } from '@koxora/project';
@@ -38,7 +39,11 @@ import {
   type Camera,
 } from '@koxora/editor-core';
 import './canvas-table-editor.css';
-import { FontPicker, RichTextEditor } from './rich-text-editor';
+import {
+  FontPicker,
+  RichTextEditor,
+  type TextFocusRequest,
+} from './rich-text-editor';
 
 type Cell = { row: number; column: number };
 /** A transient editing surface follows the actual table, without changing its portable geometry. */
@@ -72,10 +77,9 @@ export function CanvasTableEditor({
   }, [onClose]);
   const toolbar = useRef<HTMLDivElement>(null),
     layer = useRef<HTMLDivElement>(null);
-  const [focusRequest, setFocusRequest] = useState<{
-    key: number;
-    selection: 'all' | 'end';
-  }>({ key: 0, selection: 'all' });
+  const [focusRequest, setFocusRequest] = useState<TextFocusRequest>({
+    selection: 'all',
+  });
   const pendingCellFocus = useRef<Cell | null>(null);
   const selectionPointer = useRef<number | null>(null);
   const input = useRef<HTMLDivElement>(null),
@@ -290,6 +294,7 @@ export function CanvasTableEditor({
     };
     const outside = (event: PointerEvent) => {
       finishSelection(event);
+      if (inShortcutDialog(event.target)) return;
       const target = event.target as globalThis.Node;
       if (
         !toolbar.current?.contains(target) &&
@@ -314,8 +319,8 @@ export function CanvasTableEditor({
         el.focus({ preventScroll: true });
     };
   }, [host]);
-  function beginTyping(selection: 'all' | 'end' = 'all') {
-    setFocusRequest((previous) => ({ key: previous.key + 1, selection }));
+  function beginTyping(replacement?: string) {
+    setFocusRequest({ selection: 'all', replacement });
     setTyping(true);
   }
   const drag = useRef<{
@@ -355,8 +360,9 @@ export function CanvasTableEditor({
       value.cells.flat().reduce((sum, c) => sum + c.length, 0),
   );
   const key = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
     const target = event.target as HTMLElement;
+    const edit = editingShortcut(event.nativeEvent);
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -366,15 +372,11 @@ export function CanvasTableEditor({
       } else onClose();
       return;
     }
-    if (
-      (event.ctrlKey || event.metaKey) &&
-      ['z', 'y'].includes(event.key.toLowerCase())
-    ) {
+    if (edit === 'undo' || edit === 'redo') {
+      if (target.isContentEditable || target.closest('input,textarea')) return;
       event.preventDefault();
       event.stopPropagation();
-      onHistory(
-        event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo',
-      );
+      onHistory(edit);
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -402,10 +404,7 @@ export function CanvasTableEditor({
     } else if (event.key === 'F2') {
       event.preventDefault();
       beginTyping();
-    } else if (
-      (event.ctrlKey || event.metaKey) &&
-      event.key.toLowerCase() === 'a'
-    ) {
+    } else if (edit === 'selectAll') {
       event.preventDefault();
       setStart({ row: 0, column: 0 });
       setEnd({ row: rows - 1, column: columns - 1 });
@@ -426,8 +425,7 @@ export function CanvasTableEditor({
       !event.altKey
     ) {
       event.preventDefault();
-      source(event.key);
-      beginTyping('end');
+      beginTyping(event.key);
     }
   };
   const layerContent = (
@@ -558,7 +556,11 @@ export function CanvasTableEditor({
               height: Math.max(1, current.box.height - 4),
             }}
             onKeyDownCapture={(e) => {
-              if (!input.current?.contains(e.target as globalThis.Node)) return;
+              if (
+                e.nativeEvent.isComposing ||
+                !input.current?.contains(e.target as globalThis.Node)
+              )
+                return;
               if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();

@@ -214,7 +214,10 @@ export function FontPicker({
   );
 }
 
-export type TextFocusRequest = { selection: 'all' | 'end' };
+export type TextFocusRequest = {
+  selection: 'all' | 'end';
+  replacement?: string;
+};
 
 export function RichTextEditor({
   value,
@@ -489,23 +492,6 @@ export function RichTextEditor({
       view.current = null;
     };
   }, [initial]);
-  // The floating dialog opens in its parent's layout effect. Wait until it is
-  // visible before placing the DOM selection and moving keyboard focus.
-  useEffect(() => {
-    const editor = view.current;
-    if (!editor || !focusRequest) return;
-    const { doc, storedMarks } = editor.state;
-    const end = TextSelection.atEnd(doc).to;
-    const start =
-      focusRequest.selection === 'all' ? TextSelection.atStart(doc).from : end;
-    const tr = editor.state.tr.setSelection(
-      TextSelection.create(doc, start, end),
-    );
-    if (storedMarks) tr.setStoredMarks(storedMarks);
-    editor.dispatch(tr);
-    editor.focus();
-    if (!initial.embedded) editor.dom.scrollIntoView({ block: 'nearest' });
-  }, [focusRequest, initial]);
   useEffect(() => {
     const baseChanged =
       JSON.stringify(currentBase.current) !== JSON.stringify(base);
@@ -608,6 +594,26 @@ export function RichTextEditor({
       label ?? translate(locale, 'diagram.label'),
     );
   }, [locale, label]);
+  // The floating dialog opens in its parent's layout effect. Wait until it is
+  // visible before placing the DOM selection and moving keyboard focus.
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor || !focusRequest) return;
+    const { doc, storedMarks } = editor.state;
+    const end = TextSelection.atEnd(doc).to;
+    const start =
+      focusRequest.selection === 'all' ? TextSelection.atStart(doc).from : end;
+    const tr = editor.state.tr.setSelection(
+      TextSelection.create(doc, start, end),
+    );
+    if (storedMarks) tr.setStoredMarks(storedMarks);
+    // The first character replacing a cell must belong to editor history.
+    if (focusRequest.replacement !== undefined)
+      tr.insertText(focusRequest.replacement);
+    editor.dispatch(tr);
+    editor.focus();
+    if (!initial.embedded) editor.dom.scrollIntoView({ block: 'nearest' });
+  }, [focusRequest, initial]);
   function align(value: Appearance['align']) {
     const editor = view.current;
     if (!editor) return;

@@ -1,3 +1,4 @@
+import { editingShortcut } from './shortcuts';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Dialog, Icon } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
@@ -512,6 +513,7 @@ export function ProjectTree({
     setMenu(null);
   }
   function key(event: KeyboardEvent<HTMLButtonElement>, row: Row) {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
     if (
       locked &&
       (event.altKey ||
@@ -532,15 +534,17 @@ export function ProjectTree({
       (event.key === 'F2' || event.altKey || event.ctrlKey || event.metaKey)
     )
       return;
-    if (
-      (event.ctrlKey || event.metaKey) &&
-      ['z', 'y'].includes(event.key.toLowerCase())
-    ) {
+    const edit = editingShortcut(event.nativeEvent);
+    if (edit === 'undo' || edit === 'redo') {
       event.preventDefault();
       event.stopPropagation();
-      onHistory(
-        event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo',
-      );
+      if (row.projectId === activeId) onHistory(edit);
+    } else if (
+      event.ctrlKey ||
+      event.metaKey ||
+      (event.altKey && !['ArrowUp', 'ArrowDown'].includes(event.key))
+    ) {
+      return;
     } else if (event.key === 'F2') {
       event.preventDefault();
       show('rename', row);

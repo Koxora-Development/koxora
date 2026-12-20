@@ -13,10 +13,14 @@ export function editingShortcut(event: {
   ctrlKey: boolean;
   metaKey: boolean;
   shiftKey: boolean;
+  altKey: boolean;
+  isComposing: boolean;
 }) {
-  if (!event.ctrlKey && !event.metaKey) return null;
+  if (event.isComposing || event.altKey || event.ctrlKey === event.metaKey)
+    return null;
   const key = event.key.toLowerCase() as keyof typeof EDIT_KEYS;
-  return key === 'z' && event.shiftKey ? 'redo' : (EDIT_KEYS[key] ?? null);
+  if (event.shiftKey) return key === 'z' ? 'redo' : null;
+  return Object.hasOwn(EDIT_KEYS, key) ? EDIT_KEYS[key] : null;
 }
 export const PAN_KEYS = {
   ArrowLeft: { x: -1, y: 0 },
@@ -33,7 +37,28 @@ export const PALETTE_KEYS = [
   'Home',
   'End',
 ];
-export const helpShortcut = (key: string) => key === 'F1' || key === '?';
+export function inShortcutDialog(target: EventTarget | null) {
+  return target instanceof Element && !!target.closest('.shortcut-dialog');
+}
+export function fieldShortcutTarget(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    !!target.closest(
+      'input,textarea,select,[role=listbox],[role=combobox],[role=textbox],[contenteditable]:not([contenteditable=false]),[data-direct-table]',
+    )
+  );
+}
+export function helpShortcut(event: KeyboardEvent) {
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey)
+    return false;
+  if (event.key === 'F1') return !event.shiftKey;
+  // A question mark may need Shift, and must remain printable inside fields.
+  return (
+    event.key === '?' &&
+    !fieldShortcutTarget(event.target) &&
+    !(event.target instanceof Element && event.target.closest('dialog'))
+  );
+}
 export const isMacPlatform = (platform: string) =>
   /Mac|iPhone|iPad|iPod/i.test(platform);
 
