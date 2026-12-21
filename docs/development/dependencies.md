@@ -18,7 +18,11 @@ The workspace sets patched minimums for the existing transitive ranges of cross-
 
 The build graph uses both major lines of `semver`. The workspace requires at least 6.3.2 and 7.8.6 for [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6). Both patches retain the ISC license. The targeted lockfile refresh changes only these versions and their references in the development toolchain.
 
-As of 2026-12-17, the latest `vite-plugin-pwa` 2.0.0 uses Workbox 7.4.1, which requires `glob` 11 and indirectly `minimatch` 10. The four remaining moderate advisory findings require newer majors outside those ranges. The production-only pnpm audit reports zero findings. Recheck the build dependencies when updating Workbox or the Vite PWA plugin. See the glob advisories [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g), and the minimatch advisories [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4).
+### Workbox precache dependencies
+
+`vite-plugin-pwa` 2.0.0 uses `workbox-build` 7.4.1, whose `glob` 11 range has no release fixing both [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g). The workspace pins `glob` 15.0.9 only for this Workbox version. Its own dependency range brings in `minimatch` 11.0.20, which fixes [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4). Both packages use BlueOak-1.0.0 and support all three Studio Node.js lines.
+
+Workbox uses the CommonJS `globSync` export with `cwd`, `follow` and `ignore`. Comparing the same Studio build on Node.js 22, 24 and 26 produced identical precache URLs and revisions in a different order. When updating Workbox, remove the override once its dependency range allows patched versions. Run the full `pnpm audit`, compare the precache entries and verify offline reload.
 
 ## Specific reviewed exceptions
 
