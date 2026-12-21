@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { activateOfficeMenu } from '../browser/office-menu-path';
 import { hideProperties } from '../browser/canvas-layout';
@@ -9,7 +9,6 @@ import {
   applyWorkbook,
   selectPage,
   resolveAppearance,
-  templateCatalog,
   DEFAULT_CONNECTION,
   type EditCommand,
   type ShapeKind,
@@ -34,6 +33,11 @@ type Locale = 'en' | 'de';
 const names = {
   en: {
     import: 'Import .koxora',
+    importDiagram: 'Import diagram from text',
+    diagramFile: 'Local file',
+    exportHtml: 'Export HTML…',
+    htmlStyle: 'HTML page style',
+    dark: 'Dark',
     open: 'Open project',
     saved: 'Saved on this device',
     fit: 'Fit content',
@@ -42,7 +46,7 @@ const names = {
     close: 'Close',
     expand: 'Expand canvas',
     restore: 'Restore workspace',
-    templates: 'Templates',
+    templates: 'Marketplace',
     back: 'Back to projects',
     objects: 'Objects',
     element: 'Diagram element',
@@ -75,6 +79,11 @@ const names = {
   },
   de: {
     import: '.koxora importieren',
+    importDiagram: 'Diagramm aus Text importieren',
+    diagramFile: 'Lokale Datei',
+    exportHtml: 'HTML exportieren…',
+    htmlStyle: 'Stil der HTML-Seite',
+    dark: 'Dunkel',
     open: 'Projekt öffnen',
     saved: 'Auf diesem Gerät gespeichert',
     fit: 'Inhalt einpassen',
@@ -83,7 +92,7 @@ const names = {
     close: 'Schließen',
     expand: 'Zeichenfläche erweitern',
     restore: 'Arbeitsbereich wiederherstellen',
-    templates: 'Vorlagen',
+    templates: 'Marketplace',
     back: 'Zurück zu Projekten',
     objects: 'Objekte',
     element: 'Diagrammelement',
@@ -420,7 +429,22 @@ async function capture(page: Page, locale: Locale) {
   const appearance = (theme: 'dark' | 'light') =>
     preference(page, ui.settings, ui.appearance, theme, ui.close);
   await appearance('dark');
-  // The template overview, reached from the library the way a reader would.
+  // The Marketplace gets a pinned first-party test feed for offline capture.
+  const source = process.env.KOXORA_MARKETPLACE_ASSETS;
+  await page.route('https://koxora.app/marketplace/**', (route) => {
+    const file = new URL(route.request().url()).pathname.split('/').pop()!;
+    if (!/^[a-zA-Z0-9._-]+$/.test(file) || file.includes('..'))
+      return route.abort();
+    return route.fulfill({
+      body: readFileSync(
+        join(
+          source ?? 'tests/assets/marketplace',
+          !source && file === 'studio-0.4.json' ? 'catalog.json' : file,
+        ),
+      ),
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    });
+  });
   await page
     .locator('.start-actions')
     .getByRole('button', { name: ui.templates, exact: true })
@@ -428,12 +452,51 @@ async function capture(page: Page, locale: Locale) {
   await expect(
     page.getByRole('heading', { name: ui.templates, exact: true, level: 1 }),
   ).toBeVisible();
-  await expect(page.locator('.template-card')).toHaveCount(
-    templateCatalog.length,
-  );
+  await expect(page.locator('.market-art img').first()).toBeVisible();
+  await expect
+    .poll(() =>
+      page.locator('.market-art').evaluateAll(async (tiles) => {
+        const visible = tiles.filter((tile) => {
+          const bounds = tile.getBoundingClientRect();
+          return bounds.bottom > 0 && bounds.top < window.innerHeight;
+        });
+        return (
+          visible.length > 0 &&
+          (
+            await Promise.all(
+              visible.map(async (tile) => {
+                const image = tile.querySelector('img');
+                if (!image) return false;
+                await image.decode();
+                return image.naturalWidth > 0;
+              }),
+            )
+          ).every(Boolean)
+        );
+      }),
+    )
+    .toBe(true);
   await settle(page);
   await shoot(page, `docs-templates-${locale}`);
   await page.getByRole('button', { name: ui.back, exact: true }).click();
+  const archive = createProject(
+    content.archive,
+    () => crypto.randomUUID(),
+    now,
+  );
+  const reference = archive.documents[0];
+  reference.title = locale === 'de' ? 'Entwürfe' : 'Drafts';
+  reference.pages[0].title = locale === 'de' ? 'Skizzen' : 'Sketches';
+  await page.getByRole('button', { name: ui.import, exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByLabel(ui.import, { exact: true })
+    .setInputFiles({
+      name: 'archive.koxora',
+      mimeType: 'application/zip',
+      buffer: Buffer.from(await exportProject(archive)),
+    });
+  await expect(page.locator('.save-status')).toHaveText(ui.saved);
   const { project, ids } = build(locale);
   await page.getByRole('button', { name: ui.import, exact: true }).click();
   await page
@@ -480,7 +543,11 @@ async function capture(page: Page, locale: Locale) {
   const reopen = async (viewport: { width: number; height: number }) => {
     await page.setViewportSize(viewport);
     await page.reload();
-    await page.getByRole('button', { name: ui.open, exact: true }).click();
+    await page
+      .locator('.project-card')
+      .filter({ hasText: content.project })
+      .getByRole('button', { name: ui.open, exact: true })
+      .click();
     await expect(page.locator('[data-node-id]').first()).toBeVisible();
     await fit();
   };
@@ -497,6 +564,18 @@ async function capture(page: Page, locale: Locale) {
   // the way the documentation says to reach it.
   let properties = await select(ids.review);
   await snap(localized('docs-properties'));
+  const tabs = page.locator('.inspector-tabs [role=tab]');
+  await tabs.nth(1).click();
+  await expect(
+    page.getByRole('textbox', {
+      name: locale === 'de' ? 'Seitencode' : 'Page code',
+      exact: true,
+    }),
+  ).toHaveValue(new RegExp(content.review));
+  await expect(page.locator('.canvas-stage')).not.toHaveAttribute('inert', '');
+  await snap(`docs-live-${locale}`);
+  await tabs.first().click();
+  await expect(properties).toBeVisible();
   // A link is authored in the Links tab and applies as it is chosen.
   await properties.getByRole('tab', { name: ui.links, exact: true }).click();
   await properties
@@ -524,17 +603,25 @@ async function capture(page: Page, locale: Locale) {
   await expect(
     page.getByRole('region', { name: ui.properties, exact: true }),
   ).toHaveCount(0);
-  // The navigator beside the sheet tabs: one project, its documents and
-  // pages, and the actions a page offers.
-  await page
-    .getByRole('button', {
-      name: `${ui.pageActions}${content.overview}`,
-      exact: true,
-    })
-    .click();
-  await expect(page.getByRole('menu')).toBeVisible();
-  await snap(`docs-navigator-${locale}`, false);
-  await page.keyboard.press('Escape');
+  // Expand a second project without leaving the current page.
+  const second = page.locator(
+    '[data-tree-id="' + archive.manifest.projectId + '"]',
+  );
+  await second.press('ArrowRight');
+  const folder = page.locator(
+    '[data-tree-id="' + archive.manifest.projectId + ':' + reference.id + '"]',
+  );
+  await folder.press('ArrowRight');
+  await expect(
+    page.locator(
+      '[data-tree-id="' +
+        archive.manifest.projectId +
+        ':' +
+        reference.pages[0].id +
+        '"]',
+    ),
+  ).toBeVisible();
+  await snap(`docs-navigator-${locale}`);
   await page
     .getByRole('menubar')
     .getByRole('menuitem', { name: ui.help, exact: true })
@@ -607,6 +694,14 @@ async function capture(page: Page, locale: Locale) {
   await sheet.evaluate((image: HTMLImageElement) => image.decode());
   await snap(`docs-print-${locale}`);
   await page.keyboard.press('Escape');
+  await activateOfficeMenu(page, ui.file, ui.exportHtml);
+  await dialog
+    .getByRole('combobox', { name: ui.htmlStyle, exact: true })
+    .selectOption('lagoon');
+  await dialog.getByRole('radio', { name: ui.dark, exact: true }).check();
+  await dialog.getByRole('checkbox').last().check();
+  await snap(`docs-html-${locale}`);
+  await page.keyboard.press('Escape');
 
   // Use one small, reproducible dataset for both the import and chart guides.
   await activateOfficeMenu(page, ui.data, ui.projectData);
@@ -636,7 +731,25 @@ async function capture(page: Page, locale: Locale) {
   await expect(
     dialog.getByRole('img', { name: ui.preview, exact: true }),
   ).toBeVisible();
+  await dialog.locator('.chart-values summary').click();
+  await expect(dialog.locator('.chart-values tbody tr')).toHaveCount(6);
   await snap(`docs-chart-${locale}`);
+  await page.keyboard.press('Escape');
+  await activateOfficeMenu(page, ui.file, ui.importDiagram);
+  await dialog
+    .getByLabel(ui.diagramFile, { exact: true })
+    .setInputFiles('docs/examples/library.mmd');
+  const graph = dialog.locator('svg.diagram-text-preview');
+  await expect(graph.locator('[data-node-id]')).toHaveCount(4);
+  await expect(graph.locator('[data-connection-id]')).toHaveCount(3);
+  await expect(graph).toContainText('FK reader_id');
+  await dialog.locator('.source-actions .primary').click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator('.inspector-tabs [role=tab]').nth(1).click();
+  await expect(
+    page.locator('.source-projection .diagram-text-preview'),
+  ).toContainText('FK reader_id');
+  await snap(`docs-diagram-${locale}`);
 }
 test('capture studio screenshots for the website', async ({ browser }) => {
   test.setTimeout(240000);

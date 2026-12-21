@@ -639,11 +639,7 @@ test('palette keyboard navigation, repeat insertion, alignment and localized nar
   await page.keyboard.press('ArrowRight');
   await expect(button(page, 'Navigate')).toBeFocused();
   await page.keyboard.press('End');
-  await expect(
-    page
-      .getByRole('toolbar')
-      .getByRole('button', { name: 'Freehand pen', exact: true }),
-  ).toBeFocused();
+  await expect(page.locator('.shape-palette button').last()).toBeFocused();
   if (process.env.KOXORA_CAPTURE && test.info().project.name === 'chromium') {
     await menu(page, 'Format');
     await page

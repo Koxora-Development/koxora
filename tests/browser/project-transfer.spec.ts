@@ -173,3 +173,166 @@ test('a concurrent destination edit cancels both writes', async ({
     .click();
   await expect(row).toBeVisible();
 });
+
+test('expands without activating and drops at the chosen gap, including from the inactive tree', async ({
+  page,
+  context,
+}) => {
+  const { source, destination } = await setup(page);
+  await context.setOffline(true);
+  const project = item(page, destination.manifest.projectId);
+  const doc = destination.documents[1];
+  const preview = (id: string) =>
+    item(page, destination.manifest.projectId + ':' + id);
+  // The previously imported project can still be expanded.
+  await project.press('ArrowLeft');
+  await project.press('ArrowRight');
+  await expect(project).toBeFocused();
+  await expect(project).toHaveAttribute('aria-expanded', 'true');
+  await preview(doc.id).press('ArrowRight');
+  const target = preview(doc.pages[0].id);
+  await expect(target).toBeVisible();
+  await expect(item(page, source.manifest.projectId)).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  await expect(nameField(page)).toHaveValue('Work');
+  const from = item(page, source.documents[0].pages[0].id);
+  await from.dragTo(target, { targetPosition: { x: 40, y: 3 } });
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Destination document')).toHaveValue(doc.id);
+  await expect(dialog.getByLabel('Position')).toHaveValue('0');
+  await dialog.press('Escape');
+  await expect(from).toBeVisible();
+  await target.dragTo(from, { targetPosition: { x: 40, y: 3 } });
+  await expect(dialog.getByLabel('Position')).toHaveValue('0');
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(nameField(page)).toHaveValue('Work');
+  await expect(item(page, doc.pages[0].id)).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(preview(doc.pages[0].id)).toHaveCount(0);
+  await expect(
+    page.locator(
+      '[data-project-id="' +
+        destination.manifest.projectId +
+        '"][data-kind="page"]',
+    ),
+  ).toContainText('Page 1');
+  await expect(
+    page.locator('.tree-row[data-current="true"][data-kind="page"]'),
+  ).toHaveCount(1);
+  await page.reload();
+  await page
+    .locator('.project-card')
+    .filter({ hasText: 'Work' })
+    .getByRole('button', { name: 'Open project', exact: true })
+    .click();
+  await expect(
+    page.locator('.tree-row[data-kind="page"] .tree-item').first(),
+  ).toHaveAttribute('data-tree-id', doc.pages[0].id);
+});
+
+test('a centre drop takes the sibling position in either direction and edges select gaps', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1500, height: 1100 });
+  await page.goto('/');
+  let project = makeProject('Order');
+  const documentId = project.documents[0].id;
+  for (const title of ['Second', 'Third'])
+    project = applyWorkbook(
+      project,
+      { type: 'newPage', documentId, title },
+      randomUUID,
+      now,
+    );
+  await open(page, project);
+  const rows = page.locator('.tree-row[data-kind="page"] .tree-item');
+  const names = rows.locator('.tree-name');
+  const [first, second, third] = project.documents[0].pages.map((p) => p.title);
+  await rows.nth(0).dragTo(rows.nth(1));
+  await expect(names).toHaveText([second, first, third]);
+  await rows.nth(1).dragTo(rows.nth(0));
+  await expect(names).toHaveText([first, second, third]);
+  await rows.nth(0).dragTo(rows.nth(2), { targetPosition: { x: 40, y: 3 } });
+  await expect(names).toHaveText([second, first, third]);
+  const box = await rows.nth(0).boundingBox();
+  await rows.nth(2).dragTo(rows.nth(0), {
+    targetPosition: { x: 40, y: box!.height - 3 },
+  });
+  await expect(names).toHaveText([second, third, first]);
+});
+
+test('drops a whole document before a specific sibling and reopens the saved order', async ({
+  page,
+}) => {
+  const { source, destination } = await setup(page);
+  const project = item(page, destination.manifest.projectId);
+  await project.press('ArrowLeft');
+  await project.press('ArrowRight');
+  const sibling = destination.documents[1];
+  const before = item(page, destination.manifest.projectId + ':' + sibling.id);
+  await expect(before).toBeVisible();
+  await page.locator('.interactive-canvas').focus();
+  await item(page, source.documents[0].id).dragTo(before, {
+    targetPosition: { x: 38, y: 3 },
+  });
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Position')).toHaveValue('1');
+  await expect(dialog.locator('option:checked').last()).toContainText(
+    'Before Reference',
+  );
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(nameField(page)).toHaveValue('Archive');
+  const documents = page.locator(
+    '.tree-row[data-kind="document"][data-project-id="' +
+      destination.manifest.projectId +
+      '"] .tree-item',
+  );
+  const order = [destination.documents[0].title, 'Planning', 'Reference'];
+  await expect(documents).toHaveText(order);
+  await page.reload();
+  await page
+    .locator('.project-card')
+    .filter({ hasText: 'Archive' })
+    .getByRole('button', { name: 'Open project', exact: true })
+    .click();
+  await expect(documents).toHaveText(order);
+});
+
+test('disclosing another project and document preserves an unfinished keyboard stroke', async ({
+  page,
+}) => {
+  const { destination } = await setup(page);
+  const project = item(page, destination.manifest.projectId);
+  await project.press('ArrowLeft');
+  await page.locator('[data-ribbon-tab="drawing"]').click();
+  await page.getByRole('button', { name: 'Freehand pen', exact: true }).click();
+  const canvas = page.locator('.interactive-canvas');
+  await canvas.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page
+    .locator(
+      '.tree-row[data-project-id="' +
+        destination.manifest.projectId +
+        '"] > button.tree-disclosure',
+    )
+    .click();
+  await expect(canvas).toBeFocused();
+  await item(
+    page,
+    destination.manifest.projectId + ':' + destination.documents[0].id,
+  ).click();
+  await expect(canvas).toBeFocused();
+  await expect(nameField(page)).toHaveValue('Work');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(
+    canvas.locator('[data-node-id]:not([data-node-id="preview"])'),
+  ).toHaveCount(1);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+});

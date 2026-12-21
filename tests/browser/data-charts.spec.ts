@@ -946,3 +946,70 @@ test('German radar preserves axis order, renders six complete rows, and exports 
   expect(exported.polygons).toEqual(expect.arrayContaining(polygonPoints));
   expect(exported.labels).toEqual(expect.arrayContaining(legend));
 });
+
+test('chart tables are opt-in, script-free and limited to plotted values', async ({
+  page,
+  browser,
+}) => {
+  const messages = messagesFor('en');
+  await startProject(page, messages);
+  const data = await openData(page, messages);
+  await importData(
+    data,
+    messages,
+    'values.csv',
+    'Team,Amount,Note\nGold,10,PrivateNote\nBlue,30,SecretNote\nBlue,10,PrivateNote',
+  );
+  await data
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+  const chooser = await openChartChooser(page, messages);
+  await chooser.locator('.chart-values summary').click();
+  const table = chooser.locator('.chart-values table');
+  await expect(table.locator('tbody tr')).toHaveCount(3);
+  await chooser
+    .getByRole('combobox', { name: messages['chart.type'], exact: true })
+    .selectOption('pie');
+  await expect(table.getByRole('cell')).toHaveText([
+    'Blue',
+    '80%',
+    'Gold',
+    '20%',
+  ]);
+  await chooser
+    .getByRole('textbox', { name: messages['chart.title'], exact: true })
+    .fill('Teams <script>test</script>');
+  await chooser
+    .getByRole('button', { name: messages['chart.insertConfirm'], exact: true })
+    .click();
+  await saved(page, messages);
+  const viewer = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    for (const enabled of [false, true]) {
+      await activateOfficeMenu(page, 'File', 'Export HTML…');
+      const dialog = page.getByRole('dialog', { name: 'Export HTML' });
+      const values = dialog.getByRole('checkbox', {
+        name: messages['htmlExport.chartValues'],
+      });
+      await expect(values).not.toBeChecked();
+      if (enabled) await values.check();
+      const savedFile = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Save as HTML' }).click();
+      const source = readFileSync((await (await savedFile).path())!, 'utf8');
+      expect(source).not.toMatch(/PrivateNote|SecretNote|<script>/);
+      await viewer.setContent(source);
+      await expect(viewer.locator('table')).toHaveCount(Number(enabled));
+      if (enabled) {
+        await viewer.locator('summary').press('Enter');
+        await expect(viewer.getByRole('cell')).toHaveText([
+          'Blue',
+          '80%',
+          'Gold',
+          '20%',
+        ]);
+      }
+    }
+  } finally {
+    await viewer.close();
+  }
+});

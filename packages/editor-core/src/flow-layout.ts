@@ -11,7 +11,6 @@ import type { Scene, SceneNode } from './scene';
 import { shapeCenter } from './shapes';
 
 const crossGap = 48;
-const rankGap = 80;
 
 interface Step {
   node: SceneNode;
@@ -66,6 +65,7 @@ export function flowGeometries(
   page: Pick<Page, 'connections'>,
   ids: readonly string[],
   direction: LayoutDirection = 'top-down',
+  rankGap = 80,
 ): DiagramLayoutResult {
   const selection = readLayoutSelection(scene, page, ids);
   if (!selection.ok) return selection;

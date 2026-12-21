@@ -126,7 +126,7 @@ export function paletteVariables(
   dark: boolean,
 ) {
   const design =
-    palette === 'custom'
+    palette === 'custom' || palette === 'marketplace'
       ? (personal ?? personalDefaults)
       : Object.hasOwn(additionalPalettes, palette)
         ? additionalPalettes[palette as keyof typeof additionalPalettes]

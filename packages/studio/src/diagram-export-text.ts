@@ -122,6 +122,7 @@ function measuredBox(
     if (!htmlChild(child, 'p')) continue;
     const paragraph = document.createElement('p');
     paragraph.style.margin = '0';
+    paragraph.style.flex = child.style.flex;
     paragraph.style.textAlign = child.style.textAlign;
     paragraph.style.minHeight = '1.25em';
     for (const run of child.children) {

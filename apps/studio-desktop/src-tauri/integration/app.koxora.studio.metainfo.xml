@@ -6,9 +6,13 @@
   <name>Koxora Studio</name>
   <summary>Draw diagrams and explore data offline</summary>
   <summary xml:lang="de">Diagramme zeichnen und Daten offline auswerten</summary>
+  <summary xml:lang="ro">Desenează diagrame și explorează date offline</summary>
+  <summary xml:lang="uk">Створюйте діаграми й аналізуйте дані без інтернету</summary>
   <description>
     <p>Create diagrams, import data and export charts. This Flatpak keeps projects in its own local storage. Flatpak manages Studio updates through the Koxora repository.</p>
     <p xml:lang="de">Erstelle Diagramme, importiere Daten und exportiere Grafiken. Dieses Flatpak speichert Projekte in einem eigenen lokalen Ordner. Flatpak bezieht Updates für Studio aus der Koxora-Paketquelle.</p>
+    <p xml:lang="ro">Creează diagrame, importă date și exportă grafice. Versiunea Flatpak păstrează proiectele într-un dosar local separat. Flatpak actualizează Studio din depozitul Koxora.</p>
+    <p xml:lang="uk">Створюйте діаграми, імпортуйте дані й експортуйте графіки. Версія Flatpak зберігає проєкти в окремій локальній теці. Flatpak отримує оновлення Studio зі сховища Koxora.</p>
   </description>
   <launchable type="desktop-id">app.koxora.studio.desktop</launchable>
   <url type="homepage">https://koxora.app/</url>

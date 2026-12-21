@@ -151,10 +151,16 @@ it('preflights invalid, protected and duplicate endpoints without changing the d
     p = d.pages[0],
     [a, b] = p.nodes,
     layer = p.layers[0].id;
-  expect(connectionError(p, a.id, null, layer, false)).toBeNull();
-  expect(connectionError(p, a.id, a.id, layer, false)).toBe('endpoint');
-  expect(connectionError(p, a.id, 'missing', layer, false)).toBe('endpoint');
-  expect(connectionError(p, a.id, b.id, 'missing', false)).toBe('layer');
+  expect(connectionError(p, a.id, null, layer, DEFAULT_CONNECTION)).toBeNull();
+  expect(connectionError(p, a.id, a.id, layer, DEFAULT_CONNECTION)).toBe(
+    'endpoint',
+  );
+  expect(connectionError(p, a.id, 'missing', layer, DEFAULT_CONNECTION)).toBe(
+    'endpoint',
+  );
+  expect(connectionError(p, a.id, b.id, 'missing', DEFAULT_CONNECTION)).toBe(
+    'layer',
+  );
   for (const locked of [true, false]) {
     p.layers.push({
       id: crypto.randomUUID(),
@@ -164,14 +170,20 @@ it('preflights invalid, protected and duplicate endpoints without changing the d
       extensions: {},
     });
     b.layerId = p.layers.at(-1)!.id;
-    expect(connectionError(p, a.id, b.id, layer, true)).toBe('layer');
+    expect(connectionError(p, a.id, b.id, layer, DEFAULT_CONNECTION)).toBe(
+      'layer',
+    );
   }
   b.layerId = layer;
   b.extensions[ELEMENT_KEY] = { version: 99 };
-  expect(connectionError(p, a.id, b.id, layer, true)).toBe('unsupported');
+  expect(connectionError(p, a.id, b.id, layer, DEFAULT_CONNECTION)).toBe(
+    'unsupported',
+  );
   b.extensions = {};
   b.kind = 'line';
-  expect(connectionError(p, a.id, b.id, layer, true)).toBe('endpoint');
+  expect(connectionError(p, a.id, b.id, layer, DEFAULT_CONNECTION)).toBe(
+    'endpoint',
+  );
   b.kind = 'rectangle';
   const next = applyEdit(
     project,
@@ -187,9 +199,19 @@ it('preflights invalid, protected and duplicate endpoints without changing the d
     },
     now,
   ).documents[0].pages[0];
-  expect(connectionError(next, a.id, b.id, layer, true)).toBe('duplicate');
-  expect(connectionError(next, b.id, a.id, layer, false)).toBe('duplicate');
-  expect(connectionError(next, b.id, a.id, layer, true)).toBeNull();
+  expect(connectionError(next, a.id, b.id, layer, DEFAULT_CONNECTION)).toBe(
+    'duplicate',
+  );
+  expect(
+    connectionError(next, b.id, a.id, layer, {
+      ...DEFAULT_CONNECTION,
+      arrow: false,
+      startArrow: true,
+    }),
+  ).toBe('duplicate');
+  expect(
+    connectionError(next, b.id, a.id, layer, DEFAULT_CONNECTION),
+  ).toBeNull();
   expect(p.connections).toHaveLength(0);
 });
 it('typography inherits, applies as one history entry and preserves unknown style data in ZIP', async () => {

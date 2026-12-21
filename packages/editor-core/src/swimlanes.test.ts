@@ -9,6 +9,7 @@ import {
   applyEdit,
   buildScene,
   connectionError,
+  DEFAULT_CONNECTION,
   connectionPortsForNode,
   flowGeometries,
   marqueeSelection,
@@ -168,9 +169,9 @@ describe('swimlane geometry', () => {
     expect(
       marqueeSelection(scene, { x: 160, y: 25, width: 120, height: 85 }),
     ).toEqual(['first']);
-    expect(connectionError(page, 'first', 'lane', 'main', true)).toBe(
-      'endpoint',
-    );
+    expect(
+      connectionError(page, 'first', 'lane', 'main', DEFAULT_CONNECTION),
+    ).toBe('endpoint');
     expect(flowGeometries(scene, page, ['first', 'next'])).toEqual({
       ok: false,
       reason: 'swimlane',

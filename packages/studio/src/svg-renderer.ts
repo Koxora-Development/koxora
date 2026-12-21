@@ -13,6 +13,7 @@ import {
   tableCellBoxes,
   tableAxisOffsets,
   evaluateTable,
+  tableTextSummary,
   calculatedCellRichText,
   mirroredTextBox,
   type RichText,
@@ -43,6 +44,12 @@ import {
 } from '@koxora/editor-core';
 const NS = 'http://www.w3.org/2000/svg';
 const MAX_VISIBLE = 1500;
+// Transparent labels inherit the workspace ink. Outline them with the
+// corresponding surface, or contrast an explicitly selected text colour.
+function labelOutline(ink: string) {
+  if (ink === 'var(--ink)') return 'var(--surface)';
+  return ink === 'transparent' ? 'none' : contrastingColor(ink);
+}
 /** Owns only the SVG subtree passed to it. Never reads or writes project data. */
 export class SvgRenderer {
   private elements = new Map<string, SVGElement>();
@@ -350,7 +357,7 @@ export class SvgRenderer {
   labelIntersects(id: string, box: Bounds): boolean {
     const group =
       this.elements.get('edge:' + id) ?? this.elements.get('node:' + id);
-    const label = group?.querySelector('.scene-edge-label');
+    const label = group?.querySelector('.scene-edge-label, .scene-label');
     const matrix = this.root.getScreenCTM();
     if (!label || !matrix) return false;
     const start = new DOMPoint(box.x, box.y).matrixTransform(matrix);
@@ -593,6 +600,9 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     const xs = tableAxisOffsets(regions.columnWidths, columns, g.width),
       ys = tableAxisOffsets(regions.rowHeights, rows, g.height);
     const calculated = evaluateTable(regions);
+    // Static SVG and HTML tooltips must expose the same values as the cells.
+    if (regions.formulas)
+      title.textContent = tableTextSummary({ ...regions, cells: calculated });
     const visibleCells = tableCellBoxes(regions, g.width, g.height);
     const headerFill = headerTintedFill(s.fill);
     for (const cell of visibleCells) {
@@ -764,6 +774,7 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
         ? 'scene-label scene-standalone-label'
         : 'scene-label',
     fill: s.textColor,
+    ...(node.kind === 'text' ? { stroke: labelOutline(s.textColor) } : {}),
     'font-size': s.fontSize,
     'font-family': fontStack(s.fontFamily),
     'font-weight': s.fontWeight,
@@ -959,6 +970,7 @@ function renderEdge(edge: SceneConnection): SVGElement {
       x: edge.labelPoint.x,
       y: edge.labelPoint.y - 8,
       fill: s.textColor,
+      stroke: labelOutline(s.textColor),
       'font-size': s.fontSize,
       'font-family': fontStack(s.fontFamily),
       'font-weight': s.fontWeight,
@@ -991,7 +1003,10 @@ function endpointMarker(
   color: string,
   stroke: number,
 ): SVGElement {
-  const geometry = connectionMarkerGeometry(marker, Math.max(8, stroke * 3));
+  const geometry = connectionMarkerGeometry(
+    marker,
+    Math.max(marker === 'triangle' ? 14 : 8, stroke * 3),
+  );
   const head =
     marker === 'arrow'
       ? arrowhead(x, y, angle, color, stroke)
@@ -1000,7 +1015,9 @@ function endpointMarker(
           d: geometry.path,
           fill: geometry.filled
             ? color
-            : marker === 'diamond' || marker === 'circle'
+            : marker === 'diamond' ||
+                marker === 'circle' ||
+                marker === 'triangle'
               ? 'var(--surface)'
               : 'none',
           stroke: color,
@@ -1096,6 +1113,8 @@ function renderRich(
       'p',
     );
     paragraph.style.margin = '0';
+    // Shrinking a paragraph moves the next one over its wrapped or larger lines.
+    paragraph.style.flex = 'none';
     paragraph.style.textAlign = p.align;
     paragraph.style.minHeight = '1.25em';
     for (const r of p.runs) {

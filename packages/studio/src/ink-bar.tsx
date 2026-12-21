@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
-import { contrastingColor } from '@koxora/editor-core';
+import { isEraser, type InkOptions, type InkTool } from './drawing';
+import { brushPath, contrastingColor } from '@koxora/editor-core';
 
 const colors = [
   ['black', '#18181b'],
@@ -16,13 +17,34 @@ const colors = [
 ] as const;
 type Ink = { stroke: string; strokeWidth: number };
 
+function brushPreview(mode: 'pressure' | 'tilt', width: number) {
+  const shape = { x: 0, y: 0, width: 84, height: 46, rotation: 0 };
+  const samples = Array.from({ length: 25 }, (_, i) => {
+    const t = i / 24,
+      angle = t * 2 * Math.PI;
+    return {
+      x: (16 + t * 52) / 84,
+      y: 0.5 - Math.sin(angle) * 0.15,
+      width:
+        mode === 'pressure'
+          ? 0.15 + 0.85 * t
+          : 0.25 + 0.75 * Math.abs(Math.cos(angle)),
+    };
+  });
+  return brushPath(samples, shape, width);
+}
+
 /** This palette sets the next stroke, independent of Properties and selection. */
 export function InkBar({
   locale,
+  mode,
+  options,
   ink,
   onChange,
 }: {
   locale: string;
+  mode: InkTool;
+  options: InkOptions;
   ink: Ink;
   onChange: (value: Ink) => void;
 }) {
@@ -48,7 +70,6 @@ export function InkBar({
   }
   return (
     <div className="ink-bar" role="group" aria-label={t('ink.next')}>
-      <span className="ink-bar-title">{t('ink.next')}</span>
       <div className="ink-swatches">
         {colors.map(([name, color]) => (
           <button
@@ -120,51 +141,98 @@ export function InkBar({
           }}
         />
       </div>
-      <div className="ink-width">
-        <input
-          type="range"
-          min={1}
-          max={32}
-          step={1}
-          value={ink.strokeWidth}
-          aria-label={t('ink.size')}
-          title={t('ink.size')}
-          onChange={(event) => width(event.currentTarget.valueAsNumber)}
-        />
-        <input
-          type="number"
-          min={1}
-          max={32}
-          step={1}
-          aria-label={t('ink.size')}
-          value={size ?? ink.strokeWidth}
-          onChange={(event) => {
-            setSize(event.currentTarget.value);
-            width(event.currentTarget.valueAsNumber);
-          }}
-          onBlur={() => setSize(null)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') event.currentTarget.blur();
-          }}
-        />
-        <svg
-          className="ink-preview"
-          viewBox="0 0 84 46"
-          aria-hidden="true"
-          width="60"
-          height="32"
-        >
-          <path d="M 0 0 H42 V46 H0Z" fill="#ffffff" />
-          <path d="M42 0 H84 V46 H42Z" fill="#26263b" />
-          <path
-            d="M18 29 Q30 10 42 23 T66 17"
-            strokeLinecap="round"
-            fill="none"
-            stroke={ink.stroke}
-            strokeWidth={ink.strokeWidth}
+      {isEraser(mode) ? (
+        <label className="eraser-size">
+          {t('ink.eraserSize')}
+          <input
+            type="range"
+            min="4"
+            max="80"
+            step="2"
+            value={options.diameter}
+            onChange={(event) =>
+              options.resize(event.currentTarget.valueAsNumber)
+            }
           />
-        </svg>
-      </div>
+          <output>
+            {translate(locale, 'ink.eraserPixels', { size: options.diameter })}
+          </output>
+        </label>
+      ) : (
+        <>
+          <div className="ink-width">
+            <input
+              type="range"
+              min={1}
+              max={32}
+              step={1}
+              value={ink.strokeWidth}
+              aria-label={t('ink.size')}
+              title={t('ink.size')}
+              onChange={(event) => width(event.currentTarget.valueAsNumber)}
+            />
+            <input
+              type="number"
+              min={1}
+              max={32}
+              step={1}
+              aria-label={t('ink.size')}
+              value={size ?? ink.strokeWidth}
+              onChange={(event) => {
+                setSize(event.currentTarget.value);
+                width(event.currentTarget.valueAsNumber);
+              }}
+              onBlur={() => setSize(null)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur();
+              }}
+            />
+            <svg
+              className="ink-preview"
+              viewBox="0 0 84 46"
+              aria-hidden="true"
+              width="60"
+              height="32"
+            >
+              <path d="M 0 0 H42 V46 H0Z" fill="#ffffff" />
+              <path d="M42 0 H84 V46 H42Z" fill="#26263b" />
+              {mode === 'pressure' || mode === 'tilt' ? (
+                <path
+                  d={brushPreview(mode, ink.strokeWidth)}
+                  fill={ink.stroke}
+                />
+              ) : (
+                <path
+                  d="M18 29 Q30 10 42 23 T66 17"
+                  strokeLinecap="round"
+                  fill="none"
+                  stroke={ink.stroke}
+                  opacity={mode === 'highlighter' ? 0.35 : 1}
+                  strokeWidth={ink.strokeWidth}
+                />
+              )}
+            </svg>
+          </div>
+          <div className="ink-grouping">
+            <label title={t('ink.combineHelp')}>
+              <input
+                type="checkbox"
+                checked={options.combine}
+                onChange={options.toggle}
+              />
+              {t('ink.combine')}
+            </label>
+            <button
+              type="button"
+              className="button compact"
+              disabled={!options.combine}
+              onClick={options.separate}
+            >
+              {t('ink.separate')}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -32,9 +32,9 @@ Align/Distribute appears for a multiple-node selection; alignment needs two node
 
 ## Freehand pen
 
-Select **Freehand pen**, choose stroke color/width (1–32 world units), then draw with mouse, touch or pen. Each completed stroke is one undoable ordinary object; Select supports move, resize, rotate through geometry, duplicate/copy/paste, recolor and delete. A click makes a dot. Enter starts a keyboard stroke at the view center; arrows extend it by one world unit (Shift: ten), Enter commits, Escape cancels. Two-finger navigation and pointer cancellation discard a pending stroke. Completed strokes persist offline in `.koxora`. The [Draw tab](drawing-and-web-updates.md) adds pressure and tilt brushes, a whole-stroke eraser and per-sample editing.
+Select **Freehand pen**, choose stroke color/width (1–32 world units), then draw with mouse, touch or pen. Each completed stroke is one undo step. Grouped strokes share one object. Select supports move, resize, rotate through geometry, duplicate/copy/paste, recolor and delete. A click makes a dot. Enter starts a keyboard stroke at the view center; arrows extend it by one world unit (Shift: ten), Enter commits, Escape cancels. Two-finger navigation and pointer cancellation discard a pending stroke. Completed strokes persist offline in `.koxora`. The [Draw tab](drawing-and-web-updates.md) adds pressure and tilt brushes, a highlighter, local and whole-stroke erasers and per-sample editing.
 
-Samples are bounded to 8,192 per stroke; reaching the limit cancels the pending stroke with a visible message, never silently truncating it. The pen does not create semantic ports or invisible text labels.
+An element holds up to 8,192 samples. An overlong individual stroke is cancelled with a visible message. The pen does not create semantic ports or invisible text labels.
 
 ## Offline font catalog
 

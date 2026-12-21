@@ -1,3 +1,4 @@
+import { inShortcutDialog } from './shortcuts';
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { Icon } from '@koxora/ui';
 import { translate } from '@koxora/i18n';
@@ -79,8 +80,11 @@ export function ProjectTitle({
               setDraft(e.target.value);
               setInvalid(false);
             }}
-            onBlur={() => void commit()}
+            onBlur={(event) => {
+              if (!inShortcutDialog(event.relatedTarget)) void commit();
+            }}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
               if (e.key === 'Enter') {
                 e.preventDefault();
                 void commit();
@@ -156,8 +160,11 @@ export function ProjectNameField({
           cancelled.current = false;
           setDraft({ original: title, value: e.target.value });
         }}
-        onBlur={commit}
+        onBlur={(event) => {
+          if (!inShortcutDialog(event.relatedTarget)) commit();
+        }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === 'Enter') {
             e.preventDefault();
             commit();

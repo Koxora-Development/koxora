@@ -1,3 +1,6 @@
+import { applyPageCode, type PageCode } from './page-code';
+import type { AssistantPlan } from './assistant';
+import { applyDiagramChange, type DiagramChange } from './diagram-source';
 import {
   documentDelta,
   restoreDocuments,
@@ -13,6 +16,7 @@ import {
 import {
   exportProject,
   ARTWORK_FEATURE,
+  PARTS_FEATURE,
   MANAGED_ARTWORK_KEY,
   readArtwork,
   sha256,
@@ -29,6 +33,8 @@ import { applyEdit, type EditCommand } from './editing';
 import { applyWorkbook, WorkbookError, type WorkbookCommand } from './workbook';
 import { activePageId, selectPage } from './project-view';
 interface DocumentEntry {
+  diagramFeatures?: string[];
+  addedPartsFeature?: boolean;
   addedArtworkFeature?: boolean;
   artwork?: { asset: Asset; data: Uint8Array };
   delta: DocumentDelta;
@@ -301,6 +307,7 @@ export class StudioHistory {
     beforePage: string,
     afterPage: string,
     group?: EditGroup,
+    diagramFeatures?: string[],
   ): Project {
     const last = this.undo.at(-1);
     const previous = last && 'delta' in last ? last : undefined;
@@ -335,6 +342,19 @@ export class StudioHistory {
       }
     }
     const entry: DocumentEntry = {
+      diagramFeatures:
+        replace && previous?.diagramFeatures
+          ? [
+              ...new Set([
+                ...previous.diagramFeatures,
+                ...(diagramFeatures ?? []),
+              ]),
+            ]
+          : diagramFeatures,
+      addedPartsFeature:
+        (replace && previous?.addedPartsFeature) ||
+        (!before.manifest.requiredFeatures.includes(PARTS_FEATURE) &&
+          after.manifest.requiredFeatures.includes(PARTS_FEATURE)),
       delta,
       beforePage: replace ? previous!.beforePage : beforePage,
       afterPage,
@@ -371,6 +391,74 @@ export class StudioHistory {
             at: Date.parse(now),
           }
         : undefined,
+    );
+  }
+  pageCode(
+    project: Project,
+    documentId: string,
+    base: PageCode,
+    text: string,
+    makeId: () => string,
+    now: string,
+    group: string,
+  ) {
+    const pageId = base.page.id;
+    if (activePageId(project) !== pageId) throw new ProjectError('conflict');
+    const { next, code } = applyPageCode(
+      project,
+      documentId,
+      base,
+      text,
+      makeId,
+      now,
+    );
+    const features = next.manifest.requiredFeatures.filter(
+      (name) => !project.manifest.requiredFeatures.includes(name),
+    );
+    const saved = this.record(
+      project,
+      next,
+      pageId,
+      pageId,
+      { id: 'page-code:' + group, documentId, pageId, at: Date.parse(now) },
+      features,
+    );
+    return { project: saved, code: saved === project ? base : code };
+  }
+  workspace({ before, after }: AssistantPlan) {
+    if (
+      before.manifest.projectId !== after.manifest.projectId ||
+      before.manifest.title !== after.manifest.title
+    )
+      throw new ProjectError('conflict');
+    const page = activePageId(before);
+    const parent = before.documents.find((d) =>
+      d.pages.some((p) => p.id === page),
+    )!;
+    const next = selectPage(after, parent.id, page);
+    const features = next.manifest.requiredFeatures.filter(
+      (name) => !before.manifest.requiredFeatures.includes(name),
+    );
+    validateProject(next);
+    return this.record(before, next, page, page, undefined, features);
+  }
+  diagram(
+    project: Project,
+    change: DiagramChange,
+    makeId: () => string,
+    now: string,
+  ) {
+    const next = applyDiagramChange(project, change, makeId, now);
+    const added = next.manifest.requiredFeatures.filter(
+      (name) => !project.manifest.requiredFeatures.includes(name),
+    );
+    return this.record(
+      project,
+      next,
+      activePageId(project),
+      activePageId(next),
+      undefined,
+      added,
     );
   }
   workbook(
@@ -631,6 +719,15 @@ export class StudioHistory {
     });
     if (entry.artwork)
       next = artworkMembership(next, entry.artwork, direction === 'undo');
+    if (entry.diagramFeatures) {
+      const added = entry.diagramFeatures;
+      next.manifest.requiredFeatures =
+        direction === 'undo'
+          ? next.manifest.requiredFeatures.filter(
+              (name) => !added.includes(name),
+            )
+          : [...new Set([...next.manifest.requiredFeatures, ...added])];
+    }
     if (entry.addedArtworkFeature)
       next.manifest.requiredFeatures =
         direction === 'undo'
@@ -638,6 +735,13 @@ export class StudioHistory {
               (name) => name !== ARTWORK_FEATURE,
             )
           : [...next.manifest.requiredFeatures, ARTWORK_FEATURE];
+    if (entry.addedPartsFeature)
+      next.manifest.requiredFeatures =
+        direction === 'undo'
+          ? next.manifest.requiredFeatures.filter(
+              (name) => name !== PARTS_FEATURE,
+            )
+          : [...next.manifest.requiredFeatures, PARTS_FEATURE];
     const pageId = direction === 'undo' ? entry.beforePage : entry.afterPage;
     const doc = documents.find((d) => d.pages.some((p) => p.id === pageId));
     if (doc) next = selectPage(next, doc.id, pageId);

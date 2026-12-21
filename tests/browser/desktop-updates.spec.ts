@@ -276,9 +276,12 @@ test('installation awaits an explicit click and a successful project save', asyn
     window.updateTest.failWrites = true;
     window.updateTest.calls.length = 0;
   });
-  await page
-    .getByRole('textbox', { name: 'Project name' })
-    .fill('Preserve this draft');
+  const title = page.getByRole('textbox', { name: 'Project name' });
+  await title.fill('Preserve this draft');
+  await title.press('Tab');
+  // Wait for the failed autosave before testing the separate install-time save.
+  await expect(page.getByRole('alert')).toContainText('Local storage');
+  await expect(title).toHaveValue('Preserve this draft');
   await page.getByRole('button', { name: 'Update available' }).click();
   const install = dialog.getByRole('button', { name: 'Install and restart' });
   await install.click();

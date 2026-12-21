@@ -1,10 +1,14 @@
 import {
+  evaluateTable,
   isDrawing,
   pageLinks,
   sceneDisplayText,
   type Bounds,
+  type Scene,
   type LinkTarget,
 } from '@koxora/editor-core';
+import { htmlViewerColors, type HtmlViewerStyle } from './html-viewer-colors';
+import { chartTable } from './chart-table';
 import { locales, resolveLocale, translate } from '@koxora/i18n';
 import {
   safeExternalUrl,
@@ -20,6 +24,11 @@ import {
   serializeDiagramSvg,
 } from './diagram-export';
 
+export type HtmlExportOptions = {
+  style?: HtmlViewerStyle;
+  includeValues?: boolean;
+  includeConnections?: boolean;
+};
 export type HtmlExportScope = 'page' | 'document' | 'project';
 export const maxHtmlExportPages = 32;
 const maxHtmlExportBytes = 24 * 1024 * 1024;
@@ -32,29 +41,49 @@ const zoomOptions = [
 ] as const;
 
 const viewerCss = `
-  :root { background: #f3f5f8; color: #20233d; font: 1rem/1.5 system-ui, sans-serif; }
+  :root { background: var(--viewer-background); color: var(--viewer-ink); font: 1rem/1.5 system-ui, sans-serif; }
   * { box-sizing: border-box; }
   body { margin: 0 auto; max-width: 76rem; padding: clamp(1rem, 3vw, 2.5rem); overflow-wrap: anywhere; }
   h1, h2 { line-height: 1.2; margin: .25rem 0 1rem; }
-  a { color: #21499f; }
-  nav, section { background: #fff; border: 1px solid #d5dbe6; border-radius: .75rem; padding: clamp(1rem, 3vw, 1.5rem); }
+  a { color: var(--viewer-accent); }
+  nav, section { background: var(--viewer-surface); border: 1px solid var(--viewer-line); border-radius: .75rem; padding: clamp(1rem, 3vw, 1.5rem); }
   nav ol { padding-inline-start: 1.75rem; margin-block: .5rem; }
   section { margin-block-start: 1.25rem; scroll-margin-block: 1rem; }
-  section:target { border-color: #2353c4; }
-  .document-title { color: #4a5167; margin: 0; }
+  section:target { border-color: var(--viewer-accent); }
+  .chart-values { margin-block: .75rem; }
+  .chart-values summary { cursor: pointer; color: var(--viewer-accent); }
+  .chart-values div { max-height: 24rem; overflow: auto; }
+  .chart-values table { border-collapse: collapse; inline-size: 100%; }
+  .chart-values :is(th,td) { text-align: start; padding: .5rem; border: 1px solid var(--viewer-line); font-variant-numeric: tabular-nums; }
+  .chart-values th { background: var(--viewer-background); }
+  .document-title { color: var(--viewer-muted); margin: 0; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .diagram { --viewport-height: min(65vh, 44rem); margin-block-end: 1rem; }
   .diagram-zoom { display: flex; flex-wrap: wrap; gap: .25rem .75rem; min-inline-size: 0; padding: 0; margin: 0 0 .75rem; border: 0; }
   .diagram-zoom legend { padding: 0; font-weight: 600; }
   .diagram-zoom label { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.5rem; cursor: pointer; }
-  .diagram-zoom input { margin: 0; accent-color: #2353c4; }
-  .diagram-viewport { max-height: var(--viewport-height); overflow: auto; outline: 1px solid #d5dbe6; border-radius: .5rem; }
-  .diagram-viewport:focus-visible { outline: 2px solid #2353c4; }
+  .diagram-zoom input { margin: 0; accent-color: var(--viewer-accent); }
+  .diagram-viewport { background: #fff; max-height: var(--viewport-height); overflow: auto; outline: 1px solid var(--viewer-line); border-radius: .5rem; }
+  .diagram-viewport:focus-visible { outline: 2px solid var(--viewer-accent); }
   .diagram-canvas { display: block; width: min(100%, var(--diagram-width), calc(var(--viewport-height) * var(--diagram-ratio))); height: auto; max-width: none; margin-inline: auto; }
   .diagram:has(input[value="actual"]:checked) .diagram-canvas { width: var(--diagram-width); }
   .diagram:has(input[value="double"]:checked) .diagram-canvas { width: calc(2 * var(--diagram-width)); }
   .diagram-canvas text { -webkit-user-select: text; user-select: text; }
   .diagram-canvas a { cursor: pointer; }
+  .diagram-canvas a:focus-visible { outline-color: #2353c4; }
   .diagram-target { scroll-margin: .5rem; }
+  .diagram-target:target { outline: 2px solid #2353c4; outline-offset: 3px; }
+  .connection-index { margin-block: 1rem; }
+  .connection-index summary { cursor: pointer; color: var(--viewer-accent); font-weight: 600; }
+  .connection-index label { display: flex; align-items: center; gap: .45rem; min-height: 2.75rem; }
+  .connection-index input { accent-color: var(--viewer-accent); }
+  .connection-index:has(input:checked) .unlabelled { display: none; }
+  .connection-index div { max-height: 24rem; overflow: auto; margin-top: .5rem; }
+  .connection-index table { table-layout: fixed; border-spacing: 0; width: 100%; }
+  .connection-index :is(th,td) { text-align: start; padding: .5rem; border-bottom: 1px solid var(--viewer-line); }
+  .connection-index th { position: sticky; top: 0; background: var(--viewer-background); }
+  .connection-index a { display: block; padding-block: .25rem; scroll-margin-block: 5rem; }
+  .connection-index a:focus-visible { outline: 2px solid currentColor; }
   .diagram-area, .diagram-track { fill: none; stroke: transparent; pointer-events: none; vector-effect: non-scaling-stroke; }
   .diagram-canvas a .diagram-area { fill: transparent; stroke: #2353c459; stroke-width: 1px; stroke-dasharray: 4 4; pointer-events: fill; }
   .diagram-canvas a .diagram-track { stroke-width: 14px; pointer-events: stroke; }
@@ -186,6 +215,125 @@ function diagramViewport(
   return host;
 }
 
+// Never disclose formulas in accessible names or in the connection index.
+function displayLabel(
+  item: Scene['nodes'][number] | Scene['connections'][number],
+) {
+  const regions = 'textRegions' in item ? item.textRegions : undefined;
+  const text =
+    regions?.type === 'table'
+      ? evaluateTable(regions)[0][0]
+      : regions?.type === 'container' && regions.title.trim()
+        ? regions.title
+        : sceneDisplayText(item);
+  return text.trim().replace(/\s+/gu, ' ').slice(0, 120);
+}
+
+// Record only visible, attached connections. Ordinary line drawings and
+// loose ends must never imply a relationship between two shapes.
+function connectionIndex(
+  section: HTMLElement,
+  page: Page,
+  scene: Scene,
+  groups: Map<string, SVGGElement>,
+  locale: string,
+  consume: (size: string) => void,
+) {
+  const document = section.ownerDocument;
+  const targets = new Map<string, string>();
+  const numbers = new Intl.NumberFormat(locale);
+  const items = new Map(
+    scene.nodes.map((node, i) => [node.id, { node, index: i + 1 }]),
+  );
+  const edges = new Map(page.connections.map((edge) => [edge.id, edge]));
+  const table = document.createElement('table');
+  const title = translate(locale, 'ribbon.connections');
+  table.setAttribute('aria-label', title);
+  const header = table.createTHead().insertRow();
+  for (const key of [
+    'ports.sourceShape',
+    'diagram.connectionName',
+    'ports.targetShape',
+  ] as const) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.textContent = translate(locale, key);
+    header.append(th);
+  }
+  const body = table.createTBody();
+  let total = 0,
+    labelled = 0;
+  function link(row: HTMLTableRowElement, id: string, text: string) {
+    targets.set(id, text);
+    const anchor = document.createElement('a');
+    anchor.href = '#' + elementFragment(id);
+    anchor.textContent = text;
+    row.insertCell().append(anchor);
+  }
+  function name({
+    node,
+    index,
+  }: {
+    node: Scene['nodes'][number];
+    index: number;
+  }) {
+    return (
+      targets.get(node.id) ||
+      displayLabel(node) ||
+      translate(locale, 'htmlExport.viewer.untitledElement') +
+        ' ' +
+        numbers.format(index)
+    );
+  }
+  for (const edge of scene.connections) {
+    const pair = edges.get(edge.id);
+    if (
+      !pair?.sourceId ||
+      !pair.targetId ||
+      !groups.has(edge.id) ||
+      edge.style.opacity === 0
+    )
+      continue;
+    const source = items.get(pair.sourceId),
+      target = items.get(pair.targetId);
+    if (
+      !source ||
+      !target ||
+      source.node.style.opacity === 0 ||
+      target.node.style.opacity === 0 ||
+      !groups.has(source.node.id) ||
+      !groups.has(target.node.id)
+    )
+      continue;
+    const row = body.insertRow(),
+      label = edge.label.trim().replace(/\s+/gu, ' ').slice(0, 120);
+    if (label) labelled++;
+    else row.className = 'unlabelled';
+    link(row, source.node.id, name(source));
+    link(row, edge.id, numbers.format(++total) + (label ? ' · ' + label : ''));
+    link(row, target.node.id, name(target));
+    consume(row.outerHTML);
+  }
+  if (!total) return targets;
+  const details = document.createElement('details'),
+    summary = document.createElement('summary');
+  details.className = 'connection-index';
+  summary.textContent = title + ' (' + numbers.format(total) + ')';
+  details.append(summary);
+  if (labelled && labelled < total) {
+    const filter = document.createElement('label'),
+      box = document.createElement('input');
+    box.type = 'checkbox';
+    filter.append(box, translate(locale, 'htmlExport.viewer.labelledOnly'));
+    details.append(filter);
+  }
+  const viewport = document.createElement('div');
+  viewport.append(table);
+  details.append(viewport);
+  section.append(details);
+  return targets;
+}
+
 function decorateDiagramElements(
   document: globalThis.Document,
   pages: Map<string, ExportedPage>,
@@ -278,10 +426,19 @@ function sourcePages(
   return { title, pages };
 }
 
-function viewerDocument(title: string, locale: string): globalThis.Document {
+function viewerDocument(
+  title: string,
+  locale: string,
+  design?: HtmlViewerStyle,
+): globalThis.Document {
   const result = document.implementation.createHTMLDocument(title);
   result.documentElement.lang = locale;
   result.documentElement.dir = locales[locale].direction;
+  const css = result.documentElement.style;
+  css.colorScheme = design?.dark ? 'dark' : 'light';
+  for (const [role, color] of Object.entries(htmlViewerColors(design))) {
+    css.setProperty('--viewer-' + role, color);
+  }
   const charset = result.createElement('meta');
   charset.setAttribute('charset', 'utf-8');
   const csp = result.createElement('meta');
@@ -345,6 +502,11 @@ export async function createHtmlExport(
   pageId: string,
   scope: HtmlExportScope,
   locale: string,
+  {
+    style,
+    includeValues = false,
+    includeConnections = false,
+  }: HtmlExportOptions = {},
 ): Promise<{
   bytes: Uint8Array<ArrayBuffer>;
   filename: string;
@@ -353,7 +515,7 @@ export async function createHtmlExport(
   try {
     const { title, pages } = sourcePages(project, documentId, pageId, scope);
     const viewLocale = resolveLocale(locale);
-    const output = viewerDocument(title, viewLocale);
+    const output = viewerDocument(title, viewLocale, style);
     const grouped = new Set(pages.map(({ owner }) => owner.id)).size > 1;
     if (pages.length > 1) contents(output, pages, grouped, viewLocale);
     const main = output.createElement('main');
@@ -432,14 +594,35 @@ export async function createHtmlExport(
         section.append(
           diagramViewport(output, svg, page, plan.bounds, viewLocale),
         );
+        const indexed = includeConnections
+          ? connectionIndex(
+              section,
+              page,
+              plan.scene,
+              groups,
+              viewLocale,
+              consume,
+            )
+          : undefined;
+        if (includeValues) {
+          for (const node of plan.scene.nodes) {
+            if (!node.chart || !groups.has(node.id)) continue;
+            const table = chartTable(output, node.chart, viewLocale);
+            if (!table) continue;
+            consume(table.outerHTML);
+            section.append(table);
+          }
+        }
         for (const item of [...plan.scene.nodes, ...plan.scene.connections]) {
           const group = groups.get(item.id);
           if (!group) continue;
           const link = links.get(item.id);
-          const linked = linkedElements.get(page.id)?.has(item.id);
+          const linked =
+            linkedElements.get(page.id)?.has(item.id) || indexed?.has(item.id);
           if (link?.state !== 'ready' && !linked) continue;
           const label =
-            sceneDisplayText(item).trim().replace(/\s+/gu, ' ').slice(0, 120) ||
+            indexed?.get(item.id) ||
+            displayLabel(item) ||
             translate(viewLocale, 'htmlExport.viewer.untitledElement');
           entry.elements.set(item.id, {
             group,

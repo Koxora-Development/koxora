@@ -280,10 +280,10 @@ test('docked properties persist live and keep their values when the dock is hidd
     panel.getByRole('button', { name: /^(Apply changes|Discard)$/ }),
   ).toHaveCount(0);
   await dock
-    .getByRole('button', { name: 'Hide properties', exact: true })
+    .getByRole('button', { name: 'Hide inspector', exact: true })
     .click();
   await expect(dock).toHaveCount(0);
-  await page.getByRole('button', { name: 'Properties', exact: true }).click();
+  await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   await panel.getByRole('tab', { name: 'Links', exact: true }).click();
   await expect(panel.getByLabel('URL address', { exact: true })).toHaveValue(
     'https://example.org/office-review',
@@ -323,7 +323,7 @@ test('small-window live properties keep fields and dock controls reachable witho
     true,
   );
   const close = dock.getByRole('button', {
-    name: 'Hide properties',
+    name: 'Hide inspector',
     exact: true,
   });
   await close.focus();

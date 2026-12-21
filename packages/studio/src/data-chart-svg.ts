@@ -584,6 +584,24 @@ function appendRadarChart(
   });
 }
 
+export function pieShares(
+  slices: readonly { share: number }[],
+  locale: string,
+) {
+  const percent = numberFormatters(locale).percent;
+  return slices.map(({ share }) => {
+    if (share < 0.001)
+      return translate(locale, 'data.chartPieSmallShare', {
+        value: percent.format(0.001),
+      });
+    if (slices.length > 1 && share > 0.999)
+      return translate(locale, 'data.chartPieLargeShare', {
+        value: percent.format(0.999),
+      });
+    return percent.format(share);
+  });
+}
+
 function appendPieChart(
   content: SVGElement,
   chart: DataChart,
@@ -639,18 +657,7 @@ function appendPieChart(
     ? box.y + (box.height - legendHeight) / 2
     : box.y + diskHeight;
   const legendWidth = legendRight - legendLeft;
-  const percent = numberFormatters(locale).percent;
-  const shares = slices.map(({ share }) => {
-    if (share < 0.001)
-      return translate(locale, 'data.chartPieSmallShare', {
-        value: percent.format(0.001),
-      });
-    if (slices.length > 1 && share > 0.999)
-      return translate(locale, 'data.chartPieLargeShare', {
-        value: percent.format(0.999),
-      });
-    return percent.format(share);
-  });
+  const shares = pieShares(slices, locale);
   const shareWidth =
     Math.max(...shares.map((share) => share.length)) * labelSize * 0.65;
   const categoryX = legendLeft + labelSize * 1.35;

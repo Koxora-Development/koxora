@@ -4,13 +4,19 @@ Status: accepted and merged in [PR #62](https://github.com/Koxora-Development/ko
 
 Relevant requirements are EDIT-003/005/007/008/015 and CORE-001–008/012/014/015/016. The existing [connection styles](connection-styles.md), [shape and connection authoring](shapes-text-connections.md), [element transforms](element-transforms.md) and [native preservation rules](../architecture/project-format.md) remain applicable.
 
-## Shared Shapes and Connections strip
+## Shared endpoints in the 0.4.0 preview
 
-Shapes and connection presets share one compact area with explicit tabs. The selected tab determines which tools are visible while the armed insertion tool remains understandable. Switching tabs must not silently change the next insertion or conceal an active tool. Existing search, category selection, page controls, mouse-wheel paging and keyboard access continue to provide access to the complete enabled catalog.
+A port can carry several edges. Picking a source keeps all other eligible shapes available, including ones already linked to it. A click, drag, keyboard action or endpoint change checks the chosen ports and effective markers at both physical ends. The guard against accidental duplicates also compares the layer, route, bends, line pattern and label. Reversing the stored endpoints and swapping their markers still describes the same connection. A return arrow, a different port or a different route is a separate connection. Self-links and protected endpoints remain unavailable.
+
+Hit testing uses the pointer coordinates before grid snapping. An explicit port takes priority over a shape, and a free endpoint can snap to the grid. A freehand stroke or a line drawing laid over a shape is not itself a connection target. The change needs no archive migration.
+
+## Shared Shapes, Draw and Connections strip
+
+Shapes, drawing tools and connection presets share one compact area with explicit tabs. The selected tab determines which tools are visible while the armed insertion tool remains understandable. Switching tabs must not silently change the next insertion or conceal an active tool. Existing search, category selection, page controls, mouse-wheel paging and keyboard access continue to provide access to the complete enabled catalog.
 
 The number of visible shapes follows the actual space available for the strip. Measure the strip rather than assuming a fixed 23-item limit or relying only on window width: neighboring controls, the navigator, properties, interface scale and accessibility settings also affect usable width. Resize and layout changes must update capacity without clipping controls or losing the selected tool. Large catalogs remain paged instead of rendering every symbol into one toolbar.
 
-Line, Arrow and Junction appear in Connections rather than being duplicated in Shapes or its browser. The Drawing shape category retains Freehand. Existing stored line/arrow nodes and menu insertion remain supported.
+Line, Arrow and Junction appear in Connections. As of v0.4.0, Freehand appears only in Draw. Shapes and its browser reserve no space for these tools. Existing stored lines, arrows and freehand strokes remain supported.
 
 The **Repeat insertion** checkbox beside the Shapes and Connections tabs applies to both. It stays visible with Select and Navigate active. The Connection options popup provides routing, endpoint symbols, layer selection and connection by name. The popup is constrained to the visible viewport, supports keyboard entry and Escape, and closes on an outside pointer action.
 

@@ -6,6 +6,7 @@ import {
   guiScales,
   resolveGuiScale,
   readPreferences,
+  savePreferenceChange,
   writePreferences,
 } from './preferences';
 describe('local guest preferences', () => {
@@ -341,4 +342,62 @@ describe('local interface palette', () => {
       });
     }
   });
+});
+
+it('keeps new personal colours when another tab applies a Marketplace palette and refuses a stale change to the same fields', () => {
+  const initial = readPreferences({ getItem: () => null });
+  const other = {
+    ...initial,
+    customPalette: { ...personalDefaults, name: 'New' },
+    theme: 'dark',
+  };
+  let raw = JSON.stringify(other);
+  const storage = {
+    getItem: () => raw,
+    setItem: (_: string, value: string) => {
+      raw = value;
+    },
+  };
+  const change = {
+    palette: 'marketplace' as const,
+    marketplacePalette: { ...personalDefaults, name: 'Ice' },
+  };
+  expect(savePreferenceChange(storage, initial, change)).toBe(true);
+  expect(JSON.parse(raw)).toEqual({ ...other, ...change });
+  expect(savePreferenceChange(storage, initial, { palette: 'lagoon' })).toBe(
+    false,
+  );
+  expect(JSON.parse(raw)).toEqual({ ...other, ...change });
+});
+
+it('recovers unreadable settings on the next explicit change without overwriting a repair from another tab', () => {
+  let raw = '{';
+  const storage = {
+    getItem: () => raw,
+    setItem: (_: string, value: string) => {
+      raw = value;
+    },
+  };
+  const previous = readPreferences(storage);
+  expect(savePreferenceChange(storage, previous, { theme: 'dark' })).toBe(true);
+  expect(readPreferences(storage).theme).toBe('dark');
+  const saved = raw;
+  let first = true;
+  expect(
+    savePreferenceChange(
+      {
+        ...storage,
+        getItem: () => {
+          if (first) {
+            first = false;
+            return '{';
+          }
+          return raw;
+        },
+      },
+      previous,
+      { theme: 'light' },
+    ),
+  ).toBe(false);
+  expect(raw).toBe(saved);
 });

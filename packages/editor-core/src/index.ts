@@ -15,6 +15,7 @@ export * from './workbook';
 export * from './transfer';
 export * from './studio-history';
 export * from './freehand';
+export * from './ink-eraser';
 export * from './stacking';
 export * from './contrast';
 export * from './links';
@@ -37,3 +38,8 @@ export * from './dataset-transform-expression';
 export * from './dataset-transform-recipe';
 export * from './dataset-transform-mapping';
 export * from './data-charts';
+export * from './diagram-text';
+export * from './diagram-source';
+export * from './assistant';
+
+export * from './page-code';

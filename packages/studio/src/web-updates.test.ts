@@ -98,6 +98,8 @@ describe('web update discovery', () => {
     const { workers, registration } = session(worker('activated'));
     const stop = observeWebUpdates(workers, vi.fn());
     await workers.ready;
+    expect(registration.update).toHaveBeenCalledTimes(1);
+    registration.update.mockClear();
     Object.assign(document, { hidden: true });
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
     Object.assign(navigator, { onLine: false });
@@ -189,5 +191,58 @@ describe('user-approved web activation', () => {
     Object.assign(next, { state: 'activated' });
     control(next);
     expect(finish.mock.calls).toEqual([['error'], ['error']]);
+  });
+});
+
+describe('web build identity', () => {
+  it('offers the active build to an old shell without reloading it', async () => {
+    const active = worker('activated');
+    const { workers } = session(active);
+    const notify = vi.fn();
+    const status = vi.fn();
+    Object.assign(document, {
+      querySelector: () => ({ getAttribute: () => '/assets/old.js' }),
+    });
+    vi.stubGlobal(
+      'MessageChannel',
+      class {
+        port1 = { close: vi.fn(), onmessage: vi.fn() };
+        port2 = {
+          postMessage: (data: string) => this.port1.onmessage({ data }),
+        };
+      },
+    );
+    Object.assign(active, {
+      postMessage: (_message: unknown, [port]: MessagePort[]) =>
+        port.postMessage('/assets/new.js'),
+    });
+    const stop = observeWebUpdates(workers, notify, status);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(active);
+    expect(status).not.toHaveBeenCalledWith('latest');
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('times out a manual check and allows a later retry after reconnecting', async () => {
+    const { workers, registration } = session(worker('activated'));
+    registration.update.mockImplementationOnce(() => new Promise(() => {}));
+    let check!: () => void;
+    const status = vi.fn();
+    const stop = observeWebUpdates(workers, vi.fn(), status, (fn) => {
+      check = fn;
+    });
+    await workers.ready;
+    check();
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(status).toHaveBeenLastCalledWith('checkError');
+    Object.assign(navigator, { onLine: false });
+    check();
+    expect(status).toHaveBeenLastCalledWith('offline');
+    Object.assign(navigator, { onLine: true });
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(registration.update).toHaveBeenCalledTimes(2);
+    stop();
   });
 });

@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { locales, translate } from '../../packages/i18n/src/index';
 
-const languages = ['es', 'fr', 'it', 'pt-BR', 'nl', 'pl', 'tr', 'sv', 'cs'];
+const languages = Object.keys(locales).filter(
+  (tag) => tag !== 'en' && tag !== 'de',
+);
 for (const tag of languages) {
   test(`Studio switches to ${tag} and retains the selection offline at 200% scale`, async ({
     page,
@@ -68,7 +70,8 @@ test('switching languages leaves saved diagram names alone', async ({
     name: 'Project name',
     exact: true,
   });
-  await field.fill('Ölçü • Zażółć • Ideias');
+  const name = 'Ölçü • Zażółć • Ideias • Київ • Iași';
+  await field.fill(name);
   await field.press('Enter');
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await page.getByRole('button', { name: 'Settings…', exact: true }).click();
@@ -82,5 +85,5 @@ test('switching languages leaves saved diagram names alone', async ({
       name: translate('es', 'project.name'),
       exact: true,
     }),
-  ).toHaveValue('Ölçü • Zażółć • Ideias');
+  ).toHaveValue(name);
 });

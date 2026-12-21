@@ -1,6 +1,19 @@
+import { Icon } from '@koxora/ui';
+import { ZoomControls, type ZoomHandler } from './zoom-controls';
+import { useAi } from './ai-context';
+import { DiagramEditor } from './diagram-editor';
+import { useDocks, usePaneHost } from './docks';
+import { InspectorDocks, type InspectorPane } from './inspector-tabs';
+import {
+  canUpdateDiagram,
+  diagramSource,
+  type DiagramChange,
+  type PageCodeCommit,
+} from '@koxora/editor-core';
 import {
   brushFor,
   eraseSweep,
+  isEraser,
   paintDrawingOverlay,
   pointCommand,
   sampleInk,
@@ -55,6 +68,7 @@ import {
   pageLinks,
   buildScene,
   freehandGeometry,
+  inkOnly,
   clippedSegment,
   visibleBounds,
   brushExtension,
@@ -118,7 +132,6 @@ import {
 import { SvgRenderer } from './svg-renderer';
 import { ConnectionPorts, type Port } from './connection-ports';
 import { parsePortAnchor } from './port-anchor';
-import { KeyboardShortcuts } from './keyboard-shortcuts';
 import {
   editingShortcut,
   helpShortcut,
@@ -163,9 +176,9 @@ export interface CanvasHandle {
   run: (action: CanvasCommand) => void;
   tool: (tool: DiagramTool) => void;
   browseInsert: ShapePaletteHandle['browse'];
-  zoom: (action: 'in' | 'out' | 'reset' | 'fit') => void;
+  zoom: ZoomHandler;
   toggleProperties: () => void;
-  showHelp: () => void;
+  openPane: (name: 'properties' | 'editor') => void;
   toggleObjects: () => void;
   snapshot: () => CanvasState;
   insertionLayer: () => string;
@@ -173,10 +186,13 @@ export interface CanvasHandle {
 }
 interface Props {
   project: Project;
+  initialPane: InspectorPane | null;
+  onChatVisibility: (visible: boolean) => void;
   focusTarget?: { id: string; nonce: number; selectOnly?: boolean } | null;
   onTargetApplied: () => void;
   onFollowPage: (pageId: string) => boolean;
   onNavigate: () => void;
+  onShowHelp: () => void;
   navigatorOpen: boolean;
   expanded: boolean;
   onExpanded: (value: boolean) => void;
@@ -190,6 +206,12 @@ interface Props {
   locale: string;
   projectDetails?: ReactNode;
   onPropertyDraft: (dirty: boolean) => void;
+  onSourceDraft: (dirty: boolean) => void;
+  onDiagramChange: (change: DiagramChange) => boolean;
+  onPageCode: PageCodeCommit;
+  onLiveCode: (session: number | null) => void;
+  sessionId: number;
+  sourceVersion: number;
   onCommandState: (state: CanvasCommandState) => void;
   onCommit: (state: CanvasState) => void;
   onPending: (pending: boolean) => void;
@@ -197,10 +219,13 @@ interface Props {
 }
 export function Canvas({
   project,
+  initialPane,
+  onChatVisibility,
   focusTarget,
   onTargetApplied,
   onFollowPage,
   onNavigate,
+  onShowHelp,
   navigatorOpen,
   expanded,
   onExpanded: setExpanded,
@@ -216,6 +241,12 @@ export function Canvas({
   onPending,
   projectDetails,
   onPropertyDraft,
+  onSourceDraft,
+  onDiagramChange,
+  onPageCode,
+  onLiveCode,
+  sessionId,
+  sourceVersion,
   onCommandState,
   ref,
 }: Props) {
@@ -228,7 +259,7 @@ export function Canvas({
   const controls = useRef<{
     hasPendingInput: () => boolean;
     target: (id: string) => boolean;
-    camera: (action: 'in' | 'out' | 'reset' | 'fit') => void;
+    camera: ZoomHandler;
     settings: () => void;
     refresh: () => void;
     preview: (geometries: Record<string, Geometry> | null) => void;
@@ -240,7 +271,12 @@ export function Canvas({
   const [repeat, setRepeat] = useState(false);
   const [inkTool, setInkTool] = useState<InkTool>('pen');
   const [activePoint, setActivePoint] = useState({ id: '', index: 0 });
-  const [ink, setInk] = useState({ stroke: '#7c3aed', strokeWidth: 3 });
+  const [pen, setPen] = useState({ stroke: '#7c3aed', strokeWidth: 3 });
+  const [marker, setMarker] = useState({ stroke: '#facc15', strokeWidth: 18 });
+  const [combine, setCombine] = useState(true);
+  const [diameter, setDiameter] = useState(18);
+  const lastStroke = useRef<string | null>(null);
+  const ink = inkTool === 'highlighter' && tool === 'freehand' ? marker : pen;
   const [selected, setSelectedState] = useState<string[]>([]);
   const selection = useRef<string[]>([]);
   const clipboard = useRef<ReturnType<typeof copyElements> | null>(null);
@@ -255,26 +291,65 @@ export function Canvas({
     region: TextRegionTarget | null;
     selection: 'all' | 'end';
   } | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(
-    () => window.innerWidth >= 1000,
+  const [editorHost, setEditorHost] = usePaneHost();
+  const [chatHost, setChatHost] = usePaneHost();
+  const previewZoom = useRef<ZoomHandler>(null);
+  const [projection, setProjection] = useState<HTMLDivElement | null>(null);
+  const sourceDraft = useRef(false);
+  const [sourceDirty, setSourceDirty] = useState(false);
+  const reportSourceDraft = useCallback(
+    (dirty: boolean) => {
+      sourceDraft.current = dirty;
+      setSourceDirty(dirty);
+      onSourceDraft(dirty);
+    },
+    [onSourceDraft],
   );
+  const [pane, setPane] = useState<InspectorPane | null>(initialPane);
+  const lastPane = useRef<InspectorPane>('properties');
+  const ai = useAi();
+  const docks = useDocks(
+    pane === 'chat' && !ai?.active && sourceDirty
+      ? 'editor'
+      : (pane ?? 'properties'),
+    pane !== null,
+    Boolean(ai?.active),
+  );
+  const inspectorOpen = docks.groups.length > 0;
+  const [nativeCode, setNativeCode] = useState(
+    () =>
+      initialPane === 'editor' ||
+      !diagramSource(page) ||
+      !canUpdateDiagram(project, page),
+  );
+  const liveCodeVisible = nativeCode && docks.visible('editor');
+  useEffect(() => {
+    onLiveCode(liveCodeVisible && pane === 'editor' ? sessionId : null);
+  }, [liveCodeVisible, onLiveCode, pane, sessionId]);
+  // A separate chat dock can remain visible while another group has focus.
+  const chatVisible = docks.visible('chat');
+  useEffect(() => {
+    onChatVisibility(chatVisible);
+  }, [chatVisible, onChatVisibility]);
   useEffect(() => {
     const shell = document.querySelector('.studio-shell');
     if (!shell) return;
     const collapse = () => {
-      if (shell.getAttribute('data-ui-narrow') === 'true') {
+      if (
+        shell.getAttribute('data-ui-narrow') === 'true' &&
+        !sourceDraft.current
+      ) {
         setTextEdit((edit) => (edit?.target === 'panel' ? null : edit));
-        setInspectorOpen(false);
+        setPane(chatVisible ? 'chat' : null);
       }
     };
-    collapse();
     const observer = new MutationObserver(collapse);
     observer.observe(shell, {
       attributes: true,
       attributeFilter: ['data-ui-narrow'],
     });
     return () => observer.disconnect();
-  }, []);
+  }, [chatVisible]);
   const propertyDraft = useRef(false);
   const propertyRoot = useRef<HTMLElement>(null);
   const [propertyDirty, setPropertyDirty] = useState(false);
@@ -326,23 +401,55 @@ export function Canvas({
     region: TextRegionTarget | null,
     selection: 'all' | 'end' = 'end',
   ) {
+    const usePanel = inspectorOpen && !liveCodeVisible;
+    if (usePanel && region?.type !== 'table-cell') {
+      docks.reveal('properties');
+      setPane('properties');
+    }
     const target =
-      region?.type === 'table-cell'
-        ? 'table'
-        : inspectorOpen
-          ? 'panel'
-          : 'floating';
+      region?.type === 'table-cell' ? 'table' : usePanel ? 'panel' : 'floating';
     setTextEdit({ id, target, region, selection });
+  }
+  function switchPane(next: InspectorPane) {
+    if (
+      propertyDraft.current ||
+      controls.current?.hasPendingInput() ||
+      sourceRef.current
+    ) {
+      if (propertyDraft.current) prepare();
+      return false;
+    }
+    closeEditing();
+    docks.reveal(next);
+    setPane(next);
+    return true;
   }
   function toggleProperties() {
     if (!prepare()) return;
     closeEditing();
-    setInspectorOpen((open) => !open);
+    if (inspectorOpen) {
+      if (pane && docks.visible(pane)) lastPane.current = pane;
+      setPane(null);
+      return;
+    }
+    const next = docks.available.includes(lastPane.current)
+      ? lastPane.current
+      : (docks.available[0] ?? 'properties');
+    docks.reveal(next);
+    setPane(next);
   }
 
   function prepare() {
+    if (sourceDraft.current) {
+      docks.reveal('editor');
+      setPane('editor');
+      requestAnimationFrame(() =>
+        propertyRoot.current?.querySelector('textarea')?.focus(),
+      );
+      return false;
+    }
     if (!propertyDraft.current) return true;
-    setInspectorOpen(true);
+    setPane('properties');
     setFeedback('office.applyOrDiscard');
     requestAnimationFrame(() => {
       const root = propertyRoot.current;
@@ -447,6 +554,7 @@ export function Canvas({
     cancelInput.current();
     if (next !== 'select' && next !== 'pan') closeEditing();
     setTool(next);
+    lastStroke.current = null;
     if (next === 'freehand') setInkTool(pen);
     if (isDrawing(next))
       setOptions((previous) => ({ ...previous, arrow: next === 'arrow' }));
@@ -456,7 +564,10 @@ export function Canvas({
   }
   function pick(id: string, direct = false, point?: Point) {
     if (!prepare()) return;
-    if (!direct) setInspectorOpen(true);
+    if (!direct) {
+      docks.reveal('properties');
+      setPane('properties');
+    }
     const item =
       page.nodes.find((n) => n.id === id) ??
       page.connections.find((e) => e.id === id);
@@ -518,16 +629,12 @@ export function Canvas({
     if (!isDrawing(tool)) return;
     const sourceId = 'id' in start ? start.id : undefined;
     const targetId = 'id' in target ? target.id : undefined;
-    const attached = sourceId ?? targetId;
-    const error = attached
-      ? connectionError(
-          page,
-          attached,
-          sourceId && targetId ? targetId : null,
-          layerId,
-          options.arrow || options.startArrow === true,
-        )
-      : null;
+    const requested = {
+      ...options,
+      sourceAnchor: start.anchor,
+      targetAnchor: target.anchor,
+    };
+    const error = connectionError(page, sourceId, targetId, layerId, requested);
     if (error) {
       setEditError(`diagram.error.${error}`);
       return;
@@ -544,12 +651,7 @@ export function Canvas({
         ...(targetId
           ? { targetId }
           : { targetPoint: 'point' in target ? target.point : undefined }),
-        options: {
-          ...options,
-          arrow: options.arrow,
-          sourceAnchor: start.anchor,
-          targetAnchor: target.anchor,
-        },
+        options: requested,
       })
     ) {
       setSource(null);
@@ -568,40 +670,23 @@ export function Canvas({
     const start = sourceRef.current
       ? { id: sourceRef.current, anchor: sourceAnchor.current }
       : from;
-    const error = connectionError(
-      page,
-      start?.id ?? id,
-      start ? id : null,
-      layerId,
-      options.arrow || options.startArrow === true,
-    );
+    if (start) {
+      connectEndpoints(start, { id, anchor });
+      return;
+    }
+    const error = connectionError(page, id, null, layerId, options);
     if (error) {
       setEditError(`diagram.error.${error}`);
       return;
     }
     setEditError(null);
-    if (!start) {
-      setSource(id, anchor);
-      return;
-    }
-    connectEndpoints(start, { id, anchor });
+    setSource(id, anchor);
   }
   const candidates = useMemo(() => {
     if (!isDrawing(tool) || !layerStates(page.layers).get(layerId)?.editable)
       return [];
-    const excluded = new Set([source]);
-    if (source)
-      for (const edge of page.connections) {
-        if (edge.sourceId === source && edge.targetId)
-          excluded.add(edge.targetId);
-        if (
-          !options.arrow &&
-          !options.startArrow &&
-          edge.targetId === source &&
-          edge.sourceId
-        )
-          excluded.add(edge.sourceId);
-      }
+    // Other ports and connector types may still be available on a linked
+    // shape. Check the actual pair only after both ends are known.
     return scene.nodes
       .filter(
         (n) =>
@@ -609,20 +694,30 @@ export function Canvas({
           !isDrawing(n.kind) &&
           n.kind !== 'freehand' &&
           !isSwimlane(n.kind) &&
-          !excluded.has(n.id),
+          n.id !== source,
       )
       .map((n) => n.id);
-  }, [
-    scene,
-    source,
-    tool,
-    page.layers,
-    page.connections,
-    layerId,
-    options.arrow,
-    options.startArrow,
-  ]);
+  }, [scene, source, tool, page.layers, layerId]);
   function drawStroke(points: StrokePoint[]) {
+    const previous =
+      combine &&
+      selection.current.length === 1 &&
+      selection.current[0] === lastStroke.current
+        ? scene.nodes.find(
+            (n) =>
+              n.id === lastStroke.current &&
+              n.editable &&
+              n.style.stroke === ink.stroke &&
+              n.style.strokeWidth === ink.strokeWidth,
+          )
+        : undefined;
+    if (
+      previous?.strokePoints &&
+      previous.strokePoints.length + points.length <= MAX_FREEHAND_POINTS
+    ) {
+      onEdit({ type: 'appendStroke', id: previous.id, points });
+      return;
+    }
     const id = crypto.randomUUID();
     if (
       onEdit({
@@ -631,10 +726,13 @@ export function Canvas({
         layerId,
         points,
         brush: brushFor(inkTool),
+        highlighter: inkTool === 'highlighter',
         ...ink,
       })
-    )
+    ) {
+      lastStroke.current = id;
       select([id]);
+    }
   }
   function insertAt(point: Point, geometry?: Geometry, snap?: boolean) {
     if (tool === 'freehand') return;
@@ -656,6 +754,17 @@ export function Canvas({
     }
     if (isShapeKind(tool)) {
       const id = crypto.randomUUID();
+      function nextClassName() {
+        const used = new Set(
+          page.nodes.map(
+            (node) => String(node.content.text ?? '').split('\n')[0],
+          ),
+        );
+        const prefix = t('diagram.newClass');
+        let i = 1;
+        while (used.has(prefix + i)) i++;
+        return prefix + i;
+      }
       if (
         onEdit({
           type: 'insert',
@@ -667,9 +776,13 @@ export function Canvas({
           snap,
           text: isSwimlane(tool)
             ? t('swimlane.newTitle')
-            : tool === 'text'
-              ? t('diagram.newText')
-              : '',
+            : tool === 'uml-class'
+              ? nextClassName()
+              : tool === 'uml-object'
+                ? t(`shape.${tool}`)
+                : tool === 'text'
+                  ? t('diagram.newText')
+                  : '',
           ...(isDrawing(tool)
             ? {
                 startArrow: options.startArrow ?? false,
@@ -847,6 +960,10 @@ export function Canvas({
       );
   }
   function command(action: CanvasCommand) {
+    if (sourceDraft.current) {
+      prepare();
+      return;
+    }
     if (propertyDraft.current && action !== 'properties') {
       prepare();
       return;
@@ -887,7 +1004,15 @@ export function Canvas({
         if (selection.current.length === 1) followLink(selection.current[0]);
       } else if (action === 'undo' || action === 'redo') {
         if (!onHistory(action)) setFeedback('editing.noHistory');
-        else if (!pointTarget) select([]);
+        else if (
+          !pointTarget &&
+          !(
+            combine &&
+            lastStroke.current &&
+            selection.current[0] === lastStroke.current
+          )
+        )
+          select([]);
       } else if (action === 'text') {
         if (ids.length === 1) pick(ids[0], true);
       } else if (['forward', 'backward', 'front', 'back'].includes(action)) {
@@ -896,7 +1021,7 @@ export function Canvas({
       } else if (action === 'properties') {
         if (ids.length === 1) pick(ids[0]);
         else if (ids.length > 1) {
-          setInspectorOpen(true);
+          setPane('properties');
           setFormatting(ids);
         }
       } else if (action === 'delete') {
@@ -958,7 +1083,6 @@ export function Canvas({
   function handleStack(event: React.MouseEvent<HTMLButtonElement>) {
     command(event.currentTarget.dataset.stack as StackAction);
   }
-  const [help, setHelp] = useState(false);
   const [limited, setLimited] = useState(false);
   const stage = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null),
@@ -972,7 +1096,9 @@ export function Canvas({
     tool: DiagramTool;
     options: typeof options;
     drawStroke: typeof drawStroke;
+    canErase: (node: Node) => boolean;
     inkTool: InkTool;
+    diameter: number;
     pointIndex: number;
     pointCount: number;
     changePoint: typeof changePoint;
@@ -994,8 +1120,10 @@ export function Canvas({
       tool,
       options,
       drawStroke,
+      canErase: (node) => inkOnly(node, project),
       ink,
       inkTool,
+      diameter,
       pointIndex,
       pointCount,
       changePoint,
@@ -1012,12 +1140,22 @@ export function Canvas({
       onEdit,
     };
   });
-  const callbacks = useRef({ onCommit, onPending });
   useEffect(() => {
-    callbacks.current = { onCommit, onPending };
-  }, [onCommit, onPending]);
+    // Undo of an entire handwriting element can remove the selected node.
+    if (
+      lastStroke.current &&
+      selection.current[0] === lastStroke.current &&
+      !scene.nodes.some((n) => n.id === lastStroke.current)
+    )
+      interaction.current.select([]);
+  }, [scene]);
+  const callbacks = useRef({ onCommit, onPending, prepare });
+  useEffect(() => {
+    callbacks.current = { onCommit, onPending, prepare };
+  });
   useImperativeHandle(ref, () => ({
     hasPendingInput: () =>
+      sourceDraft.current ||
       propertyDraft.current ||
       !!textEdit ||
       !!sourceRef.current ||
@@ -1035,9 +1173,14 @@ export function Canvas({
     browseInsert: (mode) => {
       if (prepare()) palette.current?.browse(mode);
     },
-    zoom: (action) => controls.current?.camera(action),
+    zoom: (action) => {
+      if (previewZoom.current) previewZoom.current(action);
+      else controls.current?.camera(action);
+    },
     toggleProperties,
-    showHelp: () => setHelp(true),
+    openPane: (name) => {
+      switchPane(name);
+    },
     toggleObjects: () => setObjects((value) => !value),
   }));
   const patternId = useId().replace(/:/g, '');
@@ -1113,7 +1256,8 @@ export function Canvas({
                 (node) =>
                   node.editable &&
                   !isDrawing(node.kind) &&
-                  node.kind !== 'freehand',
+                  node.kind !== 'freehand' &&
+                  !isSwimlane(node.kind),
               )
               .map((node) => node.id)
           : [];
@@ -1163,6 +1307,7 @@ export function Canvas({
         cursorPoint,
         state.current.camera,
         size,
+        active.diameter,
       );
       if (nextLimited !== lastLimited) {
         lastLimited = nextLimited;
@@ -1299,7 +1444,12 @@ export function Canvas({
         | 'point';
       points?: StrokePoint[];
       stylus?: boolean;
-      erasing?: { from: Point; removed: Set<string>; visible: typeof scene };
+      lastSampleTime?: number;
+      erasing?: {
+        from: Point;
+        changes: Map<string, StrokePoint[]>;
+        visible: typeof scene;
+      };
       pointEdit?: { id: string; index: number; edit?: StrokeEdit };
       start: Point;
       screen: Point;
@@ -1332,15 +1482,20 @@ export function Canvas({
         point,
         6 / state.current.camera.zoom,
         false,
-        (node) => !isSwimlane(node.kind),
+        (node) =>
+          !isSwimlane(node.kind) &&
+          node.kind !== 'freehand' &&
+          !isDrawing(node.kind),
       );
-    const endpointAt = (screen: Point, raw = world(screen)): LinkEndpoint => {
+    const endpointAt = (screen: Point, loose = world(screen)): LinkEndpoint => {
       const port = ports.hit(screen);
       if (port) return { ...port };
-      const node = connectionNodeAt(raw);
+      // Snapping is only for free ends. Snapped coordinates can lie off the
+      // shape under the pointer, or inside a completely different shape.
+      const node = connectionNodeAt(world(screen));
       return node
         ? { id: node.id, anchor: 'auto' }
-        : { point: raw, anchor: 'auto' };
+        : { point: loose, anchor: 'auto' };
     };
     const freehandFieldContains = (
       node: (typeof scene.nodes)[number],
@@ -1406,7 +1561,7 @@ export function Canvas({
         if (
           !writableLayer &&
           active.inkTool !== 'points' &&
-          active.inkTool !== 'eraser'
+          !isEraser(active.inkTool)
         )
           return;
         keyboardStroke = null;
@@ -1428,11 +1583,11 @@ export function Canvas({
             (n) => n.strokePoints && renderer.hasNode(n.id),
           ),
         });
-        if (active.inkTool === 'eraser') {
+        if (isEraser(active.inkTool)) {
           gesture = {
             ...base,
             kind: 'erase',
-            erasing: { from: start, removed: new Set(), visible: visibleInk() },
+            erasing: { from: start, changes: new Map(), visible: visibleInk() },
           };
           updateGesture(event);
         } else if (active.inkTool === 'points') {
@@ -1451,7 +1606,12 @@ export function Canvas({
           schedule();
         } else {
           const points = [sampleInk(active.inkTool, start, event)];
-          gesture = { ...base, kind: 'freehand', points };
+          gesture = {
+            ...base,
+            kind: 'freehand',
+            points,
+            lastSampleTime: event.timeStamp,
+          };
           inkPreview(points);
         }
         return;
@@ -1604,7 +1764,13 @@ export function Canvas({
           ...brushExtension(points, brushFor(interaction.current.inkTool)),
           [ELEMENT_KEY]: {
             version: 1,
-            style: { ...interaction.current.ink, fill: 'none' },
+            style: {
+              ...interaction.current.ink,
+              fill: 'none',
+              ...(interaction.current.inkTool === 'highlighter'
+                ? { opacity: 0.35 }
+                : {}),
+            },
           },
         },
       };
@@ -1657,8 +1823,8 @@ export function Canvas({
         return false;
       }
       if (gesture.erasing) {
-        const erasing = gesture.erasing,
-          before = erasing.removed.size;
+        const erasing = gesture.erasing;
+        let changed = false;
         for (const sample of [...(event.getCoalescedEvents?.() ?? []), event]) {
           const next = world(local(sample));
           // Pointer capture continues outside the canvas. Never erase off-screen content.
@@ -1668,20 +1834,47 @@ export function Canvas({
             visibleBounds(state.current.camera, size),
           );
           if (segment)
-            eraseSweep(
-              erasing.visible,
-              segment[0],
-              segment[1],
-              state.current.camera.zoom,
-              erasing.removed,
-            );
+            try {
+              if (
+                eraseSweep(
+                  erasing.visible,
+                  segment[0],
+                  segment[1],
+                  state.current.camera.zoom,
+                  erasing.changes,
+                  interaction.current.diameter,
+                  interaction.current.inkTool === 'strokeEraser',
+                )
+              )
+                changed = true;
+            } catch {
+              cancelGesture();
+              setEditError('freehand.limit');
+              return true;
+            }
           erasing.from = next;
         }
-        if (erasing.removed.size !== before)
+        if (changed) {
+          for (const [id, points] of erasing.changes) {
+            if (points.length) continue;
+            const sourceNode = content.nodes.find((n) => n.id === id);
+            if (sourceNode && !interaction.current.canErase(sourceNode)) {
+              erasing.changes.delete(id);
+              setEditError('ink.eraserProtected');
+            }
+          }
           preview = {
             ...scene,
-            nodes: scene.nodes.filter((n) => !erasing.removed.has(n.id)),
+            nodes: scene.nodes.flatMap((node) => {
+              const points = erasing.changes.get(node.id);
+              return !points
+                ? [node]
+                : points.length
+                  ? [{ ...node, strokePoints: points }]
+                  : [];
+            }),
           };
+        }
         cursorPoint = local(event);
         schedule();
         return true;
@@ -1724,7 +1917,8 @@ export function Canvas({
       }
       if (gesture.kind === 'freehand' && gesture.points) {
         const points = gesture.points;
-        for (const sample of [...(event.getCoalescedEvents?.() ?? []), event])
+        for (const sample of [...(event.getCoalescedEvents?.() ?? []), event]) {
+          const length = points.length;
           if (
             !appendInk(
               points,
@@ -1733,10 +1927,15 @@ export function Canvas({
                 world(local(sample)),
                 sample,
                 points.at(-1),
+                sample.timeStamp -
+                  (gesture.lastSampleTime ?? sample.timeStamp - 16),
+                state.current.camera.zoom,
               ),
             )
           )
             return true;
+          if (points.length > length) gesture.lastSampleTime = sample.timeStamp;
+        }
         inkPreview(points);
         return true;
       }
@@ -1971,7 +2170,7 @@ export function Canvas({
       if (
         isDrawing(interaction.current.tool) ||
         (interaction.current.tool === 'freehand' &&
-          interaction.current.inkTool === 'eraser')
+          isEraser(interaction.current.inkTool))
       )
         schedule();
       if (gesture?.id === event.pointerId) {
@@ -2027,13 +2226,16 @@ export function Canvas({
       if (done && event.type === 'pointerup') {
         commit();
         if (done.erasing) {
-          const removed = done.erasing.removed;
+          const changes = done.erasing.changes;
           if (
-            removed.size &&
-            interaction.current.onEdit({ type: 'delete', ids: [...removed] })
+            changes.size &&
+            interaction.current.onEdit({
+              type: 'eraseInk',
+              changes: [...changes].map(([id, points]) => ({ id, points })),
+            })
           )
             interaction.current.select(
-              selection.current.filter((id) => !removed.has(id)),
+              selection.current.filter((id) => changes.get(id)?.length !== 0),
             );
         } else if (done.pointEdit) {
           const { id, index, edit } = done.pointEdit;
@@ -2186,7 +2388,17 @@ export function Canvas({
       }
     };
     const key = (event: KeyboardEvent) => {
-      if ((event.target as Element).closest('[data-direct-table]')) return;
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        (event.target as Element).closest('[data-direct-table]')
+      )
+        return;
+      if (helpShortcut(event)) {
+        // Changing focus would discard the transient drawing in progress.
+        if (gesture || pointers.size || keyboardStroke) event.preventDefault();
+        return;
+      }
       if (propertyDraft.current && event.key === 'Tab') return;
       if (
         propertyDraft.current &&
@@ -2198,7 +2410,7 @@ export function Canvas({
         )
       ) {
         event.preventDefault();
-        prepare();
+        callbacks.current.prepare();
         return;
       }
       const active = interaction.current;
@@ -2216,7 +2428,14 @@ export function Canvas({
         schedule();
         return;
       }
-      if (event.key === 'Enter' && event.altKey && active.tool === 'select') {
+      if (
+        event.key === 'Enter' &&
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        active.tool === 'select'
+      ) {
         event.preventDefault();
         active.command('followLink');
         return;
@@ -2252,12 +2471,14 @@ export function Canvas({
         } else active.command(shortcut);
         return;
       }
+      if (modifier || (event.altKey && !Object.hasOwn(PAN_KEYS, event.key)))
+        return;
       if (
         active.tool === 'freehand' &&
-        (active.inkTool === 'points' || active.inkTool === 'eraser')
+        (active.inkTool === 'points' || isEraser(active.inkTool))
       ) {
         const remove = event.key === 'Delete' || event.key === 'Backspace';
-        if (active.inkTool === 'eraser' && remove) {
+        if (isEraser(active.inkTool) && remove) {
           event.preventDefault();
           const ids = scene.nodes
             .filter(
@@ -2354,7 +2575,6 @@ export function Canvas({
         } else active.command('properties');
         return;
       }
-      if (modifier) return;
       const directions: Record<string, Point> = PAN_KEYS;
       if (directions[event.key]) {
         event.preventDefault();
@@ -2630,6 +2850,12 @@ export function Canvas({
     setGrid(next);
     controls.current?.settings();
   }
+  const inEditor =
+    sourceDirty || docks.visible('editor') || docks.visible('chat');
+  // A chat beside the canvas must not turn a saved diagram into a preview.
+  const liveEditor =
+    !nativeCode &&
+    (sourceDirty || (pane === 'editor' && docks.visible('editor')));
   const editingItem =
     page.nodes.find((node) => node.id === editing) ??
     page.connections.find((edge) => edge.id === editing);
@@ -2638,46 +2864,15 @@ export function Canvas({
       id={`sheet-page-${page.id}`}
       role="tabpanel"
       aria-label={page.title}
-      className={`office-canvas-layout ${expanded ? 'expanded-workbench' : ''} ${inspectorOpen ? '' : 'properties-hidden'}`}
+      className={`office-canvas-layout ${expanded ? 'expanded-workbench' : ''} ${inspectorOpen ? '' : 'properties-hidden'} ${inEditor ? 'source-open' : ''}`}
       onKeyDown={(event) => {
-        if (event.target instanceof Element && event.target.closest('dialog'))
-          return;
         if (
-          helpShortcut(event.key) &&
-          !(
-            event.target instanceof Element &&
-            event.target.closest(
-              'input,textarea,select,[role=listbox],dialog,[contenteditable="true"]',
-            )
-          )
-        ) {
-          event.preventDefault();
-          cancelInput.current();
-          setHelp(true);
-          return;
-        }
-        if (
-          (event.ctrlKey || event.metaKey) &&
-          !event.defaultPrevented &&
           event.target instanceof Element &&
-          !event.target.closest(
-            'input, textarea, select, [role=listbox], dialog, [contenteditable="true"], .interactive-canvas',
+          event.target.closest(
+            'dialog, .source-editor, .source-chat, .inspector-tabs',
           )
-        ) {
-          const shortcut = editingShortcut(event);
-          if (shortcut === 'selectAll') {
-            event.preventDefault();
-            select(
-              [...scene.nodes, ...scene.connections]
-                .filter((n) => n.editable)
-                .map((n) => n.id),
-            );
-          } else if (shortcut) {
-            event.preventDefault();
-            command(shortcut);
-          }
-        }
-
+        )
+          return;
         if (event.key === 'Escape' && previewing.current) {
           event.preventDefault();
           event.stopPropagation();
@@ -2723,13 +2918,14 @@ export function Canvas({
           <span className="expanded-workbench-title" dir="auto">
             {documentTitle} / {page.title}
           </span>
-          <button className="button compact" onClick={() => setHelp(true)}>
+          <button className="button compact" onClick={onShowHelp}>
             {t('canvas.help')}
           </button>
         </div>
       )}
       <section
         ref={stage}
+        inert={liveEditor || sourceDirty}
         className={`canvas-stage interactive-stage ${expanded ? 'canvas-expanded' : ''}`}
         aria-label={t('workspace.canvas')}
       >
@@ -2745,7 +2941,7 @@ export function Canvas({
             <span dir="auto">{page.title}</span>
           </span>
           <div className="canvas-header-actions">
-            <button className="button compact" onClick={() => setHelp(true)}>
+            <button className="button compact" onClick={onShowHelp}>
               {t('canvas.help')}
             </button>
             <button
@@ -2770,6 +2966,7 @@ export function Canvas({
           setLayer={(id) => {
             cancelInput.current();
             setSource(null);
+            lastStroke.current = null;
             setLayerId(id);
           }}
           activate={activate}
@@ -2779,11 +2976,28 @@ export function Canvas({
           repeat={repeat}
           setRepeat={setRepeat}
           inkTool={inkTool}
+          inkOptions={{
+            combine,
+            diameter,
+            resize: setDiameter,
+            toggle: () => {
+              lastStroke.current = null;
+              setCombine(!combine);
+            },
+            separate: () => {
+              if (tool !== 'freehand' || inkTool === 'points')
+                activate('freehand');
+              lastStroke.current = null;
+              select([]);
+              focusCanvas();
+            },
+          }}
           pointControls={
             pointTarget
               ? {
                   index: pointIndex,
                   count: pointCount,
+                  canInsert: !!pointCommand(pointTarget, pointIndex, 'insert'),
                   pick: choosePoint,
                   insert: () => changePoint('insert'),
                   remove: () => changePoint('remove'),
@@ -2791,7 +3005,12 @@ export function Canvas({
               : undefined
           }
           ink={ink}
-          setInk={setInk}
+          setInk={(next) => {
+            lastStroke.current = null;
+            (tool === 'freehand' && inkTool === 'highlighter'
+              ? setMarker
+              : setPen)(next);
+          }}
         />
         <div
           className="editing-toolbar"
@@ -3289,79 +3508,51 @@ export function Canvas({
           </ContextMenu>
         )}
         <div className="canvas-navigation canvas-options">
-          <button
-            className="button compact"
-            aria-label={t('canvas.zoomOut')}
-            onClick={() => controls.current?.camera('out')}
-          >
-            {t('canvas.minus')}
-          </button>
-          <output aria-live="off" ref={percent} aria-label={t('canvas.zoom')} />
-          <button
-            className="button compact"
-            aria-label={t('canvas.zoomIn')}
-            onClick={() => controls.current?.camera('in')}
-          >
-            {t('canvas.plus')}
-          </button>
-          <button
-            className="button compact"
-            onClick={() => controls.current?.camera('reset')}
-          >
-            {t('canvas.reset')}
-          </button>
-          <button
-            className="button compact"
-            onClick={() => controls.current?.camera('fit')}
-          >
-            {t('canvas.fit')}
-          </button>
-          <button
-            className="button compact"
-            aria-pressed={grid.visible}
-            disabled={!initial.writable}
-            onClick={() => updateGrid({ ...grid, visible: !grid.visible })}
-          >
-            {t('canvas.grid')}
-          </button>
-          <button
-            className="button compact"
-            aria-pressed={grid.snap}
-            title={t('canvas.snapHelp')}
-            disabled={!initial.writable}
-            onClick={() => updateGrid({ ...grid, snap: !grid.snap })}
-          >
-            {t('canvas.snap')}
-          </button>
-          <label>
-            {t('canvas.spacing')}
-            <input
-              type="number"
-              min={1}
-              max={1024}
-              step={1}
-              value={grid.spacing}
+          <ZoomControls
+            locale={locale}
+            output={percent}
+            onZoom={(action) => controls.current?.camera(action)}
+          />
+          <div className="canvas-grid-controls">
+            <button
+              className="button compact"
+              aria-pressed={grid.visible}
               disabled={!initial.writable}
-              onChange={(event) => {
-                const spacing = event.currentTarget.valueAsNumber;
-                if (spacing >= 1 && spacing <= 1024)
-                  updateGrid({ ...grid, spacing });
-              }}
-            />
-          </label>
+              onClick={() => updateGrid({ ...grid, visible: !grid.visible })}
+            >
+              {t('canvas.grid')}
+            </button>
+            <button
+              className="button compact"
+              aria-pressed={grid.snap}
+              title={t('canvas.snapHelp')}
+              disabled={!initial.writable}
+              onClick={() => updateGrid({ ...grid, snap: !grid.snap })}
+            >
+              {t('canvas.snap')}
+            </button>
+            <label className="canvas-spacing" title={t('canvas.spacing')}>
+              <span>
+                <Icon name="spacing" />
+                <span>{t('canvas.spacing')}</span>
+              </span>
+              <input
+                aria-label={t('canvas.spacing')}
+                type="number"
+                min={1}
+                max={1024}
+                step={1}
+                value={grid.spacing}
+                disabled={!initial.writable}
+                onChange={(event) => {
+                  const spacing = event.currentTarget.valueAsNumber;
+                  if (spacing >= 1 && spacing <= 1024)
+                    updateGrid({ ...grid, spacing });
+                }}
+              />
+            </label>
+          </div>
         </div>
-        <div className="canvas-status">
-          <span>
-            {translate(locale, 'workspace.pageContent', {
-              nodes: page.nodes.length,
-              connections: page.connections.length,
-            })}
-          </span>
-          <span>{t('status.local')}</span>
-        </div>
-        {(page.nodes.length > 0 || page.connections.length > 0) && (
-          <p className="canvas-disclosure">{t('canvas.preview')}</p>
-        )}
         {limited && (
           <p className="canvas-disclosure" role="status">
             {t('canvas.limited')}
@@ -3372,107 +3563,132 @@ export function Canvas({
             {t(initial.writable ? 'canvas.adjusted' : 'canvas.future')}
           </p>
         )}
-        {help && (
-          <KeyboardShortcuts locale={locale} onClose={() => setHelp(false)} />
-        )}
       </section>
-      {inspectorOpen && (
-        <aside
-          ref={propertyRoot}
-          className="office-properties"
-          onKeyDownCapture={(event) => {
-            // Handle finish shortcuts before the rich-text editor consumes them.
-            if (
-              (event.key === 'Escape' ||
-                (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) &&
-              !event.nativeEvent.isComposing &&
-              event.target instanceof HTMLElement &&
-              event.target.isContentEditable
-            ) {
-              event.preventDefault();
-              event.stopPropagation();
-              focusCanvas();
-            }
-          }}
-          aria-label={t('office.properties')}
-        >
-          <header>
-            <h2>{t('office.properties')}</h2>
+      <div ref={setProjection} className="source-projection" />
+      <InspectorDocks
+        locale={locale}
+        docks={docks}
+        onSelect={switchPane}
+        dirty={sourceDirty}
+        propertyDirty={propertyDirty}
+        propertyRoot={propertyRoot}
+        onClose={toggleProperties}
+        onFinish={focusCanvas}
+        editor={setEditorHost}
+        chat={setChatHost}
+      >
+        {sourceDirty && !docks.visible('editor') && (
+          <button
+            className="button source-return"
+            onClick={() => switchPane('editor')}
+          >
+            {t('source.pending')}
+          </button>
+        )}
+        {propertyDirty && (
+          <p className="office-draft-note" role="status">
+            {t('office.unapplied')}
+          </p>
+        )}
+        <div className="office-property-scroll" inert={sourceDirty}>
+          {selectedLink.state !== 'none' && (
             <button
-              className="office-close"
-              aria-label={t('office.hideProperties')}
-              onClick={toggleProperties}
+              className="button compact"
+              title={linkDescription(selected[0])}
+              disabled={
+                propertyDirty ||
+                navigation?.busy ||
+                selectedLink.state !== 'ready' ||
+                editableSelection.length !== 1
+              }
+              onClick={() => command('followLink')}
             >
-              ×
+              {t('links.open')}
             </button>
-          </header>
-          {propertyDirty && (
-            <p className="office-draft-note" role="status">
-              {t('office.unapplied')}
-            </p>
           )}
-          <div className="office-property-scroll">
-            {selectedLink.state !== 'none' && (
-              <button
-                className="button compact"
-                title={linkDescription(selected[0])}
-                disabled={
-                  propertyDirty ||
-                  navigation?.busy ||
-                  selectedLink.state !== 'ready' ||
-                  editableSelection.length !== 1
-                }
-                onClick={() => command('followLink')}
-              >
-                {t('links.open')}
-              </button>
-            )}
-            {propertyId && propertyItem ? (
-              <ElementDialog
-                portNodes={scene.nodes}
-                panel
-                project={project}
-                key={`${propertyId}:${propertyReset}`}
-                page={page}
-                styles={styles}
-                id={propertyId}
-                focusText={
-                  textEdit?.target === 'panel' && textEdit.id === propertyId
-                    ? textEdit
-                    : undefined
-                }
-                grips={
-                  scene.connections.find((e) => e.id === propertyId)?.grips
-                }
-                locale={locale}
-                onApply={commitEdit}
-                onCancel={resetProperties}
-                onDraftChange={reportPropertyDraft}
-                onEditChart={() => pick(propertyId, true)}
-              />
-            ) : !inline && editableSelection.length > 1 ? (
-              <FormatSelection
-                panel
-                ids={editableSelection}
-                page={page}
-                styles={styles}
-                locale={locale}
-                onApply={onEdit}
-                onClose={() => {
-                  setFormatting(null);
-                  setInspectorOpen(false);
-                }}
-              />
-            ) : (
-              <>
-                <p className="office-property-hint">
-                  {t(inline ? 'office.inlineEditing' : 'office.selectElement')}
-                </p>
-                {projectDetails}
-              </>
-            )}
-          </div>
-        </aside>
+          {propertyId && propertyItem ? (
+            <ElementDialog
+              portNodes={scene.nodes}
+              panel
+              project={project}
+              key={`${propertyId}:${propertyReset}`}
+              page={page}
+              styles={styles}
+              id={propertyId}
+              focusText={
+                textEdit?.target === 'panel' && textEdit.id === propertyId
+                  ? textEdit
+                  : undefined
+              }
+              grips={scene.connections.find((e) => e.id === propertyId)?.grips}
+              locale={locale}
+              onApply={commitEdit}
+              onCancel={resetProperties}
+              onDraftChange={reportPropertyDraft}
+              onEditChart={() => pick(propertyId, true)}
+            />
+          ) : !inline && editableSelection.length > 1 ? (
+            <FormatSelection
+              panel
+              ids={editableSelection}
+              page={page}
+              styles={styles}
+              locale={locale}
+              onApply={onEdit}
+              onClose={() => {
+                setFormatting(null);
+                setPane(null);
+              }}
+            />
+          ) : (
+            <>
+              <p className="office-property-hint">
+                {t(inline ? 'office.inlineEditing' : 'office.selectElement')}
+              </p>
+              {projectDetails}
+            </>
+          )}
+        </div>
+      </InspectorDocks>
+      {(inEditor || ai?.active) && (
+        <DiagramEditor
+          version={sourceVersion}
+          locale={locale}
+          busy={Boolean(
+            navigation?.busy || propertyDirty || textEdit || source,
+          )}
+          page={page}
+          project={project}
+          editor={editorHost}
+          chat={chatHost}
+          preview={liveEditor ? projection : null}
+          previewZoom={previewZoom}
+          nativeCode={nativeCode}
+          onNativeCode={setNativeCode}
+          showPageCode={liveCodeVisible}
+          selected={selected.length === 1 ? selected[0] : null}
+          onPageCode={(base, text, group) => {
+            if (
+              propertyDraft.current ||
+              textEdit ||
+              sourceRef.current ||
+              controls.current?.hasPendingInput()
+            )
+              throw new Error('conflict');
+            return onPageCode(base, text, group);
+          }}
+          onChangePane={() => switchPane('editor')}
+          onDirty={reportSourceDraft}
+          onApply={(change) => {
+            if (propertyDraft.current || !onDiagramChange(change)) return false;
+            reportSourceDraft(false);
+            setPane('properties');
+            select([]);
+            if (change.destination === 'current')
+              requestAnimationFrame(() => controls.current?.camera('fit'));
+            return true;
+          }}
+        />
       )}
     </div>
   );

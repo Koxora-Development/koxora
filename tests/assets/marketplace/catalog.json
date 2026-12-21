@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "items": [
+    {
+      "id": "office",
+      "kind": "project",
+      "locale": "en",
+      "title": "Office network",
+      "preview": {
+        "file": "office-1-en.png",
+        "bytes": 47838,
+        "sha256": "109720538cfd35c6d3b6a243323c2c1bfed67d3fa4f472d1b81dd8c5d131a0b4"
+      },
+      "file": "office-1-en.template.koxora",
+      "bytes": 13111,
+      "sha256": "778c994eae43f8509e5620875bca4b1454a82b903f0e9c0e541fcba577b47795",
+      "publisher": "koxora"
+    },
+    {
+      "id": "servers",
+      "kind": "project",
+      "locale": "en",
+      "title": "Server network",
+      "preview": {
+        "file": "servers-1-en.png",
+        "bytes": 48960,
+        "sha256": "11c2ec6f831809d94916713d765d5bc77140e05ce8c62d651353cdbee5819454"
+      },
+      "file": "servers-1-en.template.koxora",
+      "bytes": 13165,
+      "sha256": "185de4024e9d62f0342b0e73f78990c29e3b9cd47376a2224d0f839416cd885d",
+      "publisher": "koxora"
+    }
+  ],
+  "publishers": [
+    {
+      "id": "koxora",
+      "name": "Koxora",
+      "status": "official"
+    }
+  ]
+}

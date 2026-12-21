@@ -49,7 +49,12 @@ import {
 } from '@koxora/editor-core';
 import { InkBar } from './ink-bar';
 import { DrawingTools } from './drawing-tools';
-import type { InkTool, PointControls } from './drawing';
+import {
+  isEraser,
+  type InkTool,
+  type InkOptions,
+  type PointControls,
+} from './drawing';
 import { ShapePalette, type ShapePaletteHandle } from './shape-palette';
 import { ConnectionPalette, ConnectionStyleFields } from './connection-palette';
 import {
@@ -68,6 +73,7 @@ interface Props {
   paletteRef: Ref<ShapePaletteHandle>;
   focusCanvas: () => void;
   inkTool: InkTool;
+  inkOptions: InkOptions;
   pointControls?: PointControls;
   ink: { stroke: string; strokeWidth: number };
   setInk: (ink: { stroke: string; strokeWidth: number }) => void;
@@ -92,6 +98,7 @@ export function DiagramTools({
   focusCanvas,
   ink,
   inkTool,
+  inkOptions,
   pointControls,
   setInk,
   page,
@@ -258,13 +265,15 @@ export function DiagramTools({
         inkControls={
           <InkBar
             locale={locale}
+            mode={tool === 'freehand' ? inkTool : 'pen'}
+            options={inkOptions}
             ink={ink}
             onChange={(next) => {
               setInk(next);
               if (
                 available.length &&
                 (tool !== 'freehand' ||
-                  inkTool === 'eraser' ||
+                  isEraser(inkTool) ||
                   inkTool === 'points')
               )
                 activate('freehand');
@@ -274,7 +283,13 @@ export function DiagramTools({
         drawingTools={
           <DrawingTools
             locale={locale}
-            active={tool === 'freehand' ? inkTool : null}
+            active={
+              tool === 'freehand'
+                ? inkTool
+                : tool === 'select'
+                  ? 'select'
+                  : null
+            }
             choose={(next) => {
               activate('freehand', next);
               focusCanvas();

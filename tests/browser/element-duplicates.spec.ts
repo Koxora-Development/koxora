@@ -84,6 +84,11 @@ for (const { width, height, radius } of [
       },
       now,
     );
+    expect(project.documents[0].pages[0].nodes.map((n) => n.kind)).toEqual(
+      shapeKinds.map((k) =>
+        k === 'uml-class' || k === 'uml-object' ? 'table' : k,
+      ),
+    );
     await open(page, project);
     // Rasterize the real SvgRenderer output rather than comparing path strings.
     // Equal blank labels prevent names from hiding otherwise identical symbols.
@@ -151,9 +156,11 @@ for (const { width, height, radius } of [
         return result;
       },
       {
-        nodes: project.documents[0].pages[0].nodes.map(({ id, kind }) => ({
+        // Class and object tools intentionally create ordinary tables. Keep
+        // the original tool names in the pixel comparison and audit both.
+        nodes: project.documents[0].pages[0].nodes.map(({ id }, index) => ({
           id,
-          kind,
+          kind: shapeKinds[index],
         })),
         width,
         height,

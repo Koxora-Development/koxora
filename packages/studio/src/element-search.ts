@@ -15,7 +15,7 @@ import { searchText } from './search-text';
 
 export const elementSearchLimit = 256;
 export type ElementFilter = LibraryCategory | ExternalLibrary | 'all';
-const builtins = [...shapeKinds, 'freehand' as const].filter(
+const builtins = shapeKinds.filter(
   (kind) => !isDrawing(kind) && kind !== 'junction',
 );
 

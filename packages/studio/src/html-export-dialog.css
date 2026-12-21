@@ -1,0 +1,122 @@
+.html-viewer-themes {
+  min-inline-size: 0;
+  container-type: inline-size;
+  font-size: calc(0.8125rem * var(--ui-scale, 1));
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.html-viewer-themes legend {
+  margin-bottom: calc(4px * var(--ui-scale, 1));
+  padding: 0;
+}
+.html-viewer-themes > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10em), 1fr));
+  gap: calc(10px * var(--ui-scale, 1));
+}
+.html-viewer-themes label {
+  cursor: pointer;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  overflow: hidden;
+}
+.html-viewer-themes label:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.html-viewer-themes label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.html-viewer-themes label > span:last-child,
+.html-export-option {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  min-height: 2.5em;
+}
+.html-viewer-themes label > span:last-child {
+  padding: 0.3em 0.65em;
+}
+.html-export-option {
+  align-items: start;
+  line-height: 1.5;
+  min-height: 1.5em;
+}
+.html-export-dialog input:is([type='radio'], [type='checkbox']) {
+  accent-color: var(--primary);
+  flex-shrink: 0;
+  margin: 0;
+}
+.html-export-option input[type='checkbox'] {
+  margin-block-start: 0.2em;
+}
+.html-theme-preview {
+  display: block;
+  background: var(--sample-background);
+  padding: 0.75em 10%;
+  border-bottom: 1px solid var(--line);
+}
+.html-theme-preview > span {
+  display: grid;
+  grid-template-columns: 1fr 0.4fr;
+  align-items: center;
+  gap: 0.55em;
+  background: var(--sample-surface);
+  border: 1px solid var(--sample-line);
+  border-radius: 0.4em;
+  padding: 0.7em;
+}
+.html-theme-preview i {
+  display: block;
+  border-radius: 0.3em;
+  background: var(--sample-ink);
+  height: 0.38em;
+  width: 75%;
+}
+.html-theme-preview i:nth-child(2) {
+  background: var(--sample-accent);
+  width: 100%;
+}
+.html-theme-preview i:last-child {
+  grid-column: 1 / -1;
+  background: #fff;
+  height: 2.1em;
+  width: 100%;
+  border: 1px solid var(--sample-line);
+}
+
+.html-export-dialog .project-data-field select,
+.html-export-dialog .dialog-actions .button {
+  font-size: calc(0.8125rem * var(--ui-scale, 1));
+}
+.html-export-dialog .dialog-actions .button {
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+.html-export-dialog .html-viewer-themes input[type='radio'] {
+  min-height: 0;
+  width: 1.15em;
+  height: 1.15em;
+  padding: 0;
+  font-size: inherit;
+}
+@container (max-width: 21em) {
+  .html-viewer-themes > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4em;
+  }
+  .html-viewer-themes label {
+    display: grid;
+    grid-template-columns: minmax(0, 36%) minmax(0, 1fr);
+  }
+  .html-theme-preview {
+    font-size: 0.55em;
+    border-bottom: none;
+    border-inline-end: 1px solid var(--line);
+  }
+}

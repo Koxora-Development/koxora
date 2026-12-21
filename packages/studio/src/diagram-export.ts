@@ -325,7 +325,8 @@ function portableSvg(
         element.classList.contains('scene-standalone-label')
       ) {
         element.setAttribute('paint-order', 'stroke');
-        element.setAttribute('stroke', '#ffffff');
+        if (!element.hasAttribute('stroke'))
+          element.setAttribute('stroke', '#ffffff');
         element.setAttribute(
           'stroke-width',
           element.classList.contains('scene-edge-label') ? '4' : '3',

@@ -223,7 +223,7 @@ for (const [locale, theme] of [
       exact: true,
     });
     const allowed = new Set(Object.values(libraryElementKinds).flat());
-    const expected = [...shapeKinds, 'freehand'].filter(
+    const expected = shapeKinds.filter(
       (kind) =>
         allowed.has(kind) && !['line', 'arrow', 'junction'].includes(kind),
     );

@@ -45,7 +45,7 @@ test('opening a project visibly enters its workspace, focuses its name and survi
     exact: true,
   });
   if (!(await properties.isVisible()))
-    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   await expect(properties).toBeVisible();
   await properties.getByText('Project details', { exact: true }).click();
   await expect(properties.locator('.project-properties')).toBeVisible();
@@ -56,6 +56,12 @@ test('opening a project visibly enters its workspace, focuses its name and survi
   const pages = page.locator('[role=treeitem][data-page-id]');
   await pages.last().click();
   await expect(pages.last()).toHaveAttribute('aria-selected', 'true');
+  // This fixture repeats a page name. Its navigator-only ID distinguishes
+  // siblings while the canvas and stored page keep the original title.
+  const id = await pages.last().getAttribute('data-page-id');
+  await expect(pages.last().locator('.tree-suffix')).toContainText(
+    id!.slice(-8),
+  );
   await expect(page.locator('.canvas-toolbar')).toContainText(
     (await pages.last().locator('.tree-name').textContent())!,
   );

@@ -15,6 +15,10 @@ import {
 } from '@koxora/project';
 import {
   isometricAccessPoint,
+  infrastructureDevices,
+  isometricModem,
+  isometricMediaConverter,
+  isometricBladeChassis,
   isometricFirewall,
   isometricLaptop,
   isometricMonitor,
@@ -52,6 +56,9 @@ const isometricDeviceArtwork = {
   'isometric-rack': isometricRack,
   'isometric-switch': isometricSwitch,
   'isometric-router': isometricRouter,
+  'isometric-modem': isometricModem,
+  'isometric-media-converter': isometricMediaConverter,
+  'isometric-blade-chassis': isometricBladeChassis,
   'isometric-access-point': isometricAccessPoint,
   'isometric-patch-panel': isometricPatchPanel,
   'isometric-firewall': isometricFirewall,
@@ -60,6 +67,7 @@ const isometricDeviceArtwork = {
   'isometric-ups': isometricUps,
   'isometric-monitor': isometricMonitor,
   'isometric-laptop': isometricLaptop,
+  ...infrastructureDevices,
 };
 type IsometricDeviceKind = keyof typeof isometricDeviceArtwork;
 type TablerDeviceIcon = keyof typeof tablerDeviceIcons;
@@ -70,7 +78,23 @@ export const isometricDeviceKinds = Object.keys(
 export const tablerDeviceKinds = Object.keys(tablerDeviceIcons).map(
   (slug) => `tabler-${slug as TablerDeviceIcon}` as const,
 );
+export const umlShapeKinds = [
+  'uml-class',
+  'uml-object',
+  'uml-actor',
+  'uml-use-case',
+  'uml-package',
+  'uml-component',
+  'uml-node',
+  'uml-artifact',
+  'uml-state',
+  'uml-initial',
+  'uml-final',
+  'uml-fork',
+  'uml-activation',
+] as const;
 export const shapeKinds = [
+  'text',
   'rectangle',
   'rounded-rectangle',
   'ellipse',
@@ -78,7 +102,6 @@ export const shapeKinds = [
   'triangle',
   'hexagon',
   'parallelogram',
-  'text',
   'container',
   'line',
   'arrow',
@@ -172,6 +195,7 @@ export const shapeKinds = [
   'junction',
   'swimlane-horizontal',
   'swimlane-vertical',
+  ...umlShapeKinds,
   ...isometricDeviceKinds,
   ...tablerDeviceKinds,
 ] as const;
@@ -284,6 +308,8 @@ export function initialShapeExtensions(kind: ShapeKind): Node['extensions'] {
       version: 1,
       style: { fill: kind === 'junction' ? DEFAULT_APPEARANCE.stroke : 'none' },
     };
+  if (['uml-actor', 'uml-initial', 'uml-final', 'uml-fork'].includes(kind))
+    extensions[ELEMENT_KEY] = { version: 1, style: { labelPosition: 'below' } };
   return extensions;
 }
 
@@ -731,6 +757,29 @@ function paintedDevice({
 }: IsometricDevice): ShapeDefinition {
   return {
     ...deviceSymbol(outline, '', label, width, height),
+    // Use the projected edges as normalized rays. Existing saved anchors
+    // still resolve through the same contour at every size and orientation.
+    portDirections(w, h) {
+      // The rounded access point has a sampled arc rather than flat faces.
+      if (outline.length > 9) {
+        const count = Math.min(24, 8 + 4 * Math.floor(Math.max(w, h) / 220));
+        return Array.from({ length: count }, (_, i) => {
+          const a = (i * 2 * Math.PI) / count;
+          return { x: 0.5 + Math.cos(a) / 2, y: 0.5 + Math.sin(a) / 2 };
+        });
+      }
+      return outline.flatMap(([x, y], index) => {
+        const [endX, endY] = outline[(index + 1) % outline.length];
+        const dx = endX - x,
+          dy = endY - y;
+        const length = Math.hypot(dx * w, dy * h);
+        const count = length >= 200 ? 3 : 1;
+        return Array.from({ length: count }, (_, i) => {
+          const fraction = (i + 1) / (count + 1);
+          return { x: x + fraction * dx, y: y + fraction * dy };
+        });
+      });
+    },
     paint: {
       appearance: paint.appearance,
       layers: (width, height, { fill, stroke, deviceStyle }) =>
@@ -832,12 +881,177 @@ const tablerDeviceDefinitions = Object.fromEntries(
   ]),
 ) as Record<TablerDeviceKind, ShapeDefinition>;
 
+// Inserting a class or object creates a portable table. The other UML
+// symbols keep their own contours, text areas and attachment directions.
+function statePoint(final: boolean): ShapeDefinition {
+  return {
+    ...deviceSymbol(deviceOval, '', [0.21, 0.28, 0.58, 0.44], 40, 40),
+    paint: {
+      appearance: DEFAULT_APPEARANCE,
+      layers(w, h, { stroke, fill }) {
+        const disk = (r: number) =>
+          polygon(
+            deviceOval.map(([x, y]) => ({
+              x: 0.5 + (x - 0.5) * r,
+              y: 0.5 + (y - 0.5) * r,
+            })),
+          ).path(w, h, 0);
+        return final
+          ? [
+              { d: disk(1), fill },
+              { d: disk(0.63), fill: stroke },
+            ]
+          : [{ d: disk(1), fill: stroke }];
+      },
+    },
+  };
+}
+
+const actorHull = [
+  [0.5, 0],
+  [1, 0.38],
+  [0.94, 1],
+  [0.06, 1],
+  [0, 0.38],
+] as const;
+
 /** Trusted built-in registry; imported kind strings never load code. */
 const builtinShapes: Readonly<
   Record<(typeof shapeKinds)[number], ShapeDefinition>
 > = {
   ...isometricDeviceDefinitions,
   ...tablerDeviceDefinitions,
+  'uml-class': deviceSymbol(
+    deviceBox,
+    'M 0 .28 H 1 M 0 .64 H 1',
+    [0.06, 0.32, 0.88, 0.28],
+    232,
+    156,
+  ),
+  'uml-object': deviceSymbol(
+    deviceBox,
+    'M 0 .4 H 1 M .24 .29 H .76',
+    [0.06, 0.47, 0.88, 0.44],
+    216,
+    116,
+  ),
+  'uml-actor': {
+    ...deviceSymbol(actorHull, '', [0.16, 0.43, 0.68, 0.27], 92, 152),
+    portDirections: () => actorHull.map(([x, y]) => ({ x, y })),
+    paint: {
+      layersOnly: true,
+      appearance: { ...DEFAULT_APPEARANCE, strokeWidth: 3 },
+      layers: (w, h, { fill, stroke }) => [
+        {
+          d: iconPath(
+            'M .5 0 C .82 0 .82 .28 .5 .28 C .18 .28 .18 0 .5 0 Z',
+            w,
+            h,
+          ),
+          stroke,
+          fill,
+        },
+        {
+          d: iconPath(
+            'M .5 .28 V .64 M 0 .38 H 1 M .06 1 L .5 .64 L .94 1',
+            w,
+            h,
+          ),
+          stroke,
+          fill: 'none',
+        },
+      ],
+    },
+  },
+  'uml-use-case': deviceSymbol(
+    deviceOval,
+    '',
+    [0.13, 0.23, 0.74, 0.54],
+    200,
+    104,
+  ),
+  'uml-package': deviceSymbol(
+    [
+      [0, 0],
+      [0.4, 0],
+      [0.48, 0.2],
+      [1, 0.2],
+      [1, 1],
+      [0, 1],
+    ],
+    'M 0 .2 H .48',
+    [0.06, 0.28, 0.88, 0.64],
+    212,
+    142,
+  ),
+  'uml-component': deviceSymbol(
+    deviceBox,
+    'M .73 .07 H .94 V .34 H .73 V .29 M .73 .24 V .17 M .73 .12 V .07 M .68 .12 H .78 V .17 H .68 Z M .68 .24 H .78 V .29 H .68 Z',
+    [0.06, 0.35, 0.88, 0.52],
+    208,
+    124,
+  ),
+  'uml-node': deviceSymbol(
+    [
+      [0, 0.19],
+      [0.16, 0],
+      [1, 0],
+      [1, 0.81],
+      [0.84, 1],
+      [0, 1],
+    ],
+    'M 0 .19 H .84 L 1 0 M .84 .19 V 1',
+    [0.05, 0.26, 0.74, 0.64],
+    206,
+    150,
+  ),
+  'uml-artifact': deviceSymbol(
+    [
+      [0, 0],
+      [0.78, 0],
+      [1, 0.24],
+      [1, 1],
+      [0, 1],
+    ],
+    'M .78 0 V .24 H 1',
+    [0.08, 0.27, 0.84, 0.6],
+    150,
+    172,
+  ),
+  'uml-state': {
+    ...rounded,
+    width: 192,
+    height: 116,
+    labelBox: (w, h) => ({
+      x: 0.12 * w,
+      y: 0.25 * h,
+      width: 0.76 * w,
+      height: 0.62 * h,
+    }),
+    path: (w, h, r) => rounded.path(w, h, r) + ' M 0 ' + h * 0.25 + ' H ' + w,
+  },
+  'uml-initial': statePoint(false),
+  'uml-final': statePoint(true),
+  'uml-fork': {
+    ...deviceSymbol(deviceBox, '', [0.08, 0.12, 0.84, 0.76], 200, 14),
+    paint: {
+      appearance: DEFAULT_APPEARANCE,
+      layers: (w, h, { stroke }) => [{ d: box.path(w, h, 0), fill: stroke }],
+    },
+    portDirections: () =>
+      [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((x) => [
+        { x, y: 0 },
+        { x, y: 1 },
+      ]),
+  },
+  'uml-activation': {
+    ...deviceSymbol(deviceBox, 'M .9 0 V 1', [0.08, 0.06, 0.74, 0.88], 28, 212),
+    portDirections: () =>
+      [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((y) => [
+        { x: 0, y },
+        { x: 1, y },
+      ]),
+  },
   'network-switch': deviceSymbol(
     deviceBox,
     'M .07 .12 H .93 V .24 H .07 Z M .08 .76 H .23 V .9 H .08 Z M .28 .76 H .43 V .9 H .28 Z M .48 .76 H .63 V .9 H .48 Z M .68 .76 H .83 V .9 H .68 Z M .9 .77 V .9',

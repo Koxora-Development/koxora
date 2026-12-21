@@ -1,0 +1,97 @@
+.ai-model-list summary {
+  display: list-item;
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+.ai-model-list summary span {
+  display: inline-block;
+  margin-inline-start: 0.25em;
+  border-radius: 1em;
+  background: var(--accent-soft);
+  min-width: 1.75em;
+  padding: 0.15em 0.4em;
+  text-align: center;
+}
+.ai-model-panel {
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  padding: 1em;
+  border-radius: 0.6em;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7em;
+  margin-block-start: 0.45em;
+}
+.ai-model-tools,
+.ai-model-add,
+.ai-model-modes {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  flex-wrap: wrap;
+}
+.ai-model-tools input,
+.ai-model-add textarea {
+  flex: 1 1 11em;
+  min-width: 0;
+}
+.ai-model-add textarea {
+  padding: 0.6em;
+  font: inherit;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 0.4em;
+  resize: vertical;
+}
+.ai-model-modes button {
+  background: none;
+  color: var(--muted);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 0.45em 0.2em;
+  font: inherit;
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-model-modes button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.ai-model-options {
+  max-height: 12em;
+  overflow: auto;
+  padding: 0 0.4em;
+  scrollbar-width: thin;
+}
+.ai-profile .ai-model-options label.ai-model-row {
+  display: flex;
+  align-items: center;
+  padding: 0.6em;
+  gap: 0.7em;
+  border-radius: 0.35em;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ai-model-row:hover,
+.ai-model-row:focus-within {
+  background: var(--surface-muted);
+}
+.ai-model-row input {
+  accent-color: var(--accent);
+}
+.ai-model-row small {
+  margin-inline-start: auto;
+  color: var(--accent);
+}
+@container (max-width:32em) {
+  .ai-model-tools input,
+  .ai-model-add textarea {
+    flex-basis: 100%;
+  }
+  .ai-model-options .ai-model-row {
+    flex-wrap: wrap;
+  }
+}

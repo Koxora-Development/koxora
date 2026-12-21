@@ -90,7 +90,10 @@ def main():
         file.parent.mkdir(parents=True, exist_ok=True)
     desktop = "\n".join([
         "[Desktop Entry]", "Type=Application", "Name=Koxora Studio", "Comment=Open local Koxora projects",
-        "Comment[de]=Lokale Koxora-Projekte öffnen", "Exec=/usr/bin/env -- " + exec_quote(str(app)) + " %F",
+        "Comment[de]=Lokale Koxora-Projekte öffnen",
+        "Comment[ro]=Deschide proiecte Koxora locale",
+        "Comment[uk]=Відкривайте локальні проєкти Koxora",
+        "Exec=/usr/bin/env -- " + exec_quote(str(app)) + " %F",
         "Icon=koxora-appimage", "Terminal=false", "Categories=Graphics;", "MimeType=application/x-koxora;", ""
     ])
     for file in files:

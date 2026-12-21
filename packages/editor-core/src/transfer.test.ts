@@ -319,3 +319,30 @@ it('adds compatibility flags only when the incoming content uses them', async ()
     (await reopen(result.destination)).manifest.requiredFeatures,
   ).toContain(curve);
 });
+
+it('inserts before an existing page or document and rejects an invalid position without mutation', async () => {
+  const a = insert(make('A')),
+    b = make('B');
+  const doc = a.documents[0],
+    dest = b.documents[0];
+  const page = {
+    kind: 'page' as const,
+    id: doc.pages[0].id,
+    documentId: dest.id,
+  };
+  for (const index of [-1, 0.5, 2, NaN])
+    expect(() => move(a, b, { ...page, index })).toThrow();
+  expect(a.documents[0].pages).toHaveLength(1);
+  expect(b.documents[0].pages).toHaveLength(1);
+  const result = move(a, b, { ...page, index: 0 });
+  const reopened = await reopen(result.destination);
+  expect(reopened.documents[0].pages.map((p) => p.id)).toEqual([
+    page.id,
+    dest.pages[0].id,
+  ]);
+  const moved = move(a, b, { kind: 'document', id: doc.id, index: 0 });
+  expect((await reopen(moved.destination)).documents.map((d) => d.id)).toEqual([
+    doc.id,
+    dest.id,
+  ]);
+});

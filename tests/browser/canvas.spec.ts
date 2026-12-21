@@ -117,11 +117,11 @@ test('pointer-centered zoom, wheel pan, drag, keyboard, resize and expanded canv
         .evaluate((root) => root.contains(document.activeElement)),
     ).toBe(true);
   }
-  const hideProperties = page.getByRole('button', {
-    name: 'Hide properties',
+  const hideInspector = page.getByRole('button', {
+    name: 'Hide inspector',
     exact: true,
   });
-  if (await hideProperties.isVisible()) await hideProperties.click();
+  if (await hideInspector.isVisible()) await hideInspector.click();
   await page
     .locator('.expanded-workbench-tools')
     .getByRole('button', { name: 'Restore workspace', exact: true })
@@ -144,10 +144,12 @@ test('zoom and grid controls stay reachable in narrow and short windows', async 
   const navigation = page.locator('.canvas-navigation');
   for (const size of [
     { width: 320, height: 568 },
+    { width: 390, height: 844 },
     { width: 844, height: 390 },
   ]) {
     await page.setViewportSize(size);
     await expect(navigation).toBeVisible();
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(size.width);
     const targets = await navigation
       .locator('button, input')
       .evaluateAll((els) =>
@@ -179,10 +181,69 @@ test('zoom and grid controls stay reachable in narrow and short windows', async 
     if (hasTouch) await reset.tap();
     else await reset.click();
     await expect.poll(async () => (await camera(page)).zoom).toBe(1);
-    const spacing = navigation.getByRole('spinbutton');
+    const group = navigation.locator('.canvas-grid-controls');
+    const spacing = group.getByRole('spinbutton', {
+      name: 'Spacing',
+      exact: true,
+    });
     await spacing.scrollIntoViewIfNeeded();
     await expect(spacing).toBeInViewport({ ratio: 0.95 });
+    await expect(group.getByRole('button')).toHaveText(['Grid', 'Snap']);
+    const controls = group.locator('button, .canvas-spacing > span, input');
+    await expect(controls).toHaveCount(4);
+    const row = await controls.evaluateAll((elements) =>
+      elements.map((el) => {
+        const { top, height, left, right } = el.getBoundingClientRect();
+        return { top, height, left, right };
+      }),
+    );
+    for (let i = 1; i < row.length; i++) {
+      expect(Math.abs(row[i].top - row[0].top)).toBeLessThanOrEqual(1);
+      expect(Math.abs(row[i].height - row[0].height)).toBeLessThanOrEqual(1);
+      expect(row[i].left).toBeGreaterThanOrEqual(row[i - 1].right - 1);
+    }
+    if (size.width === 320) {
+      const before = Number(await spacing.inputValue());
+      await spacing.press('ArrowUp');
+      await expect(spacing).toHaveValue(String(before + 1));
+    }
   }
+});
+
+test('zoom and grid stay clear of the page strip at double interface scale', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'en', guiScale: 200 }),
+    ),
+  );
+  await create(page);
+  const navigation = page.locator('.canvas-navigation');
+  const spacing = navigation.getByRole('spinbutton', { name: 'Spacing' });
+  await expect(spacing).toBeInViewport({ ratio: 0.95 });
+  await expect(
+    navigation.getByRole('button', { name: 'Fit content' }),
+  ).toBeInViewport({
+    ratio: 0.95,
+  });
+  await expect(page.locator('.canvas-welcome h2')).toBeVisible();
+  await expect(page.locator('.canvas-hint')).toBeHidden();
+  const bar = page.locator('.office-quickbar');
+  expect(
+    await bar.evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBeLessThanOrEqual(1);
+  const sheets = page.locator('.workbook-sheetbar');
+  const top = await sheets.evaluate((el) => el.getBoundingClientRect().top);
+  const bottom = await navigation.evaluate(
+    (el) => el.getBoundingClientRect().bottom,
+  );
+  expect(bottom).toBeLessThanOrEqual(top + 1);
+  await spacing.fill('1024');
+  await spacing.press('ArrowDown');
+  await expect(spacing).toHaveValue('1023');
 });
 
 test('grid, snap and viewport survive save, offline restart and portable export', async ({
@@ -459,7 +520,7 @@ test('recovering a previous save remounts the canvas even with identical project
     exact: true,
   });
   if (!(await properties.isVisible()))
-    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   await properties.getByText('Project details', { exact: true }).click();
   await properties
     .getByRole('button', { name: 'Recover previous save', exact: true })

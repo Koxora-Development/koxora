@@ -10,3 +10,5 @@ overrides:
   '@rollup/plugin-terser>serialize-javascript@7': ^7.1.3
   'semver@6': ^6.3.2
   'semver@7': ^7.8.6
+  # Workbox 7.4.1 uses globSync. Recheck the precache manifest on upgrade.
+  'workbox-build@7.4.1>glob@11': 15.0.9

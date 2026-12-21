@@ -264,6 +264,9 @@ test('German Insert reaches the existing connection search and places quick tool
     'text',
   ]);
 
+  await page.route('https://koxora.app/marketplace/**', (route) =>
+    route.abort(),
+  );
   const file = messages['office.menu.file'];
   await page
     .getByRole('menubar')
@@ -271,7 +274,7 @@ test('German Insert reaches the existing connection search and places quick tool
     .press('Enter');
   await page
     .getByRole('menu', { name: file, exact: true })
-    .getByRole('menuitem', { name: messages['templates.heading'], exact: true })
+    .getByRole('menuitem', { name: messages['marketplace.title'], exact: true })
     .press('Enter');
   await expect(insert).toBeDisabled();
 });

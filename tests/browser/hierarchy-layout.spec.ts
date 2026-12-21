@@ -1,3 +1,4 @@
+import { startFixture } from './marketplace-local';
 import { expect, test, type Page } from './download-test';
 import { readFileSync } from 'node:fs';
 import {
@@ -319,29 +320,9 @@ test('flowchart layout keeps the approval branches, rejoin and rework loop in bo
   page,
 }) => {
   const messages = localeMessages('en');
-  const title = 'Approval and rework';
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
-  await page
-    .locator('.start-actions')
-    .getByRole('button', { name: messages['templates.heading'], exact: true })
-    .click();
-  await page
-    .getByRole('combobox', {
-      name: messages['templates.category'],
-      exact: true,
-    })
-    .selectOption('flowchart');
-  await page
-    .locator('.template-card')
-    .filter({ has: page.getByRole('heading', { name: title, exact: true }) })
-    .getByRole('button', { name: messages['templates.preview'], exact: true })
-    .click();
-  const preview = page.getByRole('dialog', { name: title, exact: true });
-  await expect(preview).toContainText('Resubmit');
-  await preview
-    .getByRole('button', { name: messages['templates.use'], exact: true })
-    .click();
+  await startFixture(page, 'flowchart-approval', messages);
   await expect(page.locator('.save-status')).toHaveText(
     messages['project.saved'],
   );

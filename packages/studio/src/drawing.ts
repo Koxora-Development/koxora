@@ -2,6 +2,7 @@ import type { Brush } from '@koxora/project';
 import {
   MAX_FREEHAND_POINTS,
   freehandContains,
+  eraseInk,
   intersects,
   segmentDistance,
   strokePosition,
@@ -15,10 +16,22 @@ import {
   type StrokePoint,
 } from '@koxora/editor-core';
 
-export type InkTool = 'pen' | Brush | 'eraser' | 'points';
+export type InkTool =
+  'pen' | Brush | 'highlighter' | 'eraser' | 'strokeEraser' | 'points';
+export function isEraser(tool: InkTool | null) {
+  return tool === 'eraser' || tool === 'strokeEraser';
+}
+export interface InkOptions {
+  combine: boolean;
+  toggle: () => void;
+  separate: () => void;
+  diameter: number;
+  resize: (width: number) => void;
+}
 export type PointControls = {
   index: number;
   count: number;
+  canInsert: boolean;
   pick: (index: number) => void;
   insert: () => void;
   remove: () => void;
@@ -37,12 +50,14 @@ export function sampleInk(
   point: Point,
   event: Sensor,
   last?: StrokePoint,
+  elapsed = 16,
+  zoom = 1,
 ): StrokePoint {
   if (!brushFor(tool)) return point;
   let width = 1;
-  if (event.pointerType === 'pen') {
-    if (event.type === 'pointerup' && last?.width) width = last.width;
-    else if (
+  if (event.type === 'pointerup' && last?.width) width = last.width;
+  else if (event.pointerType === 'pen') {
+    if (
       tool === 'pressure' &&
       Number.isFinite(event.pressure) &&
       event.pressure > 0
@@ -55,42 +70,63 @@ export function sampleInk(
     )
       width =
         0.25 + 0.75 * Math.min(1, Math.hypot(event.tiltX, event.tiltY) / 75);
+  } else if (last) {
+    // Screen speed simulates pressure. A fixed nib broadens vertical strokes.
+    const dx = point.x - last.x,
+      dy = point.y - last.y;
+    const distance = Math.hypot(dx, dy);
+    const speed = (distance * zoom) / Math.max(1, elapsed);
+    width =
+      distance === 0
+        ? (last.width ?? 1)
+        : tool === 'pressure'
+          ? 0.18 + 0.82 / (1 + speed * 0.9)
+          : 0.25 + (0.75 * Math.abs(dy)) / distance;
   }
   return { ...point, width: Math.round(width * 1000) / 1000 };
 }
 
-export const eraserRadius = 9;
 export function eraseSweep(
   scene: Scene,
   from: Point,
   to: Point,
   zoom: number,
-  removed: Set<string>,
+  changes: Map<string, StrokePoint[]>,
+  diameter: number,
+  whole: boolean,
 ) {
-  const r = eraserRadius / zoom;
+  const r = diameter / (2 * zoom);
   const bounds = {
     x: Math.min(from.x, to.x) - r,
     y: Math.min(from.y, to.y) - r,
     width: Math.abs(to.x - from.x) + 2 * r,
     height: Math.abs(to.y - from.y) + 2 * r,
   };
+  let changed = false;
   for (const node of scene.nodes) {
     if (
-      node.editable &&
-      node.strokePoints &&
-      !removed.has(node.id) &&
-      intersects(bounds, node.bounds) &&
-      freehandContains(
-        node.strokePoints,
-        node.geometry,
-        from,
-        r,
-        node.style.strokeWidth,
-        to,
-      )
+      !node.editable ||
+      !node.strokePoints ||
+      !intersects(bounds, node.bounds)
     )
-      removed.add(node.id);
+      continue;
+    const current = changes.get(node.id) ?? node.strokePoints;
+    if (!current.length) continue;
+    const result = eraseInk(
+      current,
+      node.geometry,
+      from,
+      to,
+      r,
+      node.style.strokeWidth,
+      whole,
+    );
+    if (result === current) continue;
+    if (result.length > MAX_FREEHAND_POINTS) throw new Error('Stroke limit');
+    changes.set(node.id, result);
+    changed = true;
   }
+  return changed;
 }
 
 /** Prefer a visible handle over inserting a neighboring sample. */
@@ -144,7 +180,7 @@ export function strokeHit(
         index = i;
         distance = d;
       }
-      if (previous) {
+      if (previous && !p.start) {
         const e = segmentDistance(point, previous, q);
         if (e < edge) {
           segment = i - 1;
@@ -156,6 +192,7 @@ export function strokeHit(
     const insert =
       node.id === selected &&
       distance * zoom > 8 &&
+      edge < distance &&
       samples.length > 1 &&
       samples.length < MAX_FREEHAND_POINTS;
     return {
@@ -178,7 +215,8 @@ export function pointCommand(
     return points.length > 1 ? { type: 'remove', index } : undefined;
   if (action === 'insert') {
     if (points.length < 2 || points.length >= MAX_FREEHAND_POINTS) return;
-    const i = Math.min(index, points.length - 2);
+    const i = points[index + 1] && !points[index + 1].start ? index : index - 1;
+    if (i < 0 || points[i + 1].start) return;
     const a = points[i],
       b = points[i + 1];
     return {
@@ -206,6 +244,7 @@ export function paintDrawingOverlay(
   cursor: Point | null,
   camera: Camera,
   size: Size,
+  diameter: number,
 ) {
   if (root.childElementCount) root.replaceChildren();
   const circle = (p: Point, r: number, kind: string) => {
@@ -219,7 +258,7 @@ export function paintDrawingOverlay(
     dot.setAttribute('r', String(r));
     root.append(dot);
   };
-  if (tool === 'eraser' && cursor) circle(cursor, eraserRadius, 'ink-eraser');
+  if (isEraser(tool) && cursor) circle(cursor, diameter / 2, 'ink-eraser');
   if (tool !== 'points' || !node?.editable || !node.strokePoints) return;
   const screen = (p: Point) =>
     worldToScreen(strokePosition(p, node.geometry), camera, size);

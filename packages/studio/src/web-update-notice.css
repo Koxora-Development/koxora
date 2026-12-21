@@ -38,6 +38,12 @@
   margin-block-start: calc(4px * var(--ui-scale, 1));
 }
 .web-update-collapsed {
+  position: fixed;
+  bottom: 8px;
+  right: 12px;
+  background: var(--surface);
+  z-index: 26;
+  border-radius: var(--control-radius);
   flex-shrink: 0;
 }
 .studio-shell[data-ui-narrow='true'] .web-update-collapsed {

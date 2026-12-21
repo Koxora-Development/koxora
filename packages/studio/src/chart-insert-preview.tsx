@@ -7,6 +7,7 @@ import {
 } from '@koxora/editor-core';
 import { translate } from '@koxora/i18n';
 import type { Dataset } from '@koxora/project';
+import { chartTable } from './chart-table';
 import { appendDataChart } from './data-chart-svg';
 
 const width = 480;
@@ -34,11 +35,17 @@ export function ChartInsertPreview({
   dataset: Dataset;
   settings: ChartSettings;
 }) {
+  const values = useRef<HTMLDivElement>(null);
   const group = useRef<SVGGElement>(null);
   useLayoutEffect(() => {
     const element = group.current!;
     element.replaceChildren();
     const chart = buildChartForDataset(settings, dataset);
+    const target = values.current!;
+    const expanded = target.querySelector('details')?.open;
+    const table = chart && chartTable(document, chart, locale);
+    if (table) table.open = !!expanded;
+    target.replaceChildren(...(table ? [table] : []));
     if (chart)
       appendDataChart(element, chart, width, height, appearance, locale, svg);
   }, [dataset, settings, locale]);
@@ -50,6 +57,7 @@ export function ChartInsertPreview({
         <rect width={width} height={height} fill={background} />
         <g ref={group} />
       </svg>
+      <div ref={values} />
     </figure>
   );
 }

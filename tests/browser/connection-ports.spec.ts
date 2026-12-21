@@ -579,3 +579,81 @@ test('marquee misses blank space but reaches a ninth rich label line', async ({
   await marquee(0);
   await expect(canvas).toHaveAttribute('data-selection', JSON.stringify([id]));
 });
+
+test('parallel ports stay available when clicking arrows in either direction', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const { t, project } = await open(page, 'en');
+  const [a, , , b] = sheetOf(project).nodes;
+  await page.locator('[data-ribbon-tab="connections"]').click();
+  const use = async (choice: string) => {
+    const button = page.locator(`[data-connection-preset="${choice}"]`);
+    await button.click();
+    await expect(port(page, a.id, 'north')).toBeVisible();
+  };
+  await use('straight-arrow');
+  await port(page, a.id, 'east').click();
+  await port(page, b.id, 'west').click();
+  const edges = page.locator('[data-connection-id]');
+  await expect(edges).toHaveCount(1);
+
+  await use('elbow-arrow');
+  await port(page, b.id, 'north').click();
+  await expect(port(page, a.id, 'north')).toBeVisible();
+  await port(page, a.id, 'north').click();
+  await expect(edges).toHaveCount(2);
+  await use('curved-arrow');
+  await port(page, a.id, 'south').click();
+  await expect(port(page, b.id, 'south')).toBeVisible();
+  await port(page, b.id, 'south').click();
+  await expect(edges).toHaveCount(3);
+  const model = sheetOf(await exported(page, t));
+  expect(model.connections.map((c) => [c.sourceId, c.targetId])).toEqual([
+    [a.id, b.id],
+    [b.id, a.id],
+    [a.id, b.id],
+  ]);
+  expect(model.connections[2].extensions[CONNECTION_KEY]).toMatchObject({
+    routing: 'curved',
+    sourceAnchor: 'south',
+    targetAnchor: 'south',
+  });
+});
+
+for (const reverse of [false, true])
+  test(`grid snapping respects the actual drop shape in both directions (reverse ${reverse})`, async ({
+    page,
+  }) => {
+    const project = fixture(),
+      sheet = sheetOf(project);
+    const [large, , , small] = sheet.nodes;
+    sheet.nodes = [large, small];
+    small.geometry = { x: 204, y: -50, width: 112, height: 100, rotation: 0 };
+    sheet.presentation['org.koxora.canvas'] = {
+      version: 1,
+      snap: true,
+      spacing: 480,
+    };
+    const { t } = await open(page, 'en', project);
+    await page.locator('[data-ribbon-tab="connections"]').click();
+    await page.locator('[data-connection-preset="straight-arrow"]').click();
+    await expect(ports(page, large.id).first()).toBeVisible();
+    const center = async (id: string) => {
+      const node = page.locator(`[data-node-id="${id}"]`);
+      await node.hover({ force: true });
+      const box = (await node.boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const [a, b] = reverse ? [small, large] : [large, small];
+    const start = await center(a.id),
+      end = await center(b.id);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 10 });
+    await page.mouse.up();
+    await expect(page.locator('[data-connection-id]')).toHaveCount(1);
+    const [edge] = sheetOf(await exported(page, t)).connections;
+    expect(edge.sourceId).toBe(a.id);
+    expect(edge.targetId).toBe(b.id);
+  });

@@ -126,6 +126,35 @@ async function downloadPdf(page: Page, dialog: Locator) {
   return pdfPages(readFileSync((await download.path())!));
 }
 
+test('loading the print preview keeps Save as PDF under the pointer', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openFixture(page);
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  const dialog = await openPrintDialog(page);
+  await expect(dialog.getByText(en['pdfExport.previewWorking'])).toBeVisible();
+  const save = dialog.getByRole('button', {
+    name: en['pdfExport.confirm'],
+    exact: true,
+  });
+  const button = (await save.boundingBox())!;
+  await page.mouse.move(
+    button.x + button.width / 2,
+    button.y + button.height / 2,
+  );
+  await page.mouse.down();
+  await page.clock.resume();
+  await expect(dialog.getByRole('img', { name: firstPageTitle })).toBeVisible();
+  expect(await save.boundingBox()).toEqual(button);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.mouse.up(),
+  ]);
+  expect(pdfPages(readFileSync((await download.path())!))).toHaveLength(1);
+});
+
 test('exports A2 directly and previews the clipped coordinates on an A6 sheet', async ({
   page,
 }) => {

@@ -241,7 +241,15 @@ describe('immutable editing transactions', () => {
         next = insert(p, kind);
       const n = next.documents[0].pages[0].nodes[0];
       expect(p.documents[0].pages[0].nodes).toHaveLength(0);
-      expect(n.kind).toBe(kind);
+      if (kind === 'uml-class' || kind === 'uml-object') {
+        expect(n.kind).toBe('table');
+        const count = kind === 'uml-class' ? 3 : 2;
+        expect(n.extensions['org.koxora.text-regions']).toMatchObject({
+          type: 'table',
+          headerRow: true,
+          cells: Array.from({ length: count }, () => [expect.any(String)]),
+        });
+      } else expect(n.kind).toBe(kind);
       expect(
         (await importProject(await exportProject(next))).documents,
       ).toEqual(next.documents);

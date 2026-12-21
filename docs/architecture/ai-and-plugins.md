@@ -1,10 +1,12 @@
 # Optional AI, templates, and plugin SDK
 
-**Status: confirmed optional product goals; mechanisms are not implemented.**
+**Status**
+
+Optional desktop assistance and local template exchange are in review for v0.4.0. Executable plugins remain a future milestone.
 
 ## AI
 
-Prompt-to-diagram, text-requested changes, layout improvements, labels, semantic suggestions, and diagram explanations are long-term targets. Users control providers: bring your own keys, local models such as Ollama, and potentially a voluntary cloud service later. No account or AI dependency in the editor core.
+The [desktop preview](../development/studio-workspace.md) supports new projects, diagram drafts and reviewed workspace edits. Semantic suggestions and broader Studio command coverage remain long-term targets. Users control providers: bring your own keys, local models such as Ollama, and potentially a voluntary cloud service later. No account or AI dependency in the editor core.
 
 Never transmit document content to an external provider without consent and visibility into provider and scope. Validate output as structured proposals with preview, confirmation, and undo; do not execute arbitrary generated JavaScript or scripts. Keep secrets in an OS keychain or appropriate secure store, never project files, logs, or Git. Support interchangeable providers and safe failure handling.
 

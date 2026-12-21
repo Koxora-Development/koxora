@@ -66,7 +66,7 @@ async function selectProperties(page: Page, id: string) {
     exact: true,
   });
   if (!(await panel.isVisible()))
-    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Inspector', exact: true }).click();
   return panel;
 }
 

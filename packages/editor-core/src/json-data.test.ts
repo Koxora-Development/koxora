@@ -241,3 +241,33 @@ describe('JSON data import', () => {
     );
   });
 });
+
+describe('line-delimited JSON', () => {
+  const read = (text: string) =>
+    openJsonData(encode(text), 'lines').readTable('');
+  it('uses the same typed columns for LF, CRLF and missing properties', () => {
+    expect(
+      read('{"city":"Köln","info":{"a":1}}\r\n \t\n{"city":"Porto","ok":true}')
+        .rows,
+    ).toEqual([
+      ['Köln', 1, null],
+      ['Porto', null, true],
+    ]);
+  });
+  it('rejects the entire input on unsafe, malformed or excessive rows', () => {
+    for (const [text, code] of [
+      ['{"a":1}\n[]', 'jsonShape'],
+      ['{"a":1}\n{"b":', 'jsonSyntax'],
+      ['{"a":9007199254740993}', 'jsonNumber'],
+      [' \n\t', 'empty'],
+      ['{"a":1}\n'.repeat(5001), 'limit'],
+      [
+        JSON.stringify({ a: Array(50).fill(1) })
+          .concat('\n')
+          .repeat(4000),
+        'limit',
+      ],
+    ] as const)
+      expect(() => read(text)).toThrow(new JsonDataError(code));
+  });
+});

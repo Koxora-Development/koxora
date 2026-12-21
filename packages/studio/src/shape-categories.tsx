@@ -117,26 +117,19 @@ export function IconProviders({
 }
 
 function ElementGlyph({ kind }: { kind: LibraryElement }) {
-  if (kind !== 'freehand') {
-    const definition = shapeRegistry[kind];
-    if (definition.paint) return <ShapePaintGlyph definition={definition} />;
-  }
-  const path =
-    kind === 'freehand'
-      ? 'M 3 25 Q 7 5 13 16 T 29 6'
-      : isDrawing(kind)
-        ? 'M 3 16 H 29'
-        : kind === 'text'
-          ? 'M 6 6 H 26 M 16 6 V 27 M 11 27 H 21'
-          : shapeRegistry[kind].path(26, 22, 5);
+  const definition = shapeRegistry[kind];
+  if (definition.paint) return <ShapePaintGlyph definition={definition} />;
+  const path = isDrawing(kind)
+    ? 'M 3 16 H 29'
+    : kind === 'text'
+      ? 'M 6 6 H 26 M 16 6 V 27 M 11 27 H 21'
+      : shapeRegistry[kind].path(26, 22, 5);
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true">
       <path
         d={path}
         transform={
-          kind !== 'freehand' && !isDrawing(kind) && kind !== 'text'
-            ? 'translate(3 5)'
-            : undefined
+          !isDrawing(kind) && kind !== 'text' ? 'translate(3 5)' : undefined
         }
       />
       {kind === 'arrow' && <path d={'M 22 10 L 29 16 L 22 22'} />}
@@ -315,7 +308,7 @@ export function ShapeCategories({
   const [preview, setPreview] = useState<LibraryCategory>(
     selected[0] ?? 'basic',
   );
-  const tools = [...shapeKinds, 'freehand' as const].filter((kind) =>
+  const tools = shapeKinds.filter((kind) =>
     libraryElementKinds[preview].includes(kind),
   );
   return (
@@ -324,105 +317,107 @@ export function ShapeCategories({
       title={t('palette.categoriesTitle')}
       onCancel={onCancel}
     >
-      <p className="category-selection-description">
-        {t('palette.categoryDescription')}
-      </p>
-      <div className="category-selection-actions">
-        <button
-          className="button"
-          type="button"
-          onClick={() => onApply([...libraryCategories], remember)}
-        >
-          {t('palette.selectAllCategories')}
-        </button>
-        <button
-          className="button"
-          type="button"
-          onClick={() => onApply([], remember)}
-        >
-          {t('palette.clearCategories')}
-        </button>
-        <button className="button" type="button" onClick={onProviders}>
-          {t('palette.externalLibraries')}
-        </button>
-      </div>
-      <div className="category-selection-content">
-        <div
-          className="category-selection-list"
-          role="group"
-          aria-label={t('palette.availableCategories')}
-        >
-          {libraryCategories.map((category) => (
-            <label
-              key={category}
-              className={preview === category ? 'previewed' : ''}
-              onMouseEnter={() => setPreview(category)}
-              onFocusCapture={() => setPreview(category)}
-            >
-              <input
-                type="checkbox"
-                checked={selected.includes(category)}
-                onChange={(event) => {
-                  setPreview(category);
-                  const checked = event.target.checked;
-                  onApply(
-                    checked
-                      ? libraryCategories.filter(
-                          (item) =>
-                            item === category || selected.includes(item),
-                        )
-                      : selected.filter((item) => item !== category),
-                    remember,
-                  );
-                }}
-              />
-              <span>{t(`palette.category.${category}`)}</span>
-            </label>
-          ))}
-        </div>
-        <section
-          className="category-selection-preview"
-          aria-label={t('palette.categoryPreview')}
-        >
-          <h3>{t(`palette.category.${preview}`)}</h3>
-          {tools.length > 48 && (
-            <p className="category-selection-description">
-              {t('palette.categoryPreviewCount', {
-                count: tools.length,
-                shown: 48,
-              })}
-            </p>
-          )}
-          <ul className="category-preview-grid">
-            {tools.slice(0, 48).map((kind) => {
-              const name = t(`shape.${kind}` as MessageKey);
-              return (
-                <li key={kind} title={name}>
-                  <ElementGlyph kind={kind} />
-                  <span>{name}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      </div>
-      <div className="category-selection-footer">
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={remember}
-            onChange={(event) => onApply([...selected], event.target.checked)}
-          />
-          {t('palette.rememberCategories')}
-        </label>
-        <p role="status">
-          {t('palette.selectedCategories', { count: selected.length })}
+      <div className="category-scroll">
+        <p className="category-selection-description">
+          {t('palette.categoryDescription')}
         </p>
-        <div className="dialog-actions">
-          <button className="button" type="button" onClick={onCancel}>
-            {t('office.close')}
+        <div className="category-selection-actions">
+          <button
+            className="button"
+            type="button"
+            onClick={() => onApply([...libraryCategories], remember)}
+          >
+            {t('palette.selectAllCategories')}
+          </button>
+          <button
+            className="button"
+            type="button"
+            onClick={() => onApply([], remember)}
+          >
+            {t('palette.clearCategories')}
+          </button>
+          <button className="button" type="button" onClick={onProviders}>
+            {t('palette.externalLibraries')}
           </button>
         </div>
+        <div className="category-selection-content">
+          <div
+            className="category-selection-list"
+            role="group"
+            aria-label={t('palette.availableCategories')}
+          >
+            {libraryCategories.map((category) => (
+              <label
+                key={category}
+                className={preview === category ? 'previewed' : ''}
+                onMouseEnter={() => setPreview(category)}
+                onFocusCapture={() => setPreview(category)}
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.includes(category)}
+                  onChange={(event) => {
+                    setPreview(category);
+                    const checked = event.target.checked;
+                    onApply(
+                      checked
+                        ? libraryCategories.filter(
+                            (item) =>
+                              item === category || selected.includes(item),
+                          )
+                        : selected.filter((item) => item !== category),
+                      remember,
+                    );
+                  }}
+                />
+                <span>{t(`palette.category.${category}`)}</span>
+              </label>
+            ))}
+          </div>
+          <section
+            className="category-selection-preview"
+            aria-label={t('palette.categoryPreview')}
+          >
+            <h3>{t(`palette.category.${preview}`)}</h3>
+            {tools.length > 48 && (
+              <p className="category-selection-description">
+                {t('palette.categoryPreviewCount', {
+                  count: tools.length,
+                  shown: 48,
+                })}
+              </p>
+            )}
+            <ul className="category-preview-grid">
+              {tools.slice(0, 48).map((kind) => {
+                const name = t(`shape.${kind}` as MessageKey);
+                return (
+                  <li key={kind} title={name}>
+                    <ElementGlyph kind={kind} />
+                    <span>{name}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
+        <div className="category-selection-footer">
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(event) => onApply([...selected], event.target.checked)}
+            />
+            {t('palette.rememberCategories')}
+          </label>
+          <p role="status">
+            {t('palette.selectedCategories', { count: selected.length })}
+          </p>
+        </div>
+      </div>
+      <div className="dialog-actions">
+        <button className="button" type="button" onClick={onCancel}>
+          {t('office.close')}
+        </button>
       </div>
     </Dialog>
   );

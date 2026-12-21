@@ -1,6 +1,6 @@
 import { useEffect, useId } from 'react';
 import { searchText } from './search-text';
-import { editingShortcut } from './shortcuts';
+import { editingShortcut, helpShortcut } from './shortcuts';
 
 function labelList(field: HTMLSelectElement, list: HTMLElement) {
   const by = field.getAttribute('aria-labelledby');
@@ -303,7 +303,14 @@ export function useStudioSelects() {
     window.addEventListener(
       'click',
       (event) => {
-        const field = fieldFor(event.target);
+        // WebKit can focus a select without forwarding a label click to it.
+        // Consume an explicit label activation once, only for enhanced fields.
+        const target = event.target;
+        const field = fieldFor(
+          target instanceof HTMLLabelElement && target.htmlFor
+            ? target.control
+            : target,
+        );
         if (!field || event.button !== 0) return;
         event.preventDefault();
         if (menu?.field === field) menu.close(true);
@@ -315,6 +322,10 @@ export function useStudioSelects() {
       const { key } = event;
       const arrow = key === 'ArrowDown' || key === 'ArrowUp';
       const focused = menu && event.target === menu.list ? menu : null;
+      if (focused && helpShortcut(event)) {
+        focused.close(true);
+        return;
+      }
       if (focused && key !== 'Tab') {
         // Keep the surrounding editor and tool popovers out of this interaction.
         // Unhandled browser shortcuts, including zoom, keep their defaults.

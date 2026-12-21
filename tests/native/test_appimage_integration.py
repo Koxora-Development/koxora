@@ -27,6 +27,8 @@ class AppImageIntegration(unittest.TestCase):
             subprocess.run(["python3", str(HELPER), str(app)], env=env, check=True)
             desktop = data / "applications/app.koxora.studio-appimage.desktop"
             self.assertIn(" %F", desktop.read_text())
+            for locale in ("de", "ro", "uk"):
+                self.assertIn(f"Comment[{locale}]=", desktop.read_text())
             self.assertIn("MimeType=application/x-koxora;", desktop.read_text())
             self.assertFalse((data / "applications/mimeapps.list").exists())
             self.assertEqual((data / MIME_ICON).read_bytes(), (NATIVE / "icons/project-file.svg").read_bytes())

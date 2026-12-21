@@ -1,0 +1,13 @@
+gantt
+  title Studio release plan
+  dateFormat YYYY-MM-DD
+  section Design
+  Scope review :done, scope, 2027-01-04, 4d
+  Prototype :done, prototype, after scope, 7d
+  section Implementation
+  Editor :active, editor, after prototype, 12d
+  Templates :catalog, 2027-01-18, 12d
+  section Verification
+  Browser checks :crit, browser, after editor, 7d
+  Package checks :desktop, after catalog, 6d
+  Release review :milestone, gate, after desktop, 0d

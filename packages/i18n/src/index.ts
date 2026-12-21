@@ -10,6 +10,8 @@ import ptBR from './locales/pt-BR.json' with { type: 'json' };
 import sv from './locales/sv.json' with { type: 'json' };
 import cs from './locales/cs.json' with { type: 'json' };
 import tr from './locales/tr.json' with { type: 'json' };
+import ro from './locales/ro.json' with { type: 'json' };
+import uk from './locales/uk.json' with { type: 'json' };
 export type MessageKey = keyof typeof en;
 export type Messages = Partial<
   Record<MessageKey | `demo.items.${Intl.LDMLPluralRule}`, string>
@@ -32,6 +34,8 @@ const resources = {
   tr,
   sv,
   cs,
+  ro,
+  uk,
 } satisfies Record<RegisteredLocale, Record<MessageKey, string>>;
 export const locales: Record<string, LocaleDefinition> = Object.fromEntries(
   (Object.keys(localeMetadata) as RegisteredLocale[]).map((tag) => [

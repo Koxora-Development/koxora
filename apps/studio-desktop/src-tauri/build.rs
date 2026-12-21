@@ -1,6 +1,12 @@
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "ai_settings",
+            "ai_chat",
+            "ai_cancel",
+            "ai_models",
+            "ai_filter_models",
+            "ai_test",
             "appimage_integration",
             "storage_status",
             "storage_keep",

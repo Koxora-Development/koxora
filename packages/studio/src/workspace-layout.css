@@ -1,0 +1,175 @@
+.office-settings-content .layout-settings > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  padding: 0.42em 0;
+  border-bottom: 1px solid var(--line);
+}
+.layout-settings h3 {
+  margin: 0;
+}
+.layout-settings .layout-row label {
+  flex: 1 1 11em;
+  min-width: 0;
+}
+.layout-settings .layout-row select {
+  flex: 0 1 10em;
+  min-width: 0;
+  max-width: 100%;
+}
+/* Browsers also match :hover on the control linked to a hovered label. */
+.layout-row > label:hover + select:not([aria-expanded='true']) {
+  border-color: var(--line);
+}
+.layout-settings fieldset {
+  margin: 1em 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13em, 100%), 1fr));
+  padding: 0.65em;
+  gap: 0.45em;
+  min-width: 0;
+}
+.layout-settings .checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  overflow-wrap: anywhere;
+}
+.studio-shell:has(
+    .office-application:not(.office-dashboard)[data-header='bottom']
+  )
+  > .app-header {
+  order: 1;
+}
+.studio-shell:has(
+    .office-application:not(.office-dashboard)[data-header='hidden']
+  )
+  > .app-header {
+  display: none;
+}
+.studio-shell .office-application:not(.office-dashboard) {
+  --top-menu: var(--menu-height);
+  --top-tools: var(--tools-height);
+  --bottom-tools: 0px;
+  --bottom-menu: 0px;
+  --top-header: var(--header-height);
+  grid-template-rows:
+    var(--top-menu) var(--top-tools) minmax(0, 1fr) var(--bottom-tools)
+    var(--bottom-menu);
+  grid-template-areas: 'menu menu' 'tools tools' 'navigator workspace' 'lower-tools lower-tools' 'lower-menu lower-menu';
+}
+.studio-shell
+  .office-application:not(.office-dashboard):not([data-header='top']) {
+  --top-header: 0px;
+}
+.studio-shell
+  .office-application:not(.office-dashboard):not([data-menu='top']) {
+  --top-menu: 0px;
+}
+.studio-shell
+  .office-application:not(.office-dashboard):not([data-quick='top']) {
+  --top-tools: 0px;
+}
+.studio-shell .office-application:not(.office-dashboard)[data-menu='bottom'] {
+  --bottom-menu: var(--menu-height);
+}
+.studio-shell .office-application:not(.office-dashboard)[data-quick='bottom'] {
+  --bottom-tools: var(--tools-height);
+}
+.studio-shell
+  .office-application:not(.office-dashboard)[data-menu='bottom']
+  > .office-menubar {
+  grid-area: lower-menu;
+  border-top: 1px solid var(--line);
+}
+.studio-shell
+  .office-application:not(.office-dashboard)[data-quick='bottom']
+  > .office-quickbar {
+  grid-area: lower-tools;
+  border-top: 1px solid var(--line);
+}
+.studio-shell
+  .office-application:not(.office-dashboard)[data-menu='hidden']
+  > .office-menubar,
+.studio-shell
+  .office-application:not(.office-dashboard)[data-quick='hidden']
+  > .office-quickbar {
+  display: none;
+}
+.studio-shell[data-ui-narrow='false']
+  .office-application[data-navigator='right']:not(.navigator-hidden):not(
+    .office-dashboard
+  ) {
+  grid-template-areas: 'menu menu' 'tools tools' 'workspace navigator' 'lower-tools lower-tools' 'lower-menu lower-menu';
+}
+.studio-shell[data-ui-narrow='true']
+  .office-application:not(.office-dashboard)
+  .project-sidebar {
+  top: calc(var(--top-header) + var(--top-menu) + var(--top-tools));
+  bottom: calc(var(--bottom-menu) + var(--bottom-tools));
+}
+.studio-shell[data-ui-narrow='true']
+  .office-application:not(.office-dashboard)[data-header='bottom']
+  .project-sidebar {
+  bottom: calc(var(--bottom-menu) + var(--bottom-tools) + var(--header-height));
+}
+.studio-shell[data-ui-narrow='true']
+  .office-application:not(.office-dashboard)[data-navigator='right']
+  .project-sidebar {
+  left: auto;
+  right: 0;
+}
+.studio-shell[data-ui-narrow='true']
+  [data-inspector='left']
+  .office-canvas-layout:not(.source-open)
+  .office-properties {
+  inset-inline: 0 auto;
+}
+.studio-shell .office-application[data-title='hidden'] .canvas-toolbar,
+.studio-shell
+  .office-application[data-tools='hidden']
+  .element-library:not(:has(dialog[open])),
+.studio-shell .office-application[data-zoom='hidden'] .canvas-navigation {
+  display: none;
+}
+.studio-shell [data-zoom='top'] .canvas-navigation {
+  order: -1;
+}
+.studio-shell [data-title='bottom'] .canvas-toolbar {
+  order: 3;
+}
+.studio-shell [data-tools='bottom'] .element-library {
+  order: 2;
+}
+.studio-shell [data-tools='bottom'] .tool-context {
+  order: 1;
+}
+.studio-shell [data-pages='top'] .workbook-sheetbar {
+  order: -1;
+  border-bottom: 1px solid var(--line);
+}
+.studio-shell .layout-access {
+  position: fixed;
+  z-index: 27;
+  right: 6px;
+  top: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+}
+.studio-shell [data-header='top'] .layout-access {
+  height: calc(var(--header-height) - 2px);
+  top: 1px;
+}
+.studio-shell:has(.layout-access) .studio-version {
+  margin-inline-end: var(--control-height);
+}
+.studio-shell [data-header='bottom'] .layout-access {
+  inset-block: auto 1px;
+  height: calc(var(--header-height) - 2px);
+}

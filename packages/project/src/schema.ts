@@ -35,6 +35,8 @@ import {
 import {
   CONNECTION_DECORATIONS_FEATURE,
   hasConnectionDecorations,
+  TRIANGLE_MARKERS_FEATURE,
+  hasTriangleMarker,
   validConnectionDecorations,
 } from './connection-decorations';
 import {
@@ -78,12 +80,16 @@ import {
 } from './text-regions';
 import {
   BRUSH_KEY,
+  PARTS_KEY,
+  PARTS_FEATURE,
+  validParts,
   BRUSH_FEATURE,
   FREEHAND_KEY,
   strokeCoordinates,
   validBrush,
 } from './freehand';
 export const FEATURES = [
+  PARTS_FEATURE,
   BRUSH_FEATURE,
   EXTERNAL_SYMBOLS_FEATURE,
   ARTWORK_FEATURE,
@@ -95,6 +101,7 @@ export const FEATURES = [
   CONNECTION_CURVES_FEATURE,
   CONNECTION_PORTS_FEATURE,
   CONNECTION_DECORATIONS_FEATURE,
+  TRIANGLE_MARKERS_FEATURE,
   TABLE_CALCULATION_FEATURE,
   'node-reflection-v1',
   FREEHAND_TEXT_FEATURE,
@@ -491,6 +498,23 @@ export function validateProject(
           }
         }
         record(node.content, `${np}.content`);
+        const strokeParts = node.extensions[PARTS_KEY];
+        if (strokeParts !== undefined) {
+          check(
+            hasFeature(PARTS_FEATURE),
+            `${np}.extensions.${PARTS_KEY}`,
+            'feature',
+          );
+          check(
+            node.kind === 'freehand' &&
+              validParts(
+                strokeParts,
+                strokeCoordinates(node.extensions[FREEHAND_KEY])?.length ?? 0,
+              ),
+            `${np}.extensions.${PARTS_KEY}`,
+            'freehandParts',
+          );
+        }
         const brush = node.extensions[BRUSH_KEY];
         if (brush !== undefined) {
           check(
@@ -674,6 +698,12 @@ export function validateProject(
         ) {
           check(
             hasFeature(CONNECTION_DECORATIONS_FEATURE),
+            `${ep}.extensions.org.koxora.connection`,
+            'feature',
+          );
+          check(
+            !hasTriangleMarker(connection) ||
+              hasFeature(TRIANGLE_MARKERS_FEATURE),
             `${ep}.extensions.org.koxora.connection`,
             'feature',
           );

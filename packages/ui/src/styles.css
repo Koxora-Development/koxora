@@ -651,16 +651,6 @@ main {
   overflow-wrap: anywhere;
   max-width: 100%;
 }
-.canvas-status {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 20px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 0.61rem;
-}
 .inspector {
   padding: 20px 18px;
   background: var(--surface);
@@ -1169,7 +1159,6 @@ input[type='checkbox'] {
 }
 .scene-edge-label {
   paint-order: stroke;
-  stroke: #ffffff;
   stroke-width: 4px;
   stroke-linejoin: round;
 }
@@ -1345,7 +1334,6 @@ input[type='checkbox'] {
 
 .scene-standalone-label {
   paint-order: stroke;
-  stroke: #ffffff;
   stroke-width: 3px;
   stroke-linejoin: round;
 }

@@ -5,6 +5,13 @@ import type { OpenProject, ProjectSummary } from '@koxora/persistence';
 import { ProjectError, type Project } from '@koxora/project';
 import { Dialog } from '@koxora/ui';
 
+export interface TransferDestination {
+  id: string;
+  documentId?: string;
+  index?: number;
+  token?: string;
+}
+
 export interface TransferActions {
   onTransferDialog: (open: boolean) => void;
   loadTarget: (id: string) => Promise<OpenProject>;
@@ -12,6 +19,7 @@ export interface TransferActions {
     command: ProjectTransfer,
     target: OpenProject,
     name: string,
+    origin?: OpenProject,
   ) => Promise<boolean>;
 }
 
@@ -26,6 +34,7 @@ function label(
 
 export function TransferDialog({
   source,
+  origin,
   row,
   items,
   initial,
@@ -38,9 +47,10 @@ export function TransferDialog({
   onClose,
 }: TransferActions & {
   source: Project;
+  origin?: OpenProject;
   row: { id: string; kind: 'document' | 'page'; title: string };
   items: ProjectSummary[];
-  initial?: string;
+  initial?: TransferDestination;
   locale: string;
   busy: boolean;
   error: MessageKey | null;
@@ -50,8 +60,10 @@ export function TransferDialog({
   const candidates = items.filter(
     (p) => p.id !== source.manifest.projectId && p.title !== null,
   );
-  const [id, setId] = useState(initial ?? candidates[0]?.id ?? '');
+  const [id, setId] = useState(initial?.id ?? candidates[0]?.id ?? '');
   const [opened, setOpened] = useState<OpenProject | null>(null);
+  const [position, setPosition] = useState<number>();
+  const [useDrop, setUseDrop] = useState(true);
   const [documentId, setDocumentId] = useState('');
   const [loadingError, setLoadingError] = useState<MessageKey | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,11 +78,26 @@ export function TransferDialog({
     void loadTarget(id).then(
       (result) => {
         if (!active) return;
+        if (
+          result.recovered ||
+          result.project.manifest.projectId !== id ||
+          (useDrop &&
+            initial?.token !== undefined &&
+            result.token !== initial.token)
+        ) {
+          setLoadingError('project.error.conflict');
+          return;
+        }
         const selected = activePageId(result.project);
         const doc = result.project.documents.find((d) =>
           d.pages.some((p) => p.id === selected),
         );
-        setDocumentId(doc?.id ?? result.project.documents[0].id);
+        setDocumentId(
+          (useDrop && initial?.documentId) ||
+            doc?.id ||
+            result.project.documents[0].id,
+        );
+        setPosition(useDrop ? initial?.index : undefined);
         setOpened(result);
       },
       (e: unknown) => {
@@ -83,7 +110,7 @@ export function TransferDialog({
     return () => {
       active = false;
     };
-  }, [id, loadTarget]);
+  }, [id, loadTarget, useDrop, initial]);
   // The list may predate a rename in another window. Confirm the title
   // from the same revision whose token is used for the write.
   const projects = candidates.map((p) =>
@@ -109,21 +136,28 @@ export function TransferDialog({
         (a) => targets.has(a.targetId) && a.operation === 'filter',
       ),
     );
+  const siblings = page
+    ? documents.find((d) => d.id === documentId)?.pages
+    : documents;
+  const index = position ?? siblings?.length ?? 0;
   const ready =
     opened &&
     opened.project.manifest.projectId === id &&
     projects.some((p) => p.id === id) &&
-    (!page || documentId);
+    siblings &&
+    index >= 0 &&
+    index <= siblings.length;
   async function submit() {
     if (!opened || !ready || saving || busy || failed) return;
     setSaving(true);
     try {
       const ok = await onTransfer(
         page
-          ? { kind: 'page', id: row.id, documentId }
-          : { kind: 'document', id: row.id },
+          ? { kind: 'page', id: row.id, documentId, index }
+          : { kind: 'document', id: row.id, index },
         opened,
         row.title,
+        origin,
       );
       if (ok) onClose();
       else setFailed(true);
@@ -158,6 +192,7 @@ export function TransferDialog({
                 value={id}
                 disabled={saving}
                 onChange={(event) => {
+                  setUseDrop(false);
                   setId(event.target.value);
                   setOpened(null);
                   setLoadingError(null);
@@ -177,11 +212,35 @@ export function TransferDialog({
                 <select
                   value={documentId}
                   disabled={saving}
-                  onChange={(event) => setDocumentId(event.target.value)}
+                  onChange={(event) => {
+                    setDocumentId(event.target.value);
+                    setPosition(undefined);
+                  }}
                 >
                   {documents.map((d) => (
                     <option key={d.id} value={d.id}>
                       {label(d, documents)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {opened && siblings && (
+              <label>
+                {t('tabs.position')}
+                <select
+                  value={index}
+                  disabled={saving}
+                  onChange={(event) => setPosition(Number(event.target.value))}
+                >
+                  {Array.from({ length: siblings.length + 1 }, (_, i) => (
+                    <option value={i} key={i}>
+                      {i + 1} ·{' '}
+                      {i === siblings.length
+                        ? t('tree.atEnd')
+                        : translate(locale, 'tree.before', {
+                            name: label(siblings[i], siblings) ?? '',
+                          })}
                     </option>
                   ))}
                 </select>

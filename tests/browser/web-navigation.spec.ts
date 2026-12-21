@@ -7,6 +7,9 @@ test('global settings live under File and the gear stays available', async ({
   await page.goto('/');
   const menu = (name: string) =>
     page.getByRole('menubar').getByRole('menuitem', { name, exact: true });
+  await expect(menu('Edit')).toBeDisabled();
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await expect(page.locator('.interactive-canvas')).toBeVisible();
   await menu('Edit').click();
   await expect(
     page.getByRole('menuitem', { name: 'Settings…', exact: true }),
@@ -131,7 +134,13 @@ test('Help remains in reach without covering the focused menu at 200% in Polish'
   });
   await expect(help).toBeInViewport({ ratio: 0.98 });
   await help.press('Home');
-  await page.keyboard.press('ArrowRight');
+  // The disabled Edit menu is skipped until a project is open.
+  await expect(
+    bar.getByRole('menuitem', {
+      name: translate('pl', 'office.menu.edit'),
+      exact: true,
+    }),
+  ).toBeDisabled();
   await page.keyboard.press('ArrowRight');
   const view = bar.getByRole('menuitem', {
     name: translate('pl', 'office.menu.view'),

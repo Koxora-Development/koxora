@@ -1,3 +1,4 @@
+import type { WorkspaceLayout } from './workspace-layout';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Dialog, Icon } from '@koxora/ui';
 import { translate } from '@koxora/i18n';
@@ -7,6 +8,7 @@ import { menuAnchor, type MenuAnchor } from './menu-anchor';
 import './workbook-tabs.css';
 
 export function WorkbookTabs({
+  layout,
   documents,
   document,
   pageId,
@@ -16,6 +18,7 @@ export function WorkbookTabs({
   onCreate,
   onRename,
 }: {
+  layout: WorkspaceLayout;
   documents: Document[];
   document: Document;
   pageId: string;
@@ -96,9 +99,23 @@ export function WorkbookTabs({
         .item(index)
         ?.focus({ preventScroll: true });
   }
+  if (
+    layout.pages === 'hidden' ||
+    !(
+      (layout.scroll && layout.tabs) ||
+      (layout.document && documents.length > 1) ||
+      layout.tabs ||
+      layout.rename ||
+      layout.add
+    )
+  )
+    return null;
   return (
     <div className="workbook-sheetbar">
-      <div className="sheet-scroll-controls">
+      <div
+        className="sheet-scroll-controls"
+        hidden={!layout.scroll || !layout.tabs}
+      >
         <button
           type="button"
           className="office-tool-button"
@@ -118,7 +135,7 @@ export function WorkbookTabs({
           <span aria-hidden="true">›</span>
         </button>
       </div>
-      {documents.length > 1 && (
+      {layout.document && documents.length > 1 && (
         <select
           className="sheet-document"
           aria-label={t('tabs.document')}
@@ -140,6 +157,7 @@ export function WorkbookTabs({
         </select>
       )}
       <div
+        hidden={!layout.tabs}
         ref={list}
         role="tablist"
         aria-label={t('tabs.pages')}
@@ -215,6 +233,7 @@ export function WorkbookTabs({
       </div>
       <button
         type="button"
+        hidden={!layout.rename}
         className="office-tool-button sheet-menu-trigger"
         aria-label={t('tabs.rename')}
         title={t('tabs.rename')}
@@ -228,6 +247,7 @@ export function WorkbookTabs({
         <Icon name="more" />
       </button>
       <button
+        hidden={!layout.add}
         className="office-tool-button sheet-add"
         type="button"
         aria-label={t('tabs.addSheet')}

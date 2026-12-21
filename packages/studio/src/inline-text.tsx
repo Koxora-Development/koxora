@@ -1,3 +1,4 @@
+import { inShortcutDialog } from './shortcuts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
@@ -117,7 +118,11 @@ export function InlineText({
   useEffect(() => {
     const el = ref.current!;
     const outside = (event: PointerEvent) => {
-      if (el.contains(event.target as globalThis.Node)) return;
+      if (
+        inShortcutDialog(event.target) ||
+        el.contains(event.target as globalThis.Node)
+      )
+        return;
       if (failure.current) {
         event.preventDefault();
         event.stopPropagation();
@@ -125,7 +130,11 @@ export function InlineText({
       } else close.current(false);
     };
     const outsideFocus = (event: FocusEvent) => {
-      if (el.contains(event.target as globalThis.Node)) return;
+      if (
+        inShortcutDialog(event.target) ||
+        el.contains(event.target as globalThis.Node)
+      )
+        return;
       if (failure.current)
         el.querySelector<HTMLElement>('[role="alert"]')?.focus();
       else close.current(false);
@@ -169,6 +178,7 @@ export function InlineText({
         onClose(true);
       }}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();

@@ -18,6 +18,8 @@ export const localeMetadata = {
   tr: { label: 'Türkçe', direction: 'ltr' },
   sv: { label: 'Svenska', direction: 'ltr' },
   cs: { label: 'Čeština', direction: 'ltr' },
+  ro: { label: 'Română', direction: 'ltr' },
+  uk: { label: 'Українська', direction: 'ltr' },
 } as const;
 export interface CatalogLocale<Key extends string> {
   label: string;

@@ -103,6 +103,21 @@ export const connectionPresets: readonly ConnectionPreset[] = [
     lineStyle: 'dashed',
     targetMarker: 'open-arrow',
   },
+  {
+    id: 'uml-generalization',
+    routing: 'straight',
+    arrow: true,
+    startArrow: false,
+    targetMarker: 'triangle',
+  },
+  {
+    id: 'uml-realization',
+    routing: 'straight',
+    arrow: true,
+    startArrow: false,
+    targetMarker: 'triangle',
+    lineStyle: 'dashed',
+  },
 ];
 export function applyConnectionPreset(
   options: ConnectionOptions,

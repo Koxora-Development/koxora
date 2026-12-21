@@ -207,7 +207,6 @@ for (const locale of ['en', 'de']) {
         ...shapeKinds.filter(
           (kind) => !['line', 'arrow', 'junction'].includes(kind),
         ),
-        'freehand',
       ].sort(),
     );
     await expect(previous).toBeEnabled();
@@ -215,22 +214,23 @@ for (const locale of ['en', 'de']) {
       await page.locator('.ribbon-filter-toggle').click();
     await page
       .getByRole('combobox', { name: t['palette.quickCategory'], exact: true })
-      .selectOption('drawing');
-    await expect(
-      palette.getByRole('button', { name: t['shape.freehand'], exact: true }),
-    ).toBeVisible();
+      .selectOption('symbols');
     await expect(previous).toBeDisabled();
-    await palette
-      .getByRole('button', { name: t['shape.freehand'], exact: true })
-      .click();
-    await page
-      .getByRole('combobox', { name: t['palette.quickCategory'], exact: true })
-      .selectOption('all');
+    await expect(palette.locator('[data-library-kind="freehand"]')).toHaveCount(
+      0,
+    );
+    await page.locator('[data-ribbon-tab="drawing"]').click();
+    const select = page.locator('[data-ink="select"]');
+    await expect(select).toHaveAttribute('aria-pressed', 'true');
+    await expect(select.locator('svg')).toBeVisible();
+    const pen = page.locator('[data-ink="pen"]');
+    await pen.press('Enter');
+    await expect(pen).toHaveAttribute('aria-pressed', 'true');
+    await expect(select).toHaveAttribute('aria-pressed', 'false');
+    await select.click();
+    await expect(select).toHaveAttribute('aria-pressed', 'true');
     await expect(
-      palette.getByRole('button', { name: t['shape.freehand'], exact: true }),
-    ).toHaveAttribute('aria-pressed', 'true');
-    await expect(
-      palette.getByRole('button', { name: t['shape.freehand'], exact: true }),
-    ).toBeInViewport();
+      page.locator('.drawing-tools [aria-pressed="true"]'),
+    ).toHaveCount(1);
   });
 }

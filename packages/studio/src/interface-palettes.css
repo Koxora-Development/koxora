@@ -98,6 +98,7 @@ body[data-palette] {
   [data-palette='forest'],
   [data-palette='rose'],
   [data-palette='slate'],
+  [data-palette='marketplace'],
   [data-palette='custom']
 ) {
   --surface: var(--design-surface);
@@ -283,4 +284,23 @@ body[data-palette] {
 .studio-shell:not([data-ui-small='true'])
   .office-settings-content:has(.interface-palettes) {
   max-height: min(76dvh, calc(760px * var(--ui-scale, 1)));
+}
+
+/* Resolve these on the palette owner before the drawing resets its own ink
+   and surface. The root document and export defaults remain independent. */
+body[data-palette]:not([data-palette='classic']) {
+  --canvas: color-mix(in srgb, var(--surface-muted) 65%, var(--surface));
+  --grid: color-mix(in srgb, var(--canvas), var(--accent) 42%);
+}
+:root body[data-palette='contrast'],
+:root[data-accessibility='true'] body[data-palette] {
+  --grid: color-mix(in srgb, var(--canvas), var(--ink) 60%);
+}
+@media (forced-colors: active) {
+  .interactive-canvas {
+    background: Canvas;
+  }
+  .interactive-canvas .grid-dot {
+    fill: GrayText;
+  }
 }

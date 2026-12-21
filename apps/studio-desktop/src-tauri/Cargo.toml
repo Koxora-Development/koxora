@@ -1,6 +1,6 @@
 [package]
 name = "koxora-desktop"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.93"
 license = "MPL-2.0"
@@ -10,18 +10,27 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "=0.23.1"
+keyring = "=4.2.0"
+regex = "=1.13.1"
+reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls"] }
+zeroize = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 open = { version = "=5.4.5", features = ["shellexecute-on-windows"] }
 url = "2.5.9"
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
+tokio = { version = "1.54.1", features = ["rt", "sync"] }
 serde_json = "1.0.157"
 tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["io-util", "net", "time"] }
 
 [profile.release]
 codegen-units = 1

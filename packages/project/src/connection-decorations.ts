@@ -1,11 +1,21 @@
 /** Required when portable connectors use explicit line patterns or endpoint markers. */
 export const CONNECTION_DECORATIONS_FEATURE = 'connection-decorations-v1';
+export const TRIANGLE_MARKERS_FEATURE = 'triangle-markers-v1';
+export function hasTriangleMarker(value: unknown) {
+  if (!value || typeof value !== 'object') return false;
+  const data = value as Record<string, unknown>;
+  return (
+    data.version === 1 &&
+    (data.sourceMarker === 'triangle' || data.targetMarker === 'triangle')
+  );
+}
 export const LINE_STYLES = ['solid', 'dashed', 'dotted'] as const;
 export type LineStyle = (typeof LINE_STYLES)[number];
 export const ENDPOINT_MARKERS = [
   'none',
   'arrow',
   'open-arrow',
+  'triangle',
   'diamond',
   'filled-diamond',
   'circle',

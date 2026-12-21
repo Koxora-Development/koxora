@@ -2,6 +2,12 @@
 
 The first column and line charts merged in [PR #69](https://github.com/Koxora-Development/koxora/pull/69) on 2026-11-27 (`adb3689`). [PR #70](https://github.com/Koxora-Development/koxora/pull/70) added area and pie charts and live updates from edited dataset cells and merged on 2026-11-29 (`b762179`). These changes cover DIAG-017 and advance the local DATA-006 and DATA-009 workflows. [Feature catalog](../product/feature-catalog.md)
 
+## Inspect the plotted values
+
+Expand **Chart values** under the preview. Changing columns or chart type refreshes the table. Column, line and area charts show categories and values, with a dash for missing values. Scatter and bubble charts list plotted coordinates and bubble size where applicable. Radar charts keep the axis order and source row numbers. Pie charts show grouped shares. Histograms show counts for each interval, including the upper boundary only in the final bin. Empty or invalid plots have no table.
+
+The same tables are optional in [standalone HTML](html-export.md). They follow the chart limits and omit unrelated columns. Use the dataset inspector for the full input.
+
 ## Create and edit a chart
 
 1. Import a dataset through **Data → Import dataset…**. Open **Data → Create chart…** or **Insert → Chart…** and choose a saved dataset. If no suitable dataset is available, choose **Open project data**.

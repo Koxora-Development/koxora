@@ -16,6 +16,10 @@ pub enum DiagramFormat {
     Jpeg,
     Pdf,
     Html,
+    Mmd,
+    Md,
+    Dot,
+    Json,
 }
 
 #[derive(Clone, Copy)]
@@ -34,6 +38,10 @@ impl Format {
             Self::Diagram(DiagramFormat::Jpeg) => "jpg",
             Self::Diagram(DiagramFormat::Pdf) => "pdf",
             Self::Diagram(DiagramFormat::Html) => "html",
+            Self::Diagram(DiagramFormat::Mmd) => "mmd",
+            Self::Diagram(DiagramFormat::Md) => "md",
+            Self::Diagram(DiagramFormat::Dot) => "dot",
+            Self::Diagram(DiagramFormat::Json) => "json",
             Self::Csv => "csv",
         }
     }
@@ -52,6 +60,27 @@ impl Format {
                 Self::Diagram(DiagramFormat::Pdf) => has_pdf_markers(bytes),
                 Self::Diagram(DiagramFormat::Html) => {
                     bytes.len() <= MAX_HTML_EXPORT && has_html_envelope(bytes)
+                }
+                Self::Diagram(format) => {
+                    bytes.len() <= 256 * 1024
+                        && !bytes.contains(&0)
+                        && std::str::from_utf8(bytes).is_ok_and(|text| match format {
+                            DiagramFormat::Mmd => {
+                                text.starts_with("classDiagram\n  class ")
+                                    || text.starts_with("erDiagram\n  ")
+                            }
+                            DiagramFormat::Md => text.starts_with("# "),
+                            DiagramFormat::Dot => {
+                                text.starts_with("digraph Koxora {\n") && text.ends_with("}\n")
+                            }
+                            DiagramFormat::Json => serde_json::from_str::<serde_json::Value>(text)
+                                .is_ok_and(|graph| {
+                                    graph["version"] == 1
+                                        && graph["nodes"].is_array()
+                                        && graph["edges"].is_array()
+                                }),
+                            _ => false,
+                        })
                 }
                 Self::Csv => {
                     bytes.len() <= MAX_CSV_EXPORT
@@ -598,6 +627,43 @@ mod tests {
             );
             assert_eq!(fs::read(&path).unwrap(), bytes);
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn text_diagrams_require_their_own_bounded_utf8_envelope() {
+        for (kind, extension, content) in [
+            (DiagramFormat::Md, "md", "# Root\n"),
+            (DiagramFormat::Mmd, "mmd", "classDiagram\n  class Account\n"),
+            (DiagramFormat::Mmd, "mmd", "erDiagram\n  USER\n"),
+            (DiagramFormat::Dot, "dot", "digraph Koxora {\n n1;\n}\n"),
+            (
+                DiagramFormat::Json,
+                "json",
+                r#"{"version":1,"nodes":[],"edges":[]}"#,
+            ),
+        ] {
+            let format = Format::Diagram(kind);
+            assert_eq!(format.extension(), extension);
+            assert!(format.accepts(content.as_bytes()));
+            assert!(!format.accepts(b"not a diagram"));
+            assert!(!format.accepts(&[content.as_bytes(), b"\0"].concat()));
+            assert!(!format.accepts(&[content.as_bytes(), b"\xff"].concat()));
+            let mut large = content.as_bytes().to_vec();
+            large.resize(256 * 1024 + 1, b' ');
+            assert!(!format.accepts(&large));
+            let dir = tempfile::tempdir().unwrap();
+            let chosen = dir.path().join("diagram.exe");
+            let path = save_as(
+                format,
+                content.as_bytes(),
+                || Ok(Some(chosen)),
+                |_| panic!(),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(path, dir.path().join(format!("diagram.{extension}")));
+            assert_eq!(fs::read(path).unwrap(), content.as_bytes());
         }
     }
 

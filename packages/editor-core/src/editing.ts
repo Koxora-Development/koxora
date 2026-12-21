@@ -19,6 +19,8 @@ import {
   readFreehand,
   brushExtension,
   editStroke,
+  appendStroke,
+  trimStroke,
   type StrokeEdit,
   type StrokePoint,
 } from './freehand';
@@ -38,6 +40,8 @@ import {
   ARTWORK_KEY,
   BRUSH_FEATURE,
   BRUSH_KEY,
+  PARTS_KEY,
+  PARTS_FEATURE,
   type Brush,
   FREEHAND_TEXT_FEATURE,
   FREEHAND_TEXT_KEY,
@@ -95,6 +99,8 @@ import {
   FLOATING_CONNECTIONS_FEATURE,
   CONNECTION_DECORATIONS_FEATURE,
   hasConnectionDecorations,
+  TRIANGLE_MARKERS_FEATURE,
+  hasTriangleMarker,
   validConnectionDecorations,
 } from './connections';
 import {
@@ -129,9 +135,12 @@ export type EditCommand =
       layerId: string;
       points: StrokePoint[];
       brush?: Brush;
+      highlighter?: boolean;
       stroke: string;
       strokeWidth: number;
     }
+  | { type: 'appendStroke'; id: string; points: StrokePoint[] }
+  | { type: 'eraseInk'; changes: { id: string; points: StrokePoint[] }[] }
   | { type: 'strokePoint'; id: string; edit: StrokeEdit }
   | { type: 'stack'; ids: string[]; action: StackAction }
   | { type: 'format'; ids: string[]; patch: Partial<Appearance> }
@@ -213,6 +222,26 @@ export type EditCommand =
       source?: ConnectionEndpoint;
       target?: ConnectionEndpoint;
     };
+// Erasing all ink must never silently discard a label, link or opaque payload.
+// Explicit deletion of the selected element still uses the normal reference checks.
+export function inkOnly(node: Node, project: Project) {
+  return (
+    node.kind === 'freehand' &&
+    !node.content.text &&
+    Object.keys(node.content).every((k) => k === 'text') &&
+    !node.assetIds.length &&
+    !node.dataBindings.length &&
+    !Object.keys(node.metadata).length &&
+    Object.keys(node.extensions).every((k) =>
+      [FREEHAND_KEY, BRUSH_KEY, PARTS_KEY, ELEMENT_KEY].includes(k),
+    ) &&
+    !project.documents.some((d) =>
+      d.actions.some(
+        (a) => a.targetId === node.id || a.parameters.nodeId === node.id,
+      ),
+    )
+  );
+}
 export class EditError extends Error {
   constructor(
     public code: 'layer' | 'endpoint' | 'duplicate' | 'unsupported' | 'invalid',
@@ -344,13 +373,87 @@ function updateAppearance(
     throw new EditError('unsupported');
   return { ...extension, style: { ...jsonObject(raw), ...changes } };
 }
+function sameAnchor(
+  a: ConnectionOptions['sourceAnchor'],
+  b: ConnectionOptions['sourceAnchor'],
+) {
+  return (
+    a === b ||
+    (typeof a === 'object' &&
+      typeof b === 'object' &&
+      a.x === b.x &&
+      a.y === b.y)
+  );
+}
+// Compare the port and effective marker at each physical end. A start arrow
+// drawn backwards has the same direction as a forward end arrow.
+function sameConnection(
+  edge: Connection,
+  source: string,
+  target: string,
+  requested: ReturnType<typeof readConnection>,
+  waypoints: readonly Point[],
+) {
+  const flipped = edge.sourceId === target && edge.targetId === source;
+  if (!flipped && (edge.sourceId !== source || edge.targetId !== target))
+    return false;
+  const stored = readConnection(edge);
+  if (
+    edge.waypoints.length !== waypoints.length ||
+    edge.waypoints.some(({ x, y }, index) => {
+      const point = waypoints[flipped ? waypoints.length - 1 - index : index];
+      return x !== point.x || y !== point.y;
+    }) ||
+    stored.routing !== requested.routing ||
+    (stored.routing === 'curved' &&
+      waypoints.length === 2 &&
+      stored.cubicControls !== requested.cubicControls) ||
+    (stored.lineStyle ?? 'solid') !== (requested.lineStyle ?? 'solid') ||
+    stored.label !== requested.label
+  )
+    return false;
+  const start = (value: ConnectionOptions) =>
+    value.sourceMarker ?? (value.startArrow ? 'arrow' : 'none');
+  const end = (value: ConnectionOptions) =>
+    value.targetMarker ?? (value.arrow ? 'arrow' : 'none');
+  return (
+    sameAnchor(
+      requested.sourceAnchor,
+      flipped ? stored.targetAnchor : stored.sourceAnchor,
+    ) &&
+    sameAnchor(
+      requested.targetAnchor,
+      flipped ? stored.sourceAnchor : stored.targetAnchor,
+    ) &&
+    start(requested) === (flipped ? end(stored) : start(stored)) &&
+    end(requested) === (flipped ? start(stored) : end(stored))
+  );
+}
+function checkPathChange(page: Page, before: Connection, after: Connection) {
+  const { sourceId, targetId, layerId, waypoints } = after;
+  if (!sourceId || !targetId) return;
+  const requested = readConnection(after);
+  // Preserve unchanged parallel paths in imported documents, including edits
+  // to their colours and typography. Only a new overlap can be accidental.
+  if (sameConnection(before, sourceId, targetId, requested, waypoints)) return;
+  if (
+    page.connections.some(
+      (other) =>
+        other.id !== before.id &&
+        other.layerId === layerId &&
+        sameConnection(other, sourceId, targetId, requested, waypoints),
+    )
+  )
+    throw new EditError('duplicate');
+}
 /** Shared eligibility for pointer/keyboard linking, target hints and committed commands. */
 export function connectionError(
   page: Pick<Page, 'nodes' | 'connections' | 'layers'>,
   sourceId: string | undefined,
   targetId: string | null | undefined,
   layerId: string,
-  arrow: boolean,
+  requested: ReturnType<typeof readConnection>,
+  waypoints: readonly Point[] = [],
 ): EditError['code'] | null {
   const layers = layerStates(page.layers);
   if (!layers.get(layerId)?.editable) return 'layer';
@@ -378,8 +481,8 @@ export function connectionError(
     targetId &&
     page.connections.some(
       (c) =>
-        (c.sourceId === sourceId && c.targetId === targetId) ||
-        (!arrow && c.sourceId === targetId && c.targetId === sourceId),
+        c.layerId === layerId &&
+        sameConnection(c, sourceId, targetId, requested, waypoints),
     )
   )
     return 'duplicate';
@@ -409,7 +512,11 @@ function writeEndpoint(
   else throw new EditError('invalid');
   return next;
 }
-function validateEndpoints(page: Page, edge: Connection, arrow: boolean): void {
+function validateEndpoints(
+  page: Page,
+  edge: Connection,
+  requested: ConnectionOptions,
+): void {
   if (!readConnectionEndpoints(edge)) throw new EditError('endpoint');
   const error = connectionError(
     {
@@ -419,7 +526,8 @@ function validateEndpoints(page: Page, edge: Connection, arrow: boolean): void {
     edge.sourceId,
     edge.targetId,
     edge.layerId,
-    arrow,
+    requested,
+    edge.waypoints,
   );
   if (error) throw new EditError(error);
   if (
@@ -486,11 +594,17 @@ export function applyEdit(
         ids: stackOrder(page, command.ids, command.action),
       },
     };
-  } else if (command.type === 'strokePoint') {
+  } else if (
+    command.type === 'strokePoint' ||
+    command.type === 'appendStroke'
+  ) {
     const current = node(command.id);
     let next;
     try {
-      next = editStroke(current, command.edit);
+      next =
+        command.type === 'appendStroke'
+          ? appendStroke(current, command.points)
+          : editStroke(current, command.edit);
     } catch {
       throw new EditError('invalid');
     }
@@ -532,6 +646,7 @@ export function applyEdit(
               fill: 'none',
               stroke: command.stroke,
               strokeWidth: command.strokeWidth,
+              ...(command.highlighter ? { opacity: 0.35 } : {}),
             },
           },
         },
@@ -781,7 +896,10 @@ export function applyEdit(
       assertGeometry(command.geometry, isDrawing(command.kind));
     const created: Node = {
       id: command.id,
-      kind: command.kind,
+      kind:
+        command.kind === 'uml-class' || command.kind === 'uml-object'
+          ? 'table'
+          : command.kind,
       layerId: command.layerId,
       geometry: command.geometry ?? {
         ...p,
@@ -819,6 +937,15 @@ export function applyEdit(
       };
     const regions = defaultTextRegions(created);
     if (regions) {
+      if (
+        regions.type === 'table' &&
+        (command.kind === 'uml-class' || command.kind === 'uml-object')
+      ) {
+        regions.cells =
+          command.kind === 'uml-class' ? [[''], [''], ['']] : [[''], ['']];
+        regions.rowHeights =
+          command.kind === 'uml-class' ? [44, 56, 56] : [46, 70];
+      }
       if (regions.type === 'table' && command.text) {
         if (command.text.length > MAX_TABLE_CELL_TEXT)
           throw new EditError('invalid');
@@ -856,11 +983,7 @@ export function applyEdit(
         delete (edge.extensions[CONNECTION_KEY] as Record<string, unknown>)[
           key
         ];
-    validateEndpoints(
-      page,
-      edge,
-      command.options.arrow || command.options.startArrow === true,
-    );
+    validateEndpoints(page, edge, command.options);
     connections = [...connections, edge];
   } else if (command.type === 'transform' || command.type === 'move') {
     const geometries =
@@ -886,8 +1009,31 @@ export function applyEdit(
         ? { ...n, geometry: { ...n.geometry, ...geometries[n.id] } }
         : n,
     );
-  } else if (command.type === 'delete') {
-    const removed = new Set(command.ids);
+  } else if (command.type === 'delete' || command.type === 'eraseInk') {
+    const removed = new Set<string>(
+      command.type === 'delete' ? command.ids : [],
+    );
+    if (command.type === 'eraseInk') {
+      const changed = new Map<string, Node>();
+      for (const { id, points } of command.changes) {
+        const current = node(id);
+        if (current.kind !== 'freehand' || changed.has(id) || removed.has(id))
+          throw new EditError('invalid');
+        if (!points.length) {
+          if (!inkOnly(current, project)) throw new EditError('unsupported');
+          removed.add(id);
+          continue;
+        }
+        try {
+          const next = trimStroke(current, points);
+          assertGeometry(next.geometry);
+          changed.set(id, next);
+        } catch {
+          throw new EditError('invalid');
+        }
+      }
+      nodes = nodes.map((n) => changed.get(n.id) ?? n);
+    }
     for (const id of removed) {
       const n = nodes.find((n) => n.id === id);
       if (n) node(id);
@@ -1049,9 +1195,9 @@ export function applyEdit(
       !Array.from(command.points).every(validConnectionPoint)
     )
       throw new EditError('invalid');
-    connections = connections.map((e) =>
-      e === edge ? withBends(e, command.points) : e,
-    );
+    const bent = withBends(edge, command.points);
+    checkPathChange(page, edge, bent);
+    connections = connections.map((e) => (e === edge ? bent : e));
   } else if (command.type === 'updateNode') {
     const n = node(command.id);
     text(command.text);
@@ -1185,12 +1331,9 @@ export function applyEdit(
       nextEdge = writeEndpoint(nextEdge, 'source', command.source);
     if (command.target !== undefined)
       nextEdge = writeEndpoint(nextEdge, 'target', command.target);
-    if (command.source !== undefined || command.target !== undefined)
-      validateEndpoints(
-        page,
-        nextEdge,
-        command.options.arrow || command.options.startArrow === true,
-      );
+    const preserveRoute =
+      command.options.routing === readConnection(edge).routing;
+    if (!preserveRoute) nextEdge = { ...nextEdge, waypoints: [] };
     const updatedExtension = {
       ...updateAppearance(
         edge,
@@ -1201,27 +1344,24 @@ export function applyEdit(
       version: 1,
       ...storedConnectionOptions(command.options),
     };
-    const preserveRoute =
-      command.options.routing === readConnection(edge).routing;
     if (!preserveRoute || !readConnection(edge).cubicControls)
       Reflect.deleteProperty(updatedExtension, 'cubicControls');
     for (const key of ['lineStyle', 'sourceMarker', 'targetMarker'] as const)
       if (command.options[key] === undefined) delete updatedExtension[key];
-    connections = connections.map((e) =>
-      e.id !== edge.id
-        ? e
-        : {
-            ...nextEdge,
-            waypoints: preserveRoute ? e.waypoints : [],
-            extensions: {
-              ...e.extensions,
-              ...(command.richText
-                ? { [RICH_TEXT_KEY]: richTextJson(command.richText) }
-                : {}),
-              [CONNECTION_KEY]: updatedExtension,
-            },
-          },
-    );
+    const updated = {
+      ...nextEdge,
+      extensions: {
+        ...edge.extensions,
+        ...(command.richText
+          ? { [RICH_TEXT_KEY]: richTextJson(command.richText) }
+          : {}),
+        [CONNECTION_KEY]: updatedExtension,
+      },
+    };
+    if (command.source !== undefined || command.target !== undefined)
+      validateEndpoints(page, updated, readConnection(updated));
+    else checkPathChange(page, edge, updated);
+    connections = connections.map((e) => (e === edge ? updated : e));
   }
   nodes = nodes.map((n) =>
     n.kind === 'freehand' &&
@@ -1255,6 +1395,14 @@ export function applyEdit(
           },
     ),
   };
+  if (
+    !next.manifest.requiredFeatures.includes(PARTS_FEATURE) &&
+    nodes.some((n) => n.extensions[PARTS_KEY] !== undefined)
+  )
+    next.manifest.requiredFeatures = [
+      ...next.manifest.requiredFeatures,
+      PARTS_FEATURE,
+    ];
   if (
     !next.manifest.requiredFeatures.includes(BRUSH_FEATURE) &&
     nodes.some((n) => n.extensions[BRUSH_KEY] !== undefined)
@@ -1338,6 +1486,27 @@ export function applyEdit(
         ],
       },
     };
+  if (
+    !next.manifest.requiredFeatures.includes(TRIANGLE_MARKERS_FEATURE) &&
+    next.documents.some((d) =>
+      d.pages.some((p) =>
+        p.connections.some((edge) =>
+          hasTriangleMarker(edge.extensions[CONNECTION_KEY]),
+        ),
+      ),
+    )
+  ) {
+    next = {
+      ...next,
+      manifest: {
+        ...next.manifest,
+        requiredFeatures: [
+          ...next.manifest.requiredFeatures,
+          TRIANGLE_MARKERS_FEATURE,
+        ],
+      },
+    };
+  }
   if (
     next.documents.some((d) =>
       d.pages.some((p) =>

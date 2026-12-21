@@ -5,6 +5,7 @@ import {
   activateWebUpdate,
   observeWebUpdates,
   type Activation,
+  type CheckResult,
 } from './web-updates';
 import './web-update-notice.css';
 
@@ -15,11 +16,13 @@ type Update = {
 
 export function WebUpdateNotice({
   workers,
+  manualCheck,
   locale,
   blocked,
   canReload,
 }: {
   workers: ServiceWorkerContainer;
+  manualCheck: { current: () => void };
   locale: string;
   blocked: boolean;
   canReload: () => boolean;
@@ -27,12 +30,21 @@ export function WebUpdateNotice({
   const t = (key: MessageKey) => translate(locale, key);
   const description = useId();
   const [update, setUpdate] = useState<Update | null>(null);
+  const [check, setCheck] = useState<CheckResult | null>(null);
   useEffect(
     () =>
-      observeWebUpdates(workers, (worker) => {
-        setUpdate(worker && { worker, phase: 'available' });
-      }),
-    [workers],
+      observeWebUpdates(
+        workers,
+        (worker) => {
+          setCheck(null);
+          setUpdate(worker && { worker, phase: 'available' });
+        },
+        setCheck,
+        (run) => {
+          manualCheck.current = run;
+        },
+      ),
+    [workers, manualCheck],
   );
 
   const complete = useEffectEvent(
@@ -52,6 +64,8 @@ export function WebUpdateNotice({
     );
   }, [workers, update]);
 
+  const outcome =
+    check && t(check === 'offline' ? 'status.offline' : `updates.${check}`);
   const later = update?.phase === 'later';
   const reloading = update?.phase === 'reloading';
   const message = reloading
@@ -68,6 +82,41 @@ export function WebUpdateNotice({
           !later &&
           t(update.phase === 'available' ? 'updates.notice' : message)}
       </span>
+      {!update && check && (
+        <div
+          className="web-update-notice"
+          role="group"
+          aria-label={t('updates.check')}
+          onPointerDown={(event) => {
+            if (
+              event.target instanceof Element &&
+              event.target.closest('button')
+            )
+              event.preventDefault();
+          }}
+        >
+          <div className="web-update-message">
+            <Icon name="refresh" />
+            <strong role="status">{outcome}</strong>
+          </div>
+          {check !== 'checking' && check !== 'latest' && (
+            <button
+              type="button"
+              className="button"
+              onClick={() => manualCheck.current()}
+            >
+              {t('updates.check')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="button"
+            onClick={() => setCheck(null)}
+          >
+            {t('office.close')}
+          </button>
+        </div>
+      )}
       {update && (
         <div
           className={later ? 'web-update-collapsed' : 'web-update-notice'}

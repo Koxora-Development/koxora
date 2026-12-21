@@ -111,7 +111,7 @@ test('expanded workbench keeps all four icon controls and sheet tabs available',
   const toolbar = page.locator('.expanded-workbench-tools');
   for (const name of [
     'Project navigator',
-    'Properties',
+    'Inspector',
     'Objects',
     'Restore workspace',
   ]) {
@@ -121,9 +121,7 @@ test('expanded workbench keeps all four icon controls and sheet tabs available',
   }
   await toolbar.getByRole('button', { name: 'Objects', exact: true }).click();
   await expect(page.locator('.objects-panel')).toBeVisible();
-  await toolbar
-    .getByRole('button', { name: 'Properties', exact: true })
-    .click();
+  await toolbar.getByRole('button', { name: 'Inspector', exact: true }).click();
   await expect(page.locator('.office-properties')).toHaveCount(0);
   await toolbar
     .getByRole('button', { name: 'Project navigator', exact: true })
@@ -165,7 +163,7 @@ test('expanded workbench keeps all four icon controls and sheet tabs available',
   ).toBeFocused();
 });
 
-test('start library keeps compact rows and opens a separate template overview in EN and DE', async ({
+test('the compact project library opens Marketplace and the offline library in EN and DE', async ({
   page,
 }) => {
   await page.goto('/');
@@ -199,13 +197,18 @@ test('start library keeps compact rows and opens a separate template overview in
     page.getByRole('heading', { name: 'Projektbibliothek', level: 1 }),
   ).toBeVisible();
   await expect(page.locator('.start-templates')).toHaveCount(0);
+  await page.route('https://koxora.app/marketplace/**', (r) => r.abort());
   await page
     .locator('.start-actions')
-    .getByRole('button', { name: 'Vorlagen', exact: true })
+    .getByRole('button', { name: 'Marketplace', exact: true })
     .click();
   await expect(
-    page.getByRole('heading', { name: 'Vorlagen', level: 1 }),
+    page.getByRole('heading', { name: 'Marketplace', level: 1 }),
   ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Meine Vorlagen', exact: true })
+    .click();
+  await expect(page.locator('.template-empty')).toBeVisible();
   await page
     .getByRole('button', { name: 'Zurück zu Projekten', exact: true })
     .click();

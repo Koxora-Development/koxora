@@ -1,4 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod ai;
+mod ai_error;
+mod ai_requests;
 mod desktop_update;
 mod dialog_directory;
 mod export;
@@ -9,6 +12,94 @@ mod opening;
 mod storage;
 use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, MessageDialogButtons, MessageDialogKind};
+fn ai_directory(app: &tauri::AppHandle) -> Result<std::path::PathBuf, &'static str> {
+    #[cfg(target_os = "linux")]
+    if in_flatpak() {
+        return Err("unavailable");
+    }
+    app.path().app_config_dir().map_err(|_| "settings")
+}
+#[tauri::command]
+async fn ai_settings(
+    app: tauri::AppHandle,
+    change: Option<ai::Change>,
+) -> Result<ai::Settings, &'static str> {
+    let directory = ai_directory(&app)?;
+    tauri::async_runtime::spawn_blocking(move || ai::settings(&directory, change))
+        .await
+        .map_err(|_| "settings")?
+}
+#[tauri::command]
+fn ai_cancel(
+    requests: tauri::State<'_, ai_requests::Requests>,
+    request_id: String,
+) -> Result<(), ai_error::AiError> {
+    requests.cancel(request_id)
+}
+#[tauri::command]
+async fn ai_models(
+    app: tauri::AppHandle,
+    provider: ai::Provider,
+    origin: String,
+    key: Option<String>,
+    details: Option<bool>,
+    request_id: Option<String>,
+) -> Result<ai::Models, ai_error::AiError> {
+    let directory = ai_directory(&app)?;
+    app.state::<ai_requests::Requests>()
+        .run(
+            request_id,
+            move || ai::prepare_models(&directory, provider, origin, key),
+            |prepared| ai::models(prepared, details.unwrap_or(false)),
+        )
+        .await
+}
+#[tauri::command]
+async fn ai_filter_models(
+    app: tauri::AppHandle,
+    patterns: Vec<String>,
+    models: Vec<String>,
+) -> Result<Vec<String>, &'static str> {
+    ai_directory(&app)?;
+    tauri::async_runtime::spawn_blocking(move || ai::filter_models(patterns, models))
+        .await
+        .map_err(|_| "invalid")?
+}
+#[tauri::command]
+async fn ai_test(
+    app: tauri::AppHandle,
+    provider: ai::Provider,
+    origin: String,
+    model: String,
+    key: Option<String>,
+    reasoning_off: bool,
+    request_id: Option<String>,
+) -> Result<(), ai_error::AiError> {
+    let directory = ai_directory(&app)?;
+    app.state::<ai_requests::Requests>()
+        .run(
+            request_id,
+            move || ai::prepare_test(&directory, provider, origin, model, key, reasoning_off),
+            ai::send,
+        )
+        .await
+        .map(|_| ())
+}
+#[tauri::command]
+async fn ai_chat(
+    app: tauri::AppHandle,
+    request: ai::Request,
+    request_id: Option<String>,
+) -> Result<ai::Reply, ai_error::AiError> {
+    let directory = ai_directory(&app)?;
+    app.state::<ai_requests::Requests>()
+        .run(
+            request_id,
+            move || ai::prepare(&directory, request),
+            ai::send,
+        )
+        .await
+}
 #[tauri::command]
 async fn appimage_integration(action: integration::Action) -> Result<integration::Status, String> {
     tauri::async_runtime::spawn_blocking(move || integration::run(action))
@@ -300,7 +391,31 @@ fn in_flatpak() -> bool {
     std::path::Path::new("/.flatpak-info").is_file()
 }
 
+#[cfg(target_os = "linux")]
+fn configure_appimage_scanner() {
+    // Preserve an explicit scanner override, including for host applications.
+    if std::env::var_os("GST_PLUGIN_SCANNER_1_0").is_some() {
+        return;
+    }
+    let (Some(app_dir), Ok(executable)) = (std::env::var_os("APPDIR"), std::env::current_exe())
+    else {
+        return;
+    };
+    let app_dir = std::path::Path::new(&app_dir);
+    if executable.parent() == Some(app_dir.join("usr/bin").as_path()) {
+        // AppRun sets the plugin path, but linuxdeploy flattens the multiarch
+        // library directory GStreamer uses to locate its scanner.
+        std::env::set_var(
+            "GST_PLUGIN_SCANNER_1_0",
+            app_dir.join("usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner"),
+        );
+    }
+}
+
 fn main() {
+    // Configure the process environment before Tauri starts worker threads.
+    #[cfg(target_os = "linux")]
+    configure_appimage_scanner();
     let requests = opening::Requests::default();
     requests.arguments(
         std::env::args_os().skip(1),
@@ -330,6 +445,7 @@ fn main() {
             Ok(())
         })
         .manage(requests)
+        .manage(ai_requests::Requests::default())
         .manage(desktop_update::DesktopUpdates::default())
         .plugin(single_instance.build())
         .plugin(tauri_plugin_dialog::init())
@@ -340,6 +456,12 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            ai_settings,
+            ai_chat,
+            ai_cancel,
+            ai_models,
+            ai_filter_models,
+            ai_test,
             appimage_integration,
             storage_status,
             storage_keep,
