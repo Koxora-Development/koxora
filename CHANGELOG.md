@@ -2,6 +2,8 @@
 
 ## v0.4.0 (unreleased)
 
+- **Languages.** Select Română or Українська under File → Settings → General. All thirteen languages work offline. Changing languages leaves project text intact. Editing shortcuts also work with a Cyrillic keyboard layout.
+- **Linux AppImage.** The package now includes the GStreamer app plugin and scanner that WebKit needs at startup.
 - **Web updates (#133).** Check automatically on startup or use Help → Check for updates. Defer a waiting build, then apply it after saving. Each tab controls its own reload. The previous build’s scripts and styles remain available offline for one generation.
 - **Projects (#132).** Expand several projects at once, drag pages or documents to a marked gap and confirm the exact position. Keyboard users can choose the same position in the move dialog. A conflicting save stops the transfer. Reorder siblings by dropping on the centre of a row. Duplicate names show a separate identifier in the navigator.
 - **Workspace layout.** Use View → Inspector to show or hide Properties, Editor and the optional chat together. The inspector remembers the active tab. Chat controls appear only when AI is enabled. AI settings use the same interface scale as General. The live preview keeps the zoom bar in its configured position. Hovering over a workspace label no longer highlights the adjacent dropdown. Removing the page counts and generic editing note leaves more room for the drawing. Warnings still appear when needed. Resize the navigator and tool panels. Dock Properties, Editor and AI chat at different edges. Move or hide horizontal bars and individual page controls. Use the settings button or Ctrl+, (Cmd+, on Mac) to recover a hidden panel or restore the defaults.

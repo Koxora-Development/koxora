@@ -173,7 +173,12 @@ async function desktop(page: Page, damaged = false, home = false) {
     });
   }, damaged);
   await page.goto('/');
-  if (home) return;
+  if (home) {
+    // WebKit can finish navigation before Studio mounts its shortcut listener.
+    // Wait for the library to accept input without creating a project.
+    await expect(button(page, 'New blank project')).toBeEnabled();
+    return;
+  }
   await button(page, 'New project').click();
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
 }
