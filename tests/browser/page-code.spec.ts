@@ -73,6 +73,8 @@ test('a drawn shape, its code and a connector share the canvas, history and save
   await expect(nodes).toHaveCount(2);
   await expect(canvas(page).locator('.scene-edge-label')).toHaveText('Build');
   await expect(nodes.first()).toHaveAttribute('data-node-id', original!);
+  await expect(code(page)).toHaveAttribute('aria-invalid', 'false');
+  await expect(button(page, 'Undo')).toBeEnabled();
   await button(page, 'Undo').click();
   await expect(nodes).toHaveCount(1);
   await expect(code(page)).not.toHaveValue(/Release/);
@@ -101,6 +103,46 @@ test('a drawn shape, its code and a connector share the canvas, history and save
     text: 'Plan',
     x: moved,
   });
+});
+
+test('composition end and final input share one page edit even before a render', async ({
+  page,
+}) => {
+  await rectangle(page);
+  await editor(page).click();
+  const field = code(page);
+  const original = await field.inputValue();
+  await field.focus();
+  await field.evaluate((input: HTMLTextAreaElement) => {
+    // Emulate the browser's own text insertion without React's value setter.
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!;
+    const initial = input.value;
+    input.dispatchEvent(
+      new CompositionEvent('compositionstart', { bubbles: true }),
+    );
+    set.call(input, initial.replace('"text": ""', '"text": "東京"'));
+    input.dispatchEvent(
+      new CompositionEvent('compositionend', { bubbles: true, data: '東京' }),
+    );
+    set.call(input, initial.replace('"text": ""', '"text": "東京駅"'));
+    input.dispatchEvent(
+      new InputEvent('input', {
+        bubbles: true,
+        inputType: 'insertText',
+        data: '東京駅',
+      }),
+    );
+  });
+  const node = canvas(page).locator('[data-node-id]');
+  await expect(node).toContainText('東京駅');
+  await expect(field).toHaveAttribute('aria-invalid', 'false');
+  await button(page, 'Undo').click();
+  await expect(field).toHaveValue(original);
+  await button(page, 'Redo').click();
+  await expect(node).toContainText('東京駅');
 });
 
 test('incomplete code and omitted objects preserve the drawing and draft', async ({

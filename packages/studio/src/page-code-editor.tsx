@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { Icon } from '@koxora/ui';
 import {
@@ -46,27 +46,35 @@ export function PageCodeEditor({
   const group = useRef<string | null>(null);
   const composing = useRef(false);
   const { base, error, text } = state;
+  // An IME can send compositionend and input before React renders the
+  // first commit. Only advance to our own accepted edits between renders.
+  const accepted = useRef(base);
+  useLayoutEffect(() => {
+    accepted.current = base;
+  }, [base]);
   const stale = !samePageContent(base.page, page);
   if (!error && stale) setState(synced(pageCode(page, base)));
 
   function edit(value: string) {
+    const from = accepted.current;
     if (composing.current) {
-      setState({ base, text: value, error: 'composing' });
+      setState({ base: from, text: value, error: 'composing' });
       onPending(true);
       return;
     }
     try {
       // Keep the user's whitespace and caret until focus leaves the field.
       const next = onCommit(
-        base,
+        from,
         value,
         (group.current ??= crypto.randomUUID()),
       );
+      accepted.current = next;
       setState({ base: next, text: value });
       onPending(false);
     } catch (cause) {
       setState({
-        base,
+        base: from,
         text: value,
         error: cause instanceof PageCodeError ? cause : 'conflict',
       });
