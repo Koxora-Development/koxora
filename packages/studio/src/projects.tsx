@@ -394,6 +394,38 @@ export function Projects({
     activeDocument?.pages.find((page) => page.id === pageId) ??
     activeDocument?.pages[0];
   const workspacePageId = view === 'workspace' ? activePage?.id : undefined;
+  // Grants last for this chat session only. A single-project grant must
+  // never travel with the chat to a different project or the library.
+  useLayoutEffect(() => {
+    const access = ai?.conversation.access;
+    if (!ai || !access) return;
+    const changed = access.ids.some(
+      (id) =>
+        id !== project?.manifest.projectId &&
+        !items.some((item) => item.id === id && item.title !== null),
+    );
+    if (
+      changed ||
+      (access.mode === 'current' &&
+        (!workspacePageId || access.ids[0] !== project?.manifest.projectId))
+    ) {
+      ai.conversation.pending?.stop();
+      ai.update((old) => ({
+        ...old,
+        access: undefined,
+        error: changed ? 'ai.accessChanged' : null,
+      }));
+    }
+  }, [ai, workspacePageId, project, items]);
+  function revokeBeforeReplacement(id: string) {
+    if (!ai?.conversation.access?.ids.includes(id)) return;
+    ai.conversation.pending?.stop();
+    ai.update((old) => ({
+      ...old,
+      access: undefined,
+      error: 'ai.accessChanged',
+    }));
+  }
   const workspacePageRef = useRef(workspacePageId);
   useLayoutEffect(() => {
     workspacePageRef.current = workspacePageId;
@@ -1143,6 +1175,7 @@ export function Projects({
     setNotice(null);
     try {
       const result = await repository.open(id, previous);
+      if (previous) revokeBeforeReplacement(id);
       enter(result.project);
       setSaved(previous ? null : result.project);
       setToken(result.token);
@@ -1387,6 +1420,7 @@ export function Projects({
     expected?: string,
   ): Promise<boolean> {
     if (action === 'rename') return renameStored(id, title ?? '');
+    if (action !== 'duplicate') revokeBeforeReplacement(id);
     return preserveAndRun(async () => {
       if (action === 'purge') {
         if (projectRef.current?.manifest.projectId === id)
@@ -1458,6 +1492,7 @@ export function Projects({
           throw error;
       }
     }
+    revokeBeforeReplacement(imported.manifest.projectId);
     const next = await repository.save(imported, null);
     setImporting(false);
     enter(imported);
@@ -2041,6 +2076,8 @@ export function Projects({
     </InfoDisclosure>
   );
   function storageChanged() {
+    ai?.conversation.pending?.stop();
+    ai?.update((old) => ({ ...old, access: undefined }));
     setGraphDialog(null);
     setQueuedFollow(null);
     setQueuedExport(null);

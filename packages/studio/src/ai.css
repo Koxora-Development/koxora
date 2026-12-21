@@ -313,6 +313,12 @@
   min-height: 0;
   border-radius: 50%;
 }
+.ai-send .ai-stop {
+  width: 0.9em;
+  height: 0.9em;
+  border-radius: 0.16em;
+  background: currentColor;
+}
 .ai-send .icon {
   transform: rotate(-90deg);
   height: 1.4em;
@@ -510,4 +516,31 @@
   line-height: 1.2;
   color: var(--accent);
   background: var(--accent-soft);
+}
+.ai-access {
+  margin-bottom: 0.6em;
+  overflow-wrap: anywhere;
+}
+.ai-access select {
+  display: block;
+  width: 100%;
+  margin: 0.4em 0;
+}
+.ai-revoke {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  max-width: 100%;
+  padding: 0.4em 0.65em;
+  margin-bottom: 0.55em;
+  color: var(--accent);
+  background: var(--surface-muted);
+  border: 1px solid currentColor;
+  border-radius: 0.5em;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ai-revoke:hover,
+.ai-revoke:focus-visible {
+  color: var(--text);
 }

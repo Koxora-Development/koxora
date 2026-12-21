@@ -11,9 +11,10 @@ import { createPortal } from 'react-dom';
 import { Icon } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { NavigationContext } from './navigation-context';
+import { AccessPicker } from './ai-access';
+import { useProjectScope } from './ai-project-scope';
 import { AiWorkspace, AiReview } from './ai-workspace';
 import {
-  assistantScope,
   assistantProject,
   compileDiagram,
   diagramSource,
@@ -34,6 +35,7 @@ import {
   type Reply,
 } from './ai-context';
 import { native } from './native-core';
+import { aiRequest, preventRepeatedRequest } from './ai-request';
 
 import {
   type ChatFile,
@@ -45,15 +47,22 @@ import { AiFileList, ChatPrompt } from './ai-file-list';
 import { byteSize, enabledModels, recentTurns, windowFor } from './ai-history';
 function proposedDiagram(answer: string) {
   const text = answer.trim();
+  if ((text.match(/^\x60{3}/gm)?.length ?? 0) > 2) return null;
   const fenced =
     /^\x60{3}(?:mermaid|mmd|dot|graphviz|md|markdown)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}[ \t]*$/im.exec(
       text,
     );
-  if (fenced) return fenced[1].replace(/\r\n?/g, '\n');
-  return /^(?:classDiagram|stateDiagram-v2|erDiagram|flowchart|graph|gantt|digraph|#{1,6}\s)/.test(
-    text,
-  )
-    ? text
+  const candidate = (fenced?.[1] ?? text).trim().replace(/\r\n?/g, '\n');
+  const heading =
+    candidate.startsWith('#') &&
+    candidate
+      .split('\n')
+      .every((line) => !line.trim() || /^#{1,6}\s/.test(line));
+  return heading ||
+    /^(?:classDiagram|stateDiagram-v2|erDiagram|flowchart|graph|gantt|digraph)\b/.test(
+      candidate,
+    )
+    ? candidate
     : null;
 }
 
@@ -140,19 +149,13 @@ export function AiChat({
   const tools = navigation?.assistant?.tools ?? [];
   const [selection, setSelection] = useState<AssistantSelection[]>([]);
   const [generation, setGeneration] = useState(0);
-  const scope = useMemo(() => {
-    if (!selection.length) return null;
-    try {
-      return assistantScope(selection);
-    } catch {
-      return false;
-    }
-  }, [selection]);
   const {
     conversation: {
       draft: prompt,
       turns,
       pending,
+      access,
+      stopped,
       waiting,
       error,
       withoutHistory,
@@ -162,6 +165,25 @@ export function AiChat({
     change,
     switching,
   } = useAi()!;
+  const { scope, loading, failed } = useProjectScope(
+    access,
+    selection,
+    generation,
+  );
+  // Only a mounted chat with the original grant and unchanged active
+  // snapshot may commit an edit. Never use an old navigation closure.
+  const live = useRef<{
+    access: typeof access;
+    assistant: NonNullable<typeof navigation>['assistant'];
+  } | null>(null);
+  useLayoutEffect(() => {
+    live.current = switching
+      ? null
+      : { access, assistant: navigation?.assistant };
+    return () => {
+      live.current = null;
+    };
+  }, [access, navigation, switching]);
   const owner = useId();
   const [attach, setAttach] = useState<DiagramSource | null>(null);
   // Positive consent for an extra attachment is page-local. A refusal travels
@@ -189,8 +211,9 @@ export function AiChat({
   const [files, setFiles] = useState<ChatFile[]>([]);
   const [reading, setReading] = useState(false);
   const busy = waiting || switching || reading || !!navigation?.busy;
+  const blocked = scope === false || loading || failed;
   const setError = (error: AiFeedback | null) =>
-    update((old) => ({ ...old, error }));
+    update((old) => ({ ...old, error, stopped: false }));
   const locked = useRef(false);
   async function addFiles(chosen: File[]) {
     if (busy || locked.current || !chosen.length) return;
@@ -268,7 +291,7 @@ export function AiChat({
     }
   }
   async function send() {
-    if (!native || busy || locked.current || !prompt.trim() || scope === false)
+    if (!native || busy || locked.current || !prompt.trim() || !!blocked)
       return;
     const history = withHistory
       ? recent.map(({ prompt, answer }) => ({ prompt, answer }))
@@ -280,10 +303,22 @@ export function AiChat({
     locked.current = true;
     const started = Date.now();
     const sentFiles = files.length ? files.map(fileLabel) : undefined;
+    const operation = aiRequest<Reply>(native, 'ai_chat', {
+      request: {
+        profile,
+        prompt,
+        history,
+        format: source.format,
+        workspace: scope?.payload ?? null,
+        ...(files.length ? { files } : {}),
+        source: attached ? source.text : null,
+      },
+    });
     update((old) => ({
       ...old,
       waiting: true,
-      pending: { text: prompt, started, sentFiles },
+      pending: { text: prompt, started, sentFiles, stop: operation.stop },
+      stopped: false,
       // If sending fails, removed attachments must not free room for extra
       // history on retry. Successful replies reset this draft-only choice.
       withoutHistory:
@@ -302,17 +337,8 @@ export function AiChat({
         text: answer,
         usage,
         summary,
-      } = await native.invoke<Reply>('ai_chat', {
-        request: {
-          profile,
-          prompt,
-          history,
-          format: source.format,
-          workspace: scope?.payload ?? null,
-          ...(files.length ? { files } : {}),
-          source: attached ? source.text : null,
-        },
-      });
+        truncated,
+      } = await operation.result;
       if (
         typeof answer !== 'string' ||
         !answer.trim() ||
@@ -328,51 +354,81 @@ export function AiChat({
         capacity,
         usage,
         summary,
+        truncated,
+        outsideHistory: truncated,
       };
-      try {
-        const actions = proposedActions(answer);
-        if (Array.isArray(actions)) {
-          turn.structured = true;
-          const tool = actions.length === 1 && actions[0];
-          if (tool?.op === 'createProject' && create) {
-            turn.project = assistantProject(
-              tool,
-              () => crypto.randomUUID(),
-              new Date().toISOString(),
-            );
-          } else if (
-            tool?.op === 'tool' &&
-            Object.keys(tool).length === 2 &&
-            tools.some((item) => item.id === tool.name)
-          ) {
-            turn.tool = tool.name;
-          } else if (scope)
-            turn.plans = assistantPlans(
-              scope,
-              actions,
-              () => crypto.randomUUID(),
-              new Date().toISOString(),
-            );
-          else turn.invalid = true;
-        } else if (!onReview) {
-          const text = proposedDiagram(answer);
-          if (text) {
-            const format = text.trimStart().startsWith('digraph')
-              ? 'dot'
-              : text.trimStart().startsWith('#')
-                ? 'md'
-                : 'mmd';
-            turn.project = compileDiagram(
-              { format, text },
-              true,
-              t('project.untitled'),
-              () => crypto.randomUUID(),
-              new Date().toISOString(),
-            );
+      // Incomplete replies are readable only. A story or a code example
+      // is ordinary text unless it actually contains an action envelope.
+      if (!truncated)
+        try {
+          const actions = /"actions"\s*:/.test(answer)
+            ? proposedActions(answer)
+            : null;
+          if (Array.isArray(actions)) {
+            turn.structured = true;
+            const tool = actions.length === 1 && actions[0];
+            if (tool?.op === 'createProject' && create) {
+              turn.project = assistantProject(
+                tool,
+                () => crypto.randomUUID(),
+                new Date().toISOString(),
+              );
+            } else if (
+              tool?.op === 'tool' &&
+              Object.keys(tool).length === 2 &&
+              tools.some((item) => item.id === tool.name)
+            ) {
+              turn.tool = tool.name;
+            } else if (scope)
+              turn.plans = assistantPlans(
+                scope,
+                actions,
+                () => crypto.randomUUID(),
+                new Date().toISOString(),
+              );
+            else turn.invalid = true;
+          } else if (!onReview) {
+            const text = proposedDiagram(answer);
+            if (text) {
+              const format = text.trimStart().startsWith('digraph')
+                ? 'dot'
+                : text.trimStart().startsWith('#')
+                  ? 'md'
+                  : 'mmd';
+              turn.project = compileDiagram(
+                { format, text },
+                true,
+                t('project.untitled'),
+                () => crypto.randomUUID(),
+                new Date().toISOString(),
+              );
+            }
           }
+        } catch {
+          turn.invalid = true;
         }
-      } catch {
-        turn.invalid = true;
+      const assistant = live.current?.assistant;
+      const standalone =
+        (answer.trim().startsWith('{') && !/^\x60{3}/m.test(answer)) ||
+        /^```json[ \t]*\r?\n[\s\S]*\r?\n```$/i.test(answer.trim());
+      if (
+        access &&
+        standalone &&
+        live.current?.access === access &&
+        turn.plans &&
+        assistant
+      ) {
+        const plan = turn.plans.find(
+          (plan) => plan.before === assistant.current,
+        );
+        if (
+          plan &&
+          plan.after.manifest.title === plan.before.manifest.title &&
+          assistant.apply(plan)
+        ) {
+          turn.result = 'ai.applied';
+          turn.plans = turn.plans.filter((item) => item !== plan);
+        }
       }
       if (turn.project) turn.title = turn.project.manifest.title;
       else if (turn.plans)
@@ -414,6 +470,7 @@ export function AiChat({
               structured,
               usage,
               summary,
+              truncated,
             } = item;
             return {
               id,
@@ -429,6 +486,7 @@ export function AiChat({
               structured,
               usage,
               summary,
+              truncated,
             };
           });
         return {
@@ -440,7 +498,8 @@ export function AiChat({
         };
       });
     } catch (e) {
-      setError(aiError(e));
+      if (e === 'cancelled') update((old) => ({ ...old, stopped: true }));
+      else setError(aiError(e));
     } finally {
       locked.current = false;
       update((old) => ({ ...old, pending: undefined, waiting: false }));
@@ -490,7 +549,8 @@ export function AiChat({
           const tool = current && tools.find((item) => item.id === turn.tool);
           const structured =
             turn.project || turn.result || turn.structured || turn.invalid;
-          const proposal = !structured && proposedDiagram(turn.answer);
+          const proposal =
+            !structured && !turn.truncated && proposedDiagram(turn.answer);
           return (
             <div key={turn.id} className="ai-turn">
               <ChatPrompt text={turn.prompt} sentFiles={turn.sentFiles} />
@@ -541,6 +601,8 @@ export function AiChat({
                       </button>
                     </div>
                   </>
+                ) : turn.result === 'ai.applied' ? (
+                  <span role="status">{t('ai.applied')}</span>
                 ) : turn.result === 'ai.opened' ? (
                   <span role="status">
                     {translate(locale, 'ai.opened', {
@@ -550,7 +612,7 @@ export function AiChat({
                 ) : turn.title && !tool && !(current && turn.plans?.length) ? (
                   <bdi>{turn.title}</bdi>
                 ) : null}
-                {!structured &&
+                {(!structured || turn.invalid) &&
                   (proposal ? (
                     <pre dir="auto">{turn.answer}</pre>
                   ) : (
@@ -558,6 +620,11 @@ export function AiChat({
                       {turn.answer}
                     </div>
                   ))}
+                {turn.truncated && (
+                  <p className="source-feedback" role="status">
+                    {t('ai.truncated')}
+                  </p>
+                )}
                 {turn.invalid && (
                   <p className="source-feedback" role="alert">
                     {t('ai.reject')}
@@ -607,9 +674,15 @@ export function AiChat({
         )}
       </div>
       <div className="ai-footer">
+        {stopped && <p role="status">{t('ai.stopped')}</p>}
         {error && (
           <p role="alert" className="source-feedback">
             {feedbackText(locale, error)}
+          </p>
+        )}
+        {failed && (
+          <p role="alert" className="source-feedback">
+            {t('ai.accessChanged')}
           </p>
         )}
         {scope === false && (
@@ -691,13 +764,31 @@ export function AiChat({
             </label>
           )}
           {attached && <pre dir="ltr">{source.text}</pre>}
-          <AiWorkspace
-            key={generation}
-            locale={locale}
-            selection={selection}
-            onChange={setSelection}
-            busy={busy}
-          />
+          {access ? (
+            <p>{t('ai.accessHint')}</p>
+          ) : (
+            <>
+              <AccessPicker
+                locale={locale}
+                busy={busy}
+                destination={profile.model + ' · ' + server}
+                onGrant={(grant) => {
+                  setSelection([]);
+                  setGeneration((n) => n + 1);
+                  setContextOpen(false);
+                  update((old) => ({ ...old, access: grant, error: null }));
+                  field.current?.focus();
+                }}
+              />
+              <AiWorkspace
+                key={generation}
+                locale={locale}
+                selection={selection}
+                onChange={setSelection}
+                busy={busy}
+              />
+            </>
+          )}
           {scope && (
             <details className="ai-share">
               <summary>
@@ -709,6 +800,31 @@ export function AiChat({
             </details>
           )}
         </div>
+        {access && (
+          <button
+            type="button"
+            className="ai-revoke"
+            aria-label={t('ai.revokeAccess')}
+            title={
+              t('ai.revokeAccess') + ' · ' + profile.model + ' · ' + server
+            }
+            onClick={() => {
+              pending?.stop();
+              update((old) => ({ ...old, access: undefined }));
+              field.current?.focus();
+            }}
+          >
+            {t(
+              access.mode === 'current'
+                ? 'ai.projectAccess'
+                : access.mode === 'selected'
+                  ? 'ai.selectedAccess'
+                  : 'ai.allAccess',
+            )}
+            {access.mode !== 'current' && ' (' + access.ids.length + ')'}
+            <Icon name="close" />
+          </button>
+        )}
         {reading && <p role="status">{t('ai.filesReading')}</p>}
         <AiFileList
           files={files}
@@ -754,7 +870,7 @@ export function AiChat({
             }}
             onChange={(event) => {
               const draft = event.currentTarget.value;
-              update((old) => ({ ...old, draft }));
+              update((old) => ({ ...old, draft, stopped: false }));
             }}
           />
           <div className="ai-controls">
@@ -835,6 +951,8 @@ export function AiChat({
                 update((old) => ({
                   ...old,
                   draft: '',
+                  access: undefined,
+                  stopped: false,
                   turns: [],
                   error: null,
                   withoutHistory: false,
@@ -876,16 +994,27 @@ export function AiChat({
               <button
                 type="button"
                 className="button primary ai-send"
-                aria-label={sendLabel}
+                aria-label={pending ? t('ai.stop') : sendLabel}
                 aria-description={profile.model + ' · ' + server}
-                title={sendLabel + ' · ' + profile.model + ' · ' + server}
-                disabled={busy || !prompt.trim() || scope === false}
-                onClick={() => {
+                title={
+                  pending
+                    ? t('ai.stop')
+                    : sendLabel + ' · ' + profile.model + ' · ' + server
+                }
+                disabled={!pending && (busy || !prompt.trim() || !!blocked)}
+                onKeyDown={preventRepeatedRequest}
+                onClick={(event) => {
+                  if (event.detail > 1) return;
                   field.current?.focus();
-                  void send();
+                  if (pending) pending.stop();
+                  else void send();
                 }}
               >
-                <Icon name="arrow" />
+                {pending ? (
+                  <span className="ai-stop" aria-hidden="true" />
+                ) : (
+                  <Icon name="arrow" />
+                )}
               </button>
             </div>
           </div>

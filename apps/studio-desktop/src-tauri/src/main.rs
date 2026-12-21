@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod ai;
 mod ai_error;
+mod ai_requests;
 mod desktop_update;
 mod dialog_directory;
 mod export;
@@ -29,20 +30,29 @@ async fn ai_settings(
         .map_err(|_| "settings")?
 }
 #[tauri::command]
+fn ai_cancel(
+    requests: tauri::State<'_, ai_requests::Requests>,
+    request_id: String,
+) -> Result<(), ai_error::AiError> {
+    requests.cancel(request_id)
+}
+#[tauri::command]
 async fn ai_models(
     app: tauri::AppHandle,
     provider: ai::Provider,
     origin: String,
     key: Option<String>,
     details: Option<bool>,
+    request_id: Option<String>,
 ) -> Result<ai::Models, ai_error::AiError> {
     let directory = ai_directory(&app)?;
-    let prepared = tauri::async_runtime::spawn_blocking(move || {
-        ai::prepare_models(&directory, provider, origin, key)
-    })
-    .await
-    .map_err(|_| "settings")??;
-    ai::models(prepared, details.unwrap_or(false)).await
+    app.state::<ai_requests::Requests>()
+        .run(
+            request_id,
+            move || ai::prepare_models(&directory, provider, origin, key),
+            |prepared| ai::models(prepared, details.unwrap_or(false)),
+        )
+        .await
 }
 #[tauri::command]
 async fn ai_filter_models(
@@ -63,25 +73,32 @@ async fn ai_test(
     model: String,
     key: Option<String>,
     reasoning_off: bool,
+    request_id: Option<String>,
 ) -> Result<(), ai_error::AiError> {
     let directory = ai_directory(&app)?;
-    let prepared = tauri::async_runtime::spawn_blocking(move || {
-        ai::prepare_test(&directory, provider, origin, model, key, reasoning_off)
-    })
-    .await
-    .map_err(|_| "settings")??;
-    ai::send(prepared).await.map(|_| ())
+    app.state::<ai_requests::Requests>()
+        .run(
+            request_id,
+            move || ai::prepare_test(&directory, provider, origin, model, key, reasoning_off),
+            ai::send,
+        )
+        .await
+        .map(|_| ())
 }
 #[tauri::command]
 async fn ai_chat(
     app: tauri::AppHandle,
     request: ai::Request,
+    request_id: Option<String>,
 ) -> Result<ai::Reply, ai_error::AiError> {
     let directory = ai_directory(&app)?;
-    let prepared = tauri::async_runtime::spawn_blocking(move || ai::prepare(&directory, request))
+    app.state::<ai_requests::Requests>()
+        .run(
+            request_id,
+            move || ai::prepare(&directory, request),
+            ai::send,
+        )
         .await
-        .map_err(|_| "settings")??;
-    ai::send(prepared).await
 }
 #[tauri::command]
 async fn appimage_integration(action: integration::Action) -> Result<integration::Status, String> {
@@ -428,6 +445,7 @@ fn main() {
             Ok(())
         })
         .manage(requests)
+        .manage(ai_requests::Requests::default())
         .manage(desktop_update::DesktopUpdates::default())
         .plugin(single_instance.build())
         .plugin(tauri_plugin_dialog::init())
@@ -440,6 +458,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             ai_settings,
             ai_chat,
+            ai_cancel,
             ai_models,
             ai_filter_models,
             ai_test,

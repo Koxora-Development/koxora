@@ -88,19 +88,32 @@ pub fn provider_error(
         return failure("provider", None);
     }
     let body = serde_json::from_slice::<Value>(data).unwrap_or_default();
-    let error = &body["error"];
-    if status == 200 && (error.is_null() || error == false || error == "") {
+    let has_error = |value: &Value| !value.is_null() && value != false && value != "";
+    // Compatible providers can report a failed generation inside an HTTP 200
+    // choice. Only inspect the first choice, whose reply would otherwise be used.
+    let nested = &body["choices"][0]["error"];
+    let (error, fallback) = if !has_error(&body["error"]) && has_error(nested) {
+        (nested, &Value::Null)
+    } else {
+        (&body["error"], &body)
+    };
+    if status == 200 && !has_error(error) {
         return None;
     }
-    let field = |name: &str| error[name].as_str().or_else(|| body[name].as_str());
+    if matches!(error["code"].as_u64(), Some(401 | 403))
+        || matches!(error["code"].as_str(), Some("401" | "403"))
+    {
+        return failure("auth", None);
+    }
+    let field = |name: &str| error[name].as_str().or_else(|| fallback[name].as_str());
     let kind = field("code")
         .or_else(|| field("type"))
         .or_else(|| error.as_str());
     let text = error["message"]
         .as_str()
         .or_else(|| error.as_str())
-        .or_else(|| body["message"].as_str())
-        .or_else(|| body["detail"].as_str())
+        .or_else(|| fallback["message"].as_str())
+        .or_else(|| fallback["detail"].as_str())
         .unwrap_or_default();
     let code = match (status, kind) {
         (429, _) => "limit",
@@ -193,6 +206,42 @@ mod tests {
                 status: Some(502),
                 message: None,
             })
+        );
+    }
+
+    #[test]
+    fn filter_first_choice_errors_even_on_http_success() {
+        check(
+            200,
+            json!({"choices":[{"error":{"message":"Model unavailable"},"message":{"content":"partial"}}]}),
+            "provider",
+            Some("Model unavailable"),
+        );
+        check(
+            200,
+            json!({"error":null,"choices":[{"error":{"code":"rate_limit_exceeded","message":"local-key"}}]}),
+            "limit",
+            None,
+        );
+        for code in [json!(401), json!("403"), json!("authentication_error")] {
+            check(
+                200,
+                json!({"choices":[{"error":{"code":code,"message":"Private"}}]}),
+                "auth",
+                None,
+            );
+        }
+        check(
+            200,
+            json!({"choices":[{"error":{},"message":"Private"}],"detail":"Private"}),
+            "provider",
+            None,
+        );
+        let body =
+            json!({"choices":[{"error":false,"message":{"content":"OK"}},{"error":"ignored"}]});
+        assert_eq!(
+            provider_error(200, body.to_string().as_bytes(), None, false),
+            None
         );
     }
 

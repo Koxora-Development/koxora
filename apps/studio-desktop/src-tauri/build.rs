@@ -3,6 +3,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "ai_settings",
             "ai_chat",
+            "ai_cancel",
             "ai_models",
             "ai_filter_models",
             "ai_test",

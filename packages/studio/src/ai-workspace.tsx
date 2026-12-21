@@ -8,33 +8,7 @@ import type {
 import type { Project } from '@koxora/project';
 import { NavigationContext } from './navigation-context';
 
-// Keep the navigator's local identifiers out of the model's page aliases.
-// Include already loaded snapshots, even if a refresh renamed a stored project.
-function localNames(
-  siblings: readonly { id: string; title: string | null }[],
-  loaded: readonly Project[] = [],
-) {
-  const names = new Map<string, string>();
-  for (const { id, title } of siblings)
-    if (title !== null) names.set(id, title);
-  for (const { manifest } of loaded)
-    names.set(manifest.projectId, manifest.title);
-
-  const duplicates = new Map<string, string[]>();
-  for (const [id, title] of names) {
-    const group = duplicates.get(title);
-    if (group) group.push(id);
-    else duplicates.set(title, [id]);
-  }
-  const suffix = new Map<string, string>();
-  for (const ids of duplicates.values()) {
-    if (ids.length < 2) continue;
-    const short = new Set(ids.map((id) => id.slice(-8))).size === ids.length;
-    for (const id of ids) suffix.set(id, ' · ' + (short ? id.slice(-8) : id));
-  }
-  return (id: string, title = names.get(id) ?? '') =>
-    title + (suffix.get(id) ?? '');
-}
+import { localNames } from './ai-project-scope';
 
 function Check({
   ids,

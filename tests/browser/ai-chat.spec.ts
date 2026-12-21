@@ -11,12 +11,14 @@ interface ChatFixture {
   records: Map<string, string>;
   requests: Record<string, unknown>[];
   response: string;
+  truncated?: boolean;
   failures?: { code: string; status: number | null; message: string | null }[];
   networkError?: boolean;
   lookups: string[];
   probes: string[];
   pause?: boolean;
-  release?: () => void;
+  paused: { command: string; requestId: unknown; release: () => void }[];
+  cancellations: Record<string, unknown>[];
   refuse?: boolean;
   listUnavailable?: boolean;
   smallWindow?: number;
@@ -40,6 +42,8 @@ async function desktop(page: Page, damaged = false, home = false) {
       response: 'OK',
       lookups: [],
       probes: [],
+      paused: [],
+      cancellations: [],
     };
     Object.assign(window, {
       __TAURI__: {
@@ -64,6 +68,27 @@ async function desktop(page: Page, damaged = false, home = false) {
               records.set(id, args.value as string);
               return;
             }
+            const fixture = window.chatFixture;
+            if (command === 'ai_cancel') {
+              // Keep the original invocation pending to simulate a late reply.
+              fixture.cancellations.push(args);
+              return;
+            }
+            if (command === 'ai_chat')
+              fixture.requests.push(
+                structuredClone(args.request as Record<string, unknown>),
+              );
+            if (
+              fixture.pause &&
+              ['ai_chat', 'ai_test', 'ai_models'].includes(command)
+            )
+              await new Promise<void>((release) => {
+                fixture.paused.push({
+                  command,
+                  requestId: args.requestId,
+                  release,
+                });
+              });
             if (command === 'ai_test') {
               if (args.origin === 'https://openrouter.ai/api/v1' && !args.key)
                 throw 'keyRequired';
@@ -148,18 +173,12 @@ async function desktop(page: Page, damaged = false, home = false) {
               return settings;
             }
             if (command === 'ai_chat') {
-              window.chatFixture.requests.push(
-                structuredClone(args.request as Record<string, unknown>),
-              );
               const failure = window.chatFixture.failures?.shift();
               if (failure) throw failure;
               if (window.chatFixture.networkError) throw 'network';
-              if (window.chatFixture.pause)
-                await new Promise<void>((resolve) => {
-                  window.chatFixture.release = resolve;
-                });
               return {
                 text: window.chatFixture.response,
+                truncated: window.chatFixture.truncated,
                 usage: { input: 400, output: 112, reasoning: 20 },
                 summary: window.chatFixture.pause
                   ? 'Short public summary'
@@ -1044,6 +1063,12 @@ test('select a provider, retrieve its models on demand and opt into follow-up co
   await button(dialog, 'Save and enable').click();
   await expect(dialog.getByRole('alert')).toContainText('128');
   await tokens.fill('1024');
+  const timeout = dialog.getByLabel('Reply timeout in minutes');
+  await expect(timeout).toHaveValue('10');
+  await timeout.fill('61');
+  await button(dialog, 'Save and enable').click();
+  await expect(dialog.getByRole('alert')).toContainText('1 to 60');
+  await timeout.fill('25');
   await key.fill('temporary-test-value');
   await button(dialog, 'Test connection').click();
   await expect(dialog.locator('.ai-success')).toBeVisible();
@@ -1081,7 +1106,7 @@ test('select a provider, retrieve its models on demand and opt into follow-up co
   const requests = await page.evaluate(() => window.chatFixture.requests);
   expect(requests[1]).toMatchObject({
     history: [{ prompt: 'Hello', answer: 'OK' }],
-    profile: { maxTokens: 1024, provider: 'compatible' },
+    profile: { maxTokens: 1024, timeoutMinutes: 25, provider: 'compatible' },
   });
   expect(requests[2]).toMatchObject({ history: [] });
   expect(JSON.stringify(requests)).not.toContain('temporary-test-value');
@@ -1130,8 +1155,9 @@ test('progress, opt-in token totals and public summaries stay outside the outgoi
   await input.fill('My first message');
   await input.press('Enter');
   await expect(root.locator('time')).toBeVisible();
-  await expect(root.locator('.ai-send')).toBeDisabled();
-  await page.evaluate(() => window.chatFixture.release?.());
+  await expect(button(root, 'Send to Ollama')).toHaveCount(0);
+  await expect(button(root, 'Stop request')).toBeEnabled();
+  await page.evaluate(() => window.chatFixture.paused[0].release());
   await expect(root.locator('time')).toHaveCount(0);
   const usage = root.locator('.ai-usage');
   await expect(usage).toContainText('↑ 400');
@@ -1396,6 +1422,388 @@ const textFile = (name: string, text: string) => ({
   buffer: Buffer.from(text),
 });
 
+const stopped = (root: Locator) =>
+  root.getByRole('status').filter({ hasText: 'Request stopped.' });
+
+async function stopRequest(root: Locator, action: string) {
+  const stop = button(root, 'Stop request');
+  await expect(stop).toBeEnabled();
+  await expect(button(root, action)).toHaveCount(0);
+  await stop.click();
+  await expect(stopped(root)).toHaveText('Request stopped.');
+  await expect(root.getByRole('alert')).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
+  await expect(button(root, action)).toBeEnabled();
+}
+
+async function expectPausedRequests(page: Page, commands: string[]) {
+  const { calls, cancellations } = await page.evaluate(() => ({
+    calls: window.chatFixture.paused.map(({ command, requestId }) => ({
+      command,
+      requestId,
+    })),
+    cancellations: window.chatFixture.cancellations,
+  }));
+  expect(calls.map((call) => call.command)).toEqual(commands);
+  const ids = calls.map((call) => call.requestId);
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const id of ids)
+    expect(id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  return { ids, cancellations };
+}
+
+async function grantProjectAccess(
+  root: Locator,
+  mode: 'current' | 'all' = 'current',
+) {
+  await root.locator('.ai-add').click();
+  const access = root.getByLabel('Project access', { exact: true });
+  await expect(access).toHaveValue('manual');
+  await access.selectOption(mode);
+  await expect(button(root, 'Revoke project access')).toHaveCount(0);
+  await button(root, 'Grant access').click();
+  await expect(access).toBeHidden();
+  await expect(button(root, 'Revoke project access')).toBeVisible();
+}
+
+test('full project access refreshes every page and applies validated edits as one undoable change', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  const revoke = button(root, 'Revoke project access');
+  await grantProjectAccess(root);
+  await send(page, proposal);
+  await expect(revoke).toBeVisible();
+  expect(await page.evaluate(() => window.chatFixture.records.size)).toBe(1);
+  await button(root, 'Create and open project').click();
+  await expect(root).toContainText('“Release” is open.');
+  await expect(tab(page, 'Goals')).toBeVisible();
+  await expect(revoke).toHaveCount(0);
+  await send(page, 'New project');
+  expect(
+    await page.evaluate(() => window.chatFixture.requests[1].workspace),
+  ).toBeNull();
+
+  await grantProjectAccess(root);
+  await root
+    .locator('.ai-file-picker')
+    .setInputFiles(textFile('note.txt', 'Once'));
+  await expect(root.locator('.ai-files')).toContainText('note.txt');
+  await send(
+    page,
+    actions(
+      { op: 'renamePage', page: 'p2', title: 'Milestones' },
+      { op: 'renamePage', page: 'p3', title: 'Systems' },
+    ),
+  );
+  await expect(root.locator('.ai-turn').last()).toContainText(
+    'Changes applied.',
+  );
+  await expect(button(root, 'Apply to this project')).toHaveCount(0);
+  await expect(tab(page, 'Milestones')).toBeVisible();
+  await expect(revoke).toBeVisible();
+  await send(page, actions({ op: 'tool', name: 'workspace' }));
+  await expect(
+    root.locator('.ai-turn').last().getByRole('button'),
+  ).toBeEnabled();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await activateOfficeMenu(page, 'Edit', 'Undo');
+  await expect(tab(page, 'Goals')).toBeVisible();
+  await send(
+    page,
+    actions(
+      { op: 'renamePage', page: 'p2', title: 'Partial edit' },
+      { op: 'renamePage', page: 'p4', title: 'Other project' },
+    ),
+  );
+  await expect(root.getByRole('alert')).toContainText('Nothing was changed');
+  await expect(tab(page, 'Goals')).toBeVisible();
+  const requests = await page.evaluate(() => window.chatFixture.requests);
+  const pages = (index: number) =>
+    JSON.parse(requests[index].workspace as string).pages;
+  expect(pages(2)).toMatchObject([
+    { project: 'Release', document: 'Plans', title: 'Steps' },
+    { project: 'Release', document: 'Plans', title: 'Goals' },
+    { project: 'Release', document: 'Infrastructure', title: 'Graph' },
+  ]);
+  expect(pages(3)).toMatchObject([
+    { title: 'Steps' },
+    { title: 'Milestones' },
+    { title: 'Systems' },
+  ]);
+  expect(pages(4)).toEqual(pages(2));
+  expect(requests[2].files).toHaveLength(1);
+  expect(requests[3]).not.toHaveProperty('files');
+});
+
+test('full project access across projects edits the active project and requires approval for a separate copy', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  const [original] = await page.evaluate(() => [...window.chatFixture.records]);
+  await send(page, proposal);
+  await button(root, 'Create and open project').click();
+  await expect(root).toContainText('“Release” is open.');
+  await grantProjectAccess(root, 'all');
+  await send(page, 'Four pages');
+  const workspace = await page.evaluate(
+    () => window.chatFixture.requests[1].workspace as string,
+  );
+  const pages: { project: string; title: string; page: string }[] =
+    JSON.parse(workspace).pages;
+  expect(pages).toHaveLength(4);
+  const active = pages.find(
+    (item) => item.project === 'Release' && item.title === 'Goals',
+  )!;
+  const other = pages.find((item) => item.project !== 'Release')!;
+  await send(
+    page,
+    actions(
+      { op: 'renamePage', page: active.page, title: 'Updated goals' },
+      { op: 'renamePage', page: other.page, title: 'For the copy' },
+    ),
+  );
+  await expect(tab(page, 'Updated goals')).toBeVisible();
+  const review = root.locator('.ai-review').filter({ hasText: 'For the copy' });
+  await expect(button(root, 'Save as a new project copy')).toHaveCount(1);
+  expect(await page.evaluate(() => window.chatFixture.records.size)).toBe(2);
+  await button(review, 'Save as a new project copy').click();
+  await expect(root).toContainText('Project copy saved locally.');
+  const saved = await page.evaluate(() => [...window.chatFixture.records]);
+  expect(saved).toHaveLength(3);
+  expect(saved).toContainEqual(original);
+});
+
+test('revoking full project access stops a pending edit and changing models clears a fresh grant', async ({
+  page,
+}) => {
+  await desktop(page);
+  const dialog = await settings(page);
+  await button(dialog, 'Load models').click();
+  await dialog.getByLabel('Choose a model').selectOption('example:small');
+  const panel = dialog.locator('.ai-model-list');
+  await panel.locator('summary').click();
+  await button(panel, 'Select all').click();
+  await panel.locator('summary').click();
+  await button(dialog, 'Save and enable').click();
+  await expect(dialog.locator('.ai-state')).toContainText('example:small');
+  await button(dialog, 'Close').click();
+  await openChat(page);
+
+  const root = chat(page);
+  const revoke = button(root, 'Revoke project access');
+  const input = root.getByLabel('Your message');
+  await grantProjectAccess(root);
+  await page.evaluate(
+    (response) => {
+      window.chatFixture.pause = true;
+      window.chatFixture.response = response;
+    },
+    actions({ op: 'renamePage', page: 'p1', title: 'Late edit' }),
+  );
+  await input.fill('Rename this page');
+  await input.press('Enter');
+  await expect(button(root, 'Stop request')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.chatFixture.paused.length))
+    .toBe(1);
+  await revoke.click();
+  await expect(stopped(root)).toBeVisible();
+  await expect(input).toHaveValue('Rename this page');
+  await expect(revoke).toHaveCount(0);
+  const { ids, cancellations } = await expectPausedRequests(page, ['ai_chat']);
+  expect(cancellations).toEqual([{ requestId: ids[0] }]);
+  await page.evaluate(() => {
+    window.chatFixture.pause = false;
+    window.chatFixture.paused[0].release();
+  });
+  await send(page, 'No access');
+  await expect(root.locator('.ai-turn')).toHaveCount(1);
+  await expect(tab(page, 'Late edit')).toHaveCount(0);
+
+  await grantProjectAccess(root);
+  const picker = root.getByLabel('Chat model');
+  await picker.selectOption('ollama:example:large');
+  await expect(picker).toHaveValue('ollama:example:large');
+  await expect(revoke).toHaveCount(0);
+  await send(page, 'Another model');
+  const requests = await page.evaluate(() => window.chatFixture.requests);
+  expect(requests).toMatchObject([
+    { workspace: expect.any(String) },
+    { workspace: null },
+    { workspace: null, profile: { model: 'example:large' } },
+  ]);
+});
+
+test('stopping chat preserves the draft and keeps attachments and late replies out of a retry', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  await send(page, 'Earlier reply');
+  const root = chat(page);
+  const input = root.getByLabel('Your message');
+  const history = root.getByLabel('Include recent exchanges');
+  const prompt = 'Review the draft';
+  await attach(page);
+  await history.check();
+  await root
+    .locator('.ai-file-picker')
+    .setInputFiles(textFile('note.txt', 'Private'));
+  await expect(root.locator('.ai-files')).toContainText('note.txt');
+  await page.evaluate(() => {
+    window.chatFixture.pause = true;
+  });
+  await input.fill(prompt);
+  await input.press('Enter');
+  await expect(root.locator('time')).toBeVisible();
+  await stopRequest(root, 'Send to Ollama');
+  await expect(root.locator('time')).toHaveCount(0);
+  await expect(root.locator('.ai-turn')).toHaveCount(1);
+  await expect(root.locator('.ai-files')).toHaveCount(0);
+  await expect(input).toHaveValue(prompt);
+  await expect(input).toBeEditable();
+
+  await input.press('Enter');
+  await expect(button(root, 'Stop request')).toBeEnabled();
+  await expect(stopped(root)).toHaveCount(0);
+  const { ids, cancellations } = await expectPausedRequests(page, [
+    'ai_chat',
+    'ai_chat',
+  ]);
+  expect(cancellations).toEqual([{ requestId: ids[0] }]);
+  await page.evaluate(() => {
+    window.chatFixture.response = 'Late reply';
+    window.chatFixture.paused[0].release();
+  });
+  await expect(button(root, 'Stop request')).toBeEnabled();
+  await expect(root.locator('time')).toBeVisible();
+  await expect(root.locator('.ai-reply')).toHaveText(['Earlier reply']);
+  await page.evaluate(() => {
+    window.chatFixture.response = 'Fresh reply';
+    window.chatFixture.pause = false;
+    window.chatFixture.paused[1].release();
+  });
+  await expect(root.locator('.ai-reply')).toHaveText([
+    'Earlier reply',
+    'Fresh reply',
+  ]);
+  await expect(input).toHaveValue('');
+  await root.locator('.ai-add').click();
+  await history.check();
+  await send(page, 'Done');
+  const requests = await page.evaluate(() => window.chatFixture.requests);
+  expect(requests).toHaveLength(4);
+  const firstTurn = { prompt: 'Check layout', answer: 'Earlier reply' };
+  expect(requests[1]).toMatchObject({
+    prompt,
+    workspace: expect.any(String),
+    files: [{ name: 'note.txt', mime: 'text/plain', data: 'Private' }],
+    history: [firstTurn],
+  });
+  expect(requests[1]).not.toHaveProperty('requestId');
+  expect(requests[2]).not.toHaveProperty('files');
+  expect(requests[2]).toMatchObject({
+    prompt,
+    workspace: null,
+    source: null,
+    history: [],
+  });
+  expect(requests[3].history).toEqual([
+    firstTurn,
+    { prompt, answer: 'Fresh reply' },
+  ]);
+});
+
+test('stopping a project request with a double-click in the library keeps the draft without resending', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  const input = root.getByLabel('Your message');
+  await page.evaluate(() => {
+    window.chatFixture.pause = true;
+  });
+  await input.fill('Check the page');
+  await input.press('Enter');
+  await expect(root.locator('time')).toBeVisible();
+  if (!(await page.locator('.project-sidebar').isVisible()))
+    await button(page, 'Project navigator').click();
+  await page.locator('.nav-item').first().click();
+  await expect(page.getByLabel('Search local projects')).toBeVisible();
+  await button(root, 'Stop request').dblclick();
+  await expect(stopped(root)).toBeVisible();
+  await expect(button(root, 'Send to Ollama')).toBeEnabled();
+  expect(await page.evaluate(() => window.chatFixture.requests)).toHaveLength(
+    1,
+  );
+  const { ids, cancellations } = await expectPausedRequests(page, ['ai_chat']);
+  expect(cancellations).toEqual([{ requestId: ids[0] }]);
+  await page.evaluate(() => {
+    window.chatFixture.networkError = true;
+    window.chatFixture.paused[0].release();
+  });
+  await button(page, 'AI chat').click();
+  await button(page, 'Open project').click();
+  await expect(page.locator('.interactive-canvas')).toBeVisible();
+  await openChat(page);
+  await expect(input).toHaveValue('Check the page');
+  await expect(root.getByRole('alert')).toHaveCount(0);
+  await expect(root.locator('.ai-turn')).toHaveCount(0);
+});
+
+test('stopping model discovery and connection tests ignores late results and unlocks settings', async ({
+  page,
+}) => {
+  await desktop(page);
+  const dialog = await settings(page);
+  const manual = dialog.getByLabel('Model ID', { exact: true });
+  const load = button(dialog, 'Load models');
+  const probe = button(dialog, 'Test connection');
+  await manual.fill('example:small');
+  await page.evaluate(() => {
+    window.chatFixture.pause = true;
+  });
+  await load.click();
+  await expect(probe).toBeDisabled();
+  await stopRequest(dialog, 'Load models');
+  await probe.click();
+  await expect(stopped(dialog)).toHaveCount(0);
+  await expect(load).toBeDisabled();
+  await page.evaluate(() => window.chatFixture.paused[0].release());
+  await expect(load).toBeDisabled();
+  await stopRequest(dialog, 'Test connection');
+  const { ids, cancellations } = await expectPausedRequests(page, [
+    'ai_models',
+    'ai_test',
+  ]);
+  expect(cancellations).toEqual(ids.map((requestId) => ({ requestId })));
+  await page.evaluate(() => {
+    window.chatFixture.pause = false;
+    window.chatFixture.paused[1].release();
+  });
+  await expect(manual).toHaveValue('example:small');
+  await expect(dialog.getByText('The selected model replied.')).toHaveCount(0);
+  await expect(stopped(dialog)).toBeVisible();
+  await load.click();
+  await expect(dialog.getByLabel('Choose a model')).toHaveValue(
+    'example:small',
+  );
+  await expect(stopped(dialog)).toHaveCount(0);
+  await probe.click();
+  await expect(dialog.getByText('The selected model replied.')).toBeVisible();
+  await button(dialog, 'Close').click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test('the library previews selected files and sends only the retained file once without creating a project', async ({
   page,
 }) => {
@@ -1626,6 +2034,9 @@ test('provider and connection errors preserve the draft while retries leave file
       { code: 'notFound', status: 404, message: 'Local model is unavailable' },
       { code: 'timeout', status: null, message: null },
       { code: 'network', status: null, message: null },
+      { code: 'truncated', status: null, message: null },
+      { code: 'refused', status: null, message: null },
+      { code: 'emptyReply', status: null, message: null },
     ];
   });
   const prompt = 'Review the draft';
@@ -1638,6 +2049,9 @@ test('provider and connection errors preserve the draft while retries leave file
   for (const reason of [
     'did not respond in time',
     'Cannot reach the AI server',
+    'reached the token limit',
+    'provider declined',
+    'returned no visible text',
   ]) {
     await input.press('Enter');
     await expect(alert).toContainText(reason);
@@ -1652,7 +2066,7 @@ test('provider and connection errors preserve the draft while retries leave file
   );
   expect(first.files).toHaveLength(1);
   expect(first.workspace).toEqual(expect.any(String));
-  expect(retries).toHaveLength(3);
+  expect(retries).toHaveLength(6);
   for (const retry of retries) {
     expect(retry).not.toHaveProperty('files');
     expect(retry).toMatchObject({
@@ -1662,4 +2076,59 @@ test('provider and connection errors preserve the draft while retries leave file
       history: [],
     });
   }
+});
+
+test('selected project access excludes other projects and keeps partial or invalid replies readable without edits', async ({
+  page,
+}) => {
+  await desktop(page);
+  await activateOfficeMenu(page, 'File', 'New project');
+  await enable(page);
+  const root = chat(page);
+  await root.locator('.ai-add').click();
+  await root
+    .getByLabel('Project access', { exact: true })
+    .selectOption('selected');
+  const projects = root.locator('.ai-access input[type=checkbox]');
+  await expect(projects).toHaveCount(2);
+  await projects.first().check();
+  await button(root, 'Grant access').click();
+  const invalid = actions({
+    op: 'renamePage',
+    page: 'p2',
+    title: 'Not available',
+  });
+  await send(page, invalid);
+  await expect(root.locator('.ai-reply').last()).toHaveText(invalid);
+  await expect(root.getByRole('alert')).toContainText('Nothing was changed');
+  const workspace = await page.evaluate(
+    () => window.chatFixture.requests[0].workspace as string,
+  );
+  expect(JSON.parse(workspace).pages).toHaveLength(1);
+  await button(root, 'Revoke project access').click();
+  await grantProjectAccess(root);
+  await page.evaluate(() => {
+    window.chatFixture.truncated = true;
+  });
+  const partial = actions({
+    op: 'renamePage',
+    page: 'p1',
+    title: 'Never apply',
+  });
+  await send(page, partial);
+  await expect(root.locator('.ai-reply').last()).toHaveText(partial);
+  await expect(root.locator('.ai-turn').last()).toContainText('token limit');
+  await expect(tab(page, 'Never apply')).toHaveCount(0);
+  await expect(root.locator('.ai-review')).toHaveCount(0);
+  await page.evaluate(() => {
+    window.chatFixture.truncated = false;
+  });
+  const story = ['A story', '```', 'Once', '```', '```', 'The end', '```'].join(
+    '\n',
+  );
+  await send(page, story);
+  await expect(root.locator('.ai-reply').last()).toHaveText(story);
+  await expect(root.locator('.ai-turn').last().getByRole('alert')).toHaveCount(
+    0,
+  );
 });

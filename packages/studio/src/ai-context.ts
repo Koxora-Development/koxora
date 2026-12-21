@@ -1,15 +1,17 @@
 import { createContext, useContext, type SetStateAction } from 'react';
+import type { ProjectAccess } from './ai-project-scope';
 import type { Project } from '@koxora/project';
 import type { AssistantPlan } from '@koxora/editor-core';
 import { translate, type MessageKey } from '@koxora/i18n';
 export type Reply = {
   text: string;
+  truncated?: boolean;
   usage: { input: number; output: number; reasoning: number | null } | null;
   summary: string | null;
 };
 // Local transcript only. Never keep file payloads in the conversation.
 export type SentFile = { name: string; icon: 'file' | 'picture' };
-export type Turn = Pick<Reply, 'usage' | 'summary'> & {
+export type Turn = Pick<Reply, 'usage' | 'summary' | 'truncated'> & {
   id: string;
   prompt: string;
   sentFiles?: SentFile[];
@@ -33,7 +35,14 @@ export type Conversation = {
   draft: string;
   turns: Turn[];
   waiting: boolean;
-  pending?: { text: string; started: number; sentFiles?: SentFile[] };
+  access?: ProjectAccess;
+  pending?: {
+    text: string;
+    started: number;
+    sentFiles?: SentFile[];
+    stop: () => void;
+  };
+  stopped?: boolean;
   withoutHistory?: boolean;
   error: AiFeedback | null;
 };
@@ -78,6 +87,7 @@ export type Profile = {
   authenticated: boolean;
   includeHistory: boolean;
   maxTokens: number;
+  timeoutMinutes?: number;
   contextWindow: number | null;
   showUsage: boolean;
   reasoningOff: boolean;
@@ -146,6 +156,14 @@ export function aiError(value: unknown): AiFeedback {
 }
 function errorKey(value: unknown): MessageKey {
   switch (value) {
+    case 'truncated':
+      return 'ai.truncated';
+    case 'refused':
+      return 'ai.refused';
+    case 'emptyReply':
+      return 'ai.emptyReply';
+    case 'cancelled':
+      return 'ai.stopped';
     case 'keyRequired':
       return 'ai.keyRequired';
     case 'invalidServer':

@@ -5,6 +5,7 @@
   "permissions": [
     "allow-ai-settings",
     "allow-ai-chat",
+    "allow-ai-cancel",
     "allow-ai-models",
     "allow-ai-filter-models",
     "allow-ai-test",

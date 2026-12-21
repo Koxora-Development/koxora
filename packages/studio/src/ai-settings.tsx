@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Icon } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { native } from './native-core';
+import { aiRequest, preventRepeatedRequest } from './ai-request';
 import { enabledModels, validId, windowFor } from './ai-history';
 import { AiModels, type ModelOption } from './ai-models';
 import './ai.css';
@@ -76,16 +77,24 @@ export function AiProvider({ children }: { children: ReactNode }) {
       if (next.action === 'select' && active) {
         if (endpointKey(next.profile) !== endpointKey(active)) {
           // A different endpoint must never inherit the draft or history.
-          sessions.current.set(endpointKey(active), conversation);
+          sessions.current.set(endpointKey(active), {
+            ...conversation,
+            access: undefined,
+          });
           const restored =
             sessions.current.get(endpointKey(next.profile)) ??
             emptyConversation;
           sessions.current.delete(endpointKey(next.profile));
           setConversation({ ...restored, revision: revision + 1 });
         } else {
-          setConversation((old) => ({ ...old, error: null }));
+          setConversation((old) => ({
+            ...old,
+            access: undefined,
+            error: null,
+          }));
         }
       } else {
+        conversation.pending?.stop();
         sessions.current.clear();
         setConversation((old) => ({
           ...emptyConversation,
@@ -178,12 +187,16 @@ export function AiSettings({
   const keyed =
     !!profile &&
     (!custom || (profile.authenticated && address === profile.origin));
+  const timeout = useRef<HTMLInputElement>(null);
   const tokens = useRef<HTMLInputElement>(null);
   const includeHistory = useRef<HTMLInputElement>(null);
   const windowSize = useRef<HTMLInputElement>(null);
   const usage = useRef<HTMLInputElement>(null);
   const reasoning = useRef<HTMLSelectElement>(null);
   const [testing, setTesting] = useState(false);
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  const [stopped, setStopped] = useState(false);
   const [passed, setPassed] = useState(false);
   const feedback = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -211,6 +224,7 @@ export function AiSettings({
   };
   const busy = saving || loading || testing || filtering || ai.switching;
   function resetResult() {
+    setStopped(false);
     setPassed(false);
     setError(null);
   }
@@ -245,17 +259,22 @@ export function AiSettings({
         key: secret.current?.value.trim() || null,
       };
       if (test) {
-        await native.invoke('ai_test', {
+        const operation = aiRequest(native, 'ai_test', {
           ...connection,
           model,
           reasoningOff: reasoning.current?.value === 'off',
         });
+        stop.current = operation.stop;
+        await operation.result;
         setPassed(true);
       } else {
-        const result = await native.invoke<(ModelOption | string)[]>(
+        const operation = aiRequest<(ModelOption | string)[]>(
+          native,
           'ai_models',
           { ...connection, details: true },
         );
+        stop.current = operation.stop;
+        const result = await operation.result;
         const list = result.map((entry) =>
           typeof entry === 'string'
             ? { id: entry, contextWindow: null }
@@ -279,8 +298,10 @@ export function AiSettings({
         setManual(model);
       }
     } catch (e) {
-      setError(aiError(e));
+      if (e === 'cancelled') setStopped(true);
+      else setError(aiError(e));
     } finally {
+      stop.current = null;
       setLoading(false);
       setTesting(false);
       onBusy(false);
@@ -305,6 +326,10 @@ export function AiSettings({
         !historyLimit.current.checkValidity()
       ) {
         setError('ai.historyRange');
+        return;
+      }
+      if (!timeout.current?.value || !timeout.current.checkValidity()) {
+        setError('ai.timeoutRange');
         return;
       }
       if (!tokens.current?.value || !tokens.current.checkValidity()) {
@@ -337,6 +362,7 @@ export function AiSettings({
           model,
           origin: server(),
           maxTokens: tokens.current!.valueAsNumber,
+          timeoutMinutes: timeout.current!.valueAsNumber,
           authenticated: !!key || keyed,
           includeHistory: includeHistory.current!.checked,
           models: selected,
@@ -527,11 +553,16 @@ export function AiSettings({
           <button
             type="button"
             className="button"
-            disabled={busy}
-            onClick={() => void query(false)}
+            disabled={busy && !loading}
+            onKeyDown={preventRepeatedRequest}
+            onClick={(event) => {
+              if (event.detail > 1) return;
+              if (loading) stop.current?.();
+              else void query(false);
+            }}
           >
-            <Icon name="refresh" />
-            {t(loading ? 'ai.wait' : 'ai.models')}
+            {!loading && <Icon name="refresh" />}
+            {t(loading ? 'ai.stop' : 'ai.models')}
           </button>
           <p className="ai-probe-hint" id="ai-probe-hint">
             {t('ai.testHint')}
@@ -539,14 +570,20 @@ export function AiSettings({
           <button
             type="button"
             className="button ai-probe"
-            aria-describedby="ai-probe-hint"
-            disabled={busy || !model}
-            onClick={() => void query(true)}
+            aria-describedby={testing ? undefined : 'ai-probe-hint'}
+            disabled={!testing && (busy || !model)}
+            onKeyDown={preventRepeatedRequest}
+            onClick={(event) => {
+              if (event.detail > 1) return;
+              if (testing) stop.current?.();
+              else void query(true);
+            }}
           >
-            {t(testing ? 'ai.wait' : 'ai.test')}
+            {t(testing ? 'ai.stop' : 'ai.test')}
           </button>
         </div>
         {models?.length === 0 && <p role="status">{t('ai.emptyModels')}</p>}
+        {stopped && <p role="status">{t('ai.stopped')}</p>}
         {passed && (
           <p className="ai-success" role="status" ref={feedback}>
             <Icon name="check" />
@@ -634,7 +671,21 @@ export function AiSettings({
             />
           </label>
         </div>
-        <div className="ai-history-fields">
+        <div className="ai-generation">
+          <label>
+            {t('ai.timeoutMinutes')}
+            <input
+              ref={timeout}
+              type="number"
+              dir="ltr"
+              disabled={busy}
+              min={1}
+              max={60}
+              step={1}
+              defaultValue={profile?.timeoutMinutes ?? 10}
+              onChange={resetResult}
+            />
+          </label>
           <label>
             {t('ai.historyMode')}
             <select
