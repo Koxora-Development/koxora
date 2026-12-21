@@ -11,9 +11,19 @@
   align-content: start;
 }
 
+.print-settings {
+  display: grid;
+}
+
+.print-preview {
+  /* Keep the actions stationary while the asynchronous preview replaces its placeholder. */
+  display: flex;
+  flex-direction: column;
+  height: max(54dvh, calc(240px * var(--ui-scale, 1)));
+}
+
 .print-settings,
 .print-preview {
-  display: grid;
   min-width: 0;
   gap: calc(8px * var(--ui-scale, 1));
 }
@@ -67,6 +77,8 @@
 
 .print-preview-paper {
   display: grid;
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
   min-height: calc(100px * var(--ui-scale, 1));
   place-items: center;
   padding: calc(8px * var(--ui-scale, 1));
@@ -80,7 +92,7 @@
   width: auto;
   height: auto;
   max-width: 100%;
-  max-height: 52dvh;
+  max-height: 100%;
   object-fit: contain;
   background: #fff;
   box-shadow: 0 2px 6px #0002;
