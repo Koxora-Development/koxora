@@ -52,7 +52,7 @@ Studio initially follows system language and appearance. English is the fallback
 
 Use the [live editor](docs/development/diagram-text.md) to preview a diagram while typing. The [workspace guide](docs/development/studio-workspace.md) covers movable panels, recovery and the optional desktop chat in the v0.4.0 preview. No account or model is required for ordinary editing.
 
-The [licensing and business model](docs/product/pricing-and-licensing.md) describes the scope of the Studio license. Branding, Windows and macOS signing, cloud, hosted AI, collaboration, and community publishing decisions remain open.
+The [licensing and business model](docs/product/pricing-and-licensing.md) describes the scope of the Studio license. Branding, Windows and macOS signing, cloud, hosted AI, collaboration, and community moderation policies remain open.
 
 Phase 2.2 adds the [interactive canvas foundation](docs/development/interactive-canvas.md): pan/zoom, per-page portable views, grid settings and read-only geometry previews. Phase 2.3 extends this foundation with basic element editing. The renderer choice is documented in [ADR 0014](docs/adr/0014-interactive-canvas.md), pending Product Owner review.
 
@@ -75,6 +75,8 @@ The remaining editor project/element navigation from Issue #24 was accepted and 
 [PR #62](https://github.com/Koxora-Development/koxora/pull/62) was accepted and merged on 2026-11-23 (`27527a7`). It adds [movable editing windows, expanded element libraries and table operations](docs/development/window-library-tables.md), [table dimensions and local formulas](docs/development/table-calculations.md), [direct canvas table editing](docs/development/direct-table-editing.md), and [adaptive connection ports and branching junctions](docs/development/connection-ports-junctions.md) in a compact Shapes/Connections ribbon. Public release and deployment remain separate decisions.
 
 [PR #64](https://github.com/Koxora-Development/koxora/pull/64) was accepted and merged on 2026-11-23 (`ba11a90`). Studio can save the active project as a reusable snapshot and create independent projects from My templates. The v0.4.0 development build also exports these snapshots, imports ordinary project files as templates and provides a separate Marketplace tab for installing project templates, language packs and appearances from koxora.app. The Marketplace replaces the separate Templates tab and includes local favorites and My templates. Studio requires no account. See [user-saved local templates](docs/development/local-templates.md).
+
+Submit project templates, language packs and themes by pull request to [Koxora-Development/koxora-marketplace](https://github.com/Koxora-Development/koxora-marketplace). Browsing and downloading remain open to everyone.
 
 [PR #65](https://github.com/Koxora-Development/koxora/pull/65) was accepted and merged on 2026-11-24 (`10baa38`). Studio can preview and arrange hierarchies and flowcharts in one step, and the Insert menu offers a visual shape chooser and direct access to common tools. See the [automatic layout guide](docs/development/hierarchy-layout.md) and [workbench guide](docs/development/office-studio.md#compact-insert-menu).
 

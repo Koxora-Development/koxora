@@ -43,7 +43,7 @@ Opening or refreshing Marketplace requests `https://koxora.app/marketplace/studi
 
 Studio checks the size and SHA-256 from the HTTPS feed to detect inconsistent delivery. These values are supplied by the same server and do not authenticate a publisher independently. The normal project importer and language parser validate content. A palette contains only a name, two colors and bounded numeric adjustments. Studio does not load executable extensions. If the catalog is unavailable, retry or import files locally. No catalog is packaged with Studio.
 
-Browsing and downloading need no account. Studio has no upload or sign-in flow. The [roadmap](../roadmap.md) tracks possible future submissions on the website.
+Browsing and downloading need no account. Studio has no upload or sign-in flow. Submit a project template, language pack or theme only by pull request to [Koxora-Development/koxora-marketplace](https://github.com/Koxora-Development/koxora-marketplace). The repository explains the file and review requirements.
 
 ## Acceptance scenarios
 

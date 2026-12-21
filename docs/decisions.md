@@ -20,6 +20,8 @@
 | K-012 | Existing self-hosted mailserver is the planned @koxora.app basis | Confirmed in planning source | Koxora mailboxes, DNS, delivery, software, and routes remain unverified |
 | K-013 | Phase 0 is documentation, without application or DNS changes | Confirmed | Separate Phase 1 authorization required |
 
+**Marketplace submissions.** On 2026-12-21 the Product Owner chose pull requests to [Koxora-Development/koxora-marketplace](https://github.com/Koxora-Development/koxora-marketplace) as the only submission channel. This keeps browsing and downloads open without adding Koxora accounts or upload forms to Studio or the website. Optional cloud accounts remain separate. Moderation policy and commercial terms remain open under O-007.
+
 ## B. Preferred technical direction: not final decisions
 
 | ID | Topic | Candidate and rationale | Required evidence |
@@ -46,7 +48,7 @@
 | O-004 | Final IDs, schemas, MIME, format | Proposed .koxora; migrations and golden files | Native format implementation |
 | O-005 | Realtime hosting and guest links | Server/P2P safety, expiry, permissions, revocation, E2EE tradeoffs | Collaboration |
 | O-006 | Cloud plans, free allowances, paid boundaries | Separation, cost model, license compatibility | Billing/commercial operation |
-| O-007 | Community, moderation, marketplace, payments | Upload checks, policies, fees/tax | Public uploads |
+| O-007 | Community moderation and commercial terms | Review policies, rights, complaints, fees and taxes | Community distribution or paid offers |
 | O-008 | Self-hosting community/enterprise license | Legal core/add-on boundary without data lock-in | Self-hosting publication |
 | O-009 | Email recipients and routing | Primary contact mailbox, aliases, internal roles | Mail-domain setup |
 | O-010 | Infrastructure, operations, budget, backups, retention | Regions, owners, secrets, recovery, SLA only if approved | Cloud pilot |

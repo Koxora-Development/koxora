@@ -19,7 +19,7 @@ The first implementation milestone is described in [the Website W1 implementatio
 | Roadmap | Status, proposals, voting | Read: no; contribute: to decide |
 | Web app | Full editor, PWA, local files | No |
 | Docs | Manual, API, tutorials, self-hosting, plugin SDK | No |
-| Marketplace | Templates/themes/shapes/plugins, previews/downloads | Read: no; publish: yes |
+| Marketplace | Project templates, language packs, themes, previews and downloads | No for downloads. Authors need a GitHub account to propose an item. |
 | Community | Profiles, public projects, ratings/reports | Read: no; contribute: yes |
 | Cloud | Projects, versions, teams, sharing, sync | Yes, with separately scoped guest participation |
 | Self-hosting | Docker, backups, upgrades, enterprise | Documentation: no |
@@ -38,7 +38,7 @@ Candidate entities: Feature, DiagramType, Release, ChangelogEntry, DownloadArtif
 
 ## 5. Marketplace lifecycle
 
-Upload → file/AV/parser-limit checks → manifest/license/compatibility → sandboxed preview → moderation → versioning → publication → reports/takedown. Plugins require extra isolation/signature checks. Paid templates/commissions require legal and tax review first.
+Authors submit Marketplace items by pull request to [Koxora-Development/koxora-marketplace](https://github.com/Koxora-Development/koxora-marketplace). Studio and the website have no Marketplace upload flow. Review includes file scanning, parser limits, license and compatibility checks, isolated preview and moderation. Maintainers manage versions, publication, reports and takedowns separately. Plugins require extra isolation/signature checks. Paid templates/commissions require legal and tax review first.
 
 ## 6. Cloud domain
 
