@@ -36,7 +36,7 @@ Web Studio links to the website’s legal notice and privacy policy directly und
 
 ## Controls
 
-Use **File → Settings** or the toolbar gear. Verify the opened list and resting value in Text alignment and Link type under Properties, including the installed Debian package tracked by [#123](https://github.com/Koxora-Development/koxora/issues/123). Test Escape, Tab, Home, End, typing, touch, dialog positioning, zoom, forced colors and editor shortcut isolation. Swedish and Czech must remain selectable offline at 200% interface scale.
+Use **File → Settings** or the toolbar gear. Verify the opened list and resting value in Text alignment and Link type under Properties, including the installed Debian package tracked by [#123](https://github.com/Koxora-Development/koxora/issues/123). Test Escape, Tab, Home, End, typing, touch, dialog positioning, zoom, forced colors and editor shortcut isolation. Check that all bundled languages, including Romanian and Ukrainian, remain selectable offline at 200% interface scale.
 
 ## Installed Debian acceptance for [#123](https://github.com/Koxora-Development/koxora/issues/123)
 

@@ -1,6 +1,6 @@
 # Koxora
 
-A local-first visualization studio. The shared browser/desktop shell supports eleven [interface languages](docs/product/internationalization.md#studio-language-selection), persistent preferences, and light/dark themes. Versioned projects, local saves, `.koxora` import/export and previous-save recovery support an interactive canvas with direct shape insertion, selection, movement, resizing and undo/redo.
+A local-first visualization studio. The shared browser/desktop shell supports thirteen [interface languages](docs/product/internationalization.md#studio-language-selection), persistent preferences, and light/dark themes. Versioned projects, local saves, `.koxora` import/export and previous-save recovery support an interactive canvas with direct shape insertion, selection, movement, resizing and undo/redo.
 
 [Download Studio](https://koxora.app/en/download/) · [Release notes](https://github.com/Koxora-Development/koxora/releases) · [Code signing policy](CODE_SIGNING.md)
 
@@ -48,7 +48,7 @@ Studio also includes [external symbol libraries](docs/development/external-symbo
 
 The [PRD](docs/product/prd.md), [178-entry catalog](docs/product/feature-catalog.md), [CSV](docs/product/feature-catalog.csv), [vision](docs/product/vision.md), [decision register](docs/decisions.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [Phase 0 acceptance](docs/phase-0.md) remain the authoritative planning baseline. Historical technology proposals describe long-term possibilities; the implemented foundation and project-storage choices are documented in their ADRs and remain subject to the stated review status.
 
-Studio initially follows system language and appearance. English is the fallback language. You can choose English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Turkish, Swedish or Czech independently of the system. All technical work remains English. See [internationalization](docs/product/internationalization.md), [agent instructions](AGENTS.md), [contributing](CONTRIBUTING.md), and [security reporting](SECURITY.md).
+Studio initially follows system language and appearance. English is the fallback language. You can choose English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Turkish, Swedish, Czech, Romanian or Ukrainian independently of the system. All technical work remains English. See [internationalization](docs/product/internationalization.md), [agent instructions](AGENTS.md), [contributing](CONTRIBUTING.md), and [security reporting](SECURITY.md).
 
 Use the [live editor](docs/development/diagram-text.md) to preview a diagram while typing. The [workspace guide](docs/development/studio-workspace.md) covers movable panels, recovery and the optional desktop chat in the v0.4.0 preview. No account or model is required for ordinary editing.
 

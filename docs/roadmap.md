@@ -26,6 +26,7 @@ The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 ini
 
 ### Studio v0.4.0 in development
 
+- [Romanian and Ukrainian](product/internationalization.md#studio-language-selection) bring the number of built-in languages to thirteen. Check system-language matching, offline selection, Cyrillic labels and Romanian diacritics on each platform.
 - Editor and distribution, #129–#133. Verify explicit update checks and safe activation, independent project expansion with positioned moves, the Draw and Shapes tools, palette-aware workspaces and category navigation at high scale. Check mixed font sizes across wrapped paragraphs in the editor and export.
 - [Draw](development/drawing-and-web-updates.md) (DIAG-026) adds grouped handwriting, partial erasing, a highlighter and variable widths on devices without stylus sensors. Check pen hardware before release.
 - Phase 3 adds [line-delimited JSON](development/json-and-clipboard-import.md) and [chart value tables](development/data-charts.md) with an opt-in [offline HTML view](development/html-export.md). Choose a light or dark palette for the viewer independently of Studio. A separate export option lists connections on each page and links both ends and the path. Live data connections and general HTML filtering remain open.

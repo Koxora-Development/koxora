@@ -8,7 +8,7 @@ The Product Owner accepted this Phase 2 slice and it was merged in [PR #64](http
 2. Open **Marketplace**, select **My templates**, and search by name. Use a template to create a separate editable project. The usual protection for unsaved changes still applies when switching projects.
 3. To remove a local template, choose Delete and confirm. The original project and projects already created from the template remain available.
 
-The web and desktop editors share the same workflow in all eleven bundled languages. The template library works offline after Studio is available offline.
+The web and desktop editors share the same workflow in all thirteen bundled languages. The template library works offline after Studio is available offline.
 
 ## Storage and project identity
 
@@ -39,7 +39,7 @@ Use the star to mark a project, language or palette. **Favorites** filters the c
 
 Each card names its publisher. Expand the byline to see what the badge means, the filename and exact byte count. **Official** is reserved for Koxora content. **Verified** describes an independent publisher whose identity Koxora has checked. Community listings have no badge. Studio resolves the publisher through the website catalog. A local file cannot award itself a badge. These labels describe provenance and do not guarantee the security of a file.
 
-Opening or refreshing Marketplace requests `https://koxora.app/marketplace/studio-0.4.json` and nearby project previews. A selected item is fetched on demand. Requests omit credentials and referrers, reject redirects and send no project data. The versioned feed can change independently of Studio. Only plain filenames on that host are accepted. The catalog limit is 96 KiB, 160 offers and six seconds. File requests have a 15 second deadline and decoded byte limits of 256 KiB for PNGs, 4 MiB for project templates, 192 KiB for language packs and 2 KiB for palettes.
+Opening or refreshing Marketplace requests `https://koxora.app/marketplace/studio-0.4.json` and nearby project previews. A selected item is fetched on demand. Requests omit credentials and referrers, reject redirects and send no project data. The versioned feed can change independently of Studio. Only plain filenames on that host are accepted. The catalog limit is 96 KiB, 192 offers and six seconds. File requests have a 15 second deadline and decoded byte limits of 256 KiB for PNGs, 4 MiB for project templates, 192 KiB for language packs and 2 KiB for palettes.
 
 Studio checks the size and SHA-256 from the HTTPS feed to detect inconsistent delivery. These values are supplied by the same server and do not authenticate a publisher independently. The normal project importer and language parser validate content. A palette contains only a name, two colors and bounded numeric adjustments. Studio does not load executable extensions. If the catalog is unavailable, retry or import files locally. No catalog is packaged with Studio.
 

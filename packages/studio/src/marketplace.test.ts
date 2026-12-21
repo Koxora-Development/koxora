@@ -44,12 +44,25 @@ it('opens an updated catalog without sending credentials, paths or referrers', a
     }),
   );
 });
+it('allows localized template variants within the catalog limit', () => {
+  const items = Array.from({ length: 192 }, (_, index) => ({
+    ...snapshot.items[0],
+    id: 'template-' + Math.floor(index / 2),
+    locale: index % 2 ? 'ro' : 'uk',
+  }));
+  expect(parseCatalog({ ...snapshot, items })).toHaveLength(192);
+  expect(() =>
+    parseCatalog({
+      ...snapshot,
+      items: [...items, { ...items[0], id: 'another-template' }],
+    }),
+  ).toThrow('Invalid Marketplace data');
+});
 it('rejects unknown catalogs, duplicate keys, URL paths, and incorrect file formats', () => {
   const first = snapshot.items[0];
 
   for (const items of [
     [first, first],
-    Array(81).fill(first),
     [{ ...first, kind: 'plugin' }],
     [{ ...first, file: '../test.template.koxora' }],
     [{ ...first, file: 'x.json' }],

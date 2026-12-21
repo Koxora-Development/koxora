@@ -12,9 +12,11 @@
 
 ## Studio language selection
 
-Studio includes English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Turkish, Swedish and Czech. Use **File → Settings → General** to choose a language independently of the system, the current project and the public website. All built-in messages ship with Studio for offline use. The browser and desktop share the same catalog.
+Studio includes English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Turkish, Swedish, Czech, Romanian and Ukrainian. Use **File → Settings → General** to choose a language independently of the system, the current project and the public website. All built-in messages ship with Studio for offline use. The browser and desktop share the same catalog.
 
-System preferences try the exact tag and its parents in order. For example, `es-MX` selects `es`, while `pt-BR` is region-specific. Users of other Portuguese variants can explicitly select **Português (Brasil)**. If a custom pack from an older profile has the same tag as a newly built-in language, the built-in resource takes precedence. Give a regional customization its own available tag before importing it again.
+Keyboard layout is independent of the interface. For a Cyrillic letter, Studio uses the physical key reported by the browser for editing, saving, printing and opening Workspace settings. A Ukrainian keyboard can therefore undo with Ctrl+Я at the Z position. Latin layouts such as QWERTZ retain the printed letters.
+
+System preferences try the exact tag and its parents in order. For example, `es-MX` selects `es`, `ro-MD` selects `ro` and `uk-UA` selects `uk`. Brazilian Portuguese (`pt-BR`) is region-specific. Users of other Portuguese variants can explicitly select **Português (Brasil)**. If a custom pack from an older profile has the same tag as a newly built-in language, the built-in resource takes precedence. Give a regional customization its own available tag before importing it again.
 
 ## Architecture contract
 

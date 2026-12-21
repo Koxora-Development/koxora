@@ -82,6 +82,10 @@ describe('translation contract', () => {
       ['tr-TR', 'tr'],
       ['sv-SE', 'sv'],
       ['cs-CZ', 'cs'],
+      ['ro-RO', 'ro'],
+      ['ro-MD', 'ro'],
+      ['uk-UA', 'uk'],
+      ['uk-Cyrl-UA', 'uk'],
     ])
       expect(preferredLocale([language, 'de'])).toBe(expected);
     expect(preferredLocale(['pt-PT', 'de'])).toBe('de');
@@ -91,6 +95,20 @@ describe('translation contract', () => {
     expect(plural('cs', 'demo.items', 2)).toBe('2 položky');
     expect(plural('cs', 'demo.items', 5)).toBe('5 položek');
     expect(plural('sv', 'demo.items', 2)).toBe('2 objekt');
+  });
+  it('handles Romanian quantities with and without the preposition', () => {
+    expect(plural('ro', 'demo.items', 0)).toBe('0 elemente');
+    expect(plural('ro', 'demo.items', 1)).toBe('1 element');
+    expect(plural('ro', 'demo.items', 2)).toBe('2 elemente');
+    expect(plural('ro', 'demo.items', 20)).toBe('20 de elemente');
+    expect(plural('ro', 'demo.items', 101)).toBe('101 elemente');
+  });
+  it('uses all four Ukrainian plural categories', () => {
+    expect(plural('uk', 'demo.items', 1)).toBe('1 елемент');
+    expect(plural('uk', 'demo.items', 2)).toBe('2 елементи');
+    expect(plural('uk', 'demo.items', 11)).toBe('11 елементів');
+    expect(plural('uk', 'demo.items', 21)).toBe('21 елемент');
+    expect(plural('uk', 'demo.items', 1.5)).toBe('1,5 елемента');
   });
   it('uses the Polish quantity forms in the shipped catalog', () => {
     expect(plural('pl', 'demo.items', 1)).toBe('1 element');

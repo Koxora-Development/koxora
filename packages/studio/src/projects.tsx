@@ -7,6 +7,7 @@ import { PanelDivider } from './panel-divider';
 import { KeyboardShortcuts } from './keyboard-shortcuts';
 import {
   editingShortcut,
+  shortcutKey,
   helpShortcut,
   fieldShortcutTarget,
   isMacPlatform,
@@ -1920,8 +1921,9 @@ export function Projects({
   }, [queuedExport, busy, navigationBusy, dialogOpen, propertyDraft]);
   const workspaceShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
+    const key = shortcutKey(event);
     if (
-      event.key === ',' &&
+      key === ',' &&
       event.ctrlKey !== event.metaKey &&
       !event.altKey &&
       !event.shiftKey &&
@@ -1959,7 +1961,6 @@ export function Projects({
       canvasRef.current?.run(edit);
       return;
     }
-    const key = event.key.toLowerCase();
     const print =
       key === 'p' && !event.shiftKey && Boolean(workspacePageRef.current);
     if (

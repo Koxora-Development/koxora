@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
-import { editingShortcut, helpShortcut, isMacPlatform } from './shortcuts';
+import {
+  editingShortcut,
+  helpShortcut,
+  isMacPlatform,
+  shortcutKey,
+} from './shortcuts';
 
 const ordinary = {
   key: 'z',
@@ -35,6 +40,24 @@ it.each([
     ).toBeNull();
   },
 );
+
+it('uses physical keys for Cyrillic commands without remapping Latin layouts', () => {
+  const undo = { ...ordinary, ctrlKey: true, key: 'я', code: 'KeyZ' };
+  expect(editingShortcut(undo)).toBe('undo');
+  expect(editingShortcut({ ...undo, shiftKey: true, key: 'Я' })).toBe('redo');
+  expect(editingShortcut({ ...undo, ctrlKey: false })).toBeNull();
+  expect(editingShortcut({ ...undo, isComposing: true })).toBeNull();
+  expect(editingShortcut({ ...undo, altKey: true })).toBeNull();
+  expect(editingShortcut({ ...undo, key: 'y' })).toBe('redo');
+  expect(editingShortcut({ ...undo, key: 'Dead' })).toBeNull();
+  expect(editingShortcut({ ...undo, key: 'ф', code: 'KeyA' })).toBe(
+    'selectAll',
+  );
+  expect(shortcutKey({ key: 'і', code: 'KeyS' })).toBe('s');
+  expect(shortcutKey({ key: 'з', code: 'KeyP' })).toBe('p');
+  expect(shortcutKey({ key: 'б', code: 'Comma' })).toBe(',');
+  expect(shortcutKey({ key: 'я' })).toBe('я');
+});
 
 it('reserves plain F1 for Studio and preserves modified and composing keys', () => {
   const f1 = { ...ordinary, key: 'F1' };

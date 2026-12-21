@@ -8,8 +8,18 @@ export const EDIT_KEYS = {
   z: 'undo',
   y: 'redo',
 } as const;
+// Cyrillic layouts can report a Cyrillic letter even with Ctrl or Cmd held.
+// Keep the logical key on Latin layouts, including QWERTZ and AZERTY.
+export function shortcutKey({ key, code }: { key: string; code?: string }) {
+  if (code && /^\p{Script=Cyrillic}$/u.test(key)) {
+    if (code === 'Comma') return ',';
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  }
+  return key.toLowerCase();
+}
 export function editingShortcut(event: {
   key: string;
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   shiftKey: boolean;
@@ -18,7 +28,7 @@ export function editingShortcut(event: {
 }) {
   if (event.isComposing || event.altKey || event.ctrlKey === event.metaKey)
     return null;
-  const key = event.key.toLowerCase() as keyof typeof EDIT_KEYS;
+  const key = shortcutKey(event) as keyof typeof EDIT_KEYS;
   if (event.shiftKey) return key === 'z' ? 'redo' : null;
   return Object.hasOwn(EDIT_KEYS, key) ? EDIT_KEYS[key] : null;
 }

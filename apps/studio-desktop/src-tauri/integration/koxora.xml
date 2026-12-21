@@ -4,6 +4,8 @@
   <mime-type type="application/x-koxora">
     <comment>Koxora project</comment>
     <comment xml:lang="de">Koxora-Projekt</comment>
+    <comment xml:lang="ro">Proiect Koxora</comment>
+    <comment xml:lang="uk">Проєкт Koxora</comment>
     <icon name="application-x-koxora"/>
     <sub-class-of type="application/zip"/>
     <glob pattern="*.koxora"/>

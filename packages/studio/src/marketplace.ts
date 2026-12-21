@@ -74,7 +74,7 @@ export function parseCatalog(payload: unknown): Offer[] {
     !record(payload) ||
     payload.schema !== 1 ||
     !Array.isArray(payload.items) ||
-    payload.items.length > 160
+    payload.items.length > 192
   )
     return invalid();
   // The trusted site assigns publishers independently of the files.

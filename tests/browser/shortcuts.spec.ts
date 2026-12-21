@@ -92,6 +92,21 @@ test('editing works from app controls without stealing native text keys or chang
   await expect(nodes).toHaveCount(1);
   await quick.press('Control+Shift+z');
   await expect(nodes).toHaveCount(2);
+  // A Ukrainian keyboard layout can be active in any interface language.
+  await canvas.focus();
+  await canvas.dispatchEvent('keydown', {
+    key: 'я',
+    code: 'KeyZ',
+    ctrlKey: true,
+  });
+  await expect(nodes).toHaveCount(1);
+  await quick.focus();
+  await quick.dispatchEvent('keydown', {
+    key: 'н',
+    code: 'KeyY',
+    metaKey: true,
+  });
+  await expect(nodes).toHaveCount(2);
   const tab = page.locator('[data-sheet-id]').first();
   await tab.press('Meta+z');
   await expect(nodes).toHaveCount(1);
@@ -103,6 +118,12 @@ test('editing works from app controls without stealing native text keys or chang
   await expect(nodes).toHaveCount(4);
   const name = page.getByRole('textbox', { name: 'Project name', exact: true });
   await name.fill('Keep this?');
+  await name.dispatchEvent('keydown', {
+    key: 'я',
+    code: 'KeyZ',
+    ctrlKey: true,
+  });
+  await expect(nodes).toHaveCount(4);
   await name.press('Control+a');
   await name.press('Delete');
   await expect(name).toHaveValue('');

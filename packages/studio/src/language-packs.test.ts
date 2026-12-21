@@ -161,11 +161,7 @@ describe('offline language packs', () => {
     const { store } = setup();
     for (const modifier of [
       { version: 2 },
-      { locale: 'de' },
-      { locale: 'cs' },
-      { locale: 'sv' },
-      { locale: 'fr' },
-      { locale: 'en' },
+      ...Object.keys(locales).map((locale) => ({ locale })),
       { locale: 'system' },
       { locale: 'fr_fr' },
       { locale: '__proto__' },
