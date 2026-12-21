@@ -11,7 +11,7 @@ Open **View → Workspace**, or press **Ctrl+,** (**Cmd+,** on macOS). If you hi
 - Drag a panel divider, or focus it and use the arrow keys. Double-click to restore its default size.
 - Drag Properties, Editor and AI chat to a marked edge or reorder them in a group. Choose positions in Workspace to make the same changes with a keyboard. Narrow windows group panels to keep the canvas usable.
 - Place the navigator along any edge. Move horizontal bars above or below the canvas or hide them. The page bar has individual controls for scrolling, documents, tabs, renaming and adding pages.
-- Open [Editor](diagram-text.md) for a live preview. The editor keeps a draft while you change tabs. Apply or discard it before switching pages.
+- In [Editor](diagram-text.md#edit-live), choose **Koxora · Live** to edit the active page from either the canvas or its JSON. Valid changes update both views and use the project's normal history and autosave. For Mermaid, DOT or Markdown, review the preview and apply or discard the draft before switching pages.
 
 ## Connect a provider on desktop
 
@@ -45,7 +45,7 @@ Choose the paperclip in the composer to attach up to four files. The combined li
 
 Studio keeps the draft. Reattach files or one-time page selections explicitly before retrying. In automatic mode, after a failed request with attachments, review and re-enable history using **+**. A retry must not silently include additional exchanges when the attachments are gone.
 
-When a project should grow beyond one diagram, attach the target pages and ask for an overview and separate detail pages. Studio can review project actions directly in chat. An unsaved live preview is separate from the saved project. Share the diagram text explicitly if you want the model to see those changes.
+When a project should grow beyond one diagram, attach the target pages and ask for an overview and separate detail pages. Studio can review project actions directly in chat. Opening **Koxora · Live** leaves your sharing permissions unchanged. A shared page includes the visible results of valid edits. To share a pending Mermaid, DOT or Markdown draft, select the diagram text explicitly.
 
 Studio distinguishes connection failures, timeouts, refusals, empty replies and an explicit token cutoff. Visible text in an invalid or shortened reply stays in the chat. A truncated reply is excluded from outgoing history and cannot be applied. For large changes, try one document at a time or adjust the reply budget. Only visible text blocks are joined into the answer. Check that the selected server is running and confirm its origin and model ID. Studio shows the HTTP error status and a short filtered message from a recognized provider field when available. Authentication failures omit the provider text. Diagnostics stay outside conversation history. The provider controls the wording and may quote submitted information. Review the message before sharing a screenshot.
 
@@ -62,7 +62,7 @@ Studio distinguishes connection failures, timeouts, refusals, empty replies and 
 
 Open **+ → Project access**. **Ask each time** is the default. To reuse a selection, choose the current project, selected projects or all local projects. Review the names and destination before choosing **Grant access**. Each new message, including a retry, sends the visible content of all pages in the approved projects, including pages added later. Check the snapshot under **+**. The project list is fixed when you grant access. Newly imported projects are excluded. If the selection exceeds the limits below, revoke access and choose fewer projects.
 
-For a trusted model and trusted inputs, this lets Studio apply a complete, validated edit directly to the unchanged active project as one undoable step. Model output can still be wrong. Check the result and use **Undo** to revert it. Keep the default for untrusted files or projects. Other projects and project renames require confirmation to save separate copies. New projects, files, studio commands and live editor changes still require explicit actions.
+For a trusted model and trusted inputs, this lets Studio apply a complete, validated edit directly to the unchanged active project as one undoable step. Model output can still be wrong. Check the result and use **Undo** to revert it. Keep the default for untrusted files or projects. Other projects and project renames require confirmation to save separate copies. New projects, files, Studio commands and proposed Mermaid, DOT or Markdown drafts still require explicit actions.
 
 Use the visible access button above the composer to revoke access and stop any pending request. Switching models, clearing the chat, changing the storage location or closing Studio ends access. Access to just the current project also ends when leaving it. A grant never includes credentials or accounts. Revoking it cannot recall data already sent. Prior answers can still quote project content, so review shared history or clear the chat.
 

@@ -136,12 +136,14 @@ export function AiChat({
   host,
   source,
   onReview,
+  reviewBlocked,
 }: {
   locale: string;
   profile: Profile;
   host: HTMLElement | null;
   source: DiagramSource;
   onReview?: (text: string) => void;
+  reviewBlocked?: boolean;
 }) {
   const t = (key: MessageKey) => translate(locale, key);
   const navigation = useContext(NavigationContext);
@@ -652,7 +654,7 @@ export function AiChat({
                 {current && onReview && proposal && (
                   <button
                     className="button"
-                    disabled={busy}
+                    disabled={busy || reviewBlocked}
                     type="button"
                     onClick={() => onReview?.(proposal)}
                   >

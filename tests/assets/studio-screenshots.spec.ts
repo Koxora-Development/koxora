@@ -564,6 +564,18 @@ async function capture(page: Page, locale: Locale) {
   // the way the documentation says to reach it.
   let properties = await select(ids.review);
   await snap(localized('docs-properties'));
+  const tabs = page.locator('.inspector-tabs [role=tab]');
+  await tabs.nth(1).click();
+  await expect(
+    page.getByRole('textbox', {
+      name: locale === 'de' ? 'Seitencode' : 'Page code',
+      exact: true,
+    }),
+  ).toHaveValue(new RegExp(content.review));
+  await expect(page.locator('.canvas-stage')).not.toHaveAttribute('inert', '');
+  await snap(`docs-live-${locale}`);
+  await tabs.first().click();
+  await expect(properties).toBeVisible();
   // A link is authored in the Links tab and applies as it is chosen.
   await properties.getByRole('tab', { name: ui.links, exact: true }).click();
   await properties

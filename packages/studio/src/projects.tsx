@@ -105,6 +105,7 @@ import {
   type CanvasState,
   type DiagramOutput,
   type DiagramChange,
+  type PageCodeCommit,
 } from '@koxora/editor-core';
 import {
   createProject,
@@ -310,6 +311,7 @@ export function Projects({
     } else setNavigatorVisible((value) => !value);
   }
   const [pendingProperties, setPropertyDraft] = useState(false);
+  const [liveCodeSession, setLiveCodeSession] = useState<number | null>(null);
   const [pendingSource, setPendingSource] = useState(false);
   const [sourceVersion, setSourceVersion] = useState(0);
   const propertyDraft = pendingProperties || pendingSource;
@@ -664,6 +666,36 @@ export function Projects({
     setPendingNavigation(false);
     return true;
   }
+  const changePageCode: PageCodeCommit = (base, text, group) => {
+    if (
+      navigationLock.current ||
+      pendingProperties ||
+      session.current !== loadVersion ||
+      workspacePageRef.current !== base.page.id ||
+      !activeDocument ||
+      !project ||
+      (busy && operation !== 'saving')
+    )
+      throw new ProjectError('conflict');
+    const current = snapshot();
+    if (!current || current.manifest.projectId !== project.manifest.projectId)
+      throw new ProjectError('conflict');
+    const result = history.pageCode(
+      current,
+      activeDocument.id,
+      base,
+      text,
+      () => crypto.randomUUID(),
+      new Date().toISOString(),
+      group,
+    );
+    if (result.project !== current) {
+      setProject(result.project);
+      setError(null);
+      setPendingNavigation(false);
+    }
+    return result.code;
+  };
   function changeDiagram(change: DiagramChange): boolean {
     if (
       navigationLock.current ||
@@ -3406,9 +3438,12 @@ export function Projects({
                         initialPane={
                           showChat
                             ? 'chat'
-                            : window.innerWidth >= (1000 * guiScale) / 100
-                              ? 'properties'
-                              : null
+                            : liveCodeSession === loadVersion &&
+                                window.innerWidth >= (1000 * guiScale) / 100
+                              ? 'editor'
+                              : window.innerWidth >= (1000 * guiScale) / 100
+                                ? 'properties'
+                                : null
                         }
                         onChatVisibility={setChatVisible}
                         onShowHelp={showShortcuts}
@@ -3424,6 +3459,9 @@ export function Projects({
                         onSourceDraft={setPendingSource}
                         sourceVersion={sourceVersion}
                         onDiagramChange={changeDiagram}
+                        onPageCode={changePageCode}
+                        onLiveCode={setLiveCodeSession}
+                        sessionId={loadVersion}
                         onCommandState={setCommandState}
                         focusTarget={navigationBusy ? null : focusTarget}
                         onTargetApplied={() => setFocusTarget(null)}

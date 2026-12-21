@@ -1,3 +1,4 @@
+import { applyPageCode, type PageCode } from './page-code';
 import type { AssistantPlan } from './assistant';
 import { applyDiagramChange, type DiagramChange } from './diagram-source';
 import {
@@ -341,7 +342,15 @@ export class StudioHistory {
       }
     }
     const entry: DocumentEntry = {
-      diagramFeatures,
+      diagramFeatures:
+        replace && previous?.diagramFeatures
+          ? [
+              ...new Set([
+                ...previous.diagramFeatures,
+                ...(diagramFeatures ?? []),
+              ]),
+            ]
+          : diagramFeatures,
       addedPartsFeature:
         (replace && previous?.addedPartsFeature) ||
         (!before.manifest.requiredFeatures.includes(PARTS_FEATURE) &&
@@ -383,6 +392,38 @@ export class StudioHistory {
           }
         : undefined,
     );
+  }
+  pageCode(
+    project: Project,
+    documentId: string,
+    base: PageCode,
+    text: string,
+    makeId: () => string,
+    now: string,
+    group: string,
+  ) {
+    const pageId = base.page.id;
+    if (activePageId(project) !== pageId) throw new ProjectError('conflict');
+    const { next, code } = applyPageCode(
+      project,
+      documentId,
+      base,
+      text,
+      makeId,
+      now,
+    );
+    const features = next.manifest.requiredFeatures.filter(
+      (name) => !project.manifest.requiredFeatures.includes(name),
+    );
+    const saved = this.record(
+      project,
+      next,
+      pageId,
+      pageId,
+      { id: 'page-code:' + group, documentId, pageId, at: Date.parse(now) },
+      features,
+    );
+    return { project: saved, code: saved === project ? base : code };
   }
   workspace({ before, after }: AssistantPlan) {
     if (

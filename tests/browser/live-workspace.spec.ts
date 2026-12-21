@@ -5,6 +5,8 @@ const button = (root: Page | Locator, name: string) =>
   root.getByRole('button', { name, exact: true });
 const editor = (page: Page) =>
   page.getByRole('textbox', { name: 'Diagram source' });
+const pageCode = (page: Page) =>
+  page.getByRole('textbox', { name: 'Page code' });
 const inspector = (page: Page) =>
   button(page.locator('.office-quickbar'), 'Inspector');
 async function openEditor(page: Page) {
@@ -13,6 +15,10 @@ async function openEditor(page: Page) {
     .getByRole('tab', { name: 'Editor', exact: true });
   if (!(await tab.isVisible())) await inspector(page).click();
   await tab.click();
+}
+async function openMermaid(page: Page) {
+  await openEditor(page);
+  await page.locator('.source-toolbar select').selectOption('mmd');
 }
 async function toggleFromView(page: Page, visible: boolean) {
   await activateOfficeMenu(page, 'View');
@@ -77,14 +83,14 @@ test('View and the quickbar toggle one inspector and restore its selected tab', 
   await expect(inspector(page)).toHaveAttribute('aria-pressed', 'false');
   await inspector(page).click();
   await expect(selected).toHaveText('Editor');
-  await expect(editor(page)).toBeVisible();
+  await expect(pageCode(page)).toBeVisible();
   await page.getByRole('tab', { name: 'Properties', exact: true }).click();
   await inspector(page).click();
   await expect(tabs).toHaveCount(0);
   await toggleFromView(page, false);
   await expect(inspector(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(selected).toHaveText('Properties');
-  await expect(editor(page)).toHaveCount(0);
+  await expect(pageCode(page)).toHaveCount(0);
 });
 test('the editor stays with its page and the library respects a newly narrowed window', async ({
   page,
@@ -97,10 +103,10 @@ test('the editor stays with its page and the library respects a newly narrowed w
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await expect(page.locator('.office-properties')).toHaveCount(0);
   await openEditor(page);
-  await expect(editor(page)).toBeVisible();
+  await expect(pageCode(page)).toBeVisible();
   await page.locator('.sheet-add').click();
   await expect(page.locator('.workbook-sheet-tabs [role=tab]')).toHaveCount(2);
-  await expect(editor(page)).toHaveCount(0);
+  await expect(pageCode(page)).toHaveCount(0);
   await expect(page.locator('.canvas-stage')).not.toHaveAttribute('inert', '');
 });
 
@@ -108,7 +114,7 @@ test('the live source keeps its last valid preview, line number and draft while 
   page,
 }) => {
   await create(page);
-  await openEditor(page);
+  await openMermaid(page);
   const source = editor(page),
     preview = page.locator('svg.diagram-text-preview');
   await source.fill(graph);
@@ -272,7 +278,7 @@ test('resize both sides, move bars independently, dock tabs, hide a section and 
   await expect(page.locator('.sheet-add')).toBeVisible();
   const menu = page.getByRole('menubar');
   expect((await menu.boundingBox())!.y).toBeGreaterThan(850);
-  await openEditor(page);
+  await openMermaid(page);
   await editor(page).fill(graph);
   await expect(page.locator('.source-projection')).toContainText('Build');
   await configure(page);
@@ -289,7 +295,7 @@ test('dragging the editor to another edge keeps the text draft and saved positio
 }) => {
   await page.setViewportSize({ width: 1440, height: 940 });
   await create(page);
-  await openEditor(page);
+  await openMermaid(page);
   await editor(page).fill(graph);
   const tab = page.getByRole('tab', { name: 'Editor', exact: true });
   const drag = await tab.boundingBox();

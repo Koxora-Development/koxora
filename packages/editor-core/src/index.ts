@@ -41,3 +41,5 @@ export * from './data-charts';
 export * from './diagram-text';
 export * from './diagram-source';
 export * from './assistant';
+
+export * from './page-code';

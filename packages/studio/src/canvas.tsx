@@ -4,7 +4,12 @@ import { useAi } from './ai-context';
 import { DiagramEditor } from './diagram-editor';
 import { useDocks, usePaneHost } from './docks';
 import { InspectorDocks, type InspectorPane } from './inspector-tabs';
-import type { DiagramChange } from '@koxora/editor-core';
+import {
+  canUpdateDiagram,
+  diagramSource,
+  type DiagramChange,
+  type PageCodeCommit,
+} from '@koxora/editor-core';
 import {
   brushFor,
   eraseSweep,
@@ -203,6 +208,9 @@ interface Props {
   onPropertyDraft: (dirty: boolean) => void;
   onSourceDraft: (dirty: boolean) => void;
   onDiagramChange: (change: DiagramChange) => boolean;
+  onPageCode: PageCodeCommit;
+  onLiveCode: (session: number | null) => void;
+  sessionId: number;
   sourceVersion: number;
   onCommandState: (state: CanvasCommandState) => void;
   onCommit: (state: CanvasState) => void;
@@ -235,6 +243,9 @@ export function Canvas({
   onPropertyDraft,
   onSourceDraft,
   onDiagramChange,
+  onPageCode,
+  onLiveCode,
+  sessionId,
   sourceVersion,
   onCommandState,
   ref,
@@ -305,6 +316,16 @@ export function Canvas({
     Boolean(ai?.active),
   );
   const inspectorOpen = docks.groups.length > 0;
+  const [nativeCode, setNativeCode] = useState(
+    () =>
+      initialPane === 'editor' ||
+      !diagramSource(page) ||
+      !canUpdateDiagram(project, page),
+  );
+  const liveCodeVisible = nativeCode && docks.visible('editor');
+  useEffect(() => {
+    onLiveCode(liveCodeVisible && pane === 'editor' ? sessionId : null);
+  }, [liveCodeVisible, onLiveCode, pane, sessionId]);
   // A separate chat dock can remain visible while another group has focus.
   const chatVisible = docks.visible('chat');
   useEffect(() => {
@@ -380,16 +401,13 @@ export function Canvas({
     region: TextRegionTarget | null,
     selection: 'all' | 'end' = 'end',
   ) {
-    if (inspectorOpen && region?.type !== 'table-cell') {
+    const usePanel = inspectorOpen && !liveCodeVisible;
+    if (usePanel && region?.type !== 'table-cell') {
       docks.reveal('properties');
       setPane('properties');
     }
     const target =
-      region?.type === 'table-cell'
-        ? 'table'
-        : inspectorOpen
-          ? 'panel'
-          : 'floating';
+      region?.type === 'table-cell' ? 'table' : usePanel ? 'panel' : 'floating';
     setTextEdit({ id, target, region, selection });
   }
   function switchPane(next: InspectorPane) {
@@ -2836,7 +2854,8 @@ export function Canvas({
     sourceDirty || docks.visible('editor') || docks.visible('chat');
   // A chat beside the canvas must not turn a saved diagram into a preview.
   const liveEditor =
-    sourceDirty || (pane === 'editor' && docks.visible('editor'));
+    !nativeCode &&
+    (sourceDirty || (pane === 'editor' && docks.visible('editor')));
   const editingItem =
     page.nodes.find((node) => node.id === editing) ??
     page.connections.find((edge) => edge.id === editing);
@@ -3635,13 +3654,29 @@ export function Canvas({
         <DiagramEditor
           version={sourceVersion}
           locale={locale}
-          busy={Boolean(navigation?.busy)}
+          busy={Boolean(
+            navigation?.busy || propertyDirty || textEdit || source,
+          )}
           page={page}
           project={project}
           editor={editorHost}
           chat={chatHost}
           preview={liveEditor ? projection : null}
           previewZoom={previewZoom}
+          nativeCode={nativeCode}
+          onNativeCode={setNativeCode}
+          showPageCode={liveCodeVisible}
+          selected={selected.length === 1 ? selected[0] : null}
+          onPageCode={(base, text, group) => {
+            if (
+              propertyDraft.current ||
+              textEdit ||
+              sourceRef.current ||
+              controls.current?.hasPendingInput()
+            )
+              throw new Error('conflict');
+            return onPageCode(base, text, group);
+          }}
           onChangePane={() => switchPane('editor')}
           onDirty={reportSourceDraft}
           onApply={(change) => {

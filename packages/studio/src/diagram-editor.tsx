@@ -21,6 +21,7 @@ import {
   exportDiagramText,
   DiagramTextError,
   type DiagramInput,
+  type PageCodeCommit,
   type DiagramChange,
   type DiagramSource,
   type Scene,
@@ -28,6 +29,7 @@ import {
 import type { Page, Project } from '@koxora/project';
 import { DiagramSourceField } from './diagram-source-field';
 import { DiagramLivePreview } from './diagram-live-preview';
+import { PageCodeEditor } from './page-code-editor';
 import './diagram-editor.css';
 
 const formats: DiagramInput[] = ['mmd', 'dot', 'md'];
@@ -47,6 +49,11 @@ type Props = { locale: string; busy: boolean } & (
   | {
       page: Page;
       version: number;
+      nativeCode: boolean;
+      onNativeCode: (value: boolean) => void;
+      showPageCode: boolean;
+      selected: string | null;
+      onPageCode: PageCodeCommit;
       project: Project;
       editor: HTMLElement | null;
       chat: HTMLElement | null;
@@ -101,7 +108,9 @@ export function DiagramEditor(props: Props) {
   const changed =
     baseline.text !== draft.text ||
     Boolean(saved && (baseline.format !== draft.format || !draft.remember));
-  const dirty = changed || working;
+  const native = !!page && props.nativeCode;
+  const [nativePending, setNativePending] = useState(false);
+  const dirty = native ? nativePending : changed || working;
   useEffect(() => {
     if (page || !dirty) return;
     function warn(event: BeforeUnloadEvent) {
@@ -155,7 +164,7 @@ export function DiagramEditor(props: Props) {
     onEditStatus?.(working ? 'busy' : typed && changed ? 'edited' : 'clean');
   }, [working, typed, changed, onEditStatus]);
   useEffect(() => {
-    if (!writing) return;
+    if (native || !writing) return;
     const timer = window.setTimeout(() => {
       try {
         const generated = compileDiagram(
@@ -179,7 +188,7 @@ export function DiagramEditor(props: Props) {
       }
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [draft, writing, locale]);
+  }, [draft, writing, locale, native]);
   function update(next: Draft, replace = false) {
     if (
       next.text.length > diagramTextLimit ||
@@ -294,30 +303,44 @@ export function DiagramEditor(props: Props) {
       stale={!!scene && (!valid || failedFile)}
     />
   );
+  const formatPicker = (
+    <select
+      aria-label={t('diagramExport.format')}
+      disabled={locked || nativePending}
+      value={native ? 'koxora' : draft.format}
+      onChange={(event) => {
+        const format = event.target.value;
+        if (format === 'koxora') {
+          if (page && !changed) props.onNativeCode(true);
+          return;
+        }
+        if (page) props.onNativeCode(false);
+        update({ ...draft, format: format as DiagramInput });
+      }}
+    >
+      {page && (
+        <option value="koxora" disabled={changed}>
+          {t('source.koxora')}
+        </option>
+      )}
+      {formats.map((key) => (
+        <option key={key} value={key}>
+          {t(
+            key === 'mmd'
+              ? 'import.graph.mmd'
+              : key === 'dot'
+                ? 'export.graph.dot'
+                : 'export.graph.md',
+          )}
+        </option>
+      ))}
+    </select>
+  );
   const body = (
     <section className="source-editor" aria-label={t('source.editor')}>
       <div className="source-editor-main">
         <div className="source-toolbar">
-          <select
-            aria-label={t('diagramExport.format')}
-            disabled={locked}
-            value={draft.format}
-            onChange={(event) =>
-              update({ ...draft, format: event.target.value as DiagramInput })
-            }
-          >
-            {formats.map((key) => (
-              <option key={key} value={key}>
-                {t(
-                  key === 'mmd'
-                    ? 'import.graph.mmd'
-                    : key === 'dot'
-                      ? 'export.graph.dot'
-                      : 'export.graph.md',
-                )}
-              </option>
-            ))}
-          </select>
+          {formatPicker}
           <button
             type="button"
             className="button"
@@ -397,7 +420,7 @@ export function DiagramEditor(props: Props) {
         </div>
         <DiagramSourceField
           field={field}
-          source={draft}
+          text={draft.text}
           locale={locale}
           locked={locked}
           invalidLine={line}
@@ -484,20 +507,43 @@ export function DiagramEditor(props: Props) {
     );
   return (
     <>
-      {props.preview &&
+      {!native &&
+        props.preview &&
         writing &&
         (changed || editable) &&
         createPortal(preview, props.preview)}
-      {props.editor && createPortal(body, props.editor)}
+      {props.editor &&
+        createPortal(
+          native
+            ? (props.showPageCode || nativePending) && (
+                <PageCodeEditor
+                  locale={locale}
+                  page={page}
+                  selected={props.selected}
+                  locked={locked}
+                  format={formatPicker}
+                  onCommit={props.onPageCode}
+                  onPending={setNativePending}
+                />
+              )
+            : body,
+          props.editor,
+        )}
       {ai?.active && (
         <AiChat
           key={ai.revision}
           locale={locale}
           profile={ai.active}
-          source={draft}
+          source={native ? { format: draft.format, text: '' } : draft}
           host={props.chat}
+          reviewBlocked={nativePending || locked}
           onReview={(text) => {
-            update({ ...draft, text, format: guessFormat(text) }, true);
+            if (
+              nativePending ||
+              !update({ ...draft, text, format: guessFormat(text) }, true)
+            )
+              return;
+            props.onNativeCode(false);
             props.onChangePane();
             focus();
           }}

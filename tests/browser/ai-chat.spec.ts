@@ -320,6 +320,7 @@ test('chat keeps zoom beside the canvas or the draft and respects the workspace 
   await expect(canvas).toHaveAttribute('data-camera', /zoom/);
   const camera = await canvas.getAttribute('data-camera');
   await tab(page, 'Editor').click();
+  await page.locator('.source-toolbar select').selectOption('mmd');
   const source = page.getByRole('textbox', { name: 'Diagram source' });
   const draft = 'flowchart LR\nA --> B';
   await source.fill(draft);
@@ -375,6 +376,7 @@ test('consent is per request, proposals never run automatically, and a profile c
   await desktop(page);
   await enable(page);
   await tab(page, 'Editor').click();
+  await page.locator('.source-toolbar select').selectOption('mmd');
   const source = page.getByRole('textbox', { name: 'Diagram source' });
   await source.fill('flowchart LR\nA --> B');
   await tab(page, 'AI chat').click();
