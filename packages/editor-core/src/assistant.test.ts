@@ -10,7 +10,7 @@ import {
   assistantProject,
   diagramSource,
   assistantPlans,
-  proposedActions,
+  parseActionProposal,
   applyWorkbook,
   compileDiagram,
   StudioHistory,
@@ -115,14 +115,14 @@ describe('scoped workspace assistant', () => {
     ];
     const [first, second] = assistantPlans(
       assistantScope([all(p), all(other)]),
-      proposedActions(
+      parseActionProposal(
         'Proposal\n' +
           String.fromCharCode(96).repeat(3) +
           'json\n' +
           JSON.stringify({ actions }) +
           '\n' +
           String.fromCharCode(96).repeat(3),
-      ),
+      )?.actions,
       uuid,
       now,
     );
@@ -210,11 +210,13 @@ describe('scoped workspace assistant', () => {
     expect(() => assistantScope([])).toThrow();
     expect(() => assistantScope([all(p), all(p)])).toThrow();
     expect(() => assistantScope([{ project: p, pages: ['bad'] }])).toThrow();
-    expect(() => proposedActions('{}')).toThrow();
+    expect(() => parseActionProposal('{}')).toThrow();
     expect(() =>
-      proposedActions(JSON.stringify({ actions: new Array(33).fill({}) })),
+      parseActionProposal(JSON.stringify({ actions: new Array(33).fill({}) })),
     ).toThrow();
-    expect(() => proposedActions('{"actions":[{}],"account":true}')).toThrow();
+    expect(() =>
+      parseActionProposal('{"actions":[{}],"account":true}'),
+    ).toThrow();
   });
 });
 it('preserves aligned rich labels, declines ambiguous formatting and rejects combined instructions', async () => {
@@ -246,7 +248,23 @@ it('preserves aligned rich labels, declines ambiguous formatting and rejects com
   const fence = String.fromCharCode(96).repeat(3);
   const block =
     fence + 'json\n' + JSON.stringify({ actions: [action] }) + '\n' + fence;
-  expect(() => proposedActions(block + '\n' + block)).toThrow();
+  expect(() => parseActionProposal(block + '\n' + block)).toThrow();
+});
+it('only identifies a whole reply as a standalone action proposal', () => {
+  const actions = [{ op: 'renamePage', page: 'p1', title: 'Example' }];
+  const raw = JSON.stringify({ actions });
+  const fence = '```';
+  const block = [fence + 'json', raw, fence].join('\r\n');
+  for (const reply of [raw, block, '  ' + block + '\n']) {
+    expect(parseActionProposal(reply)).toEqual({ actions, standalone: true });
+  }
+  for (const reply of ['Example:\n' + block, block + '\nFor review only.']) {
+    expect(parseActionProposal(reply)).toEqual({ actions, standalone: false });
+  }
+  const multiple = [' ```json', '{}', ' ```', 'Example only:', block].join(
+    '\n',
+  );
+  expect(() => parseActionProposal(multiple)).toThrow();
 });
 it('limits outgoing text and geometry to the native renderer and rejects ineffective fill changes', () => {
   const p = make(),

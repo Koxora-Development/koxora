@@ -213,12 +213,13 @@ function rewrite(previous: RichText, text: string) {
       for (const run of p.runs) run.style = { ...runs[0].style };
   return result;
 }
-export function proposedActions(answer: string): unknown {
-  check((answer.match(/^`{3}/gm)?.length ?? 0) <= 2);
-
-  const fenced = /^`{3}json[ \t]*\r?\n([\s\S]*?)\r?\n`{3}[ \t]*$/im;
-  const text =
-    fenced.exec(answer)?.[1] ?? (answer.trim().startsWith('{') ? answer : null);
+export function parseActionProposal(answer: string) {
+  // Use the very same match for extraction and consent. A JSON example in a
+  // longer reply must never qualify for automatic application.
+  const reply = answer.trim();
+  check((reply.match(/^[ \t]*`{3}/gm)?.length ?? 0) <= 2);
+  const fenced = /^`{3}json[ \t]*\r?\n([\s\S]*?)\r?\n`{3}[ \t]*$/im.exec(reply);
+  const text = fenced?.[1] ?? (reply.startsWith('{') ? reply : null);
   if (!text) return null;
   check(bytes(text) <= limit);
   const parsed: unknown = JSON.parse(text);
@@ -229,7 +230,13 @@ export function proposedActions(answer: string): unknown {
       parsed.actions.length > 0 &&
       parsed.actions.length <= 32,
   );
-  return parsed.actions;
+  return {
+    actions: parsed.actions.map((action: unknown) => {
+      object(action);
+      return action;
+    }),
+    standalone: !fenced || fenced[0] === reply,
+  };
 }
 
 // Compile the whole response into validated immutable projects before enabling

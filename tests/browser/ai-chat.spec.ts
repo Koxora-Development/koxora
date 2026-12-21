@@ -2078,6 +2078,24 @@ test('provider and connection errors preserve the draft while retries leave file
   }
 });
 
+test('full project access never executes an example inside several JSON blocks', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root);
+  const edit = actions({ op: 'renamePage', page: 'p1', title: 'Example only' });
+  const block = ['```json', edit, '```'].join('\n');
+  const reply = [' ```json', '{}', ' ```', 'Example only:', block].join('\n');
+  await send(page, reply);
+  await expect(root.locator('.ai-reply').last()).toHaveText(reply);
+  await expect(tab(page, 'Example only')).toHaveCount(0);
+  await expect(root.locator('.ai-review')).toHaveCount(0);
+  await send(page, block);
+  await expect(tab(page, 'Example only')).toBeVisible();
+});
+
 test('selected project access excludes other projects and keeps partial or invalid replies readable without edits', async ({
   page,
 }) => {

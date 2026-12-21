@@ -19,7 +19,7 @@ import {
   compileDiagram,
   diagramSource,
   assistantPlans,
-  proposedActions,
+  parseActionProposal,
   type AssistantSelection,
   type DiagramSource,
 } from '@koxora/editor-core';
@@ -359,14 +359,17 @@ export function AiChat({
       };
       // Incomplete replies are readable only. A story or a code example
       // is ordinary text unless it actually contains an action envelope.
+      let standalone = false;
       if (!truncated)
         try {
-          const actions = /"actions"\s*:/.test(answer)
-            ? proposedActions(answer)
+          const proposal = /"actions"\s*:/.test(answer)
+            ? parseActionProposal(answer)
             : null;
-          if (Array.isArray(actions)) {
+          if (proposal) {
+            const { actions } = proposal;
+            standalone = proposal.standalone;
             turn.structured = true;
-            const tool = actions.length === 1 && actions[0];
+            const tool = actions.length === 1 ? actions[0] : null;
             if (tool?.op === 'createProject' && create) {
               turn.project = assistantProject(
                 tool,
@@ -375,6 +378,7 @@ export function AiChat({
               );
             } else if (
               tool?.op === 'tool' &&
+              typeof tool.name === 'string' &&
               Object.keys(tool).length === 2 &&
               tools.some((item) => item.id === tool.name)
             ) {
@@ -408,9 +412,6 @@ export function AiChat({
           turn.invalid = true;
         }
       const assistant = live.current?.assistant;
-      const standalone =
-        (answer.trim().startsWith('{') && !/^\x60{3}/m.test(answer)) ||
-        /^```json[ \t]*\r?\n[\s\S]*\r?\n```$/i.test(answer.trim());
       if (
         access &&
         standalone &&
