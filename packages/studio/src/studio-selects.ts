@@ -303,7 +303,14 @@ export function useStudioSelects() {
     window.addEventListener(
       'click',
       (event) => {
-        const field = fieldFor(event.target);
+        // WebKit can focus a select without forwarding a label click to it.
+        // Consume an explicit label activation once, only for enhanced fields.
+        const target = event.target;
+        const field = fieldFor(
+          target instanceof HTMLLabelElement && target.htmlFor
+            ? target.control
+            : target,
+        );
         if (!field || event.button !== 0) return;
         event.preventDefault();
         if (menu?.field === field) menu.close(true);

@@ -9,6 +9,9 @@
 .studio-shell select[aria-expanded='true'] {
   border-color: var(--accent);
 }
+/* Escape restores focus after a label click even when the browser keeps
+   pointer modality and does not match :focus-visible. */
+.studio-shell :where(.layout-row) select:focus,
 .studio-shell select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
