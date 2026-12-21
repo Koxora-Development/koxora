@@ -463,7 +463,12 @@ test('a single turn may span projects but approved copies never replace the orig
   await attach(page);
   const root = chat(page);
   await root.locator('.ai-picker select').selectOption({ index: 1 });
-  await root.locator('.ai-project').last().locator('input').first().check();
+  // While the second project loads, the last checkbox still belongs to the first.
+  const projects = root.locator('.ai-picker .ai-project');
+  await expect(projects).toHaveCount(2);
+  await projects.nth(1).locator('input').first().check();
+  await expect(projects.nth(0).locator('input').first()).toBeChecked();
+  await expect(projects.nth(1).locator('input').first()).toBeChecked();
   const before = await page.evaluate(() => [...window.chatFixture.records]);
   await send(
     page,

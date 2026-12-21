@@ -82,15 +82,46 @@ test('first install is quiet and a live update respects drawing, autosave, dialo
   await page.locator('[data-ribbon-tab="drawing"]').click();
   await button(page, 'Freehand pen').click();
   const canvas = page.locator('.interactive-canvas');
+  const draft = canvas.locator('[data-node-id="preview"]');
+  // Switching ribbons resizes the canvas. Let ResizeObserver finish before
+  // starting the stroke, since a resize cancels an active gesture.
+  await canvas.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
   await canvas.focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Shift+ArrowRight');
+  await expect(draft).toHaveCount(1);
+  const assertWaiting = () =>
+    expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const { waiting } = await navigator.serviceWorker.ready;
+          return {
+            active: navigator.serviceWorker.controller?.scriptURL,
+            next: waiting?.scriptURL,
+            state: waiting?.state,
+          };
+        }),
+      )
+      .toEqual({
+        active: new URL('/sw.js', page.url()).href,
+        next: new URL('/sw.js?next', page.url()).href,
+        state: 'installed',
+      });
   await page.evaluate(() => navigator.serviceWorker.register('/sw.js?next'));
+  await assertWaiting();
   await expect(reload).toBeVisible();
   await button(page, 'Later').click();
   await button(page, 'Update available').click();
   await reload.click();
   await expect(canvas).toBeFocused();
+  await expect(draft).toHaveCount(1);
+  await expect(page.locator('.web-update-notice')).toContainText(
+    'Finish editing',
+  );
+  await assertWaiting();
   // Hold the autosave delay while checking the dirty state. On a busy
   // runner the first locator poll can otherwise arrive after the write.
   await page.clock.install();
@@ -99,7 +130,10 @@ test('first install is quiet and a live update respects drawing, autosave, dialo
     await page.keyboard.press('Shift+ArrowDown');
     await page.keyboard.press('Enter');
     await page.clock.runFor(64);
-    await expect(canvas.locator('[data-node-id]')).toHaveCount(1);
+    await expect(draft).toHaveCount(0);
+    await expect(
+      canvas.locator('[data-node-id]:not([data-node-id="preview"])'),
+    ).toHaveCount(1);
     await expect(page.locator('.save-status')).toHaveClass(/pending/);
     await expect(reload).toBeDisabled();
   } finally {
@@ -118,11 +152,8 @@ test('first install is quiet and a live update respects drawing, autosave, dialo
   await expect(page.locator('.web-update-notice')).toContainText(
     'Finish editing',
   );
-  expect(
-    await page.evaluate(
-      async () => (await navigator.serviceWorker.ready).waiting?.state,
-    ),
-  ).toBe('installed');
+  await assertWaiting();
+  await expect(title).toHaveValue('Uncommitted title');
 });
 
 test('the desktop shell ignores a waiting browser worker', async ({ page }) => {
