@@ -37,6 +37,8 @@ pub(crate) fn host_environment(
         "GI_TYPELIB_PATH",
         "XDG_DATA_DIRS",
         "GIO_EXTRA_MODULES",
+        "GST_PLUGIN_SYSTEM_PATH",
+        "GST_PLUGIN_SYSTEM_PATH_1_0",
     ];
     const PATHS: &[&str] = &[
         "GTK_DATA_PREFIX",
@@ -46,6 +48,7 @@ pub(crate) fn host_environment(
         "GTK_IM_MODULE_FILE",
         "GDK_PIXBUF_MODULE_FILE",
         "GDK_PIXBUF_MODULEDIR",
+        "GST_PLUGIN_SCANNER_1_0",
     ];
     for (key, value) in environment {
         if LISTS.iter().any(|name| key == name) {
@@ -241,6 +244,11 @@ mod tests {
             ),
             ("GTK_PATH".into(), "/tmp/app/usr/lib/gtk-3.0:".into()),
             (
+                "GST_PLUGIN_SYSTEM_PATH_1_0".into(),
+                "/tmp/app/usr/lib/gstreamer-1.0:/host/plugins".into(),
+            ),
+            ("GST_PLUGIN_SCANNER_1_0".into(), "/host/scanner".into()),
+            (
                 "GSETTINGS_SCHEMA_DIR".into(),
                 "/tmp/app/usr/share/glib-2.0/schemas".into(),
             ),
@@ -263,9 +271,14 @@ mod tests {
         );
         assert_eq!(value("LD_LIBRARY_PATH"), Some(host_path.as_os_str()));
         assert_eq!(value("GTK_PATH"), None);
+        assert_eq!(
+            value("GST_PLUGIN_SYSTEM_PATH_1_0"),
+            Some(std::ffi::OsStr::new("/host/plugins"))
+        );
         assert_eq!(value("GSETTINGS_SCHEMA_DIR"), None);
         for name in [
             "GDK_PIXBUF_MODULE_FILE",
+            "GST_PLUGIN_SCANNER_1_0",
             "DISPLAY",
             "WAYLAND_DISPLAY",
             "XDG_CONFIG_HOME",
@@ -290,6 +303,14 @@ mod tests {
             ("PATH".into(), "/tmp/app/usr/bin:".into()),
             ("LD_LIBRARY_PATH".into(), "/tmp/app/usr/lib:".into()),
             ("XDG_DATA_DIRS".into(), "/tmp/app/usr/share:".into()),
+            (
+                "GST_PLUGIN_SYSTEM_PATH_1_0".into(),
+                "/tmp/app/usr/lib/gstreamer-1.0:".into(),
+            ),
+            (
+                "GST_PLUGIN_SCANNER_1_0".into(),
+                "/tmp/app/usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner".into(),
+            ),
         ];
         let mut command = Command::new("xdg-open");
         host_environment(&mut command, Path::new("/tmp/app"), &environment);
@@ -300,6 +321,11 @@ mod tests {
         );
         assert_eq!(vars[std::ffi::OsStr::new("LD_LIBRARY_PATH")], None);
         assert_eq!(vars[std::ffi::OsStr::new("XDG_DATA_DIRS")], None);
+        assert_eq!(
+            vars[std::ffi::OsStr::new("GST_PLUGIN_SYSTEM_PATH_1_0")],
+            None
+        );
+        assert_eq!(vars[std::ffi::OsStr::new("GST_PLUGIN_SCANNER_1_0")], None);
     }
 
     #[test]

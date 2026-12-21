@@ -40,7 +40,7 @@ Preview uses port 4173. Open it online once, wait for the service worker to acti
 
 Use Rust 1.93.1 (pinned by `rust-toolchain.toml` in `src-tauri`). Install Rust via rustup and allow rustup to install the specified components. Tauri CLI is a workspace dependency; no global Tauri installation is needed. Official [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) are authoritative.
 
-- Ubuntu/Debian: `build-essential curl wget file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf`; a desktop display is required for interactive startup.
+- Ubuntu/Debian builds require `build-essential curl wget file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf`. Install `libgstreamer1.0-0 gstreamer1.0-plugins-base` for the amd64 AppImage. Interactive startup requires a desktop display.
 - Windows: Visual Studio Build Tools with C++ desktop tools and a supported Windows SDK, Rust MSVC toolchain, and WebView2 Runtime. Use a native Windows terminal.
 - macOS requires Xcode command-line tools, Rust, and platform SDKs. Install both Rust targets for the universal DMG with `rustup target add --toolchain 1.93.1 aarch64-apple-darwin x86_64-apple-darwin`.
 
@@ -61,6 +61,16 @@ pnpm --filter @koxora/studio-desktop exec tauri build --target universal-apple-d
 ```
 
 Run each on its supported native host, not as Linux cross-compilation instructions. Bundles are written under `apps/studio-desktop/src-tauri/target/<target>/release/bundle/` (without `<target>` when the flag is omitted). They are development artifacts: unsigned/not notarized, with no updater, store publishing, or release upload. Windows ARM64 is not configured. Desktop grants no native command/plugin permissions. Future native adapters must add narrowly scoped capabilities with tests and review.
+
+### Linux AppImage startup
+
+The x86_64 AppImage bundles the [GStreamer app plugin](https://gstreamer.freedesktop.org/documentation/app/index.html) for WebKit's `appsink` element and the matching plugin scanner. Tauri's `bundleMediaFramework` option would copy every plugin installed on the build host. The explicit file list in `tauri.conf.json` keeps the bundle independent of that codec selection. Both files are LGPL-2.0-or-later. Preserve their package notices and make the matching sources available when redistributing them.
+
+On Ubuntu or Debian with `xvfb xauth dbus-x11`, check a freshly built AppImage from the repository root. The test extracts the package, launches Studio with a clean profile and verifies that WebKit loads the bundled plugin without scanner or missing-element warnings.
+
+```sh
+xvfb-run -a dbus-run-session -- bash scripts/release/test-appimage.sh apps/studio-desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+```
 
 ## Local checks
 

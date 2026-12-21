@@ -52,6 +52,15 @@
       }
     ],
     "linux": {
+      "appimage": {
+        "files": {
+          "/usr/lib/gstreamer-1.0/libgstapp.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstapp.so",
+          "/usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner": "/usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner",
+          "/usr/share/doc/libgstreamer1.0-0/copyright": "/usr/share/doc/libgstreamer1.0-0/copyright",
+          "/usr/share/doc/gstreamer1.0-plugins-base/copyright": "/usr/share/doc/gstreamer1.0-plugins-base/copyright",
+          "/usr/share/common-licenses/LGPL-2": "/usr/share/common-licenses/LGPL-2"
+        }
+      },
       "deb": {
         "depends": ["libc6 (>= 2.39)", "libssl3t64 | libssl3"],
         "files": {

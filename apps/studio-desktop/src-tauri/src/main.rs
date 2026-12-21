@@ -374,7 +374,31 @@ fn in_flatpak() -> bool {
     std::path::Path::new("/.flatpak-info").is_file()
 }
 
+#[cfg(target_os = "linux")]
+fn configure_appimage_scanner() {
+    // Preserve an explicit scanner override, including for host applications.
+    if std::env::var_os("GST_PLUGIN_SCANNER_1_0").is_some() {
+        return;
+    }
+    let (Some(app_dir), Ok(executable)) = (std::env::var_os("APPDIR"), std::env::current_exe())
+    else {
+        return;
+    };
+    let app_dir = std::path::Path::new(&app_dir);
+    if executable.parent() == Some(app_dir.join("usr/bin").as_path()) {
+        // AppRun sets the plugin path, but linuxdeploy flattens the multiarch
+        // library directory GStreamer uses to locate its scanner.
+        std::env::set_var(
+            "GST_PLUGIN_SCANNER_1_0",
+            app_dir.join("usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner"),
+        );
+    }
+}
+
 fn main() {
+    // Configure the process environment before Tauri starts worker threads.
+    #[cfg(target_os = "linux")]
+    configure_appimage_scanner();
     let requests = opening::Requests::default();
     requests.arguments(
         std::env::args_os().skip(1),

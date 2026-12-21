@@ -53,7 +53,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf gnupg flatpak ostree appstream imagemagick desktop-file-utils xvfb xauth xdotool dbus-x11
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgstreamer1.0-0 gstreamer1.0-plugins-base build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf gnupg flatpak ostree appstream imagemagick desktop-file-utils xvfb xauth xdotool dbus-x11
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
           toolchain: 1.93.1
@@ -74,6 +74,10 @@ jobs:
         env:
           NO_STRIP: 'true'
           KOXORA_TEST_BUILD: '1'
+      - name: Check WebKit startup and GStreamer in the packaged AppImage
+        # A release rehearsal can check out a commit that predates this test.
+        if: runner.os == 'Linux' && (!inputs.source_commit || hashFiles('scripts/release/test-appimage.sh') != '')
+        run: xvfb-run -a dbus-run-session -- bash scripts/release/test-appimage.sh apps/studio-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
       - name: Build the desktop frontend for native checks
         if: ${{ !matrix.bundles }}
         run: pnpm --filter @koxora/studio-web build

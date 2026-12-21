@@ -51,7 +51,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf dpkg-dev gnupg xvfb xauth
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgstreamer1.0-0 gstreamer1.0-plugins-base build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf dpkg-dev gnupg xvfb xauth
       - run: pnpm install --frozen-lockfile
       - name: Build and verify signed AppImage and APT updates
         if: runner.os == 'Linux'
