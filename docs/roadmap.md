@@ -38,7 +38,13 @@ The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 ini
 
 ### After v0.4.0
 
-For the next AI iteration, test multi-step edits against realistic projects, including a vocational school with departments, courses and classes. Give the user a clear choice between editing shared pages and creating a separate project. Show what each proposed change adds, let users correct individual steps, and preserve the original project on incomplete replies. Measure proposal validity, layout quality, follow-up accuracy and recovery across local models and compatible endpoints. Expand the reviewed Studio commands and supported diagram syntax incrementally. Keep the project preview and individual approvals for AI proposals. Maintenance releases in the v0.4.x series can follow as needed. From v0.5.0 the first planned use of an account is to submit content on koxora.app. Publication, moderation and account management belong to the website. Studio stays usable without an account and has no publishing client. Public browsing and downloads remain anonymous. Optional provider access uses personal credentials or a configured model server. A future Koxora-hosted AI service and its possible account requirements remain undecided.
+For the next AI iteration, test multi-step edits against realistic projects, including a vocational school with departments, courses and classes. Give the user a clear choice between editing shared pages and creating a separate project. Show what each proposed change adds, let users correct individual steps, and preserve the original project on incomplete replies. Measure proposal validity, layout quality, follow-up accuracy and recovery across local models and compatible endpoints. Expand the reviewed Studio commands and supported diagram syntax incrementally. Keep the project preview and individual approvals for AI proposals. Maintenance releases in the v0.4.x series can follow as needed. Optional provider access uses personal credentials or a configured model server. A future Koxora-hosted AI service and its possible account requirements remain undecided.
+
+### Marketplace contributions
+
+Authors submit project templates, language packs and themes exclusively by pull request to [Koxora-Development/koxora-marketplace](https://github.com/Koxora-Development/koxora-marketplace). GitHub provides author sign-in and records the proposed files, licenses and revisions for review (PLAT-008, PLAT-009). The planned sync checks the reviewed main branch and updates the catalog on koxora.app after validating each snapshot. A failed sync preserves the last working catalog. Browsing, downloading and importing remain account-free. Neither Studio nor the website offers a Marketplace upload form.
+
+Future work includes moderation and version tracking. Optional cloud accounts remain a separate Phase 6 goal.
 
 ### Distribution history
 
@@ -91,4 +97,4 @@ The 2026-11-13 Product Owner assignment requested continued development in the e
 
 The Product Owner's long-term goal is to cover the element and template breadth of competing tools and add further useful content. Maintain a categorized implementation inventory with provenance and actual support evidence; do not advertise complete competitor parity without verification. Element-library expansion maps to EDIT-015 and remains incremental.
 
-The Phase 2.7 catalog is the first built-in template slice of EDIT-012. Local user templates extend it with save, apply, import and export. Community uploads remain a separate website milestone. Studio appearance and document templates have separate delivery steps in the [customization plan](planning/studio-design-customization.md).
+The Phase 2.7 catalog is the first built-in template slice of EDIT-012. Local user templates extend it with save, apply, import and export. Community templates follow the [Marketplace contribution process](#marketplace-contributions). Studio appearance and document templates have separate delivery steps in the [customization plan](planning/studio-design-customization.md).

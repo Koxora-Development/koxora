@@ -4,6 +4,12 @@ Koxora uses agent-assisted development. The Product Owner prioritizes and accept
 
 Contribute original Studio source code under the [Mozilla Public License 2.0](LICENSE). For third-party code or assets, document the source and license, preserve required notices, and verify redistribution rights.
 
+## Marketplace contributions
+
+Submit project templates, language packs and themes only by pull request to [Koxora-Development/koxora-marketplace](https://github.com/Koxora-Development/koxora-marketplace). Follow the contribution instructions in that repository. The development workflow below applies to Studio changes.
+
+Before sharing a file, check [template exports and Marketplace imports](docs/development/local-templates.md#marketplace) or the [language pack format](docs/product/internationalization.md#local-translations-and-future-add-on-catalogs). Test a copy with **Marketplace → Import from file** and remove private data, including content in hidden layers and embedded files.
+
 ## Workflow
 
 1. Record the need in an issue with catalog IDs, value, acceptance criteria, non-goals, dependencies, and test expectations. A direct assignment can serve as the reference for a small documentation task.

@@ -49,7 +49,7 @@ Open a project → activate the localized sharing action (`actions.shareProject`
 
 ### D. Publish a template
 
-Export locally → optionally sign in → specify license, tags, and preview → security/moderation checks → publication → download by the community without login.
+Export a local copy → open a pull request in [Koxora-Development/koxora-marketplace](https://github.com/Koxora-Development/koxora-marketplace) with the file, license and test steps → security and moderation review → merge and validated catalog sync on koxora.app → download without signing in. GitHub handles author sign-in for submissions. No Koxora account is required.
 
 ### E. Enterprise
 
