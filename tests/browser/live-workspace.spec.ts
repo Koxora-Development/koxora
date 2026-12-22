@@ -44,6 +44,96 @@ async function configure(page: Page) {
   return dialog;
 }
 const graph = 'flowchart LR\nA[Plan] --> B[Build]';
+test('View omits panels and bars hidden in Workspace while keeping a route back', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await create(page);
+  const toolbar = button(page.locator('.office-quickbar'), 'Objects');
+  await toolbar.click();
+  const dialog = await configure(page);
+  for (const name of [
+    'navigator',
+    'properties',
+    'editor',
+    'objects',
+    'zoom',
+    'tools',
+  ])
+    await dialog.locator('#layout-' + name).selectOption('hidden');
+  await button(dialog, 'Close').click();
+  await expect(page.locator('.objects-panel')).toBeHidden();
+  await expect(toolbar).toHaveAttribute('aria-pressed', 'false');
+  await activateOfficeMenu(page, 'View');
+  for (const name of ['Project navigator', 'Objects', 'Inspector'])
+    await expect(
+      page.getByRole('menuitemcheckbox', { name, exact: true }),
+    ).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Toolbars' }).press('ArrowRight');
+  const menu = page.getByRole('menu', { name: 'Toolbars', exact: true });
+  await expect(menu).toBeVisible();
+  for (const name of ['Zoom and grid', 'Diagram tools'])
+    await expect(
+      menu.getByRole('menuitemcheckbox', { name, exact: true }),
+    ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page
+    .getByRole('menuitem', { name: 'Workspace', exact: true })
+    .press('Enter');
+  await expect(dialog.locator('#layout-objects')).toHaveValue('hidden');
+  await button(dialog, 'Close').click();
+  await toolbar.click();
+  await expect(
+    page.locator('[data-objects="top"] .objects-panel'),
+  ).toBeVisible();
+  await activateOfficeMenu(page, 'View');
+  const item = page.getByRole('menuitemcheckbox', {
+    name: 'Objects',
+    exact: true,
+  });
+  await expect(item).toHaveAttribute('aria-checked', 'true');
+  await item.press('Enter');
+  await expect(page.locator('.objects-panel')).toBeHidden();
+});
+
+test('View switches bars temporarily without overwriting positions or losing settings access', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await create(page);
+  const dialog = await configure(page);
+  await dialog.locator('#layout-quick').selectOption('bottom');
+  await button(dialog, 'Close').click();
+  const toggle = async (name: string, shown: boolean) => {
+    await activateOfficeMenu(page, 'View', 'Toolbars');
+    const item = page.getByRole('menuitemcheckbox', { name, exact: true });
+    await expect(item).toHaveAttribute('aria-checked', String(shown));
+    await item.press('Enter');
+  };
+  await toggle('Quick access', true);
+  await expect(page.locator('.office-quickbar')).toBeHidden();
+  await page.locator('.layout-access').click();
+  await expect(dialog.locator('#layout-quick')).toHaveValue('bottom');
+  await dialog.locator('#layout-zoom').selectOption('top');
+  await button(dialog, 'Close').click();
+  await expect(page.locator('.office-quickbar')).toBeHidden();
+  await toggle('Quick access', false);
+  await expect(
+    page.locator('[data-quick="bottom"] .office-quickbar'),
+  ).toBeVisible();
+  await toggle('Page bar', true);
+  await expect(page.locator('.workbook-sheetbar')).toHaveCount(0);
+  await toggle('Diagram tools', true);
+  await expect(page.locator('.element-library')).toBeHidden();
+  await toggle('Zoom and grid', true);
+  await expect(page.locator('.canvas-navigation')).toBeHidden();
+  await configure(page);
+  await button(dialog, 'Reset to default').click();
+  await button(dialog, 'Close').click();
+  await expect(page.locator('.workbook-sheetbar')).toBeVisible();
+  await expect(page.locator('.element-library')).toBeVisible();
+  await expect(page.locator('.canvas-navigation')).toBeVisible();
+});
 test('workspace labels open their select without borrowing its hover highlight', async ({
   page,
 }) => {

@@ -1704,6 +1704,7 @@
   "source.context": "Texto del diagrama",
   "source.review": "Revisar en el editor",
   "panels.shortcut": "{mod} + ,",
+  "panels.toolbars": "Barras de herramientas",
   "panels.header": "Título de ventana",
   "panels.quick": "Acceso rápido",
   "panels.title": "Título de página",

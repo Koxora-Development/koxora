@@ -6,6 +6,8 @@ These controls are part of the v0.4.1 development build. Projects continue to wo
 
 Use **View → Inspector** to toggle the panel and return to the selected tab. Properties and Editor share this control even if you dock them separately. The AI chat tab and its placement setting appear only when AI is enabled.
 
+**View** lists panels enabled in **Workspace**. **View → Toolbars** temporarily toggles the window title, quick access, page title, diagram tools, zoom and grid controls and page bar in this window. Reopening a bar restores its configured position. A bar set to **Hidden** in Workspace is omitted from this menu. Zoom commands remain available independently of the zoom bar. Resetting the workspace clears temporary choices. Explicitly opening a hidden object list from Quick access restores it at the top.
+
 Open **View → Workspace**, or press **Ctrl+,** (**Cmd+,** on macOS). If you hide the menu and quick access bar, use the settings button at the edge of the workspace. **Reset to default** restores positions, sizes, order and visibility on this device. It leaves projects and colour preferences unchanged.
 
 - Drag a panel divider, or focus it and use the arrow keys. Double-click to restore its default size.

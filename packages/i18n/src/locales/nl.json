@@ -1704,6 +1704,7 @@
   "source.context": "Diagramtekst",
   "source.review": "In editor bekijken",
   "panels.shortcut": "{mod} + ,",
+  "panels.toolbars": "Werkbalken",
   "panels.header": "Venstertitel",
   "panels.quick": "Snelle toegang",
   "panels.title": "Paginatitel",

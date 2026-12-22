@@ -1704,6 +1704,7 @@
   "source.context": "Diagrammtext",
   "source.review": "Im Editor prüfen",
   "panels.shortcut": "{mod} + ,",
+  "panels.toolbars": "Leisten",
   "panels.header": "Fenstertitel",
   "panels.quick": "Schnellzugriff",
   "panels.title": "Seitentitel",

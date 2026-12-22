@@ -289,7 +289,7 @@ export function Canvas({
   const [feedback, setFeedback] = useState<MessageKey | null>(null);
   const [contextMenu, setContextMenu] = useState<MenuAnchor | null>(null);
   const [, setFormatting] = useState<string[] | null>(null);
-  const [objects, setObjects] = useState(false);
+  const [objectsOpen, setObjectsOpen] = useState(false);
   const [textEdit, setTextEdit] = useState<{
     id: string;
     target: 'panel' | 'floating' | 'table';
@@ -322,6 +322,14 @@ export function Canvas({
     Boolean(ai?.active),
   );
   const inspectorOpen = docks.groups.length > 0;
+  const objects = objectsOpen && docks.control.layout.objects !== 'hidden';
+  function toggleObjects() {
+    // Like the navigator, a hidden panel can be restored from Quick access.
+    if (docks.control.layout.objects === 'hidden') {
+      docks.control.apply({ ...docks.control.layout, objects: 'top' });
+      setObjectsOpen(true);
+    } else setObjectsOpen((value) => !value);
+  }
   const [nativeCode, setNativeCode] = useState(() => {
     const saved = diagramSource(page);
     return !saved || !diagramView(project, page, saved.format).live;
@@ -1189,7 +1197,7 @@ export function Canvas({
     openPane: (name) => {
       switchPane(name);
     },
-    toggleObjects: () => setObjects((value) => !value),
+    toggleObjects,
   }));
   const patternId = useId().replace(/:/g, '');
   useEffect(() => {
@@ -2925,7 +2933,7 @@ export function Canvas({
             objects={objects}
             onNavigator={onNavigate}
             onProperties={toggleProperties}
-            onObjects={() => setObjects((value) => !value)}
+            onObjects={toggleObjects}
             onExpand={() => {
               if (prepare()) setExpanded(false);
             }}
@@ -3102,7 +3110,7 @@ export function Canvas({
           )}
           <button
             className="button compact"
-            onClick={() => setObjects(!objects)}
+            onClick={toggleObjects}
             aria-expanded={objects}
           >
             {t('format.objects')}

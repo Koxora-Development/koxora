@@ -14,6 +14,16 @@ export const bars = [
 ] as const;
 export const parts = ['scroll', 'document', 'tabs', 'rename', 'add'] as const;
 type Bar = (typeof bars)[number];
+// Keep the menu itself reachable. Objects has a separate panel toggle.
+export const viewBars = [
+  'header',
+  'quick',
+  'title',
+  'tools',
+  'zoom',
+  'pages',
+] as const;
+type ViewBar = (typeof viewBars)[number];
 type Part = (typeof parts)[number];
 type Position = 'top' | 'bottom' | 'hidden';
 export type Pane = 'properties' | 'editor' | 'chat';
@@ -110,9 +120,23 @@ export function useWorkspaceLayout() {
       return { ...initial };
     }
   });
+  // View switches only affect this window. Persist the original layout even
+  // when another panel is moved while a toolbar is temporarily collapsed.
+  const [collapsed, setCollapsed] = useState<ViewBar[]>([]);
+  const displayed = { ...layout };
+  for (const key of collapsed) displayed[key] = 'hidden';
+  function toggleBar(key: ViewBar) {
+    if (layout[key] === 'hidden') return;
+    setCollapsed((old) =>
+      old.includes(key) ? old.filter((item) => item !== key) : [...old, key],
+    );
+  }
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   function apply(next: WorkspaceLayout | null) {
+    setCollapsed((old) =>
+      old.filter((key) => next && next[key] === layout[key]),
+    );
     setLayout(next ?? { ...initial });
     if (!next) setRevision((value) => value + 1);
     try {
@@ -127,7 +151,7 @@ export function useWorkspaceLayout() {
       setFailed(true);
     }
   }
-  return { layout, revision, apply, failed };
+  return { layout, displayed, toggleBar, revision, apply, failed };
 }
 export type LayoutControl = ReturnType<typeof useWorkspaceLayout>;
 export const LayoutContext = createContext<LayoutControl | null>(null);

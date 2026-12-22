@@ -1704,6 +1704,7 @@
   "source.context": "Diagramtext",
   "source.review": "Granska i redigeraren",
   "panels.shortcut": "{mod} + ,",
+  "panels.toolbars": "Verktygsfält",
   "panels.header": "Fönstertitel",
   "panels.quick": "Snabbåtkomst",
   "panels.title": "Sidrubrik",

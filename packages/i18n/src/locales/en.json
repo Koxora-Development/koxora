@@ -1704,6 +1704,7 @@
   "source.context": "Diagram text",
   "source.review": "Review in editor",
   "panels.shortcut": "{mod} + ,",
+  "panels.toolbars": "Toolbars",
   "panels.header": "Window title",
   "panels.quick": "Quick access",
   "panels.title": "Page title",

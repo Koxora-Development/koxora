@@ -2,7 +2,12 @@ import { useAi } from './ai-context';
 import { AiChat } from './ai-chat';
 import { LibraryDock } from './inspector-tabs';
 import { usePaneHost } from './docks';
-import { useWorkspaceLayout, LayoutContext } from './workspace-layout';
+import {
+  useWorkspaceLayout,
+  LayoutContext,
+  viewBars,
+  labels as barLabels,
+} from './workspace-layout';
 import { PanelDivider } from './panel-divider';
 import { KeyboardShortcuts } from './keyboard-shortcuts';
 import {
@@ -287,7 +292,11 @@ export function Projects({
   >(null);
   const [htmlTarget, setHtmlTarget] = useState<PageExportSource | null>(null);
   const savedLayout = useWorkspaceLayout();
-  const { layout } = savedLayout;
+  const { layout, displayed } = savedLayout;
+  const hasInspector =
+    layout.properties !== 'hidden' ||
+    layout.editor !== 'hidden' ||
+    (!!ai?.active && layout.chat !== 'hidden');
   const showChat = !!ai?.active && chatVisible && layout.chat !== 'hidden';
   const chatOpen = showChat && view === 'dashboard';
   const [navigatorVisible, setNavigatorVisible] = useState(
@@ -2419,6 +2428,23 @@ export function Projects({
           href: `https://koxora.app/${locale === 'de' ? 'de' : 'en'}/privacy-policy/`,
         },
       ];
+  const toolbarItems: OfficeMenuItem[] = workspacePageId
+    ? viewBars
+        .filter(
+          (key) =>
+            layout[key] !== 'hidden' &&
+            (key !== 'pages' ||
+              layout.tabs ||
+              layout.rename ||
+              layout.add ||
+              (layout.document && (project?.documents.length ?? 0) > 1)),
+        )
+        .map((key) => ({
+          label: t(barLabels[key]),
+          checked: displayed[key] !== 'hidden',
+          action: () => savedLayout.toggleBar(key),
+        }))
+    : [];
   const menus: {
     label: string;
     disabled?: boolean;
@@ -2596,25 +2622,40 @@ export function Projects({
           action: () => setSettingsCategory('workspace'),
           shortcut: 'Ctrl+,',
         },
-        {
-          label: t('tree.heading'),
-          assistant: 'navigator',
-          checked: navigatorVisible,
-          action: toggleNavigator,
-        },
-        {
-          label: t('format.objects'),
-          assistant: 'objects',
-          checked: commandState.objectsVisible,
-          action: () => canvasRef.current?.toggleObjects(),
-          disabled: !workspacePageId,
-        },
-        {
-          label: t('office.inspector'),
-          checked: !!workspacePageId && commandState.propertiesVisible,
-          action: () => canvasRef.current?.toggleProperties(),
-          disabled: !workspacePageId,
-        },
+        ...(layout.navigator !== 'hidden'
+          ? [
+              {
+                label: t('tree.heading'),
+                assistant: 'navigator',
+                checked: navigatorVisible,
+                action: toggleNavigator,
+              },
+            ]
+          : []),
+        ...(layout.objects !== 'hidden'
+          ? [
+              {
+                label: t('format.objects'),
+                assistant: 'objects',
+                checked: commandState.objectsVisible,
+                action: () => canvasRef.current?.toggleObjects(),
+                disabled: !workspacePageId,
+              },
+            ]
+          : []),
+        ...(hasInspector
+          ? [
+              {
+                label: t('office.inspector'),
+                checked: !!workspacePageId && commandState.propertiesVisible,
+                action: () => canvasRef.current?.toggleProperties(),
+                disabled: !workspacePageId,
+              },
+            ]
+          : []),
+        ...(toolbarItems.length
+          ? [{ label: t('panels.toolbars'), children: toolbarItems }]
+          : []),
         { label: '', separator: true },
         {
           label: t('canvas.zoomIn'),
@@ -2963,14 +3004,14 @@ export function Projects({
     <div
       data-navigator={layout.navigator}
       data-inspector={layout.properties}
-      data-header={layout.header}
-      data-quick={layout.quick}
+      data-header={displayed.header}
+      data-quick={displayed.quick}
       data-menu={layout.menu}
-      data-tools={layout.tools}
-      data-title={layout.title}
+      data-tools={displayed.tools}
+      data-title={displayed.title}
       data-objects={layout.objects}
-      data-pages={layout.pages}
-      data-zoom={layout.zoom}
+      data-pages={displayed.pages}
+      data-zoom={displayed.zoom}
       className={`application-body office-application ${view !== 'workspace' || !project ? 'office-dashboard' : ''} ${navigatorVisible ? '' : 'navigator-hidden'}`}
       onDragOver={(event) => {
         if (!native && event.dataTransfer.types.includes('Files'))
@@ -2988,7 +3029,7 @@ export function Projects({
         setDropped((current) => [...current, ...files]);
       }}
     >
-      {view === 'workspace' && project && layout.quick === 'hidden' && (
+      {view === 'workspace' && project && displayed.quick === 'hidden' && (
         <button
           type="button"
           className="layout-access office-tool-button"
@@ -3726,7 +3767,7 @@ export function Projects({
                     </NavigationContext.Provider>
                   </LayoutContext.Provider>
                   <WorkbookTabs
-                    layout={layout}
+                    layout={displayed}
                     documents={project.documents}
                     document={activeDocument}
                     pageId={activePage.id}
