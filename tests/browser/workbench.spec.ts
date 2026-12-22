@@ -430,9 +430,16 @@ test('stale permanent-delete confirmation cannot erase a newer trashed version',
   await confirmation
     .getByRole('button', { name: 'Cancel', exact: true })
     .click();
+  // The conflict refreshes the library before Studio accepts a new confirmation.
+  await expect(
+    trash.getByRole('button', {
+      name: 'Permanently delete Workbook review',
+      exact: true,
+    }),
+  ).toHaveCount(0);
   await trash
     .getByRole('button', {
-      name: 'Permanently delete Workbook review',
+      name: 'Permanently delete Updated elsewhere',
       exact: true,
     })
     .click();
