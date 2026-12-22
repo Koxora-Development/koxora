@@ -50,7 +50,7 @@ These are acceptance requirements, not claims of implemented or passing applicat
 
 ## Local translations and future add-on catalogs
 
-In Studio for desktop or browser, open **File → Marketplace → Languages**. Choose **Import and use language…**, select a trusted UTF-8 JSON dictionary, check the language name and tag, then choose **Install**. Cancel to leave the current language unchanged. Under **Custom languages**, activate or remove a local dictionary even when the catalog is unavailable. These actions also work offline and in the Flatpak. **File → Settings → General → Language** still lists the built-in and installed languages and lets you switch without removing any dictionary.
+In Studio for desktop or browser, open **File → Marketplace → Installed → Languages**. Choose **Import and use language…**, select a trusted UTF-8 JSON dictionary, check the language name and tag, then choose **Install**. Cancel to leave the current language unchanged. On its card, activate or remove a local dictionary even when the catalog is unavailable. These actions also work offline and in the Flatpak. **File → Settings → General → Language** still lists the built-in and installed languages and lets you switch without removing any dictionary.
 
 The [small Canadian French example](../examples/language-pack.fr-CA.json) demonstrates the file format and provides a partial translation. The English message contract is in [en.json](../../packages/i18n/src/locales/en.json). Translate the values and preserve keys and all interpolation tokens, including repetitions. The order of tokens can change.
 

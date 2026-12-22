@@ -390,6 +390,10 @@ test('Flatpak imports Marketplace files offline and exports local templates thro
     .click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr-CA');
   await page.getByRole('button', { name: 'Remove Français (Canada)' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Remove', exact: true })
+    .click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await page
@@ -399,7 +403,12 @@ test('Flatpak imports Marketplace files offline and exports local templates thro
     .getByRole('dialog')
     .getByRole('button', { name: 'Save template' })
     .click();
-  await page.getByRole('button', { name: 'My templates', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Installed', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    page.getByRole('button', { name: 'Project templates', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: /Export template/ }).click();
   await page
     .getByRole('dialog')

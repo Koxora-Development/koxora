@@ -205,10 +205,21 @@ test('the compact project library opens Marketplace and the offline library in E
   await expect(
     page.getByRole('heading', { name: 'Marketplace', level: 1 }),
   ).toBeVisible();
-  await page
-    .getByRole('button', { name: 'Meine Vorlagen', exact: true })
-    .click();
-  await expect(page.locator('.template-empty')).toBeVisible();
+  await expect(page.locator('.market-browser')).not.toContainText(
+    'Meine Vorlagen',
+  );
+  await expect(
+    page.getByRole('button', { name: 'Entdecken', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  const installed = page.getByRole('button', {
+    name: 'Installiert',
+    exact: true,
+  });
+  await installed.click();
+  await expect(installed).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.market-browser [role=status]')).toHaveText(
+    'Keine installierten Inhalte für diesen Filter.',
+  );
   await page
     .getByRole('button', { name: 'Zurück zu Projekten', exact: true })
     .click();

@@ -16,7 +16,6 @@
 .market-tools,
 .market-toolbar > div,
 .market-source,
-.market-library,
 .market-search {
   display: flex;
   align-items: center;
@@ -56,7 +55,7 @@
   font-size: 0.87em;
   margin-top: 0.35em;
 }
-.market-browser :is(.market-toolbar button, .market-source, .market-library) {
+.market-browser :is(.market-toolbar button, .market-source) {
   background: transparent;
   border: 0;
   color: var(--muted);
@@ -118,7 +117,7 @@
 }
 .market-toolbar {
   border-bottom: 1px solid var(--line);
-  margin: 1.35em 0 0.8em;
+  margin: 0.6em 0 0.8em;
 }
 .market-toolbar > div {
   column-gap: 1.65em;
@@ -137,9 +136,6 @@
   box-shadow: inset 0 -2px var(--accent);
   border-radius: 0;
 }
-.market-browser .market-toolbar .market-library {
-  color: var(--accent);
-}
 .market-status {
   margin-block: 1.6em;
   border-inline-start: 3px solid var(--accent);
@@ -157,16 +153,10 @@
 .market-grid {
   display: grid;
   grid-template-columns: repeat(
-    auto-fit,
+    auto-fill,
     minmax(min(100%, calc(320 * var(--u))), 1fr)
   );
   gap: calc(20 * var(--u));
-}
-.market-packs {
-  grid-template-columns: repeat(
-    auto-fit,
-    minmax(min(100%, calc(270 * var(--u))), 1fr)
-  );
 }
 .market-tile {
   display: flex;
@@ -317,46 +307,126 @@
     align-items: flex-start;
   }
   .market-toolbar > div {
-    gap: 0.65em;
+    column-gap: 0.65em;
+    width: 100%;
   }
   .market-browser .market-toolbar button {
     font-size: 0.94em;
   }
 }
-.market-browser .market-files {
+@container library (max-width: 470px) {
+  .market-toolbar button {
+    flex-grow: 1;
+  }
+  .market-toolbar button:nth-child(-n + 2) {
+    flex-basis: calc(50% - 0.5em);
+  }
+  .market-browser .market-toolbar div button {
+    padding-block: 0.65em;
+  }
+}
+.market-nav,
+.market-files,
+.market-views,
+.market-footer,
+.market-footer > div,
+.market-empty {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.6em;
-  margin-top: 0.8em;
-}
-.market-local-languages h2 {
-  margin-bottom: 0.3em;
-}
-.market-local-languages > small {
-  max-width: 76ch;
-  margin-bottom: 1.15em;
-}
-.market-language-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5em;
-  padding-block: 0.65em;
-  border-top: 1px solid var(--line);
-}
-.market-language-row bdi {
-  flex: 1 1 12em;
   min-width: 0;
-  font-weight: 600;
 }
-.studio-shell .market-browser :is(.market-language-row, .market-files) .button {
+.market-nav {
+  justify-content: space-between;
+  margin-top: 1.55em;
+}
+.market-views {
+  padding: 0.22em;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.65em;
+  gap: 0.2em;
+}
+.market-views button {
+  flex: 1 1 auto;
+  font: inherit;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  background: none;
+  padding: 0.53em 1.1em;
+  border: 0;
+  border-radius: 0.45em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: calc(34 * var(--u));
+}
+.market-views button:hover {
+  color: var(--ink);
+}
+.market-views button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.studio-shell .market-browser .market-files .button {
   max-width: 100%;
   height: auto;
   min-height: calc(34 * var(--u));
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.market-footer {
+  border-top: 1px solid var(--line);
+  gap: 0.25em;
+  padding: 0.4em 0.75em 0.4em 1.15em;
+}
+.market-footer > div {
+  margin-inline-start: auto;
+  gap: 0.2em;
+  justify-content: flex-end;
+}
+.market-footer > :is(.market-credit, small) {
+  flex: 1 1 10em;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+}
+.market-footer .icon-button {
+  color: var(--muted);
+  width: 2.4em;
+  height: 2.4em;
+}
+.market-footer .market-remove:hover {
+  background: var(--error-bg);
+  color: var(--error);
+}
+.market-empty {
+  justify-content: center;
+  flex-direction: column;
+  color: var(--muted);
+  padding: 3em 1em;
+  text-align: center;
+}
+@container library (max-width:600px) {
+  .market-views,
+  .market-files {
+    width: 100%;
+  }
+  .market-files {
+    justify-content: space-between;
+  }
+  .market-views button {
+    padding-inline: 0.7em;
+  }
+}
+@media (forced-colors: active) {
+  .market-views button[aria-pressed='true'],
+  .market-toolbar button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .market-style {
   display: grid;

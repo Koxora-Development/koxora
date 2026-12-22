@@ -258,26 +258,32 @@ export async function fetchCatalog(signal: AbortSignal): Promise<Catalog> {
   };
 }
 
-async function sameFile(file: Asset, bytes: Uint8Array<ArrayBuffer>) {
-  if (bytes.length !== file.bytes) return false;
+async function digest(bytes: Uint8Array<ArrayBuffer>) {
   const hash = await crypto.subtle.digest('SHA-256', bytes);
-  return (
-    Array.from(new Uint8Array(hash), (x) =>
-      x.toString(16).padStart(2, '0'),
-    ).join('') === file.sha256
-  );
+  return Array.from(new Uint8Array(hash), (x) =>
+    x.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
+async function sameFile(file: Asset, bytes: Uint8Array<ArrayBuffer>) {
+  return bytes.length === file.bytes && (await digest(bytes)) === file.sha256;
 }
 
 // Reconstruct the site's canonical JSON from the effective, validated
 // dictionary. A matching locale alone does not establish its provenance.
-export function sameLanguage(
+export async function languageIdentity(dictionary: unknown) {
+  const bytes = new TextEncoder().encode(
+    JSON.stringify(dictionary, null, 2) + '\n',
+  );
+  return { bytes: bytes.length, sha256: await digest(bytes) };
+}
+
+export async function sameLanguage(
   offer: Extract<Offer, { kind: 'language' }>,
   dictionary: unknown,
 ) {
-  return sameFile(
-    offer,
-    new TextEncoder().encode(JSON.stringify(dictionary, null, 2) + '\n'),
-  );
+  const file = await languageIdentity(dictionary);
+  return offer.bytes === file.bytes && offer.sha256 === file.sha256;
 }
 
 async function verified(file: Asset, signal?: AbortSignal) {

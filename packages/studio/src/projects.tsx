@@ -24,7 +24,6 @@ import {
   savePickedProject,
 } from './browser-save';
 import { StartPage } from './start-page';
-import { LocalTemplates } from './local-templates';
 import { MarketplaceBrowser } from './marketplace-browser';
 import {
   languagePacks,
@@ -1206,13 +1205,19 @@ export function Projects({
       },
     });
   }
-  function confirmAppearance(appearance: PersonalPalette) {
+  function confirmAppearance(
+    appearance: PersonalPalette,
+    showAdded?: () => void,
+  ) {
     setConfirmation({
       title: 'marketplace.appearances',
       message: 'marketplace.useAppearance',
       values: { name: appearance.name },
       confirmLabel: 'marketplace.apply',
-      action: () => palette.onApply(installTheme(palette.saved, appearance)),
+      action: () => {
+        palette.onApply(installTheme(palette.saved, appearance));
+        showAdded?.();
+      },
     });
   }
   function confirmRemoveTheme(theme: InstalledTheme) {
@@ -1226,7 +1231,7 @@ export function Projects({
   }
   async function importLibraryItem(
     source: File | Offer,
-    showAdded?: () => void,
+    showAdded?: (kind: Offer['kind']) => void,
     languageOnly = false,
   ) {
     if (busy || localTemplatesLoading || navigationLock.current) return;
@@ -1252,7 +1257,9 @@ export function Projects({
           return confirmAppearance(file.appearance);
         bytes = file.bytes;
       } else if (languageOnly) {
-        return confirmLanguage(await readLanguageFile(source), showAdded);
+        return confirmLanguage(await readLanguageFile(source), () =>
+          showAdded?.('language'),
+        );
       } else if (/\.json$/i.test(source.name)) {
         if (source.size > packByteLimit) throw new ProjectError('tooLarge');
         const text = new TextDecoder('utf-8', { fatal: true }).decode(
@@ -1260,9 +1267,11 @@ export function Projects({
         );
         const value: unknown = JSON.parse(text);
         if (typeof value === 'object' && value && 'namespace' in value)
-          return confirmLanguage(text, showAdded);
+          return confirmLanguage(text, () => showAdded?.('language'));
         if (source.size > 2048) throw new ProjectError('tooLarge');
-        return confirmAppearance(parseAppearanceFile(text));
+        return confirmAppearance(parseAppearanceFile(text), () =>
+          showAdded?.('appearance'),
+        );
       } else {
         if (source.size > MAX_BYTES) throw new ProjectError('tooLarge');
         if (!/\.koxora$/i.test(source.name)) throw new ProjectError('invalid');
@@ -1286,7 +1295,8 @@ export function Projects({
           }),
         },
         confirmLabel: 'marketplace.save',
-        action: () => void addTemplate(workbook, showAdded, origin),
+        action: () =>
+          void addTemplate(workbook, () => showAdded?.('project'), origin),
       });
     } catch (error) {
       setTemplateError(
@@ -3652,7 +3662,15 @@ export function Projects({
             busy={busy || propertyDraft || localTemplatesLoading}
             flatpak={updateStatus?.mode === 'flatpak'}
             onActivate={onLocale}
-            onRemoveLanguage={removeLanguage}
+            onRemoveLanguage={(tag, name) =>
+              setConfirmation({
+                title: 'marketplace.languages',
+                message: 'marketplace.removeLanguage',
+                values: { name },
+                confirmLabel: 'packs.remove',
+                action: () => removeLanguage(tag),
+              })
+            }
             onGet={(item) => void importLibraryItem(item)}
             onImport={(file, clear, languageOnly) =>
               void importLibraryItem(file, clear, languageOnly)
@@ -3669,43 +3687,20 @@ export function Projects({
                 : undefined
             }
             onLocal={() => void loadLocalTemplates()}
-            local={(query, clear) => (
-              <>
-                {templateListFailed && (
-                  <div className="notification error" role="alert">
-                    <span>{t('templates.storageError')}</span>
-                    <button
-                      className="button"
-                      onClick={() => void loadLocalTemplates()}
-                    >
-                      {t('templates.retry')}
-                    </button>
-                  </div>
-                )}
-                <LocalTemplates
-                  query={query}
-                  clear={clear}
-                  locale={locale}
-                  busy={busy || propertyDraft}
-                  localTemplates={localTemplates}
-                  localTemplatesLoading={localTemplatesLoading}
-                  localTemplatesUnavailable={templateListFailed}
-                  onUseLocal={(id) =>
-                    replace(() => void createLocalTemplate(id))
-                  }
-                  onExport={(item) =>
-                    setConfirmation({
-                      title: 'marketplace.export',
-                      message: 'marketplace.shareConfirm',
-                      values: { title: item.title },
-                      confirmLabel: 'marketplace.export',
-                      action: () => void exportTemplate(item.id),
-                    })
-                  }
-                  onRemoveLocal={confirmRemoveTemplate}
-                />
-              </>
-            )}
+            templatesLoading={localTemplatesLoading}
+            templatesUnavailable={templateListFailed}
+            templateActions={{
+              onUseLocal: (id) => replace(() => void createLocalTemplate(id)),
+              onExport: (item) =>
+                setConfirmation({
+                  title: 'marketplace.export',
+                  message: 'marketplace.shareConfirm',
+                  values: { title: item.title },
+                  confirmLabel: 'marketplace.export',
+                  action: () => void exportTemplate(item.id),
+                }),
+              onRemoveLocal: confirmRemoveTemplate,
+            }}
             onBack={() => {
               setView('dashboard');
               setFocusVersion((n) => n + 1);

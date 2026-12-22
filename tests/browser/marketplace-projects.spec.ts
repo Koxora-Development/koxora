@@ -3,6 +3,11 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { exportProject, importProject } from '../../packages/project/src/index';
 import { activateOfficeMenu } from './office-menu-path';
+import {
+  expectAllInstalled,
+  expectEmptyLibrary,
+  marketButton,
+} from './marketplace-local';
 import catalog from '../assets/marketplace/catalog.json' with { type: 'json' };
 
 test.use({ serviceWorkers: 'block' });
@@ -41,16 +46,66 @@ async function serve(context: BrowserContext) {
 async function marketplace(page: Page) {
   await page.goto('/');
   await activateOfficeMenu(page, 'File', 'Marketplace');
-  await expect(page.locator('.market-tile')).toHaveCount(1);
+  await expect(marketButton(page, 'Discover')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 }
 const get = (page: Page) =>
   page.getByRole('button', { name: /Get template.*Office network/ });
-const saved = (page: Page) =>
-  page.getByRole('button', { name: /Saved.*Office network/ });
 const confirm = (page: Page) =>
   page.getByRole('dialog').getByRole('button', { name: 'Save template' });
-const library = (page: Page) =>
-  page.getByRole('button', { name: 'My templates', exact: true });
+
+test('a favorite installed template stays in Installed after losing the catalog and can be unstarred offline', async ({
+  context,
+  page,
+}) => {
+  const server = await serve(context);
+  await marketplace(page);
+  await marketButton(page, 'Add Office network to favorites').click();
+  await get(page).click();
+  await confirm(page).click();
+  await expectAllInstalled(page);
+
+  await page.route('https://koxora.app/marketplace/**', (route) =>
+    route.abort(),
+  );
+  await page.reload();
+  await activateOfficeMenu(page, 'File', 'Marketplace');
+  await expect(page.locator('.market-status [role=alert]')).toBeVisible();
+  const favorites = marketButton(page, 'Favorites');
+  await favorites.click();
+  await expect(marketButton(page, 'Discover')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.market-missing')).toHaveCount(0);
+  await marketButton(page, 'Installed').click();
+  await expect(favorites).toHaveAttribute('aria-pressed', 'true');
+  const card = page.locator('.template-local .template-card');
+  await expect(card).toHaveCount(1);
+  await expect(
+    card.getByRole('heading', { name: 'Office network' }),
+  ).toBeVisible();
+  await expect(card.locator('.market-badge')).toHaveCount(0);
+  const star = marketButton(page, 'Remove Office network from favorites');
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await star.press('Enter');
+  await expectEmptyLibrary(page);
+  await expect(favorites).toBeFocused();
+
+  await marketButton(page, 'All').click();
+  await expect(
+    card.getByRole('button', { name: /Use template/ }),
+  ).toBeEnabled();
+  await card.getByRole('button', { name: /Delete template/ }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Delete template' })
+    .click();
+  await expectEmptyLibrary(page);
+  expect(server.downloads).toBe(1);
+});
 
 test('concurrent Marketplace confirmations save one copy and removing it enables another download', async ({
   context,
@@ -63,11 +118,18 @@ test('concurrent Marketplace confirmations save one copy and removing it enables
   await expect(confirm(page)).toBeVisible();
   await expect(confirm(other)).toBeVisible();
   await Promise.all([confirm(page).click(), confirm(other).click()]);
-  for (const tab of [page, other]) await expect(saved(tab)).toBeDisabled();
+  for (const tab of [page, other]) await expectAllInstalled(tab);
   expect(server.downloads).toBe(2);
-  await library(page).click();
-  const cards = page.locator('.template-local .template-card');
+  await marketButton(page, 'Installed').click();
+  const cards = page.locator('.template-local .template-card.market-tile');
   await expect(cards).toHaveCount(1);
+  await expect(
+    page.getByRole('heading', {
+      name: 'Project templates',
+      exact: true,
+      level: 2,
+    }),
+  ).toBeVisible();
   await expect(
     page.locator('.template-local-heading [role=status]'),
   ).toHaveText('1 template');
@@ -76,12 +138,14 @@ test('concurrent Marketplace confirmations save one copy and removing it enables
     .getByRole('dialog')
     .getByRole('button', { name: 'Delete template' })
     .click();
-  await expect(cards).toHaveCount(0);
+  await expectEmptyLibrary(page);
+  await expect(page.locator('.template-local')).toHaveCount(0);
   await expect(get(other)).toBeEnabled();
   await get(other).click();
   await confirm(other).click();
   await expect(cards).toHaveCount(1);
-  await expect(saved(other)).toBeDisabled();
+  await expectAllInstalled(other);
+  expect(server.downloads).toBe(3);
 });
 
 test('installed revisions survive reload and updates keep edited and same-title local templates', async ({
@@ -92,17 +156,38 @@ test('installed revisions survive reload and updates keep edited and same-title 
   await marketplace(page);
   const modified = await importProject(new Uint8Array(original));
   modified.documents[0].pages[0].title = 'My private page';
-  await page.locator('.market-files input[type=file]').setInputFiles({
+  const input = page.locator('.market-files input[type=file]');
+  await expect(input).toBeEnabled();
+  await input.setInputFiles({
     name: offer.file,
     mimeType: 'application/zip',
     buffer: Buffer.from(await exportProject(modified)),
   });
   await confirm(page).click();
+  await expect(marketButton(page, 'Installed')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(marketButton(page, 'Project templates')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.template-local .template-card')).toHaveCount(1);
+  await marketButton(page, 'Discover').click();
+  await expect(marketButton(page, 'Project templates')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await marketButton(page, 'Add Office network to favorites').click();
   await get(page).click();
   await confirm(page).click();
-  await expect(saved(page)).toBeDisabled();
+  await expectAllInstalled(page);
+  await marketButton(page, 'Installed').click();
+  await expect(page.locator('.template-local .template-card')).toHaveCount(2);
+  await marketButton(page, 'Favorites').click();
+  await expect(page.locator('.template-local .template-card')).toHaveCount(1);
   await marketplace(page);
-  await expect(saved(page)).toBeDisabled();
+  await expectAllInstalled(page);
   expect(server.downloads).toBe(1);
   modified.documents[0].pages[0].title = 'Revised catalog page';
   server.bytes = Buffer.from(await exportProject(modified));
@@ -121,8 +206,8 @@ test('installed revisions survive reload and updates keep edited and same-title 
   await expect(update).toBeEnabled();
   await update.click();
   await confirm(page).click();
-  await expect(saved(page)).toBeDisabled();
-  await library(page).click();
+  await expectAllInstalled(page);
+  await marketButton(page, 'Installed').click();
   await expect(page.locator('.template-local .template-card')).toHaveCount(3);
   await expect(
     page.locator('.template-local-heading [role=status]'),

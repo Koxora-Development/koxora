@@ -23,7 +23,7 @@ Relevant [catalog](../product/feature-catalog.md) requirements are CORE-001/002/
 
 UI themes style Studio controls; document templates style or populate diagram content. Applying a UI theme must not recolor a diagram or change its exported appearance. Choosing System default remains an explicit preference and must not override an explicit language or theme. Any system-derived palette behavior needs a documented fallback and user-visible preview.
 
-The project library uses its available width consistently whether Help and shortcuts is open or closed. The Marketplace includes category filters and access to My templates. Saved local templates remain available offline. Returning to the library retains its navigation state.
+The project library uses its available width consistently whether Help and shortcuts is open or closed. Marketplace uses the same category filters in Discover and Installed. Saved templates, language packs and appearances are available offline in Installed. Returning to the library retains its navigation state.
 
 An enhanced-accessibility preference can provide larger targets, stronger focus and reduced motion independently of a visual preset. Customization must preserve those choices and must not make keyboard access, readable contrast or reachable controls depend on enabling that preference. Include a higher-contrast preset in the design exploration, and validate it in both system color schemes and forced-colors environments before offering it as accessible.
 
