@@ -195,12 +195,7 @@ export function OfficeSettings({
               <InterfacePalettePicker locale={locale} control={palette} />
             </section>
           )}
-          <section
-            hidden={category !== 'storage'}
-            aria-label={t('office.settings.storage')}
-          >
-            {storage}
-          </section>
+          <div hidden={category !== 'storage'}>{storage}</div>
           {ai && category === 'ai' && (
             <AiSettings
               locale={locale}

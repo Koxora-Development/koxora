@@ -77,123 +77,116 @@ export function AiModels({
     }
   }
   return (
-    <details className="ai-model-list">
-      <summary>
-        {t('ai.modelList')} <span>{selected.length}</span>
-      </summary>
-      <div className="ai-model-panel">
-        {!!all.length && (
-          <>
-            <div className="ai-model-tools">
-              <input
-                type="search"
-                aria-label={t('ai.modelSearch')}
-                placeholder={t('ai.modelSearch')}
-                value={search}
-                disabled={busy}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <button
-                className="button"
-                type="button"
-                disabled={busy || !filtered.length}
-                onClick={() => apply([...selected, ...filtered])}
-              >
-                {t('ai.selectAll')}
-              </button>
-              <button
-                className="button"
-                type="button"
-                disabled={busy || !filtered.length}
-                onClick={() =>
-                  apply(
-                    selected.filter(
-                      (id) => id === model || !filtered.includes(id),
-                    ),
-                  )
-                }
-              >
-                {t('ai.selectNone')}
-              </button>
-            </div>
-            <div
-              className="ai-model-options"
-              role="group"
-              aria-label={t('ai.modelList')}
-            >
-              {filtered.map((id) => (
-                <label key={id} className="ai-model-row">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(id)}
-                    disabled={busy || id === model}
-                    onChange={(e) =>
-                      apply(
-                        e.currentTarget.checked
-                          ? [...selected, id]
-                          : selected.filter((item) => item !== id),
-                      )
-                    }
-                  />
-                  <bdi dir="ltr">{id}</bdi>
-                  {id === model && <small>{t('ai.activeModel')}</small>}
-                </label>
-              ))}
-            </div>
-          </>
-        )}
-        <div className="ai-model-modes">
-          {(['ids', 'regex'] as const).map((item) => (
-            <button
-              type="button"
-              key={item}
+    <div className="ai-model-panel">
+      {!!all.length && (
+        <>
+          <div className="ai-model-tools">
+            <input
+              type="search"
+              aria-label={t('ai.modelSearch')}
+              placeholder={t('ai.modelSearch')}
+              value={search}
               disabled={busy}
-              aria-pressed={mode === item}
-              onClick={() => {
-                setMode(item);
-                setProblem(null);
-              }}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <button
+              className="button"
+              type="button"
+              disabled={busy || !filtered.length}
+              onClick={() => apply([...selected, ...filtered])}
             >
-              {t(item === 'ids' ? 'ai.addModels' : 'ai.regex')}
+              {t('ai.selectAll')}
             </button>
-          ))}
-        </div>
-        <div className="ai-model-add">
-          <textarea
-            rows={2}
-            dir="ltr"
-            spellCheck={false}
-            autoComplete="off"
+            <button
+              className="button"
+              type="button"
+              disabled={busy || !filtered.length}
+              onClick={() =>
+                apply(
+                  selected.filter(
+                    (id) => id === model || !filtered.includes(id),
+                  ),
+                )
+              }
+            >
+              {t('ai.selectNone')}
+            </button>
+          </div>
+          <div
+            className="ai-model-options"
+            role="group"
+            aria-label={t('ai.modelList')}
+          >
+            {filtered.map((id) => (
+              <label key={id} className="ai-model-row">
+                <input
+                  type="checkbox"
+                  checked={selected.includes(id)}
+                  disabled={busy || id === model}
+                  onChange={(e) =>
+                    apply(
+                      e.currentTarget.checked
+                        ? [...selected, id]
+                        : selected.filter((item) => item !== id),
+                    )
+                  }
+                />
+                <bdi dir="ltr">{id}</bdi>
+                {id === model && <small>{t('ai.activeModel')}</small>}
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="ai-model-modes">
+        {(['ids', 'regex'] as const).map((item) => (
+          <button
+            type="button"
+            key={item}
             disabled={busy}
-            maxLength={mode === 'ids' ? 41472 : 4112}
-            placeholder={
-              mode === 'ids' ? t('ai.modelLines') : '^qwen.*\n^llama'
-            }
-            aria-label={t(mode === 'ids' ? 'ai.modelLines' : 'ai.regex')}
-            value={draft[mode]}
-            onChange={(e) => {
-              setDraft({ ...draft, [mode]: e.target.value });
+            aria-pressed={mode === item}
+            onClick={() => {
+              setMode(item);
               setProblem(null);
             }}
-          />
-          <button
-            className="button"
-            type="button"
-            disabled={
-              busy || !draft[mode].trim() || (mode === 'regex' && !ids.length)
-            }
-            onClick={() => void add()}
           >
-            {t(mode === 'ids' ? 'ai.addModels' : 'ai.addMatches')}
+            {t(item === 'ids' ? 'ai.addModels' : 'ai.regex')}
           </button>
-        </div>
-        {mode === 'regex' && <p>{t('ai.regexHint')}</p>}
-        {problem && (
-          <p role="alert" className="source-feedback">
-            {t(problem)}
-          </p>
-        )}
+        ))}
       </div>
-    </details>
+      <div className="ai-model-add">
+        <textarea
+          rows={2}
+          dir="ltr"
+          spellCheck={false}
+          autoComplete="off"
+          disabled={busy}
+          maxLength={mode === 'ids' ? 41472 : 4112}
+          placeholder={mode === 'ids' ? t('ai.modelLines') : '^qwen.*\n^llama'}
+          aria-label={t(mode === 'ids' ? 'ai.modelLines' : 'ai.regex')}
+          value={draft[mode]}
+          onChange={(e) => {
+            setDraft({ ...draft, [mode]: e.target.value });
+            setProblem(null);
+          }}
+        />
+        <button
+          className="button"
+          type="button"
+          disabled={
+            busy || !draft[mode].trim() || (mode === 'regex' && !ids.length)
+          }
+          onClick={() => void add()}
+        >
+          {t(mode === 'ids' ? 'ai.addModels' : 'ai.addMatches')}
+        </button>
+      </div>
+      {mode === 'regex' && <p>{t('ai.regexHint')}</p>}
+      {problem && (
+        <p role="alert" className="source-feedback">
+          {t(problem)}
+        </p>
+      )}
+    </div>
   );
 }

@@ -54,11 +54,13 @@ test('the first desktop dialog distinguishes system language from an explicit ch
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
   const dialog = page.getByRole('dialog');
+  await expect(dialog).toHaveAccessibleName('Einstellungen · Speicher');
   const language = dialog.getByLabel('Sprache', { exact: true });
   await expect(language).toHaveValue('system');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await language.selectOption('en');
   await page.reload();
+  await expect(dialog).toHaveAccessibleName('Settings · Storage');
   const english = dialog.getByLabel('Language', { exact: true });
   await expect(english).toHaveValue('en');
   await english.selectOption('system');
@@ -114,12 +116,15 @@ test('first run chooses storage before project discovery and is remembered offli
   await settings
     .getByRole('button', { name: 'Projektspeicher', exact: true })
     .click();
+  const storage = settings.getByRole('region', {
+    name: 'Projektspeicher',
+    exact: true,
+  });
+  await expect(storage).toHaveCount(1);
   await expect(
-    settings.getByRole('region', {
-      name: 'Einstellungen · Speicher',
-      exact: true,
-    }),
-  ).toContainText('/chosen/世界/projects-v1');
+    settings.getByRole('heading', { name: 'Projektspeicher', exact: true }),
+  ).toHaveCount(1);
+  await expect(storage).toContainText('/chosen/世界/projects-v1');
 });
 test('migration failure preserves session and successful switch resets workspace before reopen', async ({
   page,
@@ -137,9 +142,13 @@ test('migration failure preserves session and successful switch resets workspace
     .getByRole('button', { name: 'Project storage', exact: true })
     .click();
   const storage = settings.getByRole('region', {
-    name: 'Settings · Storage',
+    name: 'Project storage',
     exact: true,
   });
+  await expect(storage).toHaveCount(1);
+  await expect(
+    settings.getByRole('heading', { name: 'Project storage', exact: true }),
+  ).toHaveCount(1);
   await page.evaluate(() => sessionStorage.setItem('fail', '1'));
   await storage
     .getByRole('button', { name: 'Change location…', exact: true })

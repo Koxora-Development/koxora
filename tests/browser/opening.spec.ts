@@ -326,9 +326,13 @@ test('combined storage migration holds warm requests until the dialog closes and
     .getByRole('button', { name: 'Project storage', exact: true })
     .click();
   const storage = dialog.getByRole('region', {
-    name: 'Settings · Storage',
+    name: 'Project storage',
     exact: true,
   });
+  await expect(storage).toHaveCount(1);
+  await expect(
+    dialog.getByRole('heading', { name: 'Project storage', exact: true }),
+  ).toHaveCount(1);
   await expect(storage).toContainText('/default/projects-v1');
   await enqueue(page, await bytes('Queued during migration'));
   // More than two queue polling intervals: a modal must keep this request pending.

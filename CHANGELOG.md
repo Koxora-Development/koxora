@@ -2,6 +2,7 @@
 
 ## v0.4.1 (unreleased)
 
+- **Desktop settings.** Switch between replies, chat models and privacy without expanding sections or losing edits. The Project storage heading matches the category name.
 - **Native AI projects.** Chat now requests editable Koxora JSON for new projects, with positioned shapes, styles and connectors. Inspect proposed documents and pages before creating them. Complete proposals with introductory text and supported Mermaid node colors can also be reviewed. Truncated replies never create a project.
 - **Appearance.** Fine-tune nine colors per light and dark mode and set a corner radius. Change the installed Marketplace design independently of your personal palette. A preview shows contrast adjustments. Existing themes still work.
 - **Language packs.** Install, import and remove custom languages under Marketplace → Languages, including offline files. General settings still select the interface language.

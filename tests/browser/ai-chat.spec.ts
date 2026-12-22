@@ -934,6 +934,61 @@ async function checkAiFormLayout(dialog: Locator) {
   expect(layout.toggleRatio).toBeGreaterThan(1.3);
 }
 
+test('compact AI tabs keep the connection, unsaved values and keyboard focus', async ({
+  page,
+}) => {
+  await desktop(page);
+  const dialog = await settings(page);
+  const view = dialog.locator('.ai-settings');
+  const tabs = view.getByRole('tab');
+  const replies = tabs.nth(0);
+  const models = tabs.nth(1);
+  const privacy = tabs.nth(2);
+  await expect(tabs).toHaveCount(3);
+  await expect(view.locator('details, summary')).toHaveCount(0);
+  await expect(replies).toHaveAttribute('aria-selected', 'true');
+  await dialog.getByLabel('Model ID', { exact: true }).fill('local-test');
+  const tokens = dialog.getByLabel('Reply limit (tokens)');
+  await tokens.fill('512');
+  await replies.press('ArrowRight');
+  await expect(models).toBeFocused();
+  await expect(view.getByRole('tabpanel')).toHaveAccessibleName(
+    /Models in chat/,
+  );
+  const draft = view.getByLabel('One model ID per line');
+  await draft.fill('custom/one');
+  await models.press('End');
+  await expect(privacy).toBeFocused();
+  await expect(view.getByRole('tabpanel')).toHaveAccessibleName('Privacy');
+  await expect(dialog.getByLabel('Model ID', { exact: true })).toHaveValue(
+    'local-test',
+  );
+  await privacy.press('ArrowRight');
+  await expect(replies).toBeFocused();
+  await expect(tokens).toHaveValue('512');
+  await tokens.fill('0');
+  await models.click();
+  await expect(draft).toHaveValue('custom/one');
+  await button(dialog, 'Save and enable').click();
+  await expect(replies).toHaveAttribute('aria-selected', 'true');
+  await expect(tokens).toBeVisible();
+  await expect(view.getByRole('alert')).toContainText('128');
+  await tokens.fill('512');
+  await page.setViewportSize({ width: 390, height: 780 });
+  for (const tab of [models, privacy, replies]) {
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(view.getByRole('tabpanel')).toHaveCount(1);
+    expect(
+      await view.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth + 1,
+      ),
+    ).toBe(true);
+  }
+  expect(await page.evaluate(() => window.chatFixture.lookups)).toEqual([]);
+  expect(await page.evaluate(() => window.chatFixture.probes)).toEqual([]);
+});
+
 test('AI settings follow the same interface scale as General', async ({
   page,
 }) => {
@@ -1091,12 +1146,12 @@ test('select a provider, retrieve its models on demand and opt into follow-up co
   await dialog.getByLabel('Model ID', { exact: true }).fill('example:other');
   await expect(dialog.locator('.ai-success')).toHaveCount(0);
   await dialog.getByLabel('Model ID', { exact: true }).fill('example:small');
-  const tokens = dialog.getByLabel('Maximum reply length in tokens');
+  const tokens = dialog.getByLabel('Reply limit (tokens)');
   await tokens.fill('0');
   await button(dialog, 'Save and enable').click();
   await expect(dialog.getByRole('alert')).toContainText('128');
   await tokens.fill('1024');
-  const timeout = dialog.getByLabel('Reply timeout in minutes');
+  const timeout = dialog.getByLabel('Reply timeout (min)');
   await expect(timeout).toHaveValue('10');
   await timeout.fill('61');
   await button(dialog, 'Save and enable').click();
@@ -1105,7 +1160,7 @@ test('select a provider, retrieve its models on demand and opt into follow-up co
   await key.fill('temporary-test-value');
   await button(dialog, 'Test connection').click();
   await expect(dialog.locator('.ai-success')).toBeVisible();
-  const windowSize = dialog.getByLabel('Context window in tokens');
+  const windowSize = dialog.getByLabel('Context window (tokens)');
   await windowSize.fill('0');
   await button(dialog, 'Save and enable').click();
   await expect(dialog.getByRole('alert')).toContainText('positive context');
@@ -1174,7 +1229,7 @@ test('progress, opt-in token totals and public summaries stay outside the outgoi
   const dialog = await settings(page);
   await dialog.getByLabel('Model ID', { exact: true }).fill('local-test');
   await dialog.getByRole('combobox', { name: 'Reasoning' }).selectOption('off');
-  await dialog.getByLabel('Context window in tokens').fill('1024');
+  await dialog.getByLabel('Context window (tokens)').fill('1024');
   await dialog.getByLabel('Show token usage').check();
   await button(dialog, 'Save and enable').click();
   await expect(dialog.locator('.ai-state')).toContainText('local-test');
@@ -1262,7 +1317,7 @@ test('model IDs, local filters and model changes preserve only the chosen provid
   await button(dialog, 'Load models').click();
   await dialog.getByLabel('Choose a model').selectOption('example:small');
   const panel = dialog.locator('.ai-model-list');
-  await panel.locator('summary').click();
+  await dialog.getByRole('tab', { name: /Models in chat/ }).click();
   await panel
     .getByLabel('One model ID per line')
     .fill('custom/one\ncustom/two\ncustom/one');
@@ -1280,7 +1335,7 @@ test('model IDs, local filters and model changes preserve only the chosen provid
   await expect(
     panel.getByRole('checkbox', { name: 'example:large' }),
   ).toBeChecked();
-  await panel.locator('summary').click();
+  await dialog.getByRole('tab', { name: 'Replies and history' }).click();
   await save.click();
   await button(dialog, 'Close').click();
   await openChat(page);
@@ -1362,15 +1417,15 @@ test('the preview and outgoing history agree on model capacity, attachments and 
   await button(dialog, 'Load models').click();
   const model = dialog.getByLabel('Choose a model');
   await model.selectOption('example:small');
-  await expect(dialog.getByLabel('Context window in tokens')).toHaveValue(
+  await expect(dialog.getByLabel('Context window (tokens)')).toHaveValue(
     '7245',
   );
   const panel = dialog.locator('.ai-model-list');
-  await panel.locator('summary').click();
+  await dialog.getByRole('tab', { name: /Models in chat/ }).click();
   await button(panel, 'Select all').click();
   await panel.getByLabel('One model ID per line').fill('unknown');
   await panel.locator('.ai-model-add button').click();
-  await panel.locator('summary').click();
+  await dialog.getByRole('tab', { name: 'Replies and history' }).click();
   await dialog.getByLabel('History length').selectOption('auto');
   await dialog.getByLabel('Include recent exchanges by default').check();
   const limit = dialog.getByLabel('Maximum exchanges');
@@ -1422,13 +1477,13 @@ test('a fresh model list updates reported sizes but preserves manual sizes and c
   const dialog = await settings(page);
   const refresh = button(dialog, 'Load models');
   const model = dialog.getByLabel('Choose a model');
-  const size = dialog.getByLabel('Context window in tokens');
+  const size = dialog.getByLabel('Context window (tokens)');
   await refresh.click();
   await model.selectOption('example:small');
   const panel = dialog.locator('.ai-model-list');
-  await panel.locator('summary').click();
+  await dialog.getByRole('tab', { name: /Models in chat/ }).click();
   await button(panel, 'Select all').click();
-  await panel.locator('summary').click();
+  await dialog.getByRole('tab', { name: 'Replies and history' }).click();
   await model.selectOption('example:large');
   await size.fill('65536');
   await button(dialog, 'Save and enable').click();
@@ -1788,9 +1843,9 @@ test('revoking full project access stops a pending edit and changing models clea
   await button(dialog, 'Load models').click();
   await dialog.getByLabel('Choose a model').selectOption('example:small');
   const panel = dialog.locator('.ai-model-list');
-  await panel.locator('summary').click();
+  await dialog.getByRole('tab', { name: /Models in chat/ }).click();
   await button(panel, 'Select all').click();
-  await panel.locator('summary').click();
+  await dialog.getByRole('tab', { name: 'Replies and history' }).click();
   await button(dialog, 'Save and enable').click();
   await expect(dialog.locator('.ai-state')).toContainText('example:small');
   await button(dialog, 'Close').click();
@@ -2153,7 +2208,7 @@ test('automatic history budgets text files and stays off when retrying a failed 
   const dialog = await settings(page);
   await dialog.getByLabel('Model ID', { exact: true }).fill('local-test');
   // With 5120 tokens left, two 2 KiB answers fit until the 2 KiB file is added.
-  await dialog.getByLabel('Context window in tokens').fill('12288');
+  await dialog.getByLabel('Context window (tokens)').fill('12288');
   await dialog.getByLabel('History length').selectOption('auto');
   await dialog.getByLabel('Include recent exchanges by default').check();
   await button(dialog, 'Save and enable').click();
