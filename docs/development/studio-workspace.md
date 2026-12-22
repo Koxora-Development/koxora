@@ -4,6 +4,8 @@ These controls are part of the v0.4.1 development build. Projects continue to wo
 
 ## Move or recover a panel
 
+Choose **View → Navigation** or use **Navigation** on the quick access toolbar to show or hide the sidebar. It contains **Local projects**, **Marketplace** and the **Project navigator** tree. In expanded canvas mode, the **Navigation** button opens the tree in a dialog.
+
 Use **View → Inspector** to toggle the panel and return to the selected tab. Properties and Editor share this control even if you dock them separately. The AI chat tab and its placement setting appear only when AI is enabled.
 
 **View** lists panels enabled in **Workspace**. **View → Toolbars** temporarily toggles the window title, quick access, page title, diagram tools, zoom and grid controls and page bar in this window. Reopening a bar restores its configured position. A bar set to **Hidden** in Workspace is omitted from this menu. Zoom commands remain available independently of the zoom bar. Resetting the workspace clears temporary choices. Explicitly opening a hidden object list from Quick access restores it at the top.
@@ -12,7 +14,7 @@ Open **View → Workspace**, or press **Ctrl+,** (**Cmd+,** on macOS). If you hi
 
 - Drag a panel divider, or focus it and use the arrow keys. Double-click to restore its default size.
 - Drag Properties, Editor and AI chat to a marked edge or reorder them in a group. Choose positions in Workspace to make the same changes with a keyboard. Narrow windows group panels to keep the canvas usable.
-- Place the navigator along any edge. Move horizontal bars above or below the canvas or hide them. The page bar has individual controls for scrolling, documents, tabs, renaming and adding pages.
+- In **Workspace → Navigation**, choose an edge for the sidebar or hide it. Move horizontal bars above or below the canvas or hide them. The page bar has individual controls for scrolling, documents, tabs, renaming and adding pages.
 - In [Editor](diagram-text.md#edit-live), choose **JSON** to edit the active page from either the canvas or its JSON. Valid changes update both views and use the project's normal history and autosave. Mermaid, DOT and Markdown also synchronize compatible changes. Review imported files and chat suggestions before applying them. Correct or discard pending changes before switching pages.
 
 ## Connect a provider on desktop
@@ -77,6 +79,8 @@ Try “Create a project for a library. Put the loan process and book states on s
 Studio requests native page JSON by default for new projects. For example, ask for a home network with a router, five wired desktops and three Wi-Fi clients. The model can describe visible layers, positioned shapes, labels, colors and attached connections directly. Expand a document to inspect the resulting page JSON, including colors translated from a flowchart. Select **Create and open project** to save a new workbook and continue editing it on the canvas or in **Editor → JSON**. Sharing **All local projects** controls context. It does not confirm the creation of a project.
 
 A proposal uses local aliases for layers, shapes and connections. Studio allocates fresh IDs and validates each page in isolation. Each native diagram needs a layer and at least one shape. It can contain up to 250 shapes and 500 connections within the project limits below. If the first view would show only empty space between distant objects, Studio opens on the first shape and preserves all coordinates. Unsupported properties, external resources and unresolved references prevent creation. An explicit source request can still use supported Mermaid, DOT or Markdown. For existing flowchart proposals Studio can translate simple node fills, strokes and numeric pixel stroke widths to editable properties. It never evaluates model-supplied CSS. A complete new-project proposal surrounded by prose always requires confirmation. Provider-reported truncation prevents approval even if the visible text looks complete.
+
+For a diagram on a new page in the current document, grant access to the active page. Studio marks that page in the outgoing selection even when several projects are shared. If a native diagram omits its page key, Studio can propose the shared active page as the destination. A redundant blank-page instruction with the same title and target results in one proposed diagram page. Studio can also recover certain malformed style keys and simple dash patterns. Review these proposals before applying them, even with automatic edits enabled. A partial reply stays in the chat for reading and cannot run edits.
 
 For a change to existing work, select projects, documents or individual pages and inspect the outgoing snapshot before sending. By default, pages and diagram text require your selection for each message. A project may still contain private information in its name or labels. Review table values, labels and any comments in attached source. Replies may be inaccurate or contain instructions copied from a document.
 

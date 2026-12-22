@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { returnToProjects } from './marketplace-local';
+import german from '../../packages/i18n/src/locales/de.json' with { type: 'json' };
 import {
   createProject,
   exportProject,
@@ -110,7 +112,7 @@ test('expanded workbench keeps all four icon controls and sheet tabs available',
     .click();
   const toolbar = page.locator('.expanded-workbench-tools');
   for (const name of [
-    'Project navigator',
+    'Navigation',
     'Inspector',
     'Objects',
     'Restore workspace',
@@ -124,16 +126,18 @@ test('expanded workbench keeps all four icon controls and sheet tabs available',
   await toolbar.getByRole('button', { name: 'Inspector', exact: true }).click();
   await expect(page.locator('.office-properties')).toHaveCount(0);
   await toolbar
-    .getByRole('button', { name: 'Project navigator', exact: true })
+    .getByRole('button', { name: 'Navigation', exact: true })
     .click();
   const navigator = page.getByRole('dialog', {
-    name: 'Project navigator',
+    name: 'Navigation',
     exact: true,
   });
-  await expect(navigator.locator('.studio-navigator')).toBeVisible();
+  await expect(
+    navigator.getByRole('tree', { name: 'Project navigator', exact: true }),
+  ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(
-    toolbar.getByRole('button', { name: 'Project navigator', exact: true }),
+    toolbar.getByRole('button', { name: 'Navigation', exact: true }),
   ).toBeFocused();
   await page
     .getByRole('tablist', { name: 'Diagram pages', exact: true })
@@ -176,9 +180,7 @@ test('the compact project library opens Marketplace and the offline library in E
   await expect(page.locator('.start-templates')).toHaveCount(0);
   await openWorkbook(page);
   if (!(await page.locator('.project-sidebar').isVisible()))
-    await page
-      .getByRole('button', { name: 'Project navigator', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Navigation', exact: true }).click();
   await page.getByRole('button', { name: /^Local projects/ }).click();
   await expect(
     page.getByRole('heading', { name: 'Project library', level: 1 }),
@@ -220,12 +222,10 @@ test('the compact project library opens Marketplace and the offline library in E
   await expect(page.locator('.market-browser [role=status]')).toHaveText(
     'Keine installierten Inhalte für diesen Filter.',
   );
-  await page
-    .getByRole('button', { name: 'Zurück zu Projekten', exact: true })
-    .click();
   await expect(
-    page.getByRole('heading', { name: 'Projektbibliothek', level: 1 }),
-  ).toBeFocused();
+    page.getByRole('button', { name: 'Zurück zu Projekten', exact: true }),
+  ).toHaveCount(0);
+  await returnToProjects(page, german);
 });
 
 test('trash cancellation and restore retain data; confirmed permanent deletion removes all browser snapshots', async ({

@@ -381,3 +381,38 @@ it('remaps explicit self-project links but keeps links to other projects with ma
     elementLink(source, c.nodes[0].id),
   );
 });
+
+it('replaces only an emptied source document and preserves the moved page across export', async () => {
+  const before = applyWorkbook(
+    make('Main'),
+    { type: 'newDocument', title: 'Second' },
+    id,
+    now,
+  );
+  const [first, second] = before.documents;
+  const page = first.pages[0];
+  const move: WorkbookBatch = {
+    operation: 'move',
+    kind: 'page',
+    items: [{ id: page.id }],
+    documentId: second.id,
+    index: 0,
+  };
+  expect(() => applyWorkbookBatch(before, move, id, now)).toThrow();
+  const next = await reopen(
+    applyWorkbookBatch(before, { ...move, blankPageTitle: 'Page 1' }, id, now),
+  );
+  const placeholder = next.documents[0].pages;
+  expect(placeholder).toHaveLength(1);
+  expect(placeholder[0]).toMatchObject({
+    title: 'Page 1',
+    nodes: [],
+    connections: [],
+  });
+  expect(placeholder[0].id).not.toBe(page.id);
+  expect(next.documents[1].pages.map((p) => p.id)).toEqual([
+    page.id,
+    second.pages[0].id,
+  ]);
+  expect(before.documents[0].pages).toEqual([page]);
+});

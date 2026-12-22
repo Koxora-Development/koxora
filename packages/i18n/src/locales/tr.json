@@ -962,6 +962,7 @@
   "office.testVersion": "v{version} · Test",
   "office.properties": "Özellikler",
   "office.hideProperties": "Özellikleri gizle",
+  "office.navigation": "Gezinme",
   "office.inspector": "Denetleyici",
   "office.hideInspector": "Denetleyiciyi gizle",
   "office.selectElement": "Özelliklerini düzenlemek için bir öğe seçin.",

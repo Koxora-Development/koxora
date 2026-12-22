@@ -1,6 +1,6 @@
 import { searchText } from './search-text';
 import { InfoDisclosure } from './info-disclosure';
-import { useId, useRef, useState, type Ref } from 'react';
+import { useId, useRef, useState, type DragEvent, type Ref } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { Icon } from '@koxora/ui';
 import type { Project } from '@koxora/project';
@@ -8,12 +8,17 @@ import type { ProjectSummary } from '@koxora/persistence';
 import { ProjectTitle } from './project-title';
 import { useLibrarySelection } from './library-selection';
 import type { LibraryActions, LibraryRow } from './library-batch';
+import type { useProjectOrder } from './project-order';
+import { treeDrop, type TreeDrop } from './tree-drop';
 import './start-page.css';
+
+const projectOrderType = 'application/x-koxora-project-order';
 
 export interface StartPageProps {
   libraryActions: LibraryActions;
   project: Project | null;
   items: ProjectSummary[];
+  order: ReturnType<typeof useProjectOrder>;
   busy: boolean;
   operation:
     'loading' | 'opening' | 'saving' | 'importing' | 'exporting' | null;
@@ -34,6 +39,7 @@ export function StartPage({
   libraryActions,
   project,
   items,
+  order,
   busy,
   operation,
   locale,
@@ -54,33 +60,63 @@ export function StartPage({
   const countId = useId();
   const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
+  const [drop, setDrop] = useState<TreeDrop | null>(null);
+  const dragged = useRef<{ ids: string[]; moving: LibraryRow[] } | null>(null);
+  const fromControl = useRef(false);
 
   const search = searchText(locale, query.trim());
-  const matching = items.filter((item) => {
-    // Recovery entries have no readable title. Keep their recovery action reachable.
-    if (item.title === null) return true;
-    const title =
-      project?.manifest.projectId === item.id
-        ? project.manifest.title
-        : item.title;
-    return !search || searchText(locale, title).includes(search);
-  });
-  const rows: LibraryRow[] = matching
-    .filter((item) => item.title !== null)
-    .map((item) => ({
+  const projects = items.map((item) => {
+    const active = project?.manifest.projectId === item.id;
+    const row: LibraryRow = {
       kind: 'project',
-      updatedAt:
-        project?.manifest.projectId === item.id
-          ? project.manifest.updatedAt
-          : item.updatedAt,
+      updatedAt: active ? project.manifest.updatedAt : item.updatedAt,
       id: item.id,
       projectId: item.id,
-      title:
-        project?.manifest.projectId === item.id
-          ? project.manifest.title
-          : item.title!,
-    }));
+      title: active
+        ? project.manifest.title
+        : (item.title ?? t('project.unreadable')),
+    };
+    return { item, row, active };
+  });
+  // Recovery entries stay reachable, but cannot take part in a move.
+  const matching = projects.filter(
+    ({ item, row }) =>
+      item.title === null ||
+      !search ||
+      searchText(locale, row.title).includes(search),
+  );
+  const rows = matching
+    .filter(({ item }) => item.title !== null)
+    .map(({ row }) => row);
   const selection = useLibrarySelection(rows, libraryActions);
+  const movable = !busy && !libraryActions.locked;
+  const visible = new Set(rows.map((row) => row.id));
+  function destination(event: DragEvent<HTMLLIElement>, target?: LibraryRow) {
+    const source = dragged.current;
+    if (
+      !source ||
+      !target ||
+      !movable ||
+      !event.dataTransfer.types.includes(projectOrderType) ||
+      event.dataTransfer.types.includes('Files') ||
+      source.ids.length !== items.length ||
+      source.ids.some((id, index) => items[index].id !== id) ||
+      source.moving.some((row) => !visible.has(row.id))
+    )
+      return null;
+    const box = event.currentTarget.getBoundingClientRect();
+    // Compute the gap in the full list, including any hidden neighbors.
+    return treeDrop(
+      projects.map(({ row }) => row),
+      source.moving,
+      target,
+      (event.clientY - box.top) / box.height,
+    );
+  }
+  function finishDrag() {
+    dragged.current = null;
+    setDrop(null);
+  }
   const clearSearch = () => {
     setQuery('');
     searchInput.current?.focus();
@@ -195,9 +231,8 @@ export function StartPage({
                 <span />
               </div>
               <ul className="start-project-list" id={resultsId}>
-                {matching.map((item) => {
-                  const active = project?.manifest.projectId === item.id;
-                  const row = rows.find((r) => r.id === item.id);
+                {matching.map(({ item, row: entry, active }) => {
+                  const row = item.title !== null ? entry : undefined;
                   const updated = item.updatedAt
                     ? new Date(item.updatedAt)
                     : null;
@@ -205,6 +240,65 @@ export function StartPage({
                     <li
                       key={item.id}
                       data-batch={row && selection.chosen(row)}
+                      draggable={!!row && movable}
+                      data-drop={drop?.key === item.id ? drop.edge : undefined}
+                      onPointerDownCapture={(event) => {
+                        fromControl.current =
+                          event.target instanceof Element &&
+                          !!event.target.closest('button,input');
+                      }}
+                      onDragStart={(event) => {
+                        if (event.target !== event.currentTarget) return;
+                        if (!row || !movable || fromControl.current) {
+                          event.preventDefault();
+                          return;
+                        }
+                        dragged.current = {
+                          ids: items.map((p) => p.id),
+                          moving: selection.chosen(row)
+                            ? selection.selected
+                            : [row],
+                        };
+                        event.dataTransfer.setData(projectOrderType, 'move');
+                        event.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragEnd={finishDrag}
+                      onDragOver={(event) => {
+                        const next = destination(event, row);
+                        setDrop(next);
+                        if (next) {
+                          event.preventDefault();
+                          event.dataTransfer.dropEffect = 'move';
+                        }
+                      }}
+                      onDragLeave={(event) => {
+                        if (!(
+                          event.relatedTarget instanceof Node &&
+                          event.currentTarget.contains(event.relatedTarget)
+                        ))
+                          setDrop(null);
+                      }}
+                      onDrop={(event) => {
+                        const source = dragged.current;
+                        if (
+                          !source ||
+                          !event.dataTransfer.types.includes(
+                            projectOrderType,
+                          ) ||
+                          event.dataTransfer.types.includes('Files')
+                        )
+                          return;
+                        event.preventDefault();
+                        const next = destination(event, row);
+                        finishDrag();
+                        if (next?.index === undefined) return;
+                        order.reorder(
+                          source.ids,
+                          source.moving.map((r) => r.id),
+                          next.index,
+                        );
+                        selection.clear();
+                      }}
                       onClickCapture={(event) => {
                         if (
                           !row ||
@@ -226,11 +320,7 @@ export function StartPage({
                         </span>
                         <div className="start-project-copy">
                           <ProjectTitle
-                            title={
-                              active && project
-                                ? project.manifest.title
-                                : (item.title ?? t('project.unreadable'))
-                            }
+                            title={entry.title}
                             locale={locale}
                             disabled={busy || item.title === null}
                             onRename={(title) => onRename(item.id, title)}

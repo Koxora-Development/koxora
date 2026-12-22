@@ -4,11 +4,13 @@ This follow-up to [workbook navigation](workbook-rich-text.md) covers CORE-001, 
 
 ## How to move content
 
-1. Expand several projects using their disclosure arrows or the Right Arrow key. Expanding a project leaves the current editor in place. Select a page or document in the project navigator. Open its actions menu with the row button, right-click or Shift+F10. Choose **Move to another project…**. Drag to a project, document or sibling row to preselect a destination. The insertion line above or below a sibling shows the proposed gap. Dropping opens the same confirmation. A page can also be opened directly from an expanded project.
-2. Select another readable project in the same local library. For a page, choose the destination document. Choose **Position** to insert before a named item or at the end. When no document is specified, the initial choice follows the active page of the destination. A document moves with all its pages. You can cancel with Escape.
-3. Check the warnings and choose **Move**. Studio saves pending edits, inserts the content at the confirmed position and opens it in the destination. If necessary, a blank page or document replaces the last one in the original project. Moving back is a new transfer. The ordinary Undo history ends when switching projects.
+1. In **Navigation**, expand projects with their disclosure arrows or Right Arrow. This keeps the current editor open. Right-click a project to create a document or a document to add a page, including in an inactive project.
+2. Drag a page, document or selection directly to its destination. Drop above or below a sibling at the insertion line. Drop a page on a document to append it. On a project, pages go to the document containing its active page and documents go to the end. Documents travel with all their pages. Releasing the pointer commits the move. Press Escape before releasing to cancel.
+3. Studio preserves pending edits and opens the destination after a transfer between projects. A blank page or document replaces the last one if needed. Reordering inside an inactive project leaves the current editor in place. Undo works for edits to the active workbook. To reverse a cross-project transfer, move the items back.
 
-To reorder pages in the current document or documents in the current project, drop on the centre of a sibling to take its place. Drop near its upper or lower edge to select a specific gap. The line shows where the item will land. Alt+Up and Alt+Down move by one position.
+Drag a project to reorder it locally. This stores only the display order on the device. It leaves project files and their modification times unchanged. New projects appear before the saved order.
+
+Drop on the centre of a sibling to take its place, or use its upper or lower edge to choose an exact gap. Alt+Up and Alt+Down move by one position. For a keyboard transfer, press Shift+F10, choose **Move to another project…**, choose a destination and position, then choose **Move**. Escape cancels the choice.
 
 ## Data and recovery
 

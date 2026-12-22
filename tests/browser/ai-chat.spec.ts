@@ -2011,7 +2011,7 @@ test('stopping a project request with a double-click in the library keeps the dr
   await input.press('Enter');
   await expect(root.locator('time')).toBeVisible();
   if (!(await page.locator('.project-sidebar').isVisible()))
-    await button(page, 'Project navigator').click();
+    await button(page, 'Navigation').click();
   await page.locator('.nav-item').first().click();
   await expect(page.getByLabel('Search local projects')).toBeVisible();
   await button(root, 'Stop request').dblclick();
@@ -2458,4 +2458,49 @@ test('enabling AI respects hidden tabs and the project toolbar can reveal chat',
   await expect(quick).toHaveCount(0);
   await expect(tab(page, 'AI chat')).toHaveCount(0);
   expect(await page.evaluate(() => window.chatFixture.requests)).toEqual([]);
+});
+
+test('all-project access reviews a repaired native page exactly once and preserves the original on undo', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  const title = 'Network overview';
+  const reply =
+    actions(
+      { op: 'newPage', title },
+      {
+        op: 'diagram',
+        title,
+        format: 'json',
+        layers: [{ id: 'base', title: 'Content' }],
+        shapes: [
+          {
+            id: 'router',
+            layer: 'base',
+            kind: 'isometric-router',
+            x: 0,
+            y: 0,
+            width: 140,
+            height: 110,
+            text: 'Router',
+            style: { labelPosition: 'below' },
+          },
+        ],
+        connections: [],
+      },
+    ).replace('"style":{', '"style={') + ']}';
+  await send(page, reply);
+  const review = root.locator('.ai-review');
+  await expect(review.locator('summary')).toHaveCount(1);
+  await expect(review).toContainText(title);
+  await expect(tab(page, title)).toHaveCount(0);
+  await button(review, 'Apply to this project').click();
+  await expect(tab(page, title)).toHaveCount(1);
+  await expect(review).toContainText('Changes applied.');
+  await activateOfficeMenu(page, 'Edit', 'Undo');
+  await expect(tab(page, title)).toHaveCount(0);
+  await expect(root.locator('[role="alert"]')).toHaveCount(0);
 });

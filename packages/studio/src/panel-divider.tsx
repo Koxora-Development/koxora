@@ -107,7 +107,7 @@ export function PanelDivider({
   }
   const label = translate(
     locale,
-    navigator ? 'tree.heading' : 'office.inspector',
+    navigator ? 'office.navigation' : 'office.inspector',
   );
   const help = translate(locale, 'panels.resize', { name: label });
   return (

@@ -113,7 +113,9 @@ function buildScope(
 
   try {
     if (!access)
-      return { scope: selection.length ? assistantScope(selection) : null };
+      return {
+        scope: selection.length ? assistantScope(selection, active) : null,
+      };
     if (
       access.ids.some(
         (id) =>
@@ -144,7 +146,7 @@ function buildScope(
         ),
       });
     }
-    return { scope: assistantScope(targets) };
+    return { scope: assistantScope(targets, active) };
   } catch {
     return { scope: false as const };
   }

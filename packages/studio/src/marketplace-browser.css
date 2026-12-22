@@ -97,10 +97,16 @@
 }
 .market-search:focus-within {
   outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.studio-shell[data-accessibility='true'] .market-search:focus-within {
+  outline-width: 3px;
 }
 .studio-shell .market-browser .market-search input[type='search'] {
   background: none;
   border: 0;
+  /* The label draws one focus ring around both the icon and the input. */
+  outline: none;
   box-shadow: none;
   color: var(--ink);
   min-width: 0;
@@ -410,18 +416,17 @@
   text-align: center;
 }
 @container library (max-width:600px) {
-  .market-views,
-  .market-files {
+  .market-views {
     width: 100%;
-  }
-  .market-files {
-    justify-content: space-between;
   }
   .market-views button {
     padding-inline: 0.7em;
   }
 }
 @media (forced-colors: active) {
+  .market-search:focus-within {
+    outline-color: Highlight;
+  }
   .market-views button[aria-pressed='true'],
   .market-toolbar button[aria-pressed='true'] {
     outline: 2px solid Highlight;

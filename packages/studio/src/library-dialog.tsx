@@ -304,14 +304,17 @@ export function BatchDialog({
                 </select>
               </label>
             )}
-            {!same && operation === 'move' && (
+            {operation === 'move' && (
               <>
-                <p>{t('tree.transferInfo')}</p>
+                {!same && <p>{t('tree.transferInfo')}</p>}
                 {first.kind === 'page' &&
-                  sources[0]?.project.documents.some((doc) =>
-                    doc.pages.every((p) => selectedIds.has(p.id)),
+                  sources[0]?.project.documents.some(
+                    (doc) =>
+                      (!same || doc.id !== documentId) &&
+                      doc.pages.every((p) => selectedIds.has(p.id)),
                   ) && <p>{t('tree.transferBlankPage')}</p>}
-                {first.kind === 'document' &&
+                {!same &&
+                  first.kind === 'document' &&
                   sources[0]?.project.documents.every((d) =>
                     selectedIds.has(d.id),
                   ) && <p>{t('tree.transferBlankDocument')}</p>}

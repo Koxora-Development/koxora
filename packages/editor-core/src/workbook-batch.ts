@@ -1,4 +1,5 @@
 import {
+  createProject,
   synchronizeIndexes,
   validateProject,
   type Page,
@@ -19,6 +20,8 @@ export interface WorkbookBatch {
   kind: 'document' | 'page';
   items: { id: string; title?: string }[];
   operation: 'rename' | 'duplicate' | 'move' | 'delete' | 'paste';
+  /** Supply a localized placeholder when moving the final page out of a document. */
+  blankPageTitle?: string;
   documentId?: string;
   index?: number;
 }
@@ -237,6 +240,16 @@ export function applyWorkbookBatch(
       if (!source.documents.some((d) => d.id === batch.documentId)) conflict();
       next.documents = source.documents.map((d) => {
         const remaining = d.pages.filter((p) => !pageSet.has(p.id));
+        if (
+          !remaining.length &&
+          d.id !== batch.documentId &&
+          batch.blankPageTitle
+        ) {
+          remaining.push(
+            createProject(title(batch.blankPageTitle), makeId, now).documents[0]
+              .pages[0],
+          );
+        }
         return {
           ...d,
           pages:

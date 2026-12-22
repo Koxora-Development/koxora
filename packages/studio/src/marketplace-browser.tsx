@@ -121,7 +121,6 @@ export function MarketplaceBrowser({
   templatesLoading,
   templatesUnavailable,
   templateActions,
-  onBack,
 }: {
   locale: string;
   busy: boolean;
@@ -145,7 +144,6 @@ export function MarketplaceBrowser({
   templatesLoading: boolean;
   templatesUnavailable: boolean;
   templateActions: TemplateActions;
-  onBack: () => void;
 }) {
   const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
     translate(locale, key, values);
@@ -632,13 +630,6 @@ export function MarketplaceBrowser({
           >
             <Icon name="import" />
             {importLabel}
-          </button>
-          <button
-            className="button subtle market-back"
-            disabled={busy}
-            onClick={onBack}
-          >
-            {t('templates.back')}
           </button>
         </div>
       </div>

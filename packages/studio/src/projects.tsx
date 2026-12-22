@@ -59,9 +59,12 @@ import { WebUpdateNotice } from './web-update-notice';
 import type { GuiScale, Theme } from './preferences';
 import { NativeOpen } from './native-open';
 import { NavigationContext } from './navigation-context';
+import { orderedProjects, useProjectOrder } from './project-order';
 import { ProjectTree, type ProjectAction } from './project-tree';
 import {
   applyLibraryBatch,
+  resolveDrop,
+  validateSelection,
   type LibraryActions,
   type LibraryRow,
 } from './library-batch';
@@ -123,8 +126,7 @@ import {
   StudioHistory,
   WorkbookError,
   type WorkbookCommand,
-  transferToProject,
-  type ProjectTransfer,
+  applyWorkbook,
   renameProject,
   EditError,
   type EditCommand,
@@ -158,7 +160,6 @@ import {
   type LocalTemplateSummary,
   type ProjectSummary,
   PartialTransferError,
-  type OpenProject,
 } from '@koxora/persistence';
 import { native as nativeCore } from './native-core';
 const native = nativeCore;
@@ -264,6 +265,7 @@ export function Projects({
   const navigationLock = useRef(false);
   const [navigationBusy, setNavigationBusy] = useState(false);
   const [navigatorOpen, setNavigatorOpen] = useState(false);
+  const projectOrder = useProjectOrder();
   const [items, setItems] = useState<ProjectSummary[]>([]),
     [operation, setOperation] = useState<Operation | null>('loading');
   const [view, setView] = useState<'dashboard' | 'workspace' | 'marketplace'>(
@@ -1403,7 +1405,7 @@ export function Projects({
     });
   }
   async function preserveAndRun(
-    action: (latest: string | null) => Promise<void>,
+    action: (latest: string | null) => Promise<void | (() => void)>,
   ): Promise<boolean> {
     if (
       busy ||
@@ -1426,11 +1428,16 @@ export function Projects({
         setToken(latest);
         setSaved(current);
       }
-      await action(latest);
+      const publish = await action(latest);
       // A stale list must not invite a second write after a successful action.
       await refresh().catch(report);
+      // Publish an undoable workbook change in the same turn that releases
+      // the navigation lock, so the first Undo after a drop cannot be lost.
+      publish?.();
       return true;
     } catch (error) {
+      if (error instanceof ProjectError && error.code === 'conflict')
+        await refresh().catch(() => undefined);
       report(error);
       return false;
     } finally {
@@ -1443,62 +1450,6 @@ export function Projects({
     (id: string) => repository.open(id),
     [repository],
   );
-  const loadDestination = useCallback(
-    async (id: string) => {
-      if (project?.manifest.projectId === id && token)
-        return { project, token, recovered: false };
-      return repository.open(id);
-    },
-    [project, token, repository],
-  );
-  function transfer(
-    command: ProjectTransfer,
-    target: OpenProject,
-    name: string,
-    origin?: OpenProject,
-  ) {
-    return preserveAndRun(async (latest) => {
-      const current = projectRef.current;
-      if (!current || !latest) throw new ProjectError('missing');
-      const toCurrent =
-        target.project.manifest.projectId === current.manifest.projectId;
-      if (
-        target.recovered ||
-        origin?.recovered ||
-        (toCurrent && target.token !== token)
-      )
-        throw new ProjectError('conflict');
-      const {
-        source,
-        destination,
-        pageId: movedPage,
-      } = transferToProject(
-        origin?.project ?? current,
-        toCurrent ? current : target.project,
-        command,
-        {
-          page: t('tabs.newPageName', { number: 1 }),
-          document: t('tabs.newDocumentName', { number: 1 }),
-        },
-        () => crypto.randomUUID(),
-        new Date().toISOString(),
-      );
-      const next = await repository.saveTransfer(
-        source,
-        origin?.token ?? latest,
-        destination,
-        toCurrent ? latest : target.token,
-      );
-      enter(destination);
-      setPageId(movedPage);
-      setSaved(destination);
-      setToken(next);
-      setNavigatorOpen(false);
-      setNotice(
-        t('tree.transferDone', { name, project: destination.manifest.title }),
-      );
-    });
-  }
   function followTarget(
     target: Exclude<LinkTarget, { type: 'url' } | { type: 'page' }>,
   ) {
@@ -1632,10 +1583,45 @@ export function Projects({
       const current = projectRef.current;
       if (current?.manifest.projectId === id)
         return { project: current, token };
-      return repository.open(id);
+      const loaded = await repository.open(id);
+      if (loaded.recovered || loaded.project.manifest.projectId !== id)
+        throw new ProjectError('conflict');
+      return loaded;
     },
     [repository, token],
   );
+  async function addChild(
+    row: LibraryRow,
+    command: Extract<WorkbookCommand, { type: 'newPage' | 'newDocument' }>,
+  ) {
+    if (row.projectId === projectRef.current?.manifest.projectId) {
+      if (!workbook(command)) return false;
+      setView('workspace');
+      setNavigatorOpen(false);
+      return true;
+    }
+    if (propertyDraft || pendingArtwork) return false;
+    return preserveAndRun(async () => {
+      const loaded = await loadBatchSnapshot(row.projectId);
+      validateSelection([row], [loaded]);
+      if (
+        !loaded.token ||
+        row.projectId === projectRef.current?.manifest.projectId
+      )
+        throw new ProjectError('conflict');
+      const next = applyWorkbook(
+        loaded.project,
+        command,
+        () => crypto.randomUUID(),
+        new Date().toISOString(),
+      );
+      const savedToken = await repository.save(next, loaded.token);
+      enter(next);
+      setNavigatorOpen(false);
+      setSaved(next);
+      setToken(savedToken);
+    });
+  }
   function batchReport(done: string[], failed: string[]) {
     const summary = t('tree.batchResult', {
       done: done.length,
@@ -1677,10 +1663,14 @@ export function Projects({
     setClipboard: setLibraryClipboard,
     onDialog: setChoosingTarget,
     load: loadBatchSnapshot,
-    apply: (request) => {
+    apply: (intent) => {
       if (propertyDraft || pendingArtwork) return Promise.resolve(false);
       return preserveAndRun(async (latest) => {
         const current = projectRef.current;
+        const request =
+          'drop' in intent
+            ? await resolveDrop(intent, loadBatchSnapshot)
+            : intent;
         for (const item of [
           ...request.sources,
           ...(request.target ? [request.target] : []),
@@ -1694,6 +1684,7 @@ export function Projects({
         if (request.operation === 'delete')
           for (const row of request.rows)
             revokeBeforeReplacement(row.projectId);
+        let publish: (() => void) | undefined;
         await applyLibraryBatch(
           request,
           repository,
@@ -1707,26 +1698,38 @@ export function Projects({
             deleted: closeDeletedProject,
             partial: batchReport,
             committed(next, savedToken, reset) {
-              if (reset) enter(next);
-              else setProject(next);
+              if (reset) {
+                enter(next);
+                setNavigatorOpen(false);
+                if (request.operation === 'move' && request.rows.length === 1)
+                  setNotice(
+                    t('tree.transferDone', {
+                      name: request.rows[0].title,
+                      project: next.manifest.title,
+                    }),
+                  );
+              } else setProject(next);
               setToken(savedToken);
               setSaved(next);
             },
             workbook(command) {
               if (!current) throw new ProjectError('missing');
-              const next = history.workbook(
-                current,
-                command,
-                () => crypto.randomUUID(),
-                new Date().toISOString(),
-              );
-              setProject(next);
-              setFocusTarget(null);
-              setPageId(activePageId(next));
-              setPendingNavigation(false);
+              publish = () => {
+                const next = history.workbook(
+                  current,
+                  command,
+                  () => crypto.randomUUID(),
+                  new Date().toISOString(),
+                );
+                setProject(next);
+                setFocusTarget(null);
+                setPageId(activePageId(next));
+                setPendingNavigation(false);
+              };
             },
           },
         );
+        return publish;
       });
     },
   };
@@ -2464,10 +2467,9 @@ export function Projects({
       onCommand={workbook}
       onProjectAction={projectAction}
       onPreparePurge={prepareProjectPurge}
-      onTransferDialog={setChoosingTarget}
+      onAddChild={addChild}
+      order={projectOrder}
       loadBranch={loadTransferTarget}
-      loadTarget={loadDestination}
-      onTransfer={transfer}
       onHistory={travel}
     />
   );
@@ -2702,7 +2704,7 @@ export function Projects({
         ...(layout.navigator !== 'hidden'
           ? [
               {
-                label: t('tree.heading'),
+                label: t('office.navigation'),
                 assistant: 'navigator',
                 checked: navigatorVisible,
                 action: toggleNavigator,
@@ -3052,7 +3054,8 @@ export function Projects({
     <StartPage
       libraryActions={libraryActions}
       project={project}
-      items={items}
+      items={orderedProjects(items, projectOrder.ids)}
+      order={projectOrder}
       busy={busy}
       operation={operation}
       locale={locale}
@@ -3429,7 +3432,7 @@ export function Projects({
       )}
       <aside
         className="project-sidebar"
-        aria-label={t('tree.heading')}
+        aria-label={t('office.navigation')}
         hidden={!navigatorVisible}
       >
         <PanelDivider
@@ -3701,10 +3704,6 @@ export function Projects({
                 }),
               onRemoveLocal: confirmRemoveTemplate,
             }}
-            onBack={() => {
-              setView('dashboard');
-              setFocusVersion((n) => n + 1);
-            }}
           />
         ) : view === 'dashboard' || !project ? (
           <LayoutContext.Provider value={workspace}>
@@ -3862,7 +3861,7 @@ export function Projects({
                   {expanded && navigatorOpen && (
                     <Dialog
                       className="office-navigator-dialog"
-                      title={t('tree.heading')}
+                      title={t('office.navigation')}
                       onCancel={() => setNavigatorOpen(false)}
                     >
                       {navigation}

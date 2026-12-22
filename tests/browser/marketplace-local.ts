@@ -40,6 +40,25 @@ export async function gallery(page: Page, m: Messages = english) {
   await installed.click();
   await expect(installed).toHaveAttribute('aria-pressed', 'true');
 }
+export async function returnToProjects(page: Page, m: Messages = english) {
+  const sidebar = page.getByRole('complementary', {
+    name: m['office.navigation'],
+    exact: true,
+  });
+  if (!(await sidebar.isVisible()))
+    await page
+      .locator('.office-quickbar')
+      .getByRole('button', { name: m['office.navigation'], exact: true })
+      .click();
+  await sidebar.getByRole('button', { name: m['project.recent'] }).click();
+  await expect(
+    page.getByRole('heading', {
+      name: m['start.library'],
+      exact: true,
+      level: 1,
+    }),
+  ).toBeFocused();
+}
 export async function addFixture(
   page: Page,
   id: string,

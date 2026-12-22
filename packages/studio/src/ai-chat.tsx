@@ -365,7 +365,7 @@ export function AiChat({
       if (!truncated)
         try {
           const proposal = /"actions"\s*:/.test(answer)
-            ? parseActionProposal(answer)
+            ? parseActionProposal(answer, scope || undefined)
             : null;
           if (proposal) {
             const { actions } = proposal;

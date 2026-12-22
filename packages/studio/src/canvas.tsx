@@ -2955,7 +2955,7 @@ export function Canvas({
         <div className="canvas-toolbar">
           {expanded && (
             <button className="button compact" onClick={onNavigate}>
-              {t('tree.heading')}
+              {t('office.navigation')}
             </button>
           )}
           <span>

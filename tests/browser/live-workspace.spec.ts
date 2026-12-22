@@ -65,7 +65,7 @@ test('View omits panels and bars hidden in Workspace while keeping a route back'
   await expect(page.locator('.objects-panel')).toBeHidden();
   await expect(toolbar).toHaveAttribute('aria-pressed', 'false');
   await activateOfficeMenu(page, 'View');
-  for (const name of ['Project navigator', 'Objects', 'Inspector'])
+  for (const name of ['Navigation', 'Objects', 'Inspector'])
     await expect(
       page.getByRole('menuitemcheckbox', { name, exact: true }),
     ).toHaveCount(0);
@@ -367,7 +367,7 @@ test('resize both sides, move bars independently, dock tabs, hide a section and 
     await page.mouse.up();
   };
   if (!(await nav.isVisible()))
-    await button(page.locator('.office-quickbar'), 'Project navigator').click();
+    await button(page.locator('.office-quickbar'), 'Navigation').click();
   if (!(await properties.isVisible())) await inspector(page).click();
   await expect.poll(() => width(nav)).toBe(232);
   await expect.poll(() => width(properties)).toBe(360);
@@ -378,7 +378,9 @@ test('resize both sides, move bars independently, dock tabs, hide a section and 
   await properties.getByRole('separator').press('ArrowLeft');
   await expect.poll(() => width(properties)).toBe(438);
   const layout = await configure(page);
-  await layout.locator('#layout-navigator').selectOption('right');
+  await layout
+    .getByRole('combobox', { name: 'Navigation', exact: true })
+    .selectOption('right');
   await layout.locator('#layout-properties').selectOption('left');
   await layout.locator('#layout-editor').selectOption('bottom');
   await layout.locator('#layout-zoom').selectOption('top');

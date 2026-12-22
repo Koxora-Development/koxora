@@ -962,6 +962,7 @@
   "office.testVersion": "v{version} · Test",
   "office.properties": "Eigenschappen",
   "office.hideProperties": "Eigenschappen verbergen",
+  "office.navigation": "Navigatie",
   "office.inspector": "Inspector",
   "office.hideInspector": "Inspector verbergen",
   "office.selectElement": "Selecteer een element om de eigenschappen te bewerken.",

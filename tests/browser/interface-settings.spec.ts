@@ -164,9 +164,7 @@ test('large GUI settings remain operable in a narrow window and can return to co
   await diagram(page);
   await page.getByRole('button', { name: /^Local projects/ }).click();
   await page.setViewportSize({ width: 800, height: 700 });
-  await page
-    .getByRole('button', { name: 'Project navigator', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
   const preferences = await settings(page);
   const scale = preferences.getByRole('combobox', {
     name: 'Interface scale',

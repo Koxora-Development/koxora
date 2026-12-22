@@ -63,7 +63,7 @@ The storage change/restore action sits with the effective path, with unchanged m
 
 Additional acceptance: rename a selected and inactive sheet via all entry points, cancel and undo, and verify stable IDs/links. Adjust scale with a property draft open: controls grow, the diagram stays at its previous zoom/pixel size, and the draft remains. Reload offline to retain the scale. At 200% in a narrow window, reach Close/Escape, library project names/actions and the scale control, then restore 100%. Verify path/change proximity and information rows in EN/DE and both themes. Refresh an existing AppImage integration and inspect `.koxora` icons in Dolphin; MIME/GIO unit evidence is not manual desktop-shell acceptance.
 
-On narrow screens the quick toolbar scrolls horizontally; the save status remains rendered and reachable there. Navigator visibility is initialized from the window width, so tests that intend a desktop journey set that width before loading. Mobile navigation journeys explicitly open the navigator through its toolbar control.
+On narrow screens the quick toolbar scrolls horizontally and the save status stays reachable. Studio uses the window width to set the initial visibility of the **Navigation** sidebar. Set the intended width before loading a desktop test. On mobile, use the **Navigation** button to reveal the sidebar and its **Project navigator** tree.
 
 On devices with a coarse primary pointer, zoom and grid controls have a minimum target of 44 by 44 CSS pixels even with Enhanced accessibility off. They wrap below the canvas. Check zoom, reset and grid spacing in both portrait and landscape, including a 320-pixel-wide window. The canvas retains its minimum height and the workspace can scroll vertically.
 

@@ -16,6 +16,7 @@ import { applyEdit, renameProject, type EditCommand } from './editing';
 import { buildScene } from './scene';
 import { activePageId, selectPage } from './project-view';
 import { applyDiagramChange } from './diagram-source';
+import { repairStyleKeys, reviewDiagram } from './assistant-recovery';
 import { compileAssistantPage } from './assistant-page';
 import { compileAssistantJson, nativePageFields } from './assistant-native';
 import { DEFAULT_CONNECTION, readConnection } from './connections';
@@ -36,6 +37,7 @@ interface Target {
 }
 export interface AssistantScope {
   payload: string;
+  activePage?: string;
   targets: Map<string, Target>;
 }
 function check(value: unknown): asserts value {
@@ -48,7 +50,9 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 // extensions, source comments, links, formula expressions or data bindings.
 export function assistantScope(
   selection: AssistantSelection[],
+  active?: Project | null,
 ): AssistantScope {
+  let activePage: string | undefined;
   const targets = new Map<string, Target>();
   const pages: unknown[] = [];
   let size = 0;
@@ -120,8 +124,11 @@ export function assistantScope(
           const { label, arrow, startArrow, routing } = readConnection(c);
           return [{ from, to, label, arrow, startArrow, routing }];
         });
+        if (project === active && page.id === activePageId(project))
+          activePage = key;
         const item = {
           page: key,
+          ...(key === activePage && { active: true }),
           project: project.manifest.title,
           document: doc.title,
           title: page.title,
@@ -147,7 +154,7 @@ export function assistantScope(
   }
   const payload = JSON.stringify({ pages });
   check(pages.length && bytes(payload) <= limit);
-  return { payload, targets };
+  return { payload, targets, activePage };
 }
 
 const fields = {
@@ -222,7 +229,7 @@ function rewrite(previous: RichText, text: string) {
       for (const run of p.runs) run.style = { ...runs[0].style };
   return result;
 }
-export function parseActionProposal(answer: string) {
+export function parseActionProposal(answer: string, scope?: AssistantScope) {
   // Use the very same match for extraction and consent. A JSON example in a
   // longer reply must never qualify for automatic application.
   const reply = answer.trim();
@@ -239,11 +246,30 @@ export function parseActionProposal(answer: string) {
     ? reply.slice(open.index + open[0].length)
     : (fenced?.[1] ?? (reply.startsWith('{') ? reply : null));
   if (!text) return null;
-  const data = new TextEncoder().encode(text);
-  check(data.length <= limit);
-  const parsed = parseJson(data, '$', DEFAULT_LIMITS, undefined, {
-    rejectRoundedNumbers: true,
-  });
+  function read(value: string) {
+    const data = new TextEncoder().encode(value);
+    check(data.length <= limit);
+    return parseJson(data, '$', DEFAULT_LIMITS, undefined, {
+      rejectRoundedNumbers: true,
+    });
+  }
+  let repaired = false;
+  let parsed: unknown;
+  try {
+    parsed = read(text);
+  } catch {
+    check(!open && scope?.activePage && bytes(text) <= limit);
+    const fixed = repairStyleKeys(text).trimEnd();
+    // Only one redundant closing array/object pair is recoverable. Still
+    // require a complete, strictly valid document with no trailing prose.
+    try {
+      parsed = read(fixed);
+    } catch {
+      check(fixed.endsWith(']}]}]}'));
+      parsed = read(fixed.slice(0, -2));
+    }
+    repaired = true;
+  }
   object(parsed);
   check(
     Object.keys(parsed).length === 1 &&
@@ -256,6 +282,10 @@ export function parseActionProposal(answer: string) {
     return action;
   });
   if (open) check(actions.length === 1 && actions[0].op === 'createProject');
+  if (scope?.activePage) {
+    const diagram = reviewDiagram(actions, scope.activePage, repaired);
+    if (diagram) return { actions: [diagram], standalone: false };
+  }
   // Indented closing fences were never eligible for automatic application.
   return {
     actions,

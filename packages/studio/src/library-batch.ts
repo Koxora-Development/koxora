@@ -1,4 +1,5 @@
 import {
+  activePageId,
   applyWorkbookBatch,
   copyTemplateProject,
   renameProject,
@@ -36,6 +37,54 @@ export interface BatchRequest {
   documentId?: string;
   index?: number;
 }
+export interface MoveTarget {
+  id: string;
+  documentId?: string;
+  index?: number;
+  revision?: string;
+  updatedAt?: string;
+}
+export interface LibraryDrop {
+  rows: LibraryRow[];
+  drop: MoveTarget;
+}
+
+/** Resolve the exact preview under the navigation lock, before either write. */
+export async function resolveDrop(
+  { rows, drop }: LibraryDrop,
+  load: LibraryActions['load'],
+): Promise<BatchRequest> {
+  const first = rows[0];
+  if (!first || first.kind === 'project') throw new WorkbookError('invalid');
+  const source = await load(first.projectId);
+  const target = first.projectId === drop.id ? source : await load(drop.id);
+  const { project, token } = target;
+  if (
+    project.manifest.projectId !== drop.id ||
+    (drop.revision !== undefined && token !== drop.revision) ||
+    (drop.updatedAt !== undefined &&
+      project.manifest.updatedAt !== drop.updatedAt)
+  )
+    throw new ProjectError('conflict');
+  let documentId = drop.documentId;
+  if (first.kind === 'page' && !documentId) {
+    const current = activePageId(project);
+    documentId = project.documents.find((d) =>
+      d.pages.some((p) => p.id === current),
+    )?.id;
+    if (!documentId) throw new ProjectError('conflict');
+  }
+  return {
+    operation: 'move',
+    rows,
+    sources: [source],
+    titles: [],
+    target: target === source ? undefined : target,
+    documentId,
+    index: drop.index,
+  };
+}
+
 export interface LibraryActions {
   locale: string;
   items: ProjectSummary[];
@@ -47,7 +96,7 @@ export interface LibraryActions {
   setClipboard: (rows: LibraryRow[]) => void;
   onDialog: (open: boolean) => void;
   load: (id: string) => Promise<LibrarySnapshot>;
-  apply: (request: BatchRequest) => Promise<boolean>;
+  apply: (request: BatchRequest | LibraryDrop) => Promise<boolean>;
 }
 export const rowKey = (item: LibraryRow) => item.projectId + ':' + item.id;
 export function validateSelection(
@@ -121,6 +170,7 @@ export async function applyLibraryBatch(
     );
   const kind = rows[0].kind;
   if (kind === 'project') {
+    if (operation === 'move') throw new WorkbookError('invalid');
     const changes = sources.map((source, i) => {
       const { project } = source,
         id = project.manifest.projectId;
@@ -162,6 +212,7 @@ export async function applyLibraryBatch(
   const batch: WorkbookBatch = {
     kind,
     operation,
+    blankPageTitle: operation === 'move' ? blank.page : undefined,
     items: rows.map((row, i) => ({
       id: row.id,
       title:

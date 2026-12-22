@@ -963,6 +963,7 @@
   "office.testVersion": "v{version} · Test",
   "office.properties": "Proprietăți",
   "office.hideProperties": "Ascunde proprietățile",
+  "office.navigation": "Navigare",
   "office.inspector": "Inspector",
   "office.hideInspector": "Ascunde inspectorul",
   "office.selectElement": "Selectează un element pentru a-i edita proprietățile.",

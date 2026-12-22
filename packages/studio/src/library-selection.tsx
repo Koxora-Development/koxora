@@ -10,6 +10,7 @@ export function useLibrarySelection(
   rows: LibraryRow[],
   actions: LibraryActions,
   onChanged?: () => void,
+  onCancelMove?: (row: LibraryRow) => void,
 ) {
   const { clipboard, locked, busy } = actions;
   const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
@@ -202,7 +203,7 @@ export function useLibrarySelection(
           clear();
           onChanged?.();
           if (review.operation === 'paste') actions.setClipboard([]);
-        }
+        } else if (review.operation === 'move') onCancelMove?.(review.rows[0]);
       }}
     />
   );
@@ -216,5 +217,6 @@ export function useLibrarySelection(
     copy,
     open,
     selected,
+    clear,
   };
 }

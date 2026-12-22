@@ -964,6 +964,7 @@
   "office.testVersion": "v{version} · Testovací verze",
   "office.properties": "Vlastnosti",
   "office.hideProperties": "Skrýt vlastnosti",
+  "office.navigation": "Navigace",
   "office.inspector": "Inspektor",
   "office.hideInspector": "Skrýt inspektor",
   "office.selectElement": "Vyberte prvek, jehož vlastnosti chcete upravit.",

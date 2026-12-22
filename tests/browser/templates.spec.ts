@@ -5,6 +5,7 @@ import {
   expectEmptyLibrary,
   gallery,
   marketButton,
+  returnToProjects,
   useLocal,
   useTemplateButton,
 } from './marketplace-local';
@@ -92,11 +93,47 @@ test('the Marketplace replaces the bundled gallery and keeps a local library whe
   await marketButton(page, 'Discover').click();
   await expect(page.locator('.market-status')).toContainText('unavailable');
   await expect(page.locator('.market-tile')).toHaveCount(0);
-  await page
-    .getByRole('button', { name: 'Back to projects', exact: true })
-    .click();
+  await expect(marketButton(page, 'Back to projects')).toHaveCount(0);
+  await returnToProjects(page);
   await expect(page.locator('.start-project-row')).toHaveCount(0);
 });
+
+test('Marketplace search has one keyboard focus ring around the entire field', async ({
+  page,
+  browserName,
+}) => {
+  await page.goto('/');
+  await gallery(page);
+  const search = page.getByRole('searchbox', { name: 'Search Marketplace' });
+  const field = page.locator('.market-search');
+  async function checkRing() {
+    await page.locator('.market-source').press('Tab');
+    await expect(search).toBeFocused();
+    await expect(search).toHaveCSS('outline-style', 'none');
+    await expect(search).toHaveCSS('box-shadow', 'none');
+    await expect(field).toHaveCSS('outline-style', 'solid');
+    await expect(field).toHaveCSS('outline-width', '2px');
+    const fill = await field.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    );
+    await expect(field).not.toHaveCSS('outline-color', fill);
+  }
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-theme',
+      colorScheme,
+    );
+    await checkRing();
+  }
+  if (browserName === 'chromium') {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await checkRing();
+  }
+  await marketButton(page, 'Discover').focus();
+  await expect(field).toHaveCSS('outline-style', 'none');
+});
+
 test('each use creates fresh ordinary editable content with standard duplication, deletion and history', async ({
   page,
 }) => {
@@ -150,7 +187,7 @@ test('template browsing preserves unsaved work and using a template requires rep
   await page.goto('/');
   await gallery(page);
   await addFixture(page, 'planning-week');
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await returnToProjects(page);
   await page.getByRole('button', { name: 'New project', exact: true }).click();
   await saved(page);
   await page.evaluate(() => {
@@ -173,9 +210,7 @@ test('template browsing preserves unsaved work and using a template requires rep
   const retained = await exported(page, false);
   expect(retained.manifest.title).toBe('Keep my current project');
   expect(retained.documents[0].pages[0].nodes).toEqual([]);
-  await page
-    .getByRole('button', { name: 'Back to projects', exact: true })
-    .click();
+  await returnToProjects(page);
   await expect(page.locator('.start-project-row.active')).toContainText(
     'Keep my current project',
   );
@@ -301,7 +336,7 @@ test('a saved local template is an offline snapshot with independent projects an
     .getByRole('button', { name: 'Delete template', exact: true })
     .click();
   await expect(local).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await returnToProjects(page);
   for (const name of ['Simple process', 'Edited from template', title])
     await expect(
       page.getByRole('heading', { name, exact: true }),
@@ -414,6 +449,14 @@ for (const locale of ['en', 'de'])
         ),
       ).toBeLessThan(1.1);
       await reachable(search);
+      await search.focus();
+      await expect(search).toHaveCSS('outline-style', 'none');
+      await expect(page.locator('.market-search')).toHaveCSS(
+        'outline-width',
+        '3px',
+      );
+      await returnToProjects(page, messages);
+      await entry.click();
       await reachable(local);
       await local.click();
       await addFixture(page, 'mindmap-study', messages);
@@ -499,7 +542,7 @@ test('template files round-trip offline without replacing the open project or a 
   });
   await dialog.getByRole('button', { name: 'Save template' }).click();
   await expect(copies).toHaveCount(3);
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await returnToProjects(page);
   await expect(
     page.getByRole('heading', { name: 'Keep this project', exact: true }),
   ).toBeVisible();

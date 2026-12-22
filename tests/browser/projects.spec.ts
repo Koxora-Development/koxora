@@ -60,9 +60,7 @@ test('create, rename, save a copy with the save shortcut, reopen offline, import
   await (await importInput(page)).setInputFiles(path!);
   await saved(page);
   if (!(await page.locator('.project-sidebar').isVisible()))
-    await page
-      .getByRole('button', { name: 'Project navigator', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Navigation', exact: true }).click();
   await page
     .getByRole('button', { name: 'Local projects', exact: false })
     .click();

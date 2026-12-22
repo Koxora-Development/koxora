@@ -270,3 +270,120 @@ describe('native assistant pages', () => {
     expect(p).toEqual(snapshot);
   });
 });
+
+describe('reviewing provider shorthand for a new native page', () => {
+  const blank = { op: 'newPage', title: page.title };
+  const diagram = { op: 'diagram', ...page };
+  const reply = (...actions: unknown[]) => JSON.stringify({ actions });
+  const active = createProject('Active', uuid, now);
+  const inactive = createProject('Other', uuid, now);
+  const all = [inactive, active].map((project) => ({
+    project,
+    pages: [activePageId(project)],
+  }));
+  const scope = assistantScope(all, active);
+  const plans = (raw: string, context = scope) => {
+    const proposal = parseActionProposal(raw, context)!;
+    return assistantPlans(context, proposal.actions, uuid, now);
+  };
+
+  it('uses the granted active page, even when it is not the first project, only after review', () => {
+    expect(
+      JSON.parse(scope.payload).pages.filter(
+        (p: { active?: boolean }) => p.active,
+      ),
+    ).toMatchObject([{ page: 'p2' }]);
+    for (const raw of [
+      reply(diagram),
+      reply(blank, diagram),
+      reply({ ...blank, page: 'p2' }, { ...diagram, page: 'p2' }),
+    ]) {
+      expect(parseActionProposal(raw, scope)).toEqual({
+        standalone: false,
+        actions: [{ ...diagram, page: 'p2' }],
+      });
+      const [plan] = plans(raw);
+      expect(plan.before).toBe(active);
+      expect(plan.changes).toHaveLength(1);
+      expect(plan.after.documents[0].pages).toHaveLength(2);
+      expect(plan.after.documents[0].pages[0]).toEqual(
+        active.documents[0].pages[0],
+      );
+    }
+    const explicit = reply({ ...diagram, page: 'p2' });
+    expect(parseActionProposal(explicit, scope)?.standalone).toBe(true);
+    for (const context of [
+      assistantScope(all),
+      assistantScope(all, structuredClone(active)),
+      assistantScope([all[0]], active),
+    ])
+      expect(() => plans(reply(blank, diagram), context)).toThrow();
+  });
+
+  it('strictly repairs malformed style keys and a redundant closing pair for review without editing quoted text', () => {
+    const text = 'Quoted "style={"';
+    const raw = reply(blank, {
+      ...diagram,
+      shapes: [
+        { ...shape, text },
+        { ...next, style: { strokeDasharray: '5,5' } },
+      ],
+      connections: [
+        { ...edge, style: { strokeWidth: 1.5, strokeDasharray: '5,5' } },
+      ],
+    });
+    const broken = raw.replaceAll('"style":{', '"style={');
+    const indented = broken.replaceAll(',"style={', ',\n    "style={');
+    for (const response of [raw, broken, indented, raw + ']}', broken + ']}']) {
+      expect(parseActionProposal(response, scope)?.standalone).toBe(false);
+      const [plan] = plans(response);
+      const added = plan.after.documents[0].pages[1];
+      const json = JSON.parse(pageCode(added).text);
+      expect(json.layers).toMatchObject([
+        { title: 'Frames' },
+        { title: layer.title },
+      ]);
+      expect(json.connections[0].layer).toBe(json.layers[1].id);
+      expect(json.shapes).toMatchObject([
+        {
+          text: next.text,
+          layer: json.layers[0].id,
+          style: { labelPosition: 'above' },
+        },
+        { text, style: shape.style },
+      ]);
+      expect(json.connections).toMatchObject([
+        { lineStyle: 'dashed', style: { strokeWidth: 1.5 } },
+      ]);
+    }
+    for (const invalid of [
+      broken + ']}]}',
+      broken + ']} trailing text',
+      broken.replace('"id":"a"', '"id":"a","id":"a"'),
+      broken.replace('"style={', '"link":"external","style={'),
+      broken.replace('5,5', 'url(external)'),
+      broken.replace('"layer":"base"', '"layer":"frames"'),
+      broken.replace('"op":"newPage"', '"op":"renamePage","page":"p2"'),
+      broken.replace('"format":"json"', '"format":"md"'),
+      broken.slice(0, -2),
+    ])
+      expect(() => plans(invalid)).toThrow();
+    expect(() => parseActionProposal(broken)).toThrow();
+  });
+
+  it('never infers permission for another operation, page, conflicting title or extra field', () => {
+    for (const raw of [
+      reply(blank),
+      reply({ op: 'renamePage', title: 'No' }),
+      reply({ ...blank, title: 'Other' }, diagram),
+      reply({ ...blank, page: 'p1' }, diagram),
+      reply(blank, { ...diagram, page: 'p9' }),
+      reply({ ...blank, page: null }, diagram),
+      reply({ ...blank, extra: true }, diagram),
+      reply(blank, { ...diagram, extra: true }),
+      reply(blank, { ...diagram, layers: [{ ...layer, visible: false }] }),
+      reply(blank, diagram, { op: 'renamePage', page: 'p2', title: 'No' }),
+    ])
+      expect(() => plans(raw)).toThrow();
+  });
+});

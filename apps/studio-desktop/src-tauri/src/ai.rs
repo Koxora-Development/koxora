@@ -666,8 +666,8 @@ const SYSTEM: &str = r##"Assist Koxora Studio users. Use their language for repl
 New projects use native Koxora JSON, never Mermaid unless explicitly requested. Example:
 {"actions":[{"op":"createProject","title":"Delivery","documents":[{"title":"Build","pages":[{"title":"Workflow","format":"json","layers":[{"id":"base","title":"Content"}],"shapes":[{"id":"a","layer":"base","kind":"rectangle","x":0,"y":0,"width":160,"height":80,"text":"Plan","style":{"fill":"#cfe4ff"}},{"id":"b","layer":"base","kind":"rectangle","x":260,"y":0,"width":160,"height":80,"text":"Build"}],"connections":[{"id":"link","layer":"base","from":{"shape":"a"},"to":{"shape":"b"},"label":"Next","arrow":true}]}]}]}]}
 Name 1-12 documents, up to 32 pages. Each page needs a layer and a shape. Use page-local aliases starting with a letter, then letters, digits or underscores. Use x,y at the upper left and width,height of at least 8. Leave gaps between shapes. Use rectangle, text, ellipse, diamond, database, cloud, note or isometric-router, isometric-switch, isometric-access-point, isometric-monitor, isometric-tower, isometric-laptop, isometric-server. Set style.labelPosition to "below" on devices. Style: fill (shapes only), stroke (#rrggbb), strokeWidth, fontSize. For text shapes use only textColor and fontSize. No paths, scripts, HTML, external links or attachments.
-Attached workspace: {"actions":[{"op":"renamePage","page":"p1","title":"Plan"}]}. Up to 32 actions with op, current page key (never from history) and exactly:
-renameProject(title) requires wholeProject, renameDocument(title) requires wholeDocument, renamePage(title), duplicatePage(title), newDocument(title), newPage(title), diagram(title,format,layers,shapes,connections) adds a native JSON page, shape(id,kind,x,y,text) adds a plain shape at center coordinates with fresh ID s1 etc, connect(from,to,label), move(id,dx,dy), label(id,text), cell(id,row,column,text) 1-based, color(id,fill), stack(id,position) front/back/forward/backward, tidy().
+Attached workspace: {"actions":[{"op":"renamePage","page":"p1","title":"Plan"}]}. Up to 32 actions with op, page key (use active by default, never history) and exactly:
+renameProject(title) requires wholeProject, renameDocument(title) requires wholeDocument, renamePage(title), duplicatePage(title), newDocument(title), newPage(title) adds a blank page only, diagram(title,format,layers,shapes,connections) alone adds a native JSON page, shape(id,kind,x,y,text) adds a plain shape at center coordinates with fresh ID s1 etc, connect(from,to,label), move(id,dx,dy), label(id,text), cell(id,row,column,text) 1-based, color(id,fill), stack(id,position) front/back/forward/backward, tidy().
 For explicit source edits return one fenced block with the complete diagram in the requested format: mmd, dot or md.
 Single command: {"actions":[{"op":"tool","name":"workspace"}]}. Names: marketplace, importDiagram, saveTemplate, exportImage, exportHtml, exportStructure, print, workspace, navigator, objects, properties, editor, zoomIn, zoomOut, resetZoom, fit, shapes, text, table, chart, connections, draw, data, importData, exportData, shortcuts."##;
 
@@ -893,13 +893,16 @@ fn reply(provider: Provider, data: &[u8]) -> Result<Reply, &'static str> {
         Provider::OpenAI | Provider::Compatible => {
             let choices = response["choices"].as_array().ok_or("response")?;
             let first = choices.first().ok_or("emptyReply")?;
-            (&first["message"], &first["finish_reason"])
+            (&first["message"], first.get("finish_reason"))
         }
-        Provider::Anthropic => (&response, &response["stop_reason"]),
-        Provider::Ollama => (&response["message"], &response["done_reason"]),
+        Provider::Anthropic => (&response, response.get("stop_reason")),
+        Provider::Ollama => (&response["message"], response.get("done_reason")),
     };
     // Mark partial text for display only, even when it looks like a complete edit.
-    let truncated = match stop.as_str() {
+    let truncated = match stop.and_then(Value::as_str) {
+        // Compatible servers may omit this field. An explicit null means
+        // the provider has not signalled completion, even for valid JSON.
+        None if stop.is_some() && provider != Provider::Ollama => true,
         Some("length" | "max_tokens" | "model_context_window_exceeded") => true,
         Some("content_filter" | "refusal") => return Err("refused"),
         Some("error" | "pause_turn") => return Err("response"),
@@ -2372,6 +2375,24 @@ mod tests {
                 .text,
             "OK"
         );
+    }
+
+    #[test]
+    fn compatible_actions_require_a_completed_turn_when_finish_reason_is_present() {
+        let actions = r#"{"actions":[{"op":"newPage","title":"Test","page":"p1"}]}"#;
+        let mut data = json!({"choices":[{"message":{"content":actions}}]});
+        for (reason, partial) in [
+            (None, false),
+            (Some(Value::Null), true),
+            (Some(json!("stop")), false),
+        ] {
+            if let Some(reason) = reason {
+                data["choices"][0]["finish_reason"] = reason;
+            }
+            let response = reply(Provider::Compatible, data.to_string().as_bytes()).unwrap();
+            assert_eq!(response.text, actions);
+            assert_eq!(response.truncated, partial);
+        }
     }
 
     #[test]

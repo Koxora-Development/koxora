@@ -66,6 +66,84 @@ async function library(page: Page) {
   return project;
 }
 
+test('dragging selected project cards previews one insertion gap and updates the navigator without opening a project', async ({
+  page,
+}) => {
+  await library(page);
+  const cards = page.locator('.start-project-row');
+  const titles = cards.locator('h3');
+  const before = await titles.allTextContents();
+  const active = await page
+    .locator('.start-project-row.active h3')
+    .textContent();
+  const source = cards.last();
+  const target = cards.nth(1);
+  await source.getByRole('checkbox').check();
+  await cards.first().getByRole('checkbox').check();
+  // A selected card is not a valid target for its own group.
+  await source.dragTo(cards.first());
+  await expect(titles).toHaveText(before);
+  await expect(cards.locator('input:checked')).toHaveCount(2);
+  const start = (await source.locator('.start-project-icon').boundingBox())!;
+  const end = (await target.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + 120, end.y + 5, { steps: 10 });
+  await page.mouse.move(end.x + 120, end.y + 4);
+  await expect(target).toHaveAttribute('data-drop', 'before');
+  await expect(page.locator('.start-project-row[data-drop]')).toHaveCount(1);
+  await page.mouse.up();
+  const after = [before[0], before[2], before[1]];
+  await expect(titles).toHaveText(after);
+  await expect(page.locator('.start-project-row[data-drop]')).toHaveCount(0);
+  await expect(cards.locator('input:checked')).toHaveCount(0);
+  await expect(
+    page.locator('.tree-row[data-kind=project] .tree-name'),
+  ).toHaveText(after);
+  await expect(page.locator('.start-project-row.active h3')).toHaveText(
+    active!,
+  );
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.reload();
+  await expect(titles).toHaveText(after);
+});
+
+test('filtered card drops insert immediately before or after the target in the full project order', async ({
+  page,
+}) => {
+  await library(page);
+  const cards = page.locator('.start-project-row');
+  const titles = cards.locator('h3');
+  const card = (name: string) =>
+    cards.filter({
+      has: page.getByRole('heading', { name, exact: true }),
+    });
+  const search = page.getByRole('searchbox', { name: 'Search local projects' });
+  const hidden = 'Client overview';
+  const [first, second] = (await titles.allTextContents()).filter(
+    (name) => name !== hidden,
+  );
+  const before = { targetPosition: { x: 120, y: 4 } };
+  if ((await titles.first().textContent()) !== hidden)
+    await card(hidden).dragTo(card(first), before);
+  await expect(titles).toHaveText([hidden, first, second]);
+  await search.fill('network');
+  await expect(titles).toHaveText([first, second]);
+  await card(second).dragTo(card(first), before);
+  await expect(titles).toHaveText([second, first]);
+  await search.clear();
+  await expect(titles).toHaveText([hidden, second, first]);
+
+  await search.fill('network');
+  const end = (await card(first).boundingBox())!;
+  await card(second).dragTo(card(first), {
+    targetPosition: { x: 120, y: end.height - 4 },
+  });
+  await expect(titles).toHaveText([first, second]);
+  await search.clear();
+  await expect(titles).toHaveText([hidden, first, second]);
+});
+
 async function settings(page: Page, locale = 'en') {
   const name = translate(locale, 'office.settings');
   await page.getByRole('button', { name, exact: true }).click();
@@ -77,7 +155,7 @@ async function navigatorState(page: Page, visible: boolean, locale = 'en') {
   if ((await sidebar.isVisible()) !== visible)
     await page
       .getByRole('button', {
-        name: translate(locale, 'tree.heading'),
+        name: translate(locale, 'office.navigation'),
         exact: true,
       })
       .click();
@@ -184,7 +262,7 @@ test('the library uses the available width and help never resizes it at 100% or 
   await noLibraryOverlap(page);
   await stableHelpWidth(page);
   const navigator = page.getByRole('button', {
-    name: 'Project navigator',
+    name: 'Navigation',
     exact: true,
   });
   await navigator.click();
@@ -466,7 +544,7 @@ test('enhanced accessibility at 200% keeps narrow editor controls fully reachabl
     .click();
   const toolbar = page.locator('.expanded-workbench-tools');
   for (const name of [
-    'Project navigator',
+    'Navigation',
     'Inspector',
     'Objects',
     'Restore workspace',
@@ -480,10 +558,10 @@ test('enhanced accessibility at 200% keeps narrow editor controls fully reachabl
   await accessibleTarget(closeInspector, properties.locator('header'));
   await closeInspector.click();
   await toolbar
-    .getByRole('button', { name: 'Project navigator', exact: true })
+    .getByRole('button', { name: 'Navigation', exact: true })
     .click();
   await expect(
-    page.getByRole('dialog', { name: 'Project navigator', exact: true }),
+    page.getByRole('dialog', { name: 'Navigation', exact: true }),
   ).toBeVisible();
   await page.keyboard.press('Escape');
   await toolbar

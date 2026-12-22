@@ -132,10 +132,10 @@ test('navigator menus stay interactive inside expanded canvas and preserve keybo
   );
   await page
     .locator('.expanded-workbench-tools')
-    .getByRole('button', { name: 'Project navigator', exact: true })
+    .getByRole('button', { name: 'Navigation', exact: true })
     .click();
   const nav = page.getByRole('dialog', {
-    name: 'Project navigator',
+    name: 'Navigation',
     exact: true,
   });
   const projectRoot = nav.locator('[role=treeitem][aria-level="1"]');
@@ -211,7 +211,7 @@ test('sidebar saves before project switching, duplicates complete projects and r
   );
   await page
     .locator('.expanded-workbench-tools')
-    .getByRole('button', { name: 'Project navigator', exact: true })
+    .getByRole('button', { name: 'Navigation', exact: true })
     .click();
   const root = page.getByRole('treeitem', {
     name: 'Second project (copy)',
@@ -628,7 +628,7 @@ test('context menus clamp to narrow viewport edges and visible touch actions dis
   await page.keyboard.press('Escape');
   await expect(canvas(page)).toBeFocused();
   await expect(page.locator('.project-sidebar')).toBeHidden();
-  await button(page, 'Project navigator').click();
+  await button(page, 'Navigation').click();
   await expect(page.locator('.project-sidebar')).toBeVisible();
   const trigger = page.locator('.tree-actions').last();
   await trigger.click();

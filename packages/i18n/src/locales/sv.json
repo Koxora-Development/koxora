@@ -962,6 +962,7 @@
   "office.testVersion": "v{version} · Test",
   "office.properties": "Egenskaper",
   "office.hideProperties": "Dölj egenskaper",
+  "office.navigation": "Navigering",
   "office.inspector": "Granskare",
   "office.hideInspector": "Dölj granskaren",
   "office.selectElement": "Markera ett element för att redigera dess egenskaper.",

@@ -964,6 +964,7 @@
   "office.testVersion": "v{version} · Тестова версія",
   "office.properties": "Властивості",
   "office.hideProperties": "Приховати властивості",
+  "office.navigation": "Навігація",
   "office.inspector": "Інспектор",
   "office.hideInspector": "Приховати інспектор",
   "office.selectElement": "Виберіть елемент, щоб змінити його властивості.",
