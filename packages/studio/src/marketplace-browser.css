@@ -331,6 +331,33 @@
   gap: 0.6em;
   margin-top: 0.8em;
 }
+.market-local-languages h2 {
+  margin-bottom: 0.3em;
+}
+.market-local-languages > small {
+  max-width: 76ch;
+  margin-bottom: 1.15em;
+}
+.market-language-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em;
+  padding-block: 0.65em;
+  border-top: 1px solid var(--line);
+}
+.market-language-row bdi {
+  flex: 1 1 12em;
+  min-width: 0;
+  font-weight: 600;
+}
+.studio-shell .market-browser :is(.market-language-row, .market-files) .button {
+  max-width: 100%;
+  height: auto;
+  min-height: calc(34 * var(--u));
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .market-style {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

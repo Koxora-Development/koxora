@@ -1,4 +1,10 @@
-import { useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useState,
+  useRef,
+  type CSSProperties,
+} from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
   interfacePalettes,
@@ -7,10 +13,13 @@ import {
 } from './preferences';
 
 import {
+  readPersonalPalette,
   paletteVariables,
   personalDefaults,
   type PersonalPalette,
 } from './interface-colors';
+
+import { PaletteDetails } from './palette-details';
 
 export interface PaletteControl {
   saved: PaletteChoice;
@@ -29,31 +38,43 @@ export function InterfacePalettePicker({
   control: PaletteControl;
 }) {
   const name = useId();
+  const [invalid, setInvalid] = useState(false);
+  const [revision, resetFields] = useState(0);
   const hint = useId();
   const choices: readonly InterfacePalette[] = saved.marketplacePalette
     ? [...interfacePalettes, 'marketplace']
     : interfacePalettes;
   const selected = preview?.palette ?? saved.palette;
-  const custom =
+  const personal =
     preview?.customPalette ?? saved.customPalette ?? personalDefaults;
-  const savedCustom = saved.customPalette ?? personalDefaults;
-  const edited =
-    custom.name !== savedCustom.name ||
-    custom.accent !== savedCustom.accent ||
-    custom.surface !== savedCustom.surface ||
-    custom.brightness !== savedCustom.brightness ||
-    custom.contrast !== savedCustom.contrast;
+  const installed = preview?.marketplacePalette ?? saved.marketplacePalette;
+  const marketplace = selected === 'marketplace';
+  const custom = marketplace && installed ? installed : personal;
+  const baseline = marketplace
+    ? saved.marketplacePalette
+    : (saved.customPalette ?? personalDefaults);
+  // Normalize field order before comparing. The preferences guard also
+  // compares the last stored value to detect concurrent palette changes.
+  const normalized = readPersonalPalette(custom);
+  const edited = JSON.stringify(normalized) !== JSON.stringify(baseline);
   const changed =
-    selected !== saved.palette || (selected === 'custom' && edited);
+    selected !== saved.palette ||
+    ((marketplace || selected === 'custom') && edited);
   function edit(changes: Partial<PersonalPalette>) {
-    onPreview({ palette: 'custom', customPalette: { ...custom, ...changes } });
+    const next = { ...custom, ...changes };
+    onPreview({
+      palette: selected,
+      customPalette: marketplace ? personal : next,
+      marketplacePalette: marketplace ? next : installed,
+    });
   }
   function choose(palette: InterfacePalette) {
-    onPreview(
-      palette === saved.palette && !edited
-        ? null
-        : { palette, customPalette: custom },
-    );
+    setInvalid(false);
+    onPreview({
+      palette,
+      customPalette: personal,
+      marketplacePalette: installed,
+    });
   }
   const group = useRef<HTMLFieldSetElement>(null);
   const t = (key: MessageKey) => translate(locale, key);
@@ -102,7 +123,7 @@ export function InterfacePalettePicker({
               style={
                 paletteVariables(
                   palette,
-                  palette === 'marketplace' ? saved.marketplacePalette : custom,
+                  palette === 'marketplace' ? installed : personal,
                   dark,
                 ) as CSSProperties
               }
@@ -111,17 +132,19 @@ export function InterfacePalettePicker({
           </label>
         ))}
       </div>
-      {selected === 'custom' && (
+      {(selected === 'custom' || marketplace) && (
         <div className="personal-palette">
-          <label className="personal-palette-name">
-            {t('palette.customName')}
-            <input
-              type="text"
-              maxLength={40}
-              value={custom.name}
-              onChange={(event) => edit({ name: event.target.value })}
-            />
-          </label>
+          {!marketplace && (
+            <label className="personal-palette-name">
+              {t('palette.customName')}
+              <input
+                type="text"
+                maxLength={40}
+                value={custom.name}
+                onChange={(event) => edit({ name: event.target.value })}
+              />
+            </label>
+          )}
           {(['accent', 'surface'] as const).map((field) => (
             <label key={field} className="personal-color">
               <input
@@ -162,21 +185,28 @@ export function InterfacePalettePicker({
             </label>
           ))}
           <p className="settings-note">{t('palette.customHint')}</p>
+          <PaletteDetails
+            key={selected + '-' + revision}
+            locale={locale}
+            custom={custom}
+            dark={dark}
+            edit={edit}
+            onInvalid={setInvalid}
+          />
         </div>
       )}
       <div className="palette-actions">
         <button
           type="button"
           className="button primary"
-          disabled={!changed}
+          disabled={!changed || invalid || !normalized}
           onClick={() => {
             onApply(
-              selected === 'custom'
-                ? {
-                    palette: selected,
-                    customPalette: { ...custom, name: custom.name.trim() },
-                  }
-                : { palette: selected },
+              marketplace
+                ? { palette: selected, marketplacePalette: normalized }
+                : selected === 'custom'
+                  ? { palette: selected, customPalette: normalized }
+                  : { palette: selected },
             );
             returnFocus(selected);
           }}
@@ -186,8 +216,10 @@ export function InterfacePalettePicker({
         <button
           type="button"
           className="button"
-          disabled={!changed && !edited}
+          disabled={!changed && !invalid && !preview}
           onClick={() => {
+            setInvalid(false);
+            resetFields((value) => value + 1);
             onPreview(null);
             returnFocus(saved.palette);
           }}

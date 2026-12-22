@@ -1,0 +1,259 @@
+import { describe, expect, it } from 'vitest';
+import { createProject, exportProject, importProject } from '@koxora/project';
+import {
+  activePageId,
+  applyWorkbook,
+  assistantPlans,
+  assistantProject,
+  assistantScope,
+  diagramSource,
+  pageCode,
+  parseActionProposal,
+  readConnection,
+  readTextRegions,
+  resolveAppearance,
+  StudioHistory,
+} from './index';
+
+const uuid = () => crypto.randomUUID();
+const now = '2026-06-05T00:00:00.000Z';
+const layer = { id: 'base', title: 'Content' };
+const shape = {
+  id: 'a',
+  layer: 'base',
+  kind: 'rectangle',
+  x: 0,
+  y: 0,
+  width: 160,
+  height: 80,
+  text: 'Plan',
+  style: { fill: '#cfe4ff' },
+};
+const next = { ...shape, id: 'b', x: 300, text: 'Build' };
+const edge = {
+  id: 'link',
+  layer: 'base',
+  from: { shape: 'a' },
+  to: { shape: 'b' },
+  label: 'Next',
+  arrow: true,
+};
+const page = {
+  title: 'Workflow',
+  format: 'json',
+  layers: [layer],
+  shapes: [shape, next],
+  connections: [edge],
+};
+const workbook = (...pages: unknown[]) => ({
+  op: 'createProject',
+  title: 'Delivery',
+  documents: [{ title: 'Build', pages }],
+});
+
+describe('native assistant pages', () => {
+  it('creates portable, editable JSON pages with fresh identities and no scratch content', async () => {
+    const raw = JSON.stringify({
+      actions: [
+        workbook(page, page, {
+          title: 'Goals',
+          format: 'md',
+          text: '# Deliver',
+        }),
+      ],
+    });
+    const proposal = parseActionProposal(raw)!;
+    const project = assistantProject(proposal.actions[0], uuid, now);
+    const saved = await importProject(await exportProject(project));
+    const [first, second, third] = saved.documents[0].pages;
+    expect(saved.documents[0].pages).toHaveLength(3);
+    expect(first.title).toBe('Workflow');
+    expect(diagramSource(first)).toBeNull();
+    expect(diagramSource(third)).toEqual({ format: 'md', text: '# Deliver' });
+    expect(first.layers).toMatchObject([
+      { title: 'Content', visible: true, locked: false },
+    ]);
+    expect(first.nodes[0].geometry).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 160,
+      height: 80,
+    });
+    expect(resolveAppearance(first.nodes[0]).fill).toBe('#cfe4ff');
+    expect(readConnection(first.connections[0])).toMatchObject({
+      label: 'Next',
+      arrow: true,
+    });
+    expect(first.connections[0].sourceId).toBe(first.nodes[0].id);
+    expect(second.connections[0].targetId).toBe(second.nodes[1].id);
+    const ids = [first, second].flatMap((p) =>
+      [p, ...p.layers, ...p.nodes, ...p.connections].map((item) => item.id),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).not.toContain('a');
+    expect(pageCode(first).readOnly).toBe(false);
+    expect(JSON.parse(pageCode(first).text).shapes).toMatchObject([
+      { text: 'Plan' },
+      { text: 'Build' },
+    ]);
+    expect(first.viewport.x).toBeGreaterThan(0);
+    expect(saved.assets).toEqual([]);
+    expect(saved.datasets).toEqual([]);
+  });
+  it('appends a native network to the authorized document as a single undoable change', async () => {
+    const base = applyWorkbook(
+      createProject('Original', uuid, now),
+      { type: 'newDocument', title: 'Network' },
+      uuid,
+      now,
+    );
+    const target = base.documents[1].pages[0];
+    const access = assistantScope([{ project: base, pages: [target.id] }]);
+    const network = {
+      ...page,
+      op: 'diagram',
+      page: 'p1',
+      title: 'Home network',
+      layers: [layer, { id: 'wires', title: 'Links', parent: layer.id }],
+      shapes: [
+        {
+          ...shape,
+          kind: 'isometric-router',
+          text: 'Router',
+          style: { labelPosition: 'below' },
+        },
+        {
+          ...next,
+          kind: 'isometric-laptop',
+          text: 'Notebook',
+          style: { labelPosition: 'below' },
+        },
+      ],
+      connections: [
+        {
+          ...edge,
+          layer: 'wires',
+          arrow: false,
+          lineStyle: 'dashed',
+          style: { stroke: '#4070ff' },
+        },
+      ],
+    };
+    const [plan] = assistantPlans(access, [network], uuid, now);
+    const history = new StudioHistory();
+    const project = history.workspace(plan);
+    const [original, added] = project.documents[1].pages;
+    expect(project.documents[0]).toEqual(base.documents[0]);
+    expect(original).toEqual(target);
+    expect(activePageId(plan.after)).toBe(added.id);
+    expect(activePageId(project)).toBe(target.id);
+    expect(added.layers[1].parentId).toBe(added.layers[0].id);
+    expect(added.nodes.map((n) => n.kind)).toEqual([
+      'isometric-router',
+      'isometric-laptop',
+    ]);
+    expect(resolveAppearance(added.nodes[1]).labelPosition).toBe('below');
+    expect(readConnection(added.connections[0]).lineStyle).toBe('dashed');
+    expect(JSON.parse(plan.changes[0].details)).toMatchObject(network);
+    const saved = await importProject(await exportProject(project));
+    expect(saved.documents).toEqual(project.documents);
+    const undo = history.travel(project, '', target.id, 'undo', now);
+    expect(undo.documents).toEqual(base.documents);
+    expect(undo.manifest.requiredFeatures).toEqual(
+      base.manifest.requiredFeatures,
+    );
+    expect(() =>
+      assistantPlans(access, [{ ...network, page: 'p2' }], uuid, now),
+    ).toThrow();
+  });
+  it('keeps plain table cells editable and rejects formulas and unsupported rich content', () => {
+    const regions = {
+      version: 1,
+      type: 'table',
+      headerRow: true,
+      cells: [
+        ['ID', 'Name'],
+        ['1', 'Router'],
+      ],
+    };
+    const table = (extra: object) =>
+      workbook({
+        ...page,
+        shapes: [
+          {
+            id: 'assets',
+            layer: layer.id,
+            kind: 'table',
+            x: 10,
+            y: 10,
+            width: 280,
+            height: 160,
+            regions: { ...regions, ...extra },
+          },
+        ],
+        connections: [],
+      });
+    const project = assistantProject(table({}), uuid, now);
+    expect(
+      readTextRegions(project.documents[0].pages[0].nodes[0]),
+    ).toMatchObject(regions);
+    for (const patch of [
+      { formulas: [['=A1']] },
+      { cellRichText: [] },
+      { links: [] },
+    ])
+      expect(() => assistantProject(table(patch), uuid, now)).toThrow();
+  });
+  it.each([
+    { pageId: uuid() },
+    { layers: [{ ...layer, visible: false }] },
+    { layers: [{ ...layer, locked: true }] },
+    { layers: [{ ...layer, parent: 'missing' }] },
+    { layers: [{ ...layer, title: '\u202eHidden' }] },
+    { shapes: [shape, shape] },
+    { shapes: [{ ...shape, x: 1000001 }, next] },
+    { shapes: [{ ...shape, kind: 'artwork' }, next] },
+    { shapes: [{ ...shape, kind: 'data-chart' }, next] },
+    { shapes: [{ ...shape, link: 'https://example.org' }, next] },
+    { shapes: [{ ...shape, assetIds: [uuid()] }, next] },
+    { shapes: [{ ...shape, style: { opacity: 0 } }, next] },
+    { shapes: [{ ...shape, style: { fontFamily: 'private' } }, next] },
+    { shapes: [{ ...shape, style: { fill: 'url(external)' } }, next] },
+    { shapes: [{ ...shape, style: { textColor: 'none' } }, next] },
+    { shapes: [{ ...shape, text: 'A\u2066B' }, next] },
+    { connections: [{ ...edge, from: { shape: 'n1' } }] },
+    { connections: [{ ...edge, from: { x: 0, y: 0 } }] },
+    { connections: [{ ...edge, style: { strokeWidth: 0 } }] },
+    { connections: [{ ...edge, label: 'A\u2069B' }] },
+    {
+      shapes: Array.from({ length: 251 }, (_, i) => ({
+        ...shape,
+        id: 'a' + i,
+      })),
+      connections: [],
+    },
+    { text: 'Unknown field' },
+  ])('refuses inaccessible or external data atomically, case %#', (patch) => {
+    const invalid = { ...page, ...patch };
+    expect(() =>
+      assistantProject(workbook(page, invalid), uuid, now),
+    ).toThrow();
+    const p = createProject('Safe', uuid, now);
+    const snapshot = structuredClone(p);
+    const scope = assistantScope([
+      { project: p, pages: [p.documents[0].pages[0].id] },
+    ]);
+    expect(() =>
+      assistantPlans(
+        scope,
+        [
+          { op: 'renamePage', page: 'p1', title: 'Should not change' },
+          { op: 'diagram', page: 'p1', ...invalid },
+        ],
+        uuid,
+        now,
+      ),
+    ).toThrow();
+    expect(p).toEqual(snapshot);
+  });
+});

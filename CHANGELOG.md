@@ -2,6 +2,9 @@
 
 ## v0.4.1 (unreleased)
 
+- **Native AI projects.** Chat now requests editable Koxora JSON for new projects, with positioned shapes, styles and connectors. Inspect proposed documents and pages before creating them. Complete proposals with introductory text and supported Mermaid node colors can also be reviewed. Truncated replies never create a project.
+- **Appearance.** Fine-tune nine colors per light and dark mode and set a corner radius. Change the installed Marketplace design independently of your personal palette. A preview shows contrast adjustments. Existing themes still work.
+- **Language packs.** Install, import and remove custom languages under Marketplace → Languages, including offline files. General settings still select the interface language.
 - **Linux desktop editor.** Use Ctrl+Z to undo typing and Ctrl+Shift+Z or Ctrl+Y to redo it in the source field. The caret and highlighted line now share the same font metrics.
 - **AI chat.** Enabling AI respects hidden tabs. In a project, use the speech bubble on the toolbar to reveal it again. Tabs wrap in narrow inspectors. Testing a connection alone leaves AI off.
 - **Page JSON (#135).** Find the live page code under Editor → JSON. Export a single page or open a JSON file to add an independent page after confirmation. Undo removes the imported page. Keep using .koxora for whole projects.

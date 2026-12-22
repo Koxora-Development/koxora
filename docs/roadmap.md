@@ -24,7 +24,7 @@ The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 ini
 
 ### Studio v0.4.1 in development
 
-[Issue #135](https://github.com/Koxora-Development/koxora/issues/135) covers JSON exchange for one page, live editing of supported Mermaid, DOT and Markdown diagrams, copies, multiple selection, batch renaming and Empty Trash. Check offline editing and undo, stale saves, concurrent restores, clipboard independence and small screens. Desktop checks include undo, redo and caret alignment in Linux WebKit and recovering a hidden AI chat after activation.
+[Issue #135](https://github.com/Koxora-Development/koxora/issues/135) covers JSON exchange for one page, live editing of supported Mermaid, DOT and Markdown diagrams, copies, multiple selection, batch renaming and Empty Trash. Check offline editing and undo, stale saves, concurrent restores, clipboard independence and small screens. Desktop checks include undo, redo and caret alignment in Linux WebKit, recovery of a hidden AI chat and native JSON project proposals. Studio and Marketplace changes cover per-mode colors, independent edits to installed designs and offline language pack management.
 
 ### [Studio v0.4.0](https://github.com/Koxora-Development/koxora/releases/tag/v0.4.0) released
 
@@ -37,6 +37,12 @@ The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 ini
 - [Local template exchange](development/local-templates.md) extends EDIT-012 with confirmed imports and exports. The Marketplace (SITE-011, PLAT-007) has a dedicated Studio tab with a versioned catalog hosted on koxora.app. It replaces the separate Templates view. Browse editable projects, regional languages and interface palettes, mark local favorites and open My templates even when the site is down. Contributions go through the [Marketplace repository](https://github.com/Koxora-Development/koxora-marketplace). The website synchronizes published snapshots independently of Studio releases. Flatpak users import files from the website. Executable plugins depend on the planned sandbox.
 - [Workspace layout and optional chat](development/studio-workspace.md) bring forward part of Phase 5. The live text editor, movable panels and workspace reset work offline. The opt-in desktop preview adds local model and provider settings, project generation and reviewed proposals across selected documents and projects. Account functions remain excluded. Provider and platform acceptance is open.
 - See the [changelog](../CHANGELOG.md). Production signing, publication and rollout each require approval.
+
+### Longer-term work and acceptance
+
+- [Mobile feasibility](planning/mobile-feasibility.md) tracks #18. Browser emulation is a baseline. Android device checks and evaluation of iOS and iPadOS remain open.
+- [Editable draw.io imports](planning/drawio-import.md) tracks #20. The proposal covers page fidelity, conversions, review and parser limits. Studio does not yet include a draw.io converter.
+- Office integrations (#15) depend on a stable editing and interoperability baseline. The [release process](development/release-process.md) and [native file opening](development/native-opening.md) describe the checks for #16, #17 and #35. Platform installation, signature, store and update checks remain separate from source-level verification.
 
 ### After v0.4.0
 

@@ -1,4 +1,5 @@
 import { packByteLimit } from '@koxora/i18n';
+import { DEFAULT_LIMITS, parseJson } from '@koxora/project';
 import { parseLanguagePack } from './language-packs';
 import { readPersonalPalette, type PersonalPalette } from './interface-colors';
 
@@ -60,11 +61,69 @@ export function parseAppearance(input: unknown) {
   if (
     !appearance ||
     !label(appearance.name) ||
+    (appearance.light && !Object.keys(appearance.light).length) ||
+    (appearance.dark && !Object.keys(appearance.dark).length) ||
     !record(input) ||
-    Object.keys(input).length !== 6
+    Object.keys(input).length !== Object.keys(appearance).length ||
+    Object.keys(input).some((key) => !Object.hasOwn(appearance, key))
   )
     return invalid();
   return appearance;
+}
+
+// Catalogs and palettes have only integer-valued fields. Match the builder's
+// distinction between 2 and 2.0 without interpreting numbers inside strings.
+function marketplaceJson(text: string, limit: number) {
+  if (text.length > limit) return invalid();
+  let value: unknown;
+  try {
+    value = parseJson(new TextEncoder().encode(text), '$', {
+      ...DEFAULT_LIMITS,
+      jsonBytes: limit,
+    });
+  } catch {
+    return invalid();
+  }
+  let quoted = false;
+  for (let at = 0; at < text.length; at++) {
+    const token = text[at];
+    if (quoted && token === '\\') at++;
+    else if (token === '"') quoted = !quoted;
+    else if (!quoted && /[.eE]/.test(token) && /[0-9]/.test(text[at - 1]))
+      return invalid();
+  }
+  return value;
+}
+
+export function parseAppearanceFile(text: string) {
+  return parseAppearance(marketplaceJson(text, 2048));
+}
+
+// The original row must remain usable by Studio 0.4.0. Newer clients
+// select one extended asset without changing its publisher or identity.
+const basicFields = [
+  'version',
+  'name',
+  'accent',
+  'surface',
+  'brightness',
+  'contrast',
+] as const;
+function appearanceAsset(row: Record<string, unknown>) {
+  const original = asset(row, '.appearance.json', 2048);
+  const base = parseAppearance(row.preview);
+  if (Object.keys(base).length !== basicFields.length) return invalid();
+  if (!Object.hasOwn(row, 'enhanced')) return { ...original, preview: base };
+  const { enhanced } = row;
+  if (!record(enhanced) || Object.keys(enhanced).length !== 4) return invalid();
+  const extended = asset(enhanced, '.appearance.json', 2048);
+  const preview = parseAppearance(enhanced.preview);
+  if (
+    extended.file === original.file ||
+    basicFields.some((key) => preview[key] !== base[key])
+  )
+    return invalid();
+  return { ...extended, preview };
 }
 
 // The feed may add or remove items, but cannot supply URLs, markup, commands
@@ -120,10 +179,10 @@ export function parseCatalog(payload: unknown): Offer[] {
         publisher,
         id,
         kind,
-        preview: parseAppearance(preview),
-        ...asset(row, '.appearance.json', 2048),
+        ...appearanceAsset(row),
       };
     }
+    if ('enhanced' in row) return invalid();
     if (
       typeof locale !== 'string' ||
       locale.length > 32 ||
@@ -169,10 +228,14 @@ export function parseCatalog(payload: unknown): Offer[] {
 }
 
 export async function fetchCatalog(signal: AbortSignal): Promise<Catalog> {
-  const bytes = await requestFile(catalogFile, 96 * 1024, signal);
+  const limit = 96 * 1024;
+  const bytes = await requestFile(catalogFile, limit, signal);
   return {
     items: parseCatalog(
-      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+      marketplaceJson(
+        new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+        limit,
+      ),
     ),
   };
 }
@@ -209,7 +272,7 @@ export async function downloadOffer(offer: Offer) {
   if (offer.kind === 'project') return { kind: offer.kind, bytes };
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   if (offer.kind === 'appearance') {
-    const appearance = parseAppearance(JSON.parse(text));
+    const appearance = parseAppearanceFile(text);
     if (JSON.stringify(offer.preview) !== JSON.stringify(appearance))
       return invalid();
     return { kind: offer.kind, appearance };

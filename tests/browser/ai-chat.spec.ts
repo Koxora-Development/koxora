@@ -240,7 +240,7 @@ async function attach(page: Page, index = 1) {
   const project = picker.locator('.ai-project').last();
   await project.locator('input').first().check();
 }
-const actions = (...actions: Record<string, string | number>[]) =>
+const actions = (...actions: Record<string, unknown>[]) =>
   JSON.stringify({ actions });
 test('the inspector restores chat and removes its tab and layout setting while AI is off', async ({
   page,
@@ -467,18 +467,36 @@ test('the active workbook requires approval, supports undo and rejects out-of-sc
   await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
     1,
   );
+  await attach(page);
+  await send(
+    page,
+    actions({ op: 'label', page: 'p1', id: 'n1', text: 'Approved' }),
+  );
+  const unchanged = chat(page).getByRole('status').filter({
+    hasText: 'The proposed values already match the project.',
+  });
+  await expect(unchanged).toBeVisible();
+  await expect(
+    chat(page).locator('.ai-turn').last().locator('.ai-review'),
+  ).toHaveCount(0);
   await activateOfficeMenu(page, 'Edit', 'Undo');
   await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
     0,
   );
-  await send(
-    page,
-    actions({ op: 'renamePage', page: 'p1', title: 'Unapproved' }),
-  );
+  const unapproved = actions({
+    op: 'renamePage',
+    page: 'p1',
+    title: 'Unapproved',
+  });
+  await send(page, unapproved);
+  await expect(unchanged).toHaveCount(1);
+  await expect(chat(page).locator('.ai-reply').last()).toHaveText(unapproved);
   await expect(chat(page).getByRole('alert').last()).toContainText(
     'Nothing was changed',
   );
-  await send(page, actions({ op: 'tool', name: 'accounts' }));
+  const unknownTool = actions({ op: 'tool', name: 'accounts' });
+  await send(page, unknownTool);
+  await expect(chat(page).locator('.ai-reply').last()).toHaveText(unknownTool);
   await expect(chat(page).getByRole('alert').last()).toContainText(
     'Nothing was changed',
   );
@@ -1480,6 +1498,157 @@ async function grantProjectAccess(
   await expect(access).toBeHidden();
   await expect(button(root, 'Revoke project access')).toBeVisible();
 }
+
+test('native page JSON creates an editable network with custom layout and links', async ({
+  page,
+}, testInfo) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  const shapes = ['Router', 'Desktop', 'Laptop'].map((text, index) => ({
+    id: 's' + index,
+    layer: 'base',
+    kind: ['isometric-router', 'isometric-monitor', 'isometric-laptop'][index],
+    text,
+    x: index * 240,
+    y: index === 1 ? 80 : 0,
+    width: 140,
+    height: 96,
+    style: { labelPosition: 'below' },
+  }));
+  const connections = ['s1', 's2'].map((shape, index) => ({
+    id: 'link' + index,
+    layer: 'base',
+    from: { shape: 's0' },
+    to: { shape },
+    label: index ? 'WLAN' : 'LAN',
+    arrow: false,
+  }));
+  await send(
+    page,
+    actions({
+      op: 'createProject',
+      title: 'Heimnetz',
+      documents: [
+        {
+          title: 'Netzwerk',
+          pages: [
+            {
+              title: 'Topologie',
+              format: 'json',
+              layers: [{ id: 'base', title: 'Geräte' }],
+              shapes,
+              connections,
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(
+    await page.evaluate(() => window.chatFixture.requests.at(-1)?.format),
+  ).toBe('json');
+  await root.locator('.ai-document summary').click();
+  await expect(root.locator('.ai-document pre')).toContainText(
+    'isometric-router',
+  );
+  await button(root, 'Create and open project').click();
+  await expect(root).toContainText('“Heimnetz” is open.');
+  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
+    3,
+  );
+  await expect(
+    page.locator('.interactive-canvas [data-connection-id]'),
+  ).toHaveCount(2);
+  await tab(page, 'Editor').click();
+  const code = page.getByRole('textbox', { name: 'Page code' });
+  const saved = JSON.parse(await code.inputValue());
+  expect(saved.shapes[1]).toMatchObject({
+    kind: 'isometric-monitor',
+    x: 240,
+    y: 80,
+  });
+  expect(saved.connections[1].to.shape).toBe(saved.shapes[2].id);
+  if (process.env.KOXORA_CAPTURE)
+    await page.screenshot({
+      path: testInfo.outputPath('ai-native-network.png'),
+    });
+});
+
+test('all-project access still requires review for a styled home network in a prose reply', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  const create = button(root, 'Create and open project');
+  const saved = () => page.evaluate(() => window.chatFixture.records.size);
+  const text = [
+    'flowchart LR',
+    'R[Router] --> D1[Desktop 1]',
+    'R --> D2[Desktop 2]',
+    'R --> D3[Desktop 3]',
+    'R --> D4[Desktop 4]',
+    'R --> D5[Desktop 5]',
+    'R --> W1[WLAN Client 1]',
+    'R --> W2[WLAN Client 2]',
+    'R --> W3[WLAN Client 3]',
+    'style R fill:#f96,stroke:#333,stroke-width:2px',
+    'style D1 fill:#bbb',
+    'style D2 fill:#bbb',
+    'style D3 fill:#bbb',
+    'style D4 fill:#bbb',
+    'style D5 fill:#bbb',
+    'style W1 fill:#ccf',
+    'style W2 fill:#ccf',
+    'style W3 fill:#ccf',
+  ].join('\n');
+  const reply = [
+    'Servus! Gerne erstelle ich dir ein neues Projekt mit einem einfachen Heimnetzwerk-Diagramm. Hier ist die Aktion als standalone JSON:',
+    '```json',
+    JSON.stringify({
+      actions: [
+        {
+          op: 'createProject',
+          title: 'Heimnetzwerk',
+          documents: [
+            {
+              title: 'Netzwerk',
+              pages: [{ title: 'Topologie', format: 'mmd', text }],
+            },
+          ],
+        },
+      ],
+    }),
+  ].join('\n');
+  await page.evaluate(() => {
+    window.chatFixture.truncated = true;
+  });
+  await send(page, reply);
+  await expect(root.locator('.ai-reply').last()).toHaveText(reply);
+  await expect(create).toHaveCount(0);
+  await page.evaluate(() => {
+    window.chatFixture.truncated = false;
+  });
+  const unsafe = reply.replace('fill:#f96', 'fill:url(external)');
+  await send(page, unsafe);
+  await expect(root.locator('.ai-reply').last()).toHaveText(unsafe);
+  await expect(create).toHaveCount(0);
+  await send(page, reply + '\n```');
+  await expect(root.locator('.ai-document summary')).toContainText('Topologie');
+  await button(root, 'Cancel').click();
+  await send(page, reply);
+  await root.locator('.ai-document summary').click();
+  await expect(root.locator('.ai-document pre')).toContainText('WLAN Client 3');
+  expect(await saved()).toBe(1);
+  await create.click();
+  await expect(root).toContainText('“Heimnetzwerk” is open.');
+  await expect.poll(saved).toBe(2);
+  const canvas = page.locator('.interactive-canvas');
+  await expect(canvas.locator('[data-node-id]')).toHaveCount(9);
+  await expect(canvas.locator('[data-connection-id]')).toHaveCount(8);
+});
 
 test('full project access refreshes every page and applies validated edits as one undoable change', async ({
   page,

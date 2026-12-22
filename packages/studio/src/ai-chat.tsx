@@ -18,6 +18,7 @@ import {
   assistantProject,
   compileDiagram,
   diagramSource,
+  pageCode,
   assistantPlans,
   parseActionProposal,
   type AssistantSelection,
@@ -243,7 +244,7 @@ export function AiChat({
     () =>
       recentTurns(profile, turns, {
         request: prompt,
-        format: source.format,
+        format: attached ? source.format : 'json',
         ...(scope ? { workspace: scope.payload } : {}),
         ...(attached ? { diagram: source.text } : {}),
         ...(files.length ? { files } : {}),
@@ -310,7 +311,7 @@ export function AiChat({
         profile,
         prompt,
         history,
-        format: source.format,
+        format: attached ? source.format : 'json',
         workspace: scope?.payload ?? null,
         ...(files.length ? { files } : {}),
         source: attached ? source.text : null,
@@ -385,14 +386,16 @@ export function AiChat({
               tools.some((item) => item.id === tool.name)
             ) {
               turn.tool = tool.name;
-            } else if (scope)
+            } else if (scope) {
               turn.plans = assistantPlans(
                 scope,
                 actions,
                 () => crypto.randomUUID(),
                 new Date().toISOString(),
               );
-            else turn.invalid = true;
+              // Identical labels and cells produce no plan to review or apply.
+              if (!turn.plans.length) turn.result = 'ai.noChanges';
+            } else turn.invalid = true;
           } else if (!onReview) {
             const text = proposedDiagram(answer);
             if (text) {
@@ -580,7 +583,10 @@ export function AiChat({
                             {doc.pages.map((page) => (
                               <div key={page.id}>
                                 <bdi>{page.title}</bdi>
-                                <pre dir="ltr">{diagramSource(page)?.text}</pre>
+                                <pre dir="ltr">
+                                  {diagramSource(page)?.text ??
+                                    pageCode(page).text}
+                                </pre>
                               </div>
                             ))}
                           </details>
@@ -604,8 +610,9 @@ export function AiChat({
                       </button>
                     </div>
                   </>
-                ) : turn.result === 'ai.applied' ? (
-                  <span role="status">{t('ai.applied')}</span>
+                ) : turn.result === 'ai.applied' ||
+                  turn.result === 'ai.noChanges' ? (
+                  <span role="status">{t(turn.result)}</span>
                 ) : turn.result === 'ai.opened' ? (
                   <span role="status">
                     {translate(locale, 'ai.opened', {

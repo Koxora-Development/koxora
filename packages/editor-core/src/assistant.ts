@@ -1,5 +1,7 @@
 import {
   DATA_CHART_KIND,
+  DEFAULT_LIMITS,
+  parseJson,
   createProject,
   validateProject,
   synchronizeIndexes,
@@ -12,8 +14,10 @@ import {
 import { applyWorkbook } from './workbook';
 import { applyEdit, renameProject, type EditCommand } from './editing';
 import { buildScene } from './scene';
-import { selectPage } from './project-view';
-import { applyDiagramChange, compileDiagram } from './diagram-source';
+import { activePageId, selectPage } from './project-view';
+import { applyDiagramChange } from './diagram-source';
+import { compileAssistantPage } from './assistant-page';
+import { compileAssistantJson, nativePageFields } from './assistant-native';
 import { DEFAULT_CONNECTION, readConnection } from './connections';
 import { readRichText } from './rich-text';
 import { isShapeKind, layerStates, resolveAppearance } from './shapes';
@@ -191,6 +195,11 @@ function word(s: unknown) {
   );
   return s;
 }
+function title(value: unknown) {
+  const text = word(value).trim();
+  check(text.length > 0 && text.length <= 256 && !/\p{Cc}/u.test(text));
+  return text;
+}
 function coordinate(n: unknown) {
   check(typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1000000);
   return n;
@@ -217,12 +226,24 @@ export function parseActionProposal(answer: string) {
   // Use the very same match for extraction and consent. A JSON example in a
   // longer reply must never qualify for automatic application.
   const reply = answer.trim();
-  check((reply.match(/^[ \t]*`{3}/gm)?.length ?? 0) <= 2);
-  const fenced = /^`{3}json[ \t]*\r?\n([\s\S]*?)\r?\n`{3}[ \t]*$/im.exec(reply);
-  const text = fenced?.[1] ?? (reply.startsWith('{') ? reply : null);
+  const fences = reply.match(/^[ \t]*`{3}/gm)?.length ?? 0;
+  check(fences <= 2);
+  const fenced =
+    /^[ \t]*`{3}json[ \t]*\r?\n([\s\S]*?)\r?\n([ \t]*)`{3}[ \t]*$/im.exec(
+      reply,
+    );
+  // Some providers omit the closing Markdown fence. Require the complete
+  // JSON value through the end of the reply and allow only project review.
+  const open = fences === 1 && /^[ \t]*`{3}json[ \t]*\r?\n/im.exec(reply);
+  const text = open
+    ? reply.slice(open.index + open[0].length)
+    : (fenced?.[1] ?? (reply.startsWith('{') ? reply : null));
   if (!text) return null;
-  check(bytes(text) <= limit);
-  const parsed: unknown = JSON.parse(text);
+  const data = new TextEncoder().encode(text);
+  check(data.length <= limit);
+  const parsed = parseJson(data, '$', DEFAULT_LIMITS, undefined, {
+    rejectRoundedNumbers: true,
+  });
   object(parsed);
   check(
     Object.keys(parsed).length === 1 &&
@@ -230,12 +251,15 @@ export function parseActionProposal(answer: string) {
       parsed.actions.length > 0 &&
       parsed.actions.length <= 32,
   );
+  const actions = parsed.actions.map((action: unknown) => {
+    object(action);
+    return action;
+  });
+  if (open) check(actions.length === 1 && actions[0].op === 'createProject');
+  // Indented closing fences were never eligible for automatic application.
   return {
-    actions: parsed.actions.map((action: unknown) => {
-      object(action);
-      return action;
-    }),
-    standalone: !fenced || fenced[0] === reply,
+    actions,
+    standalone: !open && (!fenced || (fenced[0] === reply && !fenced[2])),
   };
 }
 
@@ -248,15 +272,20 @@ export function assistantPlans(
   now: string,
 ): AssistantPlan[] {
   check(Array.isArray(actions) && actions.length > 0 && actions.length <= 32);
+  check(bytes(JSON.stringify(actions)) <= limit);
   const plans = new Map<Project, AssistantPlan>();
   const aliases = new Map<string, Map<string, string>>();
+  let generatedNodes = 0;
   for (const action of actions) {
     object(action);
     const key = word(action.page),
       target = scope.targets.get(key);
     const op = word(action.op) as AssistantOperation;
     check(target && Object.hasOwn(fields, op));
-    const args = fields[op];
+    const args =
+      op === 'diagram' && action.format === 'json'
+        ? nativePageFields
+        : fields[op];
     check(
       Object.keys(action).length === args.length + 2 &&
         args.every((k) => Object.hasOwn(action, k)),
@@ -317,6 +346,41 @@ export function assistantPlans(
         break;
       case 'diagram': {
         const { format, text } = action;
+        if (format === 'json') {
+          const generated = compileAssistantJson(
+            action,
+            title(action.title),
+            makeId,
+            now,
+          );
+          generatedNodes += generated.page.nodes.length;
+          check(generatedNodes <= 1000);
+          // Append a fully validated, isolated page only. No provider alias
+          // can address an existing layer, shape or connection.
+          const next = selectPage(
+            synchronizeIndexes({
+              ...current,
+              manifest: {
+                ...current.manifest,
+                requiredFeatures: [
+                  ...new Set([
+                    ...current.manifest.requiredFeatures,
+                    ...generated.requiredFeatures,
+                  ]),
+                ],
+              },
+              documents: current.documents.map((d) =>
+                d === doc ? { ...d, pages: [...d.pages, generated.page] } : d,
+              ),
+            }),
+            documentId,
+            generated.page.id,
+          );
+          check(activePageId(next) === generated.page.id);
+          validateProject(next);
+          plan.after = next;
+          break;
+        }
         check(
           (format === 'dot' || format === 'md' || format === 'mmd') &&
             typeof text === 'string',
@@ -534,20 +598,10 @@ export function assistantProject(
   makeId: () => string,
   now: string,
 ): Project {
-  function title(value: unknown) {
-    const text = word(value).trim();
-    check(
-      text.length > 0 &&
-        text.length <= 256 &&
-        Array.from(text).every(
-          (ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127,
-        ),
-    );
-    return text;
-  }
   object(proposal);
   check(
-    Object.keys(proposal).length === 3 &&
+    bytes(JSON.stringify(proposal)) <= limit &&
+      Object.keys(proposal).length === 3 &&
       proposal.op === 'createProject' &&
       Array.isArray(proposal.documents) &&
       proposal.documents.length > 0 &&
@@ -556,8 +610,7 @@ export function assistantProject(
   const project = createProject(title(proposal.title), makeId, now);
   const required = new Set(project.manifest.requiredFeatures);
   let count = 0,
-    nodes = 0,
-    total = 0;
+    nodes = 0;
   project.documents = proposal.documents.map((doc: unknown) => {
     object(doc);
     check(
@@ -569,17 +622,30 @@ export function assistantProject(
     document.pages = doc.pages.map((item: unknown) => {
       object(item);
       const { format, text } = item;
+      check(++count <= 32);
+      if (format === 'json') {
+        check(
+          Object.keys(item).length === nativePageFields.length &&
+            nativePageFields.every((name) => Object.hasOwn(item, name)),
+        );
+        const generated = compileAssistantJson(
+          item,
+          title(item.title),
+          makeId,
+          now,
+        );
+        nodes += generated.page.nodes.length;
+        check(nodes <= 1000);
+        for (const feature of generated.requiredFeatures) required.add(feature);
+        return generated.page;
+      }
       check(
-        ++count <= 32 &&
-          Object.keys(item).length === 3 &&
+        Object.keys(item).length === 3 &&
           typeof text === 'string' &&
           (format === 'dot' || format === 'md' || format === 'mmd'),
       );
-      total += bytes(text);
-      check(total <= limit);
-      const generated = compileDiagram(
+      const generated = compileAssistantPage(
         { format, text },
-        true,
         title(item.title),
         makeId,
         now,

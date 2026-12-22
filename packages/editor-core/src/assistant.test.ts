@@ -16,6 +16,7 @@ import {
   StudioHistory,
   copyTemplateProject,
   readTextRegions,
+  resolveAppearance,
 } from './index';
 
 const uuid = () => crypto.randomUUID();
@@ -258,13 +259,21 @@ it('only identifies a whole reply as a standalone action proposal', () => {
   for (const reply of [raw, block, '  ' + block + '\n']) {
     expect(parseActionProposal(reply)).toEqual({ actions, standalone: true });
   }
-  for (const reply of ['Example:\n' + block, block + '\nFor review only.']) {
+  for (const reply of [
+    'Example:\n' + block,
+    block + '\nFor review only.',
+    [fence + 'json', raw, '  ' + fence].join('\n'),
+  ]) {
     expect(parseActionProposal(reply)).toEqual({ actions, standalone: false });
   }
   const multiple = [' ```json', '{}', ' ```', 'Example only:', block].join(
     '\n',
   );
   expect(() => parseActionProposal(multiple)).toThrow();
+  expect(() => parseActionProposal(fence + 'json\n' + raw)).toThrow();
+  expect(() =>
+    parseActionProposal(raw.replace('"op":', '"op":"tool","op":')),
+  ).toThrow();
 });
 it('limits outgoing text and geometry to the native renderer and rejects ineffective fill changes', () => {
   const p = make(),
@@ -291,6 +300,80 @@ it('limits outgoing text and geometry to the native renderer and rejects ineffec
   expect(() => propose(make(), proposal)).toThrow();
 });
 describe('generated workbooks', () => {
+  const network = (text: string) => ({
+    op: 'createProject',
+    title: 'Heimnetzwerk',
+    documents: [
+      {
+        title: 'Netzwerk',
+        pages: [{ title: 'Topologie', format: 'mmd', text }],
+      },
+    ],
+  });
+  it('only recovers a complete unclosed JSON fence for one reviewable project', () => {
+    const actions = [network('flowchart LR\nR[Router] --> W[WLAN]')];
+    const raw = JSON.stringify({ actions });
+    const opener = '  ```json\r\n';
+    const reply = 'Servus!\r\n' + opener + raw;
+    for (const text of [opener + raw, reply, reply + '\r\n  ```']) {
+      expect(parseActionProposal(text)).toEqual({ actions, standalone: false });
+    }
+    for (const text of [
+      reply.slice(0, -1),
+      reply + '\n' + raw,
+      reply + '\nMore text',
+      opener + JSON.stringify({ actions: [...actions, ...actions] }),
+      opener + JSON.stringify({ actions: [{ op: 'tool', name: 'fit' }] }),
+    ])
+      expect(() => parseActionProposal(text)).toThrow();
+  });
+  it('imports node paint by source ID and keeps a portable, editable flowchart', async () => {
+    const graph = 'flowchart LR\nR[Router] --> D[Client]\nR --> W[Client]';
+    const action = network(
+      [
+        graph,
+        'style W fill:#ccf',
+        'style R fill:#f96,stroke:#333,stroke-width:2px',
+        'style D fill: #bbbbbb, stroke-width: 4px',
+      ].join('\n'),
+    );
+    const p = assistantProject(action, uuid, now);
+    const page = sheet(await importProject(await exportProject(p)));
+    expect(page.nodes.map((node) => resolveAppearance(node))).toMatchObject([
+      { fill: '#ff9966', stroke: '#333333', strokeWidth: 2, textColor: 'auto' },
+      { fill: '#bbbbbb', strokeWidth: 4 },
+      { fill: '#ccccff' },
+    ]);
+    expect(page.connections).toHaveLength(2);
+    expect(diagramSource(page)).toEqual({ format: 'mmd', text: graph });
+    expect(() =>
+      compileDiagram(
+        { format: 'mmd', text: action.documents[0].pages[0].text },
+        true,
+        'Test',
+        uuid,
+        now,
+      ),
+    ).toThrow();
+  });
+  it.each([
+    'style R fill:url(external)',
+    'style R fill:#fff, stroke-width:33px',
+    'style R fill:#ffff',
+    'style R fill:#fff,fill:#ccc',
+    'style R fill:#fff\nstyle R stroke:#ccc',
+    'style Missing fill:#000',
+    'style R fill:#fff,opacity:0',
+    'click R "https://example.com"',
+  ])(
+    'rejects unsupported, ambiguous and unknown node style directives (%s)',
+    (directive) => {
+      const action = network(
+        'flowchart LR\nR[Router] --> W[WLAN]\n' + directive,
+      );
+      expect(() => assistantProject(action, uuid, now)).toThrow();
+    },
+  );
   const page = {
     title: 'Requirements',
     format: 'md',

@@ -11,6 +11,7 @@ import {
 import { interfaceColors, type PersonalPalette } from './interface-colors';
 import { openExternalLink } from './external-links';
 import { favoriteId, useFavorites } from './marketplace-favorites';
+import { languagePacks } from './language-packs';
 import './marketplace-browser.css';
 
 type ProjectOffer = Extract<Offer, { kind: 'project' }>;
@@ -113,6 +114,7 @@ export function MarketplaceBrowser({
   titleRef,
   onGet,
   onActivate,
+  onRemoveLanguage,
   onLocal,
   local,
   onBack,
@@ -122,9 +124,10 @@ export function MarketplaceBrowser({
   flatpak: boolean;
   appearance?: PersonalPalette;
   dark: boolean;
-  onImport: (file: File, clear: () => void) => void;
+  onImport: (file: File, clear: () => void, languageOnly: boolean) => void;
   titleRef: Ref<HTMLHeadingElement>;
   onActivate: (locale: string) => void;
+  onRemoveLanguage: (locale: string) => void;
   onGet: (item: Offer) => void;
   onLocal: () => void;
   local: (query: string, clear: () => void) => ReactNode;
@@ -135,12 +138,15 @@ export function MarketplaceBrowser({
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [failed, setFailed] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [linkFailed, setLinkFailed] = useState(false);
   const favorites = useFavorites();
   const onlyFavorites = filter === 'favorites';
+  const languageOnly = filter === 'languages';
+  const importLabel = t(languageOnly ? 'packs.import' : 'marketplace.fromFile');
   const languageNames = new Intl.DisplayNames(locale, { type: 'language' });
   const base = locale.split('-')[0];
   const german = base === 'de';
@@ -192,6 +198,14 @@ export function MarketplaceBrowser({
   const terms = query.trim().toLocaleLowerCase(locale).split(/\s+/);
   const matches = (text: string) =>
     terms.every((term) => text.toLocaleLowerCase(locale).includes(term));
+  // The local list is independent of the catalog, including in the Flatpak.
+  const localLanguages = languageOnly
+    ? languagePacks
+        .list()
+        .filter((tag) =>
+          matches([tag, locales[tag].label, languageNames.of(tag)].join(' ')),
+        )
+    : [];
   const projects =
     !onlyFavorites && filter !== 'all' && filter !== 'projects'
       ? []
@@ -393,22 +407,23 @@ export function MarketplaceBrowser({
           type="file"
           hidden
           ref={picker}
-          accept=".json,.koxora"
-          aria-label={t('marketplace.fromFile')}
+          accept={languageOnly ? '.json,application/json' : '.json,.koxora'}
+          aria-label={importLabel}
           disabled={busy}
           onChange={(e) => {
             const file = e.currentTarget.files?.[0];
             e.currentTarget.value = '';
-            if (file) onImport(file, () => setQuery(''));
+            if (file) onImport(file, () => setQuery(''), languageOnly);
           }}
         />
         <button
+          ref={importButton}
           className="button subtle"
           disabled={busy}
           onClick={() => picker.current?.click()}
         >
           <Icon name="import" />
-          {t('marketplace.fromFile')}
+          {importLabel}
         </button>
         <button
           className="button subtle market-back"
@@ -418,6 +433,50 @@ export function MarketplaceBrowser({
           {t('templates.back')}
         </button>
       </div>
+      {languageOnly && (
+        <section
+          className="market-local-languages"
+          aria-label={t('packs.manage')}
+        >
+          <h2>{t('packs.manage')}</h2>
+          <small>{t('packs.help')}</small>
+          {localLanguages.map((tag) => {
+            const language = locales[tag].label;
+            const active = tag === locale;
+            const action = t(
+              active ? 'marketplace.installed' : 'marketplace.activate',
+            );
+            return (
+              <div className="market-language-row" key={tag}>
+                <bdi lang={tag}>
+                  {language} ({tag})
+                </bdi>
+                <button
+                  type="button"
+                  className="button subtle"
+                  disabled={busy || active}
+                  aria-label={action + ' · ' + language}
+                  onClick={() => onActivate(tag)}
+                >
+                  {action}
+                </button>
+                <button
+                  type="button"
+                  className="button subtle"
+                  disabled={busy}
+                  aria-label={t('packs.removeName', { language })}
+                  onClick={() => {
+                    onRemoveLanguage(tag);
+                    importButton.current?.focus();
+                  }}
+                >
+                  {t('packs.remove')}
+                </button>
+              </div>
+            );
+          })}
+        </section>
+      )}
       {favorites.failed && <p role="alert">{t('marketplace.starFailure')}</p>}
       {linkFailed && <p role="alert">{t('marketplace.failed')}</p>}
       {filter === 'local' ? (
@@ -534,7 +593,7 @@ export function MarketplaceBrowser({
                           </span>
                           <span
                             style={{
-                              background: colors.accent,
+                              background: colors.primary,
                               color: colors['primary-ink'],
                             }}
                           >
@@ -557,6 +616,7 @@ export function MarketplaceBrowser({
           )}
           {!projects.length &&
             !packs.length &&
+            !localLanguages.length &&
             !styles.length &&
             !missing.length && (
               <p role="status">

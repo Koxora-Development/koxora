@@ -289,8 +289,14 @@ body[data-palette] {
 /* Resolve these on the palette owner before the drawing resets its own ink
    and surface. The root document and export defaults remain independent. */
 body[data-palette]:not([data-palette='classic']) {
-  --canvas: color-mix(in srgb, var(--surface-muted) 65%, var(--surface));
-  --grid: color-mix(in srgb, var(--canvas), var(--accent) 42%);
+  --canvas: var(
+    --design-canvas,
+    color-mix(in srgb, var(--surface-muted) 65%, var(--surface))
+  );
+  --grid: var(
+    --design-grid,
+    color-mix(in srgb, var(--canvas), var(--accent) 42%)
+  );
 }
 :root body[data-palette='contrast'],
 :root[data-accessibility='true'] body[data-palette] {
@@ -303,4 +309,173 @@ body[data-palette]:not([data-palette='classic']) {
   .interactive-canvas .grid-dot {
     fill: GrayText;
   }
+}
+
+body:is([data-palette='custom'], [data-palette='marketplace']) .studio-shell {
+  --control-radius: calc(var(--design-radius, 2px) * var(--ui-scale, 1));
+  --radius: calc(var(--design-radius, 3px) * var(--ui-scale, 1));
+}
+.palette-details {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+.palette-details summary {
+  padding-block: 0.85em 0.15em;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+}
+.palette-detail-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9em;
+  padding-top: 0.9em;
+}
+.palette-mode {
+  display: flex;
+  flex-wrap: wrap;
+  justify-self: start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 3px;
+  border-radius: var(--radius);
+}
+.palette-mode .button {
+  background: transparent;
+  border-color: transparent;
+  min-width: 6em;
+  flex: 1;
+}
+.palette-mode button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.palette-miniature {
+  border-radius: var(--sample-radius);
+  display: grid;
+  grid-template-columns: 24% minmax(0, 1fr);
+  background: var(--sample-surface);
+  border: 1px solid var(--sample-line);
+  overflow: hidden;
+  height: 6.4em;
+}
+.palette-mini-sidebar {
+  display: grid;
+  align-content: center;
+  gap: 0.7em;
+  padding: 12%;
+  background: var(--sample-panel);
+  border-inline-end: 1px solid var(--sample-line);
+}
+.palette-mini-sidebar i {
+  background: var(--sample-muted);
+  height: 0.32em;
+  width: 76%;
+  border-radius: var(--sample-radius);
+}
+.palette-mini-sidebar i:first-child {
+  background: var(--sample-ink);
+  height: 0.45em;
+  width: 56%;
+}
+.palette-mini-sidebar i:nth-child(2) {
+  background: var(--sample-accent);
+  width: 94%;
+}
+.palette-mini-drawing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5%;
+  color: var(--sample-accent);
+  background-color: var(--sample-canvas);
+  background-image: radial-gradient(var(--sample-grid) 0.8px, transparent 1px);
+  background-size: 1em 1em;
+}
+.palette-mini-drawing span {
+  width: 24%;
+  height: 2.45em;
+  border-radius: var(--sample-radius);
+  background: var(--sample-surface);
+  border: 1.5px solid var(--sample-accent);
+}
+.palette-mini-drawing span:last-child {
+  border-color: var(--sample-primary);
+  background: var(--sample-primary);
+}
+.palette-mini-drawing svg {
+  width: 1.7em;
+  height: 1.7em;
+}
+.palette-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr));
+  gap: 1em;
+}
+.palette-role {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 0.4em;
+  font-size: calc(12px * var(--ui-scale, 1));
+}
+.palette-role-fields {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.35em;
+}
+.palette-role-fields input,
+.palette-role-fields .button {
+  min-width: 0;
+  width: 100%;
+  height: var(--settings-field-height);
+}
+.office-settings-content .palette-role-fields input[type='color'],
+.office-settings-content .palette-role-fields .button {
+  padding: 2px;
+  width: var(--settings-field-height);
+  cursor: pointer;
+}
+.palette-role-fields input[type='text'] {
+  font-family: 'JetBrains Mono', monospace;
+}
+.palette-role-fields .button {
+  display: grid;
+  place-items: center;
+}
+.palette-role-fields .button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.palette-role-fields svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+.palette-role small {
+  color: var(--muted);
+}
+.palette-role small[role='alert'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.palette-tuning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1em;
+  padding-top: 1em;
+  border-top: 1px solid var(--line);
+}
+.palette-tuning label {
+  flex: 1 1 14em;
+}
+.palette-tuning .button,
+.palette-mode .button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

@@ -21,9 +21,14 @@ import {
 import { StartPage } from './start-page';
 import { LocalTemplates } from './local-templates';
 import { MarketplaceBrowser } from './marketplace-browser';
-import { languagePacks, parseLanguagePack, PackError } from './language-packs';
+import {
+  languagePacks,
+  parseLanguagePack,
+  PackError,
+  readLanguageFile,
+} from './language-packs';
 import { type PersonalPalette } from './interface-colors';
-import { downloadOffer, parseAppearance, type Offer } from './marketplace';
+import { downloadOffer, parseAppearanceFile, type Offer } from './marketplace';
 import { WorkbenchControls } from './workbench-controls';
 import { WorkbookTabs } from './workbook-tabs';
 import { StorageSettings } from './storage-settings';
@@ -1105,7 +1110,21 @@ export function Projects({
       setOperation(null);
     }
   }
-  function confirmLanguage(text: string) {
+  function removeLanguage(tag: string) {
+    if (busy || navigationLock.current) return;
+    setTemplateError(null);
+    try {
+      languagePacks.remove(tag);
+      if (tag === locale) onLocale('system');
+      setNotice(t('packs.removed') + ' · ' + tag);
+    } catch (error) {
+      setNotice(null);
+      setTemplateError(
+        error instanceof PackError ? `packs.${error.reason}` : 'packs.invalid',
+      );
+    }
+  }
+  function confirmLanguage(text: string, showAdded?: () => void) {
     const pack = parseLanguagePack(text);
     setConfirmation({
       title: 'marketplace.languages',
@@ -1116,6 +1135,7 @@ export function Projects({
         try {
           const tag = languagePacks.install(text);
           onLocale(tag);
+          showAdded?.();
           setNotice(translate(tag, 'packs.added'));
         } catch (error) {
           setTemplateError(
@@ -1130,7 +1150,9 @@ export function Projects({
   function confirmAppearance(appearance: PersonalPalette) {
     setConfirmation({
       title: 'marketplace.appearances',
-      message: 'marketplace.useAppearance',
+      message: palette.saved.marketplacePalette
+        ? 'marketplace.replaceAppearance'
+        : 'marketplace.useAppearance',
       values: { name: appearance.name },
       confirmLabel: 'marketplace.apply',
       action: () =>
@@ -1143,6 +1165,7 @@ export function Projects({
   async function importLibraryItem(
     source: File | Offer,
     showAdded?: () => void,
+    languageOnly = false,
   ) {
     if (busy || localTemplatesLoading || navigationLock.current) return;
     setOperation('importing');
@@ -1156,6 +1179,8 @@ export function Projects({
         if (file.kind === 'appearance')
           return confirmAppearance(file.appearance);
         bytes = file.bytes;
+      } else if (languageOnly) {
+        return confirmLanguage(await readLanguageFile(source), showAdded);
       } else if (/\.json$/i.test(source.name)) {
         if (source.size > packByteLimit) throw new ProjectError('tooLarge');
         const text = new TextDecoder('utf-8', { fatal: true }).decode(
@@ -1163,9 +1188,9 @@ export function Projects({
         );
         const value: unknown = JSON.parse(text);
         if (typeof value === 'object' && value && 'namespace' in value)
-          return confirmLanguage(text);
+          return confirmLanguage(text, showAdded);
         if (source.size > 2048) throw new ProjectError('tooLarge');
-        return confirmAppearance(parseAppearance(value));
+        return confirmAppearance(parseAppearanceFile(text));
       } else {
         if (source.size > MAX_BYTES) throw new ProjectError('tooLarge');
         if (!/\.koxora$/i.test(source.name)) throw new ProjectError('invalid');
@@ -3518,8 +3543,11 @@ export function Projects({
             busy={busy || propertyDraft || localTemplatesLoading}
             flatpak={updateStatus?.mode === 'flatpak'}
             onActivate={onLocale}
+            onRemoveLanguage={removeLanguage}
             onGet={(item) => void importLibraryItem(item)}
-            onImport={(file, clear) => void importLibraryItem(file, clear)}
+            onImport={(file, clear, languageOnly) =>
+              void importLibraryItem(file, clear, languageOnly)
+            }
             dark={palette.dark}
             appearance={
               palette.saved.palette === 'marketplace'

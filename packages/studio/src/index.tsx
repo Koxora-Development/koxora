@@ -138,7 +138,7 @@ export function Studio() {
     const variables = paletteVariables(
       design.palette,
       design.palette === 'marketplace'
-        ? preferences.marketplacePalette
+        ? (design.marketplacePalette ?? preferences.marketplacePalette)
         : design.customPalette,
       theme === 'dark',
     );

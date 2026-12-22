@@ -380,6 +380,18 @@ test('Flatpak imports Marketplace files offline and exports local templates thro
   await page.reload();
   await activateOfficeMenu(page, 'File', 'Marketplace');
   await expect(page.locator('.market-status')).toContainText('Flatpak');
+  await page.getByRole('button', { name: 'Languages', exact: true }).click();
+  await page
+    .locator('.market-browser input[type=file]')
+    .setInputFiles('docs/examples/language-pack.fr-CA.json');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Install' })
+    .click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr-CA');
+  await page.getByRole('button', { name: 'Remove Français (Canada)' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.getByRole('button', { name: 'All', exact: true }).click();
   await page
     .locator('.market-browser input[type=file]')
     .setInputFiles('tests/assets/marketplace/office-1-en.template.koxora');
