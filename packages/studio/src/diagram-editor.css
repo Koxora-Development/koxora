@@ -299,10 +299,14 @@
 }
 .source-code,
 .source-lines > textarea {
-  font:
-    normal 400 calc(13px * var(--ui-scale, 1))/1.68 ui-monospace,
-    'Liberation Mono',
-    monospace;
+  /* WebKitGTK can resolve ui-monospace to a proportional system face.
+     Keep the textarea, line numbers and syntax overlay on the same grid. */
+  font-family: 'JetBrains Mono', 'Liberation Mono', monospace;
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 400;
+  font-style: normal;
+  line-height: calc(22px * var(--ui-scale, 1));
+  line-height: round(nearest, calc(22px * var(--ui-scale, 1)), 1px);
   letter-spacing: normal;
   font-variant-ligatures: none;
   tab-size: 2;

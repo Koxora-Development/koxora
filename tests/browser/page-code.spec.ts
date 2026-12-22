@@ -220,3 +220,45 @@ test('typing through invalid JSON retains the draft and keeps valid edits in one
   await expect(field).toHaveValue(original);
   await expect(canvas(page).locator('[data-node-id]')).toHaveCount(1);
 });
+
+test('source undo and redo keep the caret in the field and the last valid drawing intact', async ({
+  page,
+}) => {
+  await rectangle(page);
+  await editor(page).click();
+  const input = code(page);
+  const original = await input.inputValue();
+  await input.focus();
+  await input.press('Control+Home');
+  await input.pressSequentially('invalid');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await input.press('Control+z');
+  await expect(input).toHaveValue(original);
+  await expect(input).toHaveAttribute('aria-invalid', 'false');
+  await input.press('Control+Shift+z');
+  await expect(input).toHaveValue('invalid' + original);
+  await expect(input).toBeFocused();
+  await expect(canvas(page).locator('[data-node-id]')).toHaveCount(1);
+  await input.press('Control+z');
+  for (const scale of [1, 1.25, 2]) {
+    const metrics = await input.evaluate((element, scale) => {
+      const field = element as HTMLTextAreaElement;
+      const root = field.closest<HTMLElement>('.source-code')!;
+      root.style.setProperty('--ui-scale', String(scale));
+      return [
+        field,
+        root.querySelector('.source-gutter > div > div')!,
+        root.querySelector('.source-mirror > div')!,
+      ].map((item) => {
+        const { fontFamily, lineHeight, fontSize } = getComputedStyle(item);
+        return { fontFamily, lineHeight, fontSize };
+      });
+    }, scale);
+    expect(metrics[0].fontFamily).toContain('JetBrains Mono');
+    expect(metrics[1]).toEqual(metrics[0]);
+    expect(metrics[2]).toEqual(metrics[0]);
+    expect(parseFloat(metrics[0].lineHeight)).toBeGreaterThan(
+      parseFloat(metrics[0].fontSize),
+    );
+  }
+});
