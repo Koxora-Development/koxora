@@ -360,6 +360,13 @@
   scrollbar-width: thin;
   direction: ltr;
 }
+/* The embedded Linux WebKit draws a line-height caret above the ink.
+   Compensate for the measured offset without changing scroll height. */
+.source-lines > textarea[data-linux-desktop] {
+  --caret-offset: round(nearest, 0.2em, 1px);
+  padding-block: calc(0.8em + var(--caret-offset))
+    calc(0.8em - var(--caret-offset));
+}
 .source-lines > textarea::selection {
   background: color-mix(in srgb, var(--accent) 26%, transparent);
 }

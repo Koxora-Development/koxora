@@ -210,11 +210,6 @@ export function OfficeSettings({
           </section>
           {ai && category === 'ai' && (
             <AiSettings
-              onEnable={() => {
-                if (workspace.layout.chat === 'hidden') {
-                  workspace.apply({ ...workspace.layout, chat: 'right' });
-                }
-              }}
               locale={locale}
               onBusy={onBusy}
               footer={footer}

@@ -410,14 +410,34 @@ test('Flatpak imports Marketplace files offline and exports local templates thro
 test('Linux source shortcuts use the field history and page JSON uses the native export dialog', async ({
   page,
 }) => {
-  await page.getByRole('tab', { name: 'Editor', exact: true }).click();
-  const input = page.getByRole('textbox', { name: 'Page code' });
-  const text = await input.inputValue();
-  await input.evaluate(() =>
+  await page.evaluate(() =>
     Object.defineProperty(navigator, 'platform', {
       value: 'Linux x86_64',
       configurable: true,
     }),
+  );
+  await page.getByRole('tab', { name: 'Editor', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Page code' });
+  const text = await input.inputValue();
+  for (const [scale, offset] of [
+    [1, 3],
+    [1.25, 3],
+    [1.5, 4],
+    [1.75, 5],
+    [2, 5],
+  ]) {
+    const shift = await input.evaluate((field, value) => {
+      const root = field.closest<HTMLElement>('.source-code')!;
+      root.style.setProperty('--ui-scale', String(value));
+      const css = getComputedStyle(field);
+      return (parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)) / 2;
+    }, scale);
+    expect(shift).toBeCloseTo(offset, 1);
+  }
+  await input.evaluate((field) =>
+    field
+      .closest<HTMLElement>('.source-code')!
+      .style.removeProperty('--ui-scale'),
   );
   await input.focus();
   await input.press('Control+Home');

@@ -143,13 +143,11 @@ function profileWindows(profile?: Profile) {
 }
 export function AiSettings({
   locale,
-  onEnable,
   footer,
   closeAction,
   onBusy,
 }: {
   locale: string;
-  onEnable: () => void;
   footer: HTMLDivElement | null;
   closeAction: ReactNode;
   onBusy: (busy: boolean) => void;
@@ -382,7 +380,6 @@ export function AiSettings({
           reasoningOff: reasoning.current?.value === 'off',
         };
         await ai.change({ action, profile: config, key });
-        if (!ai.active) onEnable();
       } else if (action === 'forget') await ai.change({ action, provider });
       else await ai.change({ action });
       if (secret.current) secret.current.value = '';

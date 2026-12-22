@@ -215,14 +215,14 @@ async function openChat(page: Page) {
     await button(page.locator('.office-quickbar'), 'Inspector').click();
   await chatTab.click();
 }
-async function enable(page: Page) {
+async function enable(page: Page, open = true) {
   const dialog = await settings(page);
   await expect(dialog.locator('.ai-state')).toHaveText('AI is off');
   await dialog.getByLabel('Model ID', { exact: true }).fill('local-test');
   await button(dialog, 'Save and enable').click();
   await expect(dialog.locator('.ai-state')).toContainText('local-test');
   await button(dialog, 'Close').click();
-  await openChat(page);
+  if (open) await openChat(page);
 }
 async function send(page: Page, response: string) {
   await page.evaluate((response) => {
@@ -2164,7 +2164,7 @@ test('selected project access excludes other projects and keeps partial or inval
   );
 });
 
-test('enabling AI restores a hidden tab and the project toolbar can reveal it again', async ({
+test('enabling AI respects hidden tabs and the project toolbar can reveal chat', async ({
   page,
 }) => {
   await page.addInitScript(() =>
@@ -2176,13 +2176,9 @@ test('enabling AI restores a hidden tab and the project toolbar can reveal it ag
   await desktop(page);
   const quick = button(page.locator('.office-quickbar'), 'AI chat');
   await expect(quick).toHaveCount(0);
-  await enable(page);
+  await enable(page, false);
   const inspector = page.locator('.inspector-tabs');
   await expect(quick).toBeVisible();
-  const dialog = await settings(page);
-  await button(dialog, 'Workspace').click();
-  await dialog.locator('#layout-chat').selectOption('hidden');
-  await button(dialog, 'Close').click();
   await expect(tab(page, 'AI chat')).toHaveCount(0);
   await quick.click();
   await expect(tab(page, 'AI chat')).toHaveAttribute('aria-selected', 'true');
@@ -2194,7 +2190,7 @@ test('enabling AI restores a hidden tab and the project toolbar can reveal it ag
   await expect
     .poll(() => inspector.evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1);
-  await settings(page);
+  const dialog = await settings(page);
   await button(dialog, 'Turn off AI').click();
   await button(dialog, 'Close').click();
   await expect(quick).toHaveCount(0);

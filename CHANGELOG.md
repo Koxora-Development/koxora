@@ -3,7 +3,7 @@
 ## v0.4.1 (unreleased)
 
 - **Linux desktop editor.** Use Ctrl+Z to undo typing and Ctrl+Shift+Z or Ctrl+Y to redo it in the source field. The caret and highlighted line now share the same font metrics.
-- **AI chat.** Re-enabling AI restores a hidden chat tab. In a project, use the speech bubble on the toolbar to reveal it again. Tabs wrap in narrow inspectors. Testing a connection alone leaves AI off.
+- **AI chat.** Enabling AI respects hidden tabs. In a project, use the speech bubble on the toolbar to reveal it again. Tabs wrap in narrow inspectors. Testing a connection alone leaves AI off.
 - **Page JSON (#135).** Find the live page code under Editor → JSON. Export a single page or open a JSON file to add an independent page after confirmation. Undo removes the imported page. Keep using .koxora for whole projects.
 - **Diagram text (#135).** Edit supported Mermaid flowcharts, DOT graphs and Markdown hierarchies alongside the drawing. Changes that cannot be synchronized safely stay separate for review.
 - **Project library (#135).** Duplicate projects, documents and pages, select several entries of one kind and preview name changes. Copy or move pages and documents from one project into another. Empty Trash asks for confirmation and skips entries that changed during review.

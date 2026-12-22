@@ -75,6 +75,9 @@ export function DiagramSourceField({
   locked: boolean;
   onChange: (text: string) => void;
 }) {
+  const linuxDesktop = Boolean(
+    native && navigator.platform.startsWith('Linux'),
+  );
   const lines = useMemo(() => text.split('\n'), [text]);
   const [focused, setFocused] = useState(false);
   const gutter = useRef<HTMLDivElement>(null);
@@ -158,6 +161,7 @@ export function DiagramSourceField({
           ))}
         </div>
         <textarea
+          data-linux-desktop={linuxDesktop || undefined}
           wrap="off"
           ref={field}
           aria-label={translate(
@@ -187,8 +191,7 @@ export function DiagramSourceField({
             // local to the text field, including incomplete source drafts.
             if (
               locked ||
-              !native ||
-              !navigator.platform.startsWith('Linux') ||
+              !linuxDesktop ||
               event.defaultPrevented ||
               !event.ctrlKey
             )
