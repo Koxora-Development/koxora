@@ -1718,8 +1718,29 @@ test('all-project access still requires review for a styled home network in a pr
   await expect(root).toContainText('“Heimnetzwerk” is open.');
   await expect.poll(saved).toBe(2);
   const canvas = page.locator('.interactive-canvas');
+  // The canvas only renders visible objects. Fit the full network before
+  // counting the devices in a narrow viewport with the chat still open.
+  await activateOfficeMenu(page, 'View', 'Fit content');
   await expect(canvas.locator('[data-node-id]')).toHaveCount(9);
   await expect(canvas.locator('[data-connection-id]')).toHaveCount(8);
+  await tab(page, 'Editor').click();
+  await page.locator('.source-toolbar select').selectOption('koxora');
+  const code = page.getByRole('textbox', { name: 'Page code' });
+  const network = JSON.parse(await code.inputValue());
+  expect(
+    network.shapes.map((shape: { text: string }) => shape.text).sort(),
+  ).toEqual([
+    'Desktop 1',
+    'Desktop 2',
+    'Desktop 3',
+    'Desktop 4',
+    'Desktop 5',
+    'Router',
+    'WLAN Client 1',
+    'WLAN Client 2',
+    'WLAN Client 3',
+  ]);
+  expect(network.connections).toHaveLength(8);
 });
 
 test('full project access refreshes every page and applies validated edits as one undoable change', async ({

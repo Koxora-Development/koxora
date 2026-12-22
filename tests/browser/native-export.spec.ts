@@ -437,7 +437,13 @@ test('Linux source shortcuts use the field history and page JSON uses the native
       configurable: true,
     }),
   );
-  await page.getByRole('tab', { name: 'Editor', exact: true }).click();
+  const editor = page.getByRole('tab', { name: 'Editor', exact: true });
+  if (!(await editor.isVisible()))
+    await page
+      .locator('.office-quickbar')
+      .getByRole('button', { name: 'Inspector', exact: true })
+      .click();
+  await editor.click();
   const input = page.getByRole('textbox', { name: 'Page code' });
   const text = await input.inputValue();
   for (const [scale, offset] of [
