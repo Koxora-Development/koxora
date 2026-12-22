@@ -110,53 +110,89 @@ test('the editor stays with its page and the library respects a newly narrowed w
   await expect(page.locator('.canvas-stage')).not.toHaveAttribute('inert', '');
 });
 
-test('the live source keeps its last valid preview, line number and draft while switching tabs', async ({
+test('live edits keep the canvas, selection and last valid drawing during errors and composition', async ({
   page,
 }) => {
   await create(page);
   await openMermaid(page);
-  const source = editor(page),
-    preview = page.locator('svg.diagram-text-preview');
+  const source = editor(page);
+  const canvas = page.locator('.interactive-canvas');
+  const nodes = canvas.locator('[data-node-id]');
   await source.fill(graph);
-  await expect(preview).toContainText('Build');
+  await expect(nodes).toHaveCount(2);
+  await expect(canvas).toContainText('Build');
+  await expect(page.locator('.canvas-stage')).not.toHaveAttribute('inert', '');
+  await nodes.first().click();
+  const id = await nodes.first().getAttribute('data-node-id');
   await source.fill(graph + '\ninvalid []<>');
   await expect(page.locator('.source-error').first()).toHaveText('3');
-  await expect(page.locator('.source-preview-tools')).toContainText(
-    'Last valid preview',
-  );
-  await expect(preview).toContainText('Build');
-  await expect(button(page, 'Apply changes')).toBeDisabled();
+  await expect(canvas).toContainText('Build');
+  await expect(button(page, 'Apply changes')).toHaveCount(0);
   await page.locator('.source-feedback button').click();
   expect(
     await source.evaluate((el: HTMLTextAreaElement) =>
       el.value.slice(el.selectionStart, el.selectionEnd),
     ),
   ).toBe('invalid []<>');
+  await source.dispatchEvent('compositionstart');
   await source.fill(graph + '\nB --> C[Ship]');
   await page.getByRole('tab', { name: 'Properties', exact: true }).click();
-  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
-    0,
-  );
+  await expect(nodes).toHaveCount(2);
   await page.getByRole('tab', { name: 'Editor', exact: true }).click();
   await expect(source).toHaveValue(/Ship/);
-  await button(page, 'Apply changes').click();
-  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
-    3,
-  );
+  await source.dispatchEvent('compositionend');
+  await expect(nodes).toHaveCount(3);
+  await expect(nodes.first()).toHaveAttribute('data-node-id', id!);
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await expect(
     page.locator('.canvas-status, .canvas-disclosure:not([role])'),
   ).toHaveCount(0);
   await button(page.locator('.office-quickbar'), 'Undo').click();
-  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
-    0,
-  );
+  await expect(nodes).toHaveCount(2);
+  await expect(source).toHaveValue(graph);
   await button(page.locator('.office-quickbar'), 'Redo').click();
-  await openEditor(page);
   await expect(source).toHaveValue(/Ship/);
   await expect(page.getByRole('tab', { name: 'AI chat' })).toHaveCount(0);
-  await expect(page.locator('svg.diagram-text-preview')).toContainText('Ship');
+  await expect(canvas).toContainText('Ship');
 });
+
+for (const [format, sourceText] of [
+  ['md', '# Draft\n## Done'],
+  ['dot', 'digraph G { a [label="Draft"]; a -> b; }'],
+] as const) {
+  test(
+    'live ' +
+      format +
+      ' survives canvas editing and rejects a destructive prefix',
+    async ({ page }) => {
+      await create(page);
+      await openEditor(page);
+      await page.locator('.source-toolbar select').selectOption(format);
+      const source = editor(page),
+        canvas = page.locator('.interactive-canvas');
+      await source.fill(sourceText);
+      await expect(canvas).toContainText('Draft');
+      await source.fill(sourceText.replace('Draft', 'Plan'));
+      await expect(canvas).toContainText('Plan');
+      await canvas.locator('[data-node-id]').first().click();
+      await page.keyboard.press('ArrowRight');
+      await expect(source).toHaveValue(/Plan/);
+      await source.fill(
+        format === 'md' ? '# Plan' : 'digraph G { a [label="Plan"]; }',
+      );
+      await expect(page.locator('.source-editor')).toContainText(
+        'create a separate page',
+      );
+      await button(page, 'Discard draft').click();
+      await expect(canvas.locator('[data-node-id]')).toHaveCount(2);
+      await expect(source).toHaveValue(sourceText.replace('Draft', 'Plan'));
+      await expect(page.locator('.canvas-stage')).not.toHaveAttribute(
+        'inert',
+        '',
+      );
+    },
+  );
+}
 test('failed file selection and accidental escape cannot accept or silently discard a draft', async ({
   page,
 }) => {
@@ -280,12 +316,13 @@ test('resize both sides, move bars independently, dock tabs, hide a section and 
   expect((await menu.boundingBox())!.y).toBeGreaterThan(850);
   await openMermaid(page);
   await editor(page).fill(graph);
-  await expect(page.locator('.source-projection')).toContainText('Build');
+  await expect(page.locator('.interactive-canvas')).toContainText('Build');
   await configure(page);
   await button(layout, 'Reset to default').click();
   await page.keyboard.press('Escape');
   await expect(editor(page)).toHaveValue(graph);
-  await button(page, 'Apply changes').click();
+  await expect(page.locator('.interactive-canvas')).toContainText('Build');
+  await page.getByRole('tab', { name: 'Properties', exact: true }).click();
   await expect.poll(() => width(nav)).toBe(232);
   await expect.poll(() => width(properties)).toBe(360);
   await expect(page.locator('.workbook-sheet-tabs')).toBeVisible();
@@ -315,9 +352,38 @@ test('dragging the editor to another edge keeps the text draft and saved positio
     'Editor',
   );
   await expect(editor(page)).toHaveValue(graph);
-  await button(page, 'Apply changes').click();
+  await expect(page.locator('.interactive-canvas')).toContainText('Build');
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await page.reload();
   const layout = await configure(page);
   await expect(layout.locator('#layout-editor')).toHaveValue('left');
+});
+
+test('a hand-drawn rectangle stays editable in both directions offline', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await create(page);
+  await context.setOffline(true);
+  const canvas = page.locator('.interactive-canvas');
+  await button(page.locator('.shape-palette'), 'Rectangle').click();
+  await canvas.click();
+  const shape = canvas.locator('[data-node-id]');
+  await expect(shape).toHaveCount(1);
+  const id = await shape.getAttribute('data-node-id');
+  await openMermaid(page);
+  const source = editor(page);
+  await expect(source).toHaveValue(/n0\[/);
+  await source.fill('flowchart LR\n%% Keep\nn0[Plan]');
+  await expect(canvas).toContainText('Plan');
+  await shape.dblclick();
+  const label = page.locator(
+    '.canvas-text-dialog [contenteditable="true"][role="textbox"]',
+  );
+  await label.fill('Completed');
+  await label.press('Escape');
+  await expect(source).toHaveValue(/%% Keep[\s\S]*n0\[Completed\]/);
+  await expect(shape).toHaveAttribute('data-node-id', id!);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
 });

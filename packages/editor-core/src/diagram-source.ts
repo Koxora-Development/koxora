@@ -16,6 +16,8 @@ import { layerStates, jsonObject } from './shapes';
 import { pageLinks } from './links';
 import { STACK_KEY } from './stacking';
 import { WorkbookError } from './workbook';
+import { samePageContent } from './page-code';
+import { graphProjection, patchGraph, rewriteGraph } from './diagram-sync';
 
 export const DIAGRAM_SOURCE_KEY = 'org.koxora.diagram-source';
 export interface DiagramSource {
@@ -27,6 +29,7 @@ export interface DiagramChange {
   remember: boolean;
   pageId: string;
   destination: 'current' | 'new';
+  live?: { base: Page; group: string };
   title: string;
 }
 
@@ -169,6 +172,71 @@ export function canUpdateDiagram(project: Project, page: Page) {
   );
 }
 
+// A synthesized view is never saved merely by opening or switching formats.
+export function diagramView(
+  project: Project,
+  page: Page,
+  format: DiagramInput,
+) {
+  const saved = diagramSource(page);
+  if (saved && saved.format !== format)
+    return { text: graphProjection(page, format)?.text ?? '', live: false };
+  if (!saved && page.extensions[DIAGRAM_SOURCE_KEY] !== undefined)
+    return { text: '', live: false };
+  const graph = graphProjection(page, format, saved ?? undefined);
+  return {
+    text: saved?.text ?? graph?.text ?? '',
+    live: !!graph || canUpdateDiagram(project, page),
+  };
+}
+
+// Include a matching source change in the same history entry as its native
+// edit. A source rewrite is optional and cannot prevent a canvas operation.
+export function syncDiagramEdit(
+  before: Project,
+  after: Project,
+  documentId: string,
+  pageId: string,
+) {
+  const old = before.documents
+    .find((d) => d.id === documentId)
+    ?.pages.find((p) => p.id === pageId);
+  if (!old || !old.extensions[DIAGRAM_SOURCE_KEY]) return after;
+  const source = diagramSource(old);
+  const doc = after.documents.find((d) => d.id === documentId);
+  const page = doc?.pages.find((p) => p.id === pageId);
+  if (
+    !source ||
+    !doc ||
+    !page ||
+    (old.nodes === page.nodes && old.connections === page.connections)
+  )
+    return after;
+  const text = rewriteGraph(old, page, source);
+  if (!text) return after;
+  const updated = {
+    ...page,
+    extensions: {
+      ...page.extensions,
+      [DIAGRAM_SOURCE_KEY]: { version: 1, format: source.format, text },
+    },
+  };
+  const next = {
+    ...after,
+    documents: after.documents.map((d) =>
+      d === doc
+        ? { ...d, pages: d.pages.map((p) => (p === page ? updated : p)) }
+        : d,
+    ),
+  };
+  try {
+    validateProject(next);
+    return next;
+  } catch {
+    return after;
+  }
+}
+
 // A node's explicit language identifier survives a label edit. For formats without
 // identifiers, use source order within each group of indistinguishable elements.
 function identities<T extends { id: string }>(
@@ -211,6 +279,13 @@ export function applyDiagramChange(
   const page = doc?.pages.find((p) => p.id === change.pageId);
   if (!page || !doc || activePageId(project) !== page.id)
     throw new WorkbookError('invalid');
+  if (
+    change.live &&
+    (!samePageContent(change.live.base, page) ||
+      !change.remember ||
+      change.destination !== 'current')
+  )
+    throw new WorkbookError('invalid');
   const generated = compileDiagram(
     change.source,
     change.remember,
@@ -220,8 +295,40 @@ export function applyDiagramChange(
   );
   const added = generated.documents[0].pages[0];
   let target = added;
-  if (change.destination === 'current') {
-    if (!canUpdateDiagram(project, page)) throw new WorkbookError('references');
+  const saved = diagramSource(page);
+  const projection =
+    change.live &&
+    graphProjection(page, change.source.format, saved ?? undefined);
+  if (
+    change.live &&
+    ((!saved && page.extensions[DIAGRAM_SOURCE_KEY] !== undefined) ||
+      (saved && saved.format !== change.source.format))
+  )
+    throw new WorkbookError('references');
+  if (projection)
+    target = patchGraph(page, added, projection.graph, change.source);
+  else if (change.destination === 'current') {
+    if (
+      !canUpdateDiagram(project, page) ||
+      (change.live &&
+        (added.nodes.length < page.nodes.length ||
+          added.connections.length < page.connections.length))
+    )
+      throw new WorkbookError('references');
+    // Implicit IDs in generated diagrams are positional. Do not silently
+    // replace a class model with an unrelated schedule while typing.
+    if (change.live && saved) {
+      const profile = (text: string) =>
+        text
+          .split(/\r\n?|\n/)
+          .map((line) => line.trim())
+          .find((line) => line && !/^%%(?:\s|$)/.test(line));
+      if (
+        profile(saved.text) !== profile(change.source.text) ||
+        page.nodes.some((node, i) => node.kind !== added.nodes[i].kind)
+      )
+        throw new WorkbookError('references');
+    }
     const extensions = { ...page.extensions };
     delete extensions[DIAGRAM_SOURCE_KEY];
     const oldKeys = nodeKeys(page, diagramSource(page)),
@@ -229,16 +336,29 @@ export function applyDiagramChange(
     const elements = contents(
       added,
       page.layers[0].id,
-      identities(
-        page.nodes,
-        added.nodes,
-        (node) => oldKeys.get(node.id) ?? newKeys.get(node.id)!,
-      ),
+      change.live
+        ? added.nodes.map((node, i) => page.nodes[i]?.id ?? node.id)
+        : identities(
+            page.nodes,
+            added.nodes,
+            (node) => oldKeys.get(node.id) ?? newKeys.get(node.id)!,
+          ),
       added.connections.map((e) => e.id),
     );
-    const edges = identities(page.connections, elements.connections, (edge) =>
-      canonical([edge.sourceId, edge.targetId, edge.extensions]),
-    );
+    if (
+      change.live &&
+      page.connections.some(
+        (edge, i) =>
+          edge.sourceId !== elements.connections[i].sourceId ||
+          edge.targetId !== elements.connections[i].targetId,
+      )
+    )
+      throw new WorkbookError('references');
+    const edges = change.live
+      ? added.connections.map((edge, i) => page.connections[i]?.id ?? edge.id)
+      : identities(page.connections, elements.connections, (edge) =>
+          canonical([edge.sourceId, edge.targetId, edge.extensions]),
+        );
     target = {
       ...page,
       ...elements,

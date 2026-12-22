@@ -536,3 +536,51 @@ it.each(['source', 'destination'])(
     ).toBe('First');
   },
 );
+
+it('empty trash only removes the confirmed deletions and can retry a partial failure', async () => {
+  const { repo, store } = setup();
+  async function add(name: string) {
+    const project = createProject(
+      name,
+      () => crypto.randomUUID(),
+      '2026-10-20T00:00:00.000Z',
+    );
+    const id = project.manifest.projectId;
+    const token = await repo.setDeleted(
+      id,
+      await repo.save(project, null),
+      true,
+    );
+    return { id, token };
+  }
+  const a = await add('Trash'),
+    b = await add('Restored'),
+    c = await add('Deleted again'),
+    d = await add('Active'),
+    e = await add('Locked file');
+  const confirmed = await repo.prepareEmptyTrash(await store.keys());
+  const newItem = await add('New');
+  await repo.setDeleted(b.id, b.token, false);
+  await repo.setDeleted(
+    c.id,
+    await repo.setDeleted(c.id, c.token, false),
+    true,
+  );
+  const remove = store.remove.bind(store);
+  store.remove = async (id, token) => {
+    if (id === e.id) throw new ProjectError('storage');
+    return remove(id, token);
+  };
+  const { removed, skipped } = await repo.emptyTrash(confirmed, d.id);
+  expect(removed.map((x) => x.id)).toEqual([a.id]);
+  expect(skipped.map((x) => x.id)).toEqual([b.id, c.id, d.id, e.id]);
+  expect(await store.keys()).toEqual([b.id, c.id, d.id, e.id, newItem.id]);
+  store.remove = remove;
+  expect(
+    (await repo.emptyTrash(skipped, d.id)).removed.map((x) => x.id),
+  ).toEqual([e.id]);
+  expect(await store.keys()).toEqual([b.id, c.id, d.id, newItem.id]);
+  expect(
+    (await repo.prepareEmptyTrash(await store.keys(), d.id)).map((x) => x.id),
+  ).toEqual([c.id, newItem.id]);
+});

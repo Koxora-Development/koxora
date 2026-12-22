@@ -1,6 +1,6 @@
 # Customise the workspace and use optional chat
 
-These controls are part of the v0.4.0 development build. Projects continue to work offline without an AI service or a Koxora account.
+These controls are part of the v0.4.1 development build. Projects continue to work offline without an AI service or a Koxora account.
 
 ## Move or recover a panel
 
@@ -11,7 +11,7 @@ Open **View → Workspace**, or press **Ctrl+,** (**Cmd+,** on macOS). If you hi
 - Drag a panel divider, or focus it and use the arrow keys. Double-click to restore its default size.
 - Drag Properties, Editor and AI chat to a marked edge or reorder them in a group. Choose positions in Workspace to make the same changes with a keyboard. Narrow windows group panels to keep the canvas usable.
 - Place the navigator along any edge. Move horizontal bars above or below the canvas or hide them. The page bar has individual controls for scrolling, documents, tabs, renaming and adding pages.
-- In [Editor](diagram-text.md#edit-live), choose **Koxora · Live** to edit the active page from either the canvas or its JSON. Valid changes update both views and use the project's normal history and autosave. For Mermaid, DOT or Markdown, review the preview and apply or discard the draft before switching pages.
+- In [Editor](diagram-text.md#edit-live), choose **JSON** to edit the active page from either the canvas or its JSON. Valid changes update both views and use the project's normal history and autosave. Mermaid, DOT and Markdown also synchronize compatible changes. Review imported files and chat suggestions before applying them. Correct or discard pending changes before switching pages.
 
 ## Connect a provider on desktop
 
@@ -23,7 +23,7 @@ AI-001 through AI-005 and AI-007 through AI-011 have an initial desktop implemen
 4. Expand **Models in chat**. Select individual models or filter the list and choose **Select all**. The selected model is always included. Choose another primary model before removing it. Add custom IDs one per line using **Add model IDs**. To select a family from a loaded list, open **Regular expressions** and enter patterns such as `^qwen` and `^llama` on separate lines. Choose **Add matches**. Studio runs up to 16 patterns of 256 UTF-8 bytes each locally using Rust regex. Only the matching IDs are added. Future model names require a new selection.
 5. **Test connection** submits a single fixed message to the selected model with a limit of 128 output tokens. This can incur API charges. It excludes Studio instructions, conversations, project data and diagram text. A text response confirms access for that request. It does not activate or save a profile.
 6. Choose **Save and enable**. Provider keys go to the operating system credential store. If this store is unavailable, activation with a key fails. Keys for custom servers are bound to the configured address, including the base path. Enter a fresh key after changing the address or remove the previous profile. Disabling AI retains the local profiles. Removing a profile also removes its saved key.
-7. Use **AI chat** beside Properties and Editor. In the project library, use the speech bubble on the toolbar. Hover over the send arrow to review its destination. Press Enter to send or Shift+Enter for another line. Use the sliders beside the paperclip to return to the AI settings.
+7. Use **AI chat** beside Properties and Editor. The speech bubble on the toolbar opens chat in the project library or reveals the chat tab in an open project. If the tab was hidden, enabling AI restores it on the right. Testing the connection alone leaves AI off. Choose **Settings → Workspace → AI chat** to move the tab. Hover over the send arrow to review its destination. Press Enter to send or Shift+Enter for another line. Use the sliders beside the paperclip to return to the AI settings.
 
 **Reply timeout in minutes** applies per provider. Existing profiles default to 10 minutes. Choose a whole number from 1 to 60. Studio allows 20 seconds to connect, 30 seconds in total for model discovery and two minutes in total for a connection test. The provider may enforce a shorter deadline. Studio does not resubmit a timed-out request.
 
@@ -45,7 +45,7 @@ Choose the paperclip in the composer to attach up to four files. The combined li
 
 Studio keeps the draft. Reattach files or one-time page selections explicitly before retrying. In automatic mode, after a failed request with attachments, review and re-enable history using **+**. A retry must not silently include additional exchanges when the attachments are gone.
 
-When a project should grow beyond one diagram, attach the target pages and ask for an overview and separate detail pages. Studio can review project actions directly in chat. Opening **Koxora · Live** leaves your sharing permissions unchanged. A shared page includes the visible results of valid edits. To share a pending Mermaid, DOT or Markdown draft, select the diagram text explicitly.
+When a project should grow beyond one diagram, attach the target pages and ask for an overview and separate detail pages. Studio can review project actions directly in chat. Opening **Editor → JSON** leaves your sharing permissions unchanged. A shared page includes the visible results of valid edits. To share a pending Mermaid, DOT or Markdown draft, select the diagram text explicitly.
 
 Studio distinguishes connection failures, timeouts, refusals, empty replies and an explicit token cutoff. Visible text in an invalid or shortened reply stays in the chat. A truncated reply is excluded from outgoing history and cannot be applied. For large changes, try one document at a time or adjust the reply budget. Only visible text blocks are joined into the answer. Check that the selected server is running and confirm its origin and model ID. Studio shows the HTTP error status and a short filtered message from a recognized provider field when available. Authentication failures omit the provider text. Diagnostics stay outside conversation history. The provider controls the wording and may quote submitted information. Review the message before sharing a screenshot.
 

@@ -20,6 +20,7 @@ pub enum DiagramFormat {
     Md,
     Dot,
     Json,
+    PageJson,
 }
 
 #[derive(Clone, Copy)]
@@ -41,7 +42,7 @@ impl Format {
             Self::Diagram(DiagramFormat::Mmd) => "mmd",
             Self::Diagram(DiagramFormat::Md) => "md",
             Self::Diagram(DiagramFormat::Dot) => "dot",
-            Self::Diagram(DiagramFormat::Json) => "json",
+            Self::Diagram(DiagramFormat::Json | DiagramFormat::PageJson) => "json",
             Self::Csv => "csv",
         }
     }
@@ -60,6 +61,16 @@ impl Format {
                 Self::Diagram(DiagramFormat::Pdf) => has_pdf_markers(bytes),
                 Self::Diagram(DiagramFormat::Html) => {
                     bytes.len() <= MAX_HTML_EXPORT && has_html_envelope(bytes)
+                }
+                Self::Diagram(DiagramFormat::PageJson) => {
+                    bytes.len() <= 2 * 1024 * 1024
+                        && serde_json::from_slice::<serde_json::Value>(bytes).is_ok_and(|page| {
+                            page["pageId"].is_string()
+                                && page["title"].is_string()
+                                && page["layers"].is_array()
+                                && page["shapes"].is_array()
+                                && page["connections"].is_array()
+                        })
                 }
                 Self::Diagram(format) => {
                     bytes.len() <= 256 * 1024
@@ -628,6 +639,22 @@ mod tests {
             assert_eq!(fs::read(&path).unwrap(), bytes);
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         }
+    }
+
+    #[test]
+    fn page_json_has_a_separate_budget_and_never_accepts_structure_exports() {
+        let kind: DiagramFormat = serde_json::from_str(r#""pagejson""#).unwrap();
+        let format = Format::Diagram(kind);
+        assert_eq!(format.extension(), "json");
+        let mut page =
+            br#"{"pageId":"p","title":"A","layers":[],"shapes":[],"connections":[]}"#.to_vec();
+        assert!(!Format::Diagram(DiagramFormat::Json).accepts(&page));
+        assert!(!format.accepts(br#"{"version":1,"nodes":[],"edges":[]}"#));
+        assert!(!format.accepts(b"{}"));
+        page.resize(2 * 1024 * 1024, b' ');
+        assert!(format.accepts(&page));
+        page.push(b' ');
+        assert!(!format.accepts(&page));
     }
 
     #[test]

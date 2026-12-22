@@ -3,6 +3,7 @@ import {
   parseProject,
   ProjectError,
   serializeProject,
+  sha256,
   type Project,
 } from '@koxora/project';
 interface SnapshotUpdate {
@@ -37,6 +38,11 @@ export interface ProjectSummary {
   updatedAt?: string;
   documents?: number;
   pages?: number;
+}
+export interface TrashSnapshot {
+  id: string;
+  title: string;
+  revision: string;
 }
 export interface OpenProject {
   project: Project;
@@ -211,6 +217,61 @@ export class ProjectRepository {
     purgeable(id, opened.token);
     return opened;
   }
+  /** Retain compact revision fingerprints so emptying Trash never holds all archives in memory. */
+  async prepareEmptyTrash(
+    ids: readonly string[],
+    active?: string,
+  ): Promise<TrashSnapshot[]> {
+    const confirmed: TrashSnapshot[] = [];
+    for (const id of new Set(ids)) {
+      if (id === active) continue;
+      try {
+        const { project, token } = await this.preparePurge(id);
+        confirmed.push({
+          id,
+          title: project.manifest.title,
+          revision: await sha256(new TextEncoder().encode(token)),
+        });
+      } catch (error) {
+        if (
+          error instanceof ProjectError &&
+          ['conflict', 'missing'].includes(error.code)
+        )
+          continue;
+        throw error;
+      }
+    }
+    return confirmed;
+  }
+
+  async emptyTrash(confirmed: readonly TrashSnapshot[], active?: string) {
+    const removed: TrashSnapshot[] = [],
+      skipped: TrashSnapshot[] = [];
+    for (const item of confirmed) {
+      try {
+        if (item.id === active || !isId(item.id))
+          throw new ProjectError('conflict');
+        const expected = await this.store.read(item.id);
+        if (
+          !expected ||
+          (await sha256(new TextEncoder().encode(expected))) !== item.revision
+        )
+          throw new ProjectError('conflict');
+        // The atomic remove rechecks this exact record, including the recovery slots.
+        await this.purge(item.id, expected);
+        removed.push(item);
+      } catch {
+        skipped.push(item);
+      }
+    }
+    return { removed, skipped };
+  }
+
+  async checkRevision(id: string, token: string | null) {
+    if (!isId(id) || (await this.store.read(id)) !== token)
+      throw new ProjectError('conflict');
+  }
+
   /** Irreversibly remove only an already-trashed, unchanged local record. */
   async purge(id: string, expected: string): Promise<void> {
     purgeable(id, expected);
@@ -224,7 +285,12 @@ export class ProjectRepository {
     deleted: boolean,
   ): Promise<string> {
     if (!isId(id)) throw new ProjectError('invalid');
-    const next = JSON.stringify({ ...envelope(expected), deleted });
+    // Distinguish restore → delete from the original deletion even if no bytes changed.
+    const next = JSON.stringify({
+      ...envelope(expected),
+      deleted,
+      trashRevision: crypto.randomUUID(),
+    });
     await this.store.write(id, expected, next);
     return next;
   }

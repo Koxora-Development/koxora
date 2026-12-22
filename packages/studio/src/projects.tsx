@@ -38,6 +38,12 @@ import type { GuiScale, Theme } from './preferences';
 import { NativeOpen } from './native-open';
 import { NavigationContext } from './navigation-context';
 import { ProjectTree, type ProjectAction } from './project-tree';
+import {
+  applyLibraryBatch,
+  type LibraryActions,
+  type LibraryRow,
+} from './library-batch';
+import type { EmptyTrashActions } from './empty-trash';
 import { ProjectData } from './project-data';
 import { ChartInsertDialog, ChartSettingsDialog } from './chart-settings';
 import { importArtwork } from './artwork-import';
@@ -105,6 +111,9 @@ import {
   type CanvasState,
   type DiagramOutput,
   type DiagramChange,
+  type PageCode,
+  samePageContent,
+  exportPageCode,
   type PageCodeCommit,
 } from '@koxora/editor-core';
 import {
@@ -696,6 +705,60 @@ export function Projects({
     }
     return result.code;
   };
+  function checkedPageProject(base: PageCode) {
+    const current = projectRef.current;
+    const target = current?.documents
+      .find((doc) => doc.id === activeDocument?.id)
+      ?.pages.find((value) => value.id === base.page.id);
+    if (
+      !current ||
+      current.manifest.projectId !== project?.manifest.projectId ||
+      navigationLock.current ||
+      pendingProperties ||
+      session.current !== loadVersion ||
+      workspacePageRef.current !== base.page.id ||
+      !target ||
+      !samePageContent(target, base.page) ||
+      (busy && operation !== 'saving')
+    )
+      throw new ProjectError('conflict');
+    return current;
+  }
+  function importJsonPage(base: PageCode, text: string) {
+    const current = checkedPageProject(base);
+    if (!activeDocument || (canvasRef.current && !canvasRef.current.prepare()))
+      throw new ProjectError('conflict');
+    const next = history.importPage(
+      snapshot() ?? current,
+      activeDocument.id,
+      base,
+      text,
+      () => crypto.randomUUID(),
+      new Date().toISOString(),
+    );
+    setFocusTarget(null);
+    setProject(next);
+    setPageId(activePageId(next));
+    setSourceVersion((n) => n + 1);
+    setPendingNavigation(false);
+    setError(null);
+  }
+  async function exportJsonPage(base: PageCode) {
+    checkedPageProject(base);
+    return saveDiagramFile(
+      {
+        filename: diagramExportFilename(base.page.title, 'json'),
+        bytes: exportPageCode(
+          base,
+          () => crypto.randomUUID(),
+          new Date().toISOString(),
+        ),
+        mimeType: 'application/json',
+      },
+      'pagejson',
+      base.page.title,
+    );
+  }
   function changeDiagram(change: DiagramChange): boolean {
     if (
       navigationLock.current ||
@@ -809,7 +872,9 @@ export function Projects({
       setError(
         error instanceof PartialTransferError
           ? 'tree.transferPartial'
-          : 'tree.transferBlocked',
+          : error.code === 'references'
+            ? 'tree.transferBlocked'
+            : `tabs.error.${error.code}`,
       );
       setErrorPath(null);
       return;
@@ -1434,6 +1499,127 @@ export function Projects({
       setNavigatorOpen(false);
     });
   }
+  function closeDeletedProject(id: string) {
+    if (projectRef.current?.manifest.projectId !== id) return;
+    history.clear();
+    session.current++;
+    setLoadVersion(session.current);
+    setFocusTarget(null);
+    setProject(null);
+    setSaved(null);
+    setToken(null);
+    setPageId(null);
+    setPendingNavigation(false);
+    setExpanded(false);
+    setNavigatorOpen(false);
+    setView('dashboard');
+  }
+
+  const [libraryClipboard, setLibraryClipboard] = useState<LibraryRow[]>([]);
+  const loadBatchSnapshot = useCallback(
+    async (id: string) => {
+      const current = projectRef.current;
+      if (current?.manifest.projectId === id)
+        return { project: current, token };
+      return repository.open(id);
+    },
+    [repository, token],
+  );
+  function batchReport(done: string[], failed: string[]) {
+    const summary = t('tree.batchResult', {
+      done: done.length,
+      failed: failed.length,
+    });
+    setNotice(failed.length ? summary + ' ' + failed.join(', ') : summary);
+  }
+  const emptyTrash: EmptyTrashActions = {
+    prepare: () =>
+      repository.prepareEmptyTrash(
+        trash.map((item) => item.id),
+        projectRef.current?.manifest.projectId,
+      ),
+    remove: (confirmed) =>
+      preserveAndRun(async () => {
+        const { removed, skipped } = await repository.emptyTrash(
+          confirmed,
+          projectRef.current?.manifest.projectId,
+        );
+        batchReport(
+          removed.map((x) => x.title),
+          skipped.map((x) => x.title + ' · ' + x.id.slice(-8)),
+        );
+      }),
+  };
+  const libraryActions: LibraryActions = {
+    locale,
+    items: project
+      ? [
+          { id: project.manifest.projectId, title: project.manifest.title },
+          ...items.filter((item) => item.id !== project.manifest.projectId),
+        ]
+      : items,
+    clipboard: libraryClipboard,
+    active: project?.manifest.projectId,
+    locked: propertyDraft || navigationBusy,
+    busy,
+    error,
+    setClipboard: setLibraryClipboard,
+    onDialog: setChoosingTarget,
+    load: loadBatchSnapshot,
+    apply: (request) => {
+      if (propertyDraft || pendingArtwork) return Promise.resolve(false);
+      return preserveAndRun(async (latest) => {
+        const current = projectRef.current;
+        for (const item of [
+          ...request.sources,
+          ...(request.target ? [request.target] : []),
+        ]) {
+          if (
+            item.project.manifest.projectId === current?.manifest.projectId &&
+            (item.project !== current || item.token !== token)
+          )
+            throw new ProjectError('conflict');
+        }
+        if (request.operation === 'delete')
+          for (const row of request.rows)
+            revokeBeforeReplacement(row.projectId);
+        await applyLibraryBatch(
+          request,
+          repository,
+          current?.manifest.projectId,
+          latest,
+          {
+            page: t('tabs.newPageName', { number: 1 }),
+            document: t('tabs.newDocumentName', { number: 1 }),
+          },
+          {
+            deleted: closeDeletedProject,
+            partial: batchReport,
+            committed(next, savedToken, reset) {
+              if (reset) enter(next);
+              else setProject(next);
+              setToken(savedToken);
+              setSaved(next);
+            },
+            workbook(command) {
+              if (!current) throw new ProjectError('missing');
+              const next = history.workbook(
+                current,
+                command,
+                () => crypto.randomUUID(),
+                new Date().toISOString(),
+              );
+              setProject(next);
+              setFocusTarget(null);
+              setPageId(activePageId(next));
+              setPendingNavigation(false);
+            },
+          },
+        );
+      });
+    },
+  };
+
   async function prepareProjectPurge(id: string) {
     if (
       busy ||
@@ -1463,40 +1649,19 @@ export function Projects({
       }
       const opened = await repository.open(id, false, action === 'restore');
       if (action === 'duplicate') {
-        // Identities inside a project are project-scoped. A new project UUID copies its complete archive without guessing opaque references.
-        const copy = {
-          ...opened.project,
-          manifest: {
-            ...opened.project.manifest,
-            projectId: crypto.randomUUID(),
-            title: t('tabs.copyName', { name: opened.project.manifest.title }),
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-        };
+        const now = new Date().toISOString();
+        const copy = renameProject(
+          copyTemplateProject(opened.project, () => crypto.randomUUID(), now),
+          t('tabs.copyName', { name: opened.project.manifest.title }),
+          now,
+        );
         const next = await repository.save(copy, null);
         enter(copy);
         setSaved(copy);
         setToken(next);
       } else {
         await repository.setDeleted(id, opened.token, action === 'delete');
-        if (
-          action === 'delete' &&
-          projectRef.current?.manifest.projectId === id
-        ) {
-          history.clear();
-          session.current += 1;
-          setLoadVersion(session.current);
-          setFocusTarget(null);
-          setProject(null);
-          setSaved(null);
-          setToken(null);
-          setPageId(null);
-          setPendingNavigation(false);
-          setExpanded(false);
-          setNavigatorOpen(false);
-          setView('dashboard');
-        }
+        if (action === 'delete') closeDeletedProject(id);
       }
     });
   }
@@ -1875,7 +2040,12 @@ export function Projects({
   }
   async function saveDiagramFile(
     file: Awaited<ReturnType<typeof createDiagramExport>>,
-    format: DiagramExportSelection['format'] | 'pdf' | 'html' | DiagramOutput,
+    format:
+      | DiagramExportSelection['format']
+      | 'pdf'
+      | 'html'
+      | 'pagejson'
+      | DiagramOutput,
     suggestedName: string,
   ) {
     if (native) {
@@ -1883,7 +2053,8 @@ export function Projects({
         format === 'mmd' ||
         format === 'md' ||
         format === 'dot' ||
-        format === 'json';
+        format === 'json' ||
+        format === 'pagejson';
       const messageGroup =
         format === 'pdf' || format === 'html'
           ? (`${format}Export` as const)
@@ -1893,10 +2064,15 @@ export function Projects({
         bytes: Array.from(file.bytes),
         suggestedName,
         labels: {
-          title: graph ? t('export.graph.title') : t(`${messageGroup}.saveAs`),
+          title:
+            format === 'pagejson'
+              ? t('source.exportJson')
+              : graph
+                ? t('export.graph.title')
+                : t(`${messageGroup}.saveAs`),
           filter: t(
             graph
-              ? `export.graph.${format}`
+              ? `export.graph.${format === 'pagejson' ? 'json' : format}`
               : format === 'pdf' || format === 'html'
                 ? `${format}Export.fileType`
                 : `diagramExport.format.${format}`,
@@ -2108,6 +2284,7 @@ export function Projects({
     </InfoDisclosure>
   );
   function storageChanged() {
+    setLibraryClipboard([]);
     ai?.conversation.pending?.stop();
     ai?.update((old) => ({ ...old, access: undefined }));
     setGraphDialog(null);
@@ -2156,6 +2333,8 @@ export function Projects({
   );
   const navigation = (
     <ProjectTree
+      libraryActions={libraryActions}
+      emptyTrash={emptyTrash}
       project={project}
       saved={saved}
       pageId={pageId}
@@ -2728,6 +2907,7 @@ export function Projects({
   };
   const library = (
     <StartPage
+      libraryActions={libraryActions}
       project={project}
       items={items}
       busy={busy}
@@ -2907,13 +3087,17 @@ export function Projects({
             if (canvasRef.current?.prepare()) setExpanded(true);
           }}
         />
-        {ai?.active && view === 'dashboard' && (
+        {ai?.active && view !== 'marketplace' && (
           <button
             className="office-tool-button"
             aria-label={t('source.chat')}
             title={t('source.chat')}
-            aria-pressed={chatOpen}
+            aria-pressed={view === 'dashboard' ? chatOpen : undefined}
             onClick={() => {
+              if (view === 'workspace') {
+                canvasRef.current?.openPane('chat');
+                return;
+              }
               if (layout.chat === 'hidden')
                 workspace.apply({ ...layout, chat: 'right' });
               setChatVisible(!chatOpen);
@@ -3459,6 +3643,8 @@ export function Projects({
                         onSourceDraft={setPendingSource}
                         sourceVersion={sourceVersion}
                         onDiagramChange={changeDiagram}
+                        onImportPage={importJsonPage}
+                        onExportPage={exportJsonPage}
                         onPageCode={changePageCode}
                         onLiveCode={setLiveCodeSession}
                         sessionId={loadVersion}

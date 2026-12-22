@@ -323,7 +323,12 @@ test('chat keeps zoom beside the canvas or the draft and respects the workspace 
   await page.locator('.source-toolbar select').selectOption('mmd');
   const source = page.getByRole('textbox', { name: 'Diagram source' });
   const draft = 'flowchart LR\nA --> B';
-  await source.fill(draft);
+  await page.locator('.source-editor input[type=file]').setInputFiles({
+    name: 'review.mmd',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(draft),
+  });
+  await expect(source).toHaveValue(draft);
   await tab(page, 'AI chat').click();
   const preview = page.locator('.source-preview');
   await expect(preview.locator('svg.diagram-text-preview')).toBeVisible();
@@ -379,6 +384,11 @@ test('consent is per request, proposals never run automatically, and a profile c
   await page.locator('.source-toolbar select').selectOption('mmd');
   const source = page.getByRole('textbox', { name: 'Diagram source' });
   await source.fill('flowchart LR\nA --> B');
+  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
+    2,
+  );
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  const saved = await page.evaluate(() => [...window.chatFixture.records]);
   await tab(page, 'AI chat').click();
   await send(page, 'OK');
   const get = () => page.evaluate(() => window.chatFixture.requests);
@@ -399,9 +409,10 @@ test('consent is per request, proposals never run automatically, and a profile c
   await button(chat(page), 'Review in editor').click();
   await expect(source).toHaveValue('flowchart LR\nA[Draft] --> B[Final]');
   await expect(page.locator('.source-projection')).toContainText('Final');
-  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
-    0,
+  expect(await page.evaluate(() => [...window.chatFixture.records])).toEqual(
+    saved,
   );
+  await expect(page.locator('.interactive-canvas')).not.toContainText('Final');
   await tab(page, 'AI chat').click();
   await chat(page).locator('.ai-add').click();
   await chat(page).getByLabel('Include the current diagram text').check();
@@ -2151,4 +2162,42 @@ test('selected project access excludes other projects and keeps partial or inval
   await expect(root.locator('.ai-turn').last().getByRole('alert')).toHaveCount(
     0,
   );
+});
+
+test('enabling AI restores a hidden tab and the project toolbar can reveal it again', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.layout.v1',
+      JSON.stringify({ chat: 'hidden', editor: 'right' }),
+    ),
+  );
+  await desktop(page);
+  const quick = button(page.locator('.office-quickbar'), 'AI chat');
+  await expect(quick).toHaveCount(0);
+  await enable(page);
+  const inspector = page.locator('.inspector-tabs');
+  await expect(quick).toBeVisible();
+  const dialog = await settings(page);
+  await button(dialog, 'Workspace').click();
+  await dialog.locator('#layout-chat').selectOption('hidden');
+  await button(dialog, 'Close').click();
+  await expect(tab(page, 'AI chat')).toHaveCount(0);
+  await quick.click();
+  await expect(tab(page, 'AI chat')).toHaveAttribute('aria-selected', 'true');
+  await expect(chat(page).getByLabel('Your message')).toBeVisible();
+  await inspector.evaluate((element) => {
+    element.style.maxWidth = '175px';
+    element.style.setProperty('--ui-scale', '1.5');
+  });
+  await expect
+    .poll(() => inspector.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
+  await settings(page);
+  await button(dialog, 'Turn off AI').click();
+  await button(dialog, 'Close').click();
+  await expect(quick).toHaveCount(0);
+  await expect(tab(page, 'AI chat')).toHaveCount(0);
+  expect(await page.evaluate(() => window.chatFixture.requests)).toEqual([]);
 });

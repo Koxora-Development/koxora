@@ -5,7 +5,8 @@ import { DiagramEditor } from './diagram-editor';
 import { useDocks, usePaneHost } from './docks';
 import { InspectorDocks, type InspectorPane } from './inspector-tabs';
 import {
-  canUpdateDiagram,
+  diagramView,
+  type PageCode,
   diagramSource,
   type DiagramChange,
   type PageCodeCommit,
@@ -178,7 +179,7 @@ export interface CanvasHandle {
   browseInsert: ShapePaletteHandle['browse'];
   zoom: ZoomHandler;
   toggleProperties: () => void;
-  openPane: (name: 'properties' | 'editor') => void;
+  openPane: (name: InspectorPane) => void;
   toggleObjects: () => void;
   snapshot: () => CanvasState;
   insertionLayer: () => string;
@@ -209,6 +210,8 @@ interface Props {
   onSourceDraft: (dirty: boolean) => void;
   onDiagramChange: (change: DiagramChange) => boolean;
   onPageCode: PageCodeCommit;
+  onImportPage: (base: PageCode, text: string) => void;
+  onExportPage: (base: PageCode) => Promise<boolean>;
   onLiveCode: (session: number | null) => void;
   sessionId: number;
   sourceVersion: number;
@@ -244,6 +247,8 @@ export function Canvas({
   onSourceDraft,
   onDiagramChange,
   onPageCode,
+  onImportPage,
+  onExportPage,
   onLiveCode,
   sessionId,
   sourceVersion,
@@ -294,6 +299,7 @@ export function Canvas({
   const [editorHost, setEditorHost] = usePaneHost();
   const [chatHost, setChatHost] = usePaneHost();
   const previewZoom = useRef<ZoomHandler>(null);
+  const fitAfterDiagram = useRef(false);
   const [projection, setProjection] = useState<HTMLDivElement | null>(null);
   const sourceDraft = useRef(false);
   const [sourceDirty, setSourceDirty] = useState(false);
@@ -316,13 +322,12 @@ export function Canvas({
     Boolean(ai?.active),
   );
   const inspectorOpen = docks.groups.length > 0;
-  const [nativeCode, setNativeCode] = useState(
-    () =>
-      initialPane === 'editor' ||
-      !diagramSource(page) ||
-      !canUpdateDiagram(project, page),
-  );
-  const liveCodeVisible = nativeCode && docks.visible('editor');
+  const [nativeCode, setNativeCode] = useState(() => {
+    const saved = diagramSource(page);
+    return !saved || !diagramView(project, page, saved.format).live;
+  });
+  const liveCodeVisible = docks.visible('editor');
+  const useTextPanel = inspectorOpen && !liveCodeVisible;
   useEffect(() => {
     onLiveCode(liveCodeVisible && pane === 'editor' ? sessionId : null);
   }, [liveCodeVisible, onLiveCode, pane, sessionId]);
@@ -401,13 +406,16 @@ export function Canvas({
     region: TextRegionTarget | null,
     selection: 'all' | 'end' = 'end',
   ) {
-    const usePanel = inspectorOpen && !liveCodeVisible;
-    if (usePanel && region?.type !== 'table-cell') {
+    if (useTextPanel && region?.type !== 'table-cell') {
       docks.reveal('properties');
       setPane('properties');
     }
     const target =
-      region?.type === 'table-cell' ? 'table' : usePanel ? 'panel' : 'floating';
+      region?.type === 'table-cell'
+        ? 'table'
+        : useTextPanel
+          ? 'panel'
+          : 'floating';
     setTextEdit({ id, target, region, selection });
   }
   function switchPane(next: InspectorPane) {
@@ -605,7 +613,7 @@ export function Canvas({
               : { type: 'container-body' }))
         : null,
     );
-    if (inspectorOpen || item.kind === 'table') return;
+    if (useTextPanel || item.kind === 'table') return;
     const box = host.current?.getBoundingClientRect();
     if (box) {
       const n = scene.nodes.find((n) => n.id === id);
@@ -2756,6 +2764,13 @@ export function Canvas({
     project.files,
   ]);
   useEffect(() => {
+    // controls.current now belongs to the new scene. A queued animation
+    // frame may still see the previous scene during a dock resize.
+    if (!fitAfterDiagram.current) return;
+    fitAfterDiagram.current = false;
+    controls.current?.camera('fit');
+  }, [scene, sourceVersion]);
+  useEffect(() => {
     if (!focusTarget) return;
     if (focusTarget.selectOnly) {
       interaction.current.activate('select');
@@ -2925,7 +2940,7 @@ export function Canvas({
       )}
       <section
         ref={stage}
-        inert={liveEditor || sourceDirty}
+        inert={sourceDirty}
         className={`canvas-stage interactive-stage ${expanded ? 'canvas-expanded' : ''}`}
         aria-label={t('workspace.canvas')}
       >
@@ -3264,7 +3279,7 @@ export function Canvas({
         {editing &&
           textEdit?.target === 'floating' &&
           editingItem &&
-          !inspectorOpen && (
+          !useTextPanel && (
             <InlineText
               key={`${editing}:${JSON.stringify(textRegion)}`}
               item={editingItem}
@@ -3667,6 +3682,8 @@ export function Canvas({
           onNativeCode={setNativeCode}
           showPageCode={liveCodeVisible}
           selected={selected.length === 1 ? selected[0] : null}
+          onImportPage={onImportPage}
+          onExportPage={onExportPage}
           onPageCode={(base, text, group) => {
             if (
               propertyDraft.current ||
@@ -3679,13 +3696,16 @@ export function Canvas({
           }}
           onChangePane={() => switchPane('editor')}
           onDirty={reportSourceDraft}
-          onApply={(change) => {
+          onApply={(change, fit) => {
             if (propertyDraft.current || !onDiagramChange(change)) return false;
             reportSourceDraft(false);
+            if (change.live) {
+              fitAfterDiagram.current = !!fit;
+              return true;
+            }
             setPane('properties');
             select([]);
-            if (change.destination === 'current')
-              requestAnimationFrame(() => controls.current?.camera('fit'));
+            fitAfterDiagram.current = change.destination === 'current';
             return true;
           }}
         />

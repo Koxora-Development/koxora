@@ -8,7 +8,7 @@ type NativeTest = {
     suggestedName: string;
     bytes: number[];
     labels: Record<string, string>;
-    format?: 'svg' | 'png' | 'jpeg' | 'pdf';
+    format?: 'svg' | 'png' | 'jpeg' | 'pdf' | 'pagejson';
   }[];
   finish: (value: string | null, failure?: boolean) => void;
 };
@@ -405,4 +405,35 @@ test('Flatpak imports Marketplace files offline and exports local templates thro
   ).toHaveLength(5);
   await page.evaluate(() => window.nativeTest.finish(null));
   expect(remote).toEqual([]);
+});
+
+test('Linux source shortcuts use the field history and page JSON uses the native export dialog', async ({
+  page,
+}) => {
+  await page.getByRole('tab', { name: 'Editor', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Page code' });
+  const text = await input.inputValue();
+  await input.evaluate(() =>
+    Object.defineProperty(navigator, 'platform', {
+      value: 'Linux x86_64',
+      configurable: true,
+    }),
+  );
+  await input.focus();
+  await input.press('Control+Home');
+  await page.keyboard.insertText('broken');
+  await input.press('Control+z');
+  await expect(input).toHaveValue(text);
+  await input.press('Control+y');
+  await expect(input).toHaveValue('broken' + text);
+  const button = page.getByRole('button', { name: 'Export JSON' });
+  await expect(button).toBeDisabled();
+  await input.press('Control+z');
+  await button.click();
+  const call = await page.evaluate(() => window.nativeTest.calls[0]);
+  expect(call).toMatchObject({ command: 'diagram_export', format: 'pagejson' });
+  expect(new TextDecoder().decode(new Uint8Array(call.bytes))).toBe(text);
+  await page.evaluate(() => window.nativeTest.finish(null));
+  await expect(button).toBeEnabled();
+  await expect(input).toHaveValue(text);
 });

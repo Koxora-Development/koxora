@@ -19,6 +19,7 @@
   min-width: 0;
   display: flex;
   align-self: stretch;
+  flex-wrap: wrap;
   overflow: auto;
   scrollbar-width: thin;
 }
@@ -30,8 +31,10 @@
   font-weight: 600;
   font-size: calc(12px * var(--ui-scale, 1));
   padding: 0.55em 0.78em;
-  white-space: nowrap;
-  flex: 1 0 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  flex: 1 1 auto;
 }
 .inspector-tabs > button:enabled:hover {
   background: var(--surface-muted);
@@ -520,4 +523,16 @@
   flex: none;
   width: 2.4em;
   height: 2.4em;
+}
+.page-import {
+  display: grid;
+  gap: 0.6em;
+  padding: 0.8em;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  border-radius: var(--control-radius);
+}
+.page-import p {
+  margin: 0;
 }

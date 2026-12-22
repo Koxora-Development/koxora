@@ -12,14 +12,12 @@ import {
   type TransferActions,
   type TransferDestination,
 } from './transfer-dialog';
+import { useLibrarySelection } from './library-selection';
+import type { LibraryActions, LibraryRow } from './library-batch';
+import { EmptyTrash, type EmptyTrashActions } from './empty-trash';
 import './navigator.css';
 
-type Row = {
-  projectId: string;
-  kind: 'project' | 'document' | 'page';
-  id: string;
-  title: string;
-  parent?: string;
+type Row = LibraryRow & {
   level: number;
   expanded?: boolean;
   dirty?: boolean;
@@ -44,6 +42,8 @@ type Action =
 export type ProjectAction =
   'rename' | 'duplicate' | 'delete' | 'restore' | 'purge';
 export function ProjectTree({
+  libraryActions,
+  emptyTrash,
   project,
   saved,
   pageId,
@@ -66,6 +66,8 @@ export function ProjectTree({
   onTransfer,
   onHistory,
 }: TransferActions & {
+  libraryActions: LibraryActions;
+  emptyTrash: EmptyTrashActions;
   project: Project | null;
   saved: Project | null;
   pageId: string | null;
@@ -341,6 +343,7 @@ export function ProjectTree({
         ? project!.manifest.title
         : (item.title ?? t('project.unreadable')),
       level: 1,
+      updatedAt: active ? project?.manifest.updatedAt : item.updatedAt,
       expanded: item.title !== null && expanded.has(item.id),
       dirty: active && project !== saved,
     };
@@ -357,6 +360,9 @@ export function ProjectTree({
           title: doc.title,
           parent: item.id,
           level: 2,
+          original: active ? doc : undefined,
+          updatedAt: model.manifest.updatedAt,
+          revision: active ? undefined : previews.get(item.id)?.token,
           expanded: expanded.has(item.id + ':' + doc.id),
           dirty:
             active &&
@@ -373,6 +379,9 @@ export function ProjectTree({
                 title: page.title,
                 parent: doc.id,
                 level: 3,
+                original: active ? page : undefined,
+                updatedAt: model.manifest.updatedAt,
+                revision: active ? undefined : previews.get(item.id)?.token,
                 dirty:
                   active &&
                   (old?.pages[index]?.id !== page.id ||
@@ -386,6 +395,9 @@ export function ProjectTree({
       }),
     ];
   });
+  const selection = useLibrarySelection(rows, libraryActions, () =>
+    setPreviews(new Map()),
+  );
   const duplicateNames = new Set<string>();
   const seenNames = new Set<string>();
   const nameKey = (row: Row) =>
@@ -514,6 +526,26 @@ export function ProjectTree({
   }
   function key(event: KeyboardEvent<HTMLButtonElement>, row: Row) {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (selection.keyboard(event, row)) return;
+    if (
+      event.shiftKey &&
+      !event.altKey &&
+      ['ArrowUp', 'ArrowDown'].includes(event.key)
+    ) {
+      event.preventDefault();
+      const siblings = rows.filter(
+        (s) =>
+          s.kind === row.kind &&
+          (s.kind === 'project' || s.projectId === row.projectId),
+      );
+      const target =
+        siblings[siblings.indexOf(row) + (event.key === 'ArrowUp' ? -1 : 1)];
+      if (target) {
+        selection.toggle(target, true, row);
+        focus(keyOf(target));
+      }
+      return;
+    }
     if (
       locked &&
       (event.altKey ||
@@ -657,8 +689,11 @@ export function ProjectTree({
           <Icon name="plus" />
         </button>
       </div>
+      {selection.toolbar}
+      {selection.dialog}
       <div
         role="tree"
+        aria-multiselectable="true"
         aria-label={t('tree.heading')}
         className="project-tree"
         aria-busy={busy}
@@ -669,6 +704,7 @@ export function ProjectTree({
             role="none"
             className="tree-row"
             data-kind={row.kind}
+            data-batch={selection.chosen(row)}
             data-project-id={row.projectId}
             data-drop={drop?.key === keyOf(row) ? drop.edge : undefined}
             data-current={
@@ -734,6 +770,7 @@ export function ProjectTree({
               focus(source.id);
             }}
           >
+            {selection.checkbox(row)}
             {row.kind === 'project' && (
               <button
                 type="button"
@@ -770,7 +807,11 @@ export function ProjectTree({
               aria-label={displayName(row)}
               aria-level={row.level}
               aria-expanded={row.expanded}
-              aria-selected={!inactive(row) && row.id === pageId}
+              aria-selected={
+                selection.selected.length
+                  ? selection.chosen(row)
+                  : !inactive(row) && row.id === pageId
+              }
               title={`${displayName(row)}${row.dirty ? ` · ${t('project.unsaved')}` : ''}`}
               aria-disabled={
                 locked ||
@@ -808,14 +849,19 @@ export function ProjectTree({
               }}
               onFocus={() => setFocused(keyOf(row))}
               onKeyDown={(e) => key(e, row)}
-              onClick={() => {
+              onClick={(event) => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey) {
+                  selection.toggle(row, event.shiftKey);
+                  return;
+                }
                 if (row.kind === 'document') return toggle(row);
                 if (locked || (busy && row.projectId !== activeId)) return;
                 if (row.kind === 'project') onOpen(row.id);
                 else if (inactive(row)) onOpen(row.projectId, row.id);
                 else onSelect(row.parent!, row.id);
               }}
-              onDoubleClick={() => {
+              onDoubleClick={(event) => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey) return;
                 if (!locked && !inactive(row)) show('rename', row);
               }}
               onContextMenu={(e) => {
@@ -935,6 +981,11 @@ export function ProjectTree({
             <Icon name="trash" />
             {t('tree.trash', { count: trash.length })}
           </summary>
+          <EmptyTrash
+            actions={emptyTrash}
+            locale={locale}
+            disabled={busy || locked || purging}
+          />
           {trash.map((item) => (
             <div key={item.id} className="navigator-trash-entry">
               <span aria-hidden="true" className="navigator-trash-icon">
@@ -1030,9 +1081,21 @@ export function ProjectTree({
           onClose={() => setMenu(null)}
         >
           {inactive(menu.row) ? (
-            <button role="menuitem" onClick={() => showTransfer(menu.row)}>
-              {t('tree.transfer')}
-            </button>
+            <>
+              <button
+                role="menuitem"
+                disabled={busy}
+                onClick={() => {
+                  selection.open('duplicate', undefined, [menu.row]);
+                  setMenu(null);
+                }}
+              >
+                {t('tabs.duplicate')}
+              </button>
+              <button role="menuitem" onClick={() => showTransfer(menu.row)}>
+                {t('tree.transfer')}
+              </button>
+            </>
           ) : (
             <>
               <button role="menuitem" onClick={() => show('rename', menu.row)}>
@@ -1084,6 +1147,21 @@ export function ProjectTree({
                   >
                     {t('tabs.newPage')}
                   </button>
+                  {menu.row.kind === 'document' && (
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        onCommand({
+                          type: 'duplicateDocument',
+                          documentId: menu.row.id,
+                          title: t('tabs.copyName', { name: menu.row.title }),
+                        });
+                        setMenu(null);
+                      }}
+                    >
+                      {t('tabs.duplicate')}
+                    </button>
+                  )}
                   {menu.row.kind === 'page' && (
                     <>
                       <button
@@ -1147,6 +1225,29 @@ export function ProjectTree({
                 </>
               )}
             </>
+          )}
+          <button
+            role="menuitem"
+            onClick={() => {
+              selection.copy(
+                selection.chosen(menu.row) ? selection.selected : [menu.row],
+              );
+              setMenu(null);
+            }}
+          >
+            {t('tree.copy')}
+          </button>
+          {libraryActions.clipboard.length > 0 && (
+            <button
+              role="menuitem"
+              disabled={busy}
+              onClick={() => {
+                selection.open('paste', menu.row);
+                setMenu(null);
+              }}
+            >
+              {t('tree.paste')}
+            </button>
           )}
         </ContextMenu>
       )}

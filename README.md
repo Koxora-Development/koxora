@@ -6,7 +6,7 @@ A local-first visualization studio. The shared browser/desktop shell supports th
 
 [The latest Studio release](https://github.com/Koxora-Development/koxora/releases/latest) is available as an installable [web app](https://studio.koxora.app/) and for Linux via AppImage, DEB, APT and Koxora's signed Flatpak repository. The Windows EXE and MSI and the macOS DMG are unsigned previews for manual installation.
 
-The v0.4.0 development build supports [editable diagrams from text](docs/development/diagram-text.md), including Mermaid classes, Gantt plans, DOT graphs and Markdown headings. The element picker includes UML tools and 27 isometric devices.
+Studio supports [editable diagrams from text](docs/development/diagram-text.md), including Mermaid classes, Gantt plans, DOT graphs and Markdown headings. The element picker includes UML tools and 27 isometric devices.
 
 ## Quick start
 
@@ -50,7 +50,7 @@ The [PRD](docs/product/prd.md), [178-entry catalog](docs/product/feature-catalog
 
 Studio initially follows system language and appearance. English is the fallback language. You can choose English, German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Turkish, Swedish, Czech, Romanian or Ukrainian independently of the system. All technical work remains English. See [internationalization](docs/product/internationalization.md), [agent instructions](AGENTS.md), [contributing](CONTRIBUTING.md), and [security reporting](SECURITY.md).
 
-Use the [live editor](docs/development/diagram-text.md) to preview a diagram while typing. The [workspace guide](docs/development/studio-workspace.md) covers movable panels, recovery and the optional desktop chat in the v0.4.0 preview. No account or model is required for ordinary editing.
+Use the [live editor](docs/development/diagram-text.md) to preview a diagram while typing. The [workspace guide](docs/development/studio-workspace.md) covers movable panels, recovery and the optional desktop chat. No account or model is required for ordinary editing.
 
 The [licensing and business model](docs/product/pricing-and-licensing.md) describes the scope of the Studio license. Branding, Windows and macOS signing, cloud, hosted AI, collaboration, and community moderation policies remain open.
 
@@ -74,7 +74,7 @@ The remaining editor project/element navigation from Issue #24 was accepted and 
 
 [PR #62](https://github.com/Koxora-Development/koxora/pull/62) was accepted and merged on 2026-11-23 (`27527a7`). It adds [movable editing windows, expanded element libraries and table operations](docs/development/window-library-tables.md), [table dimensions and local formulas](docs/development/table-calculations.md), [direct canvas table editing](docs/development/direct-table-editing.md), and [adaptive connection ports and branching junctions](docs/development/connection-ports-junctions.md) in a compact Shapes/Connections ribbon. Public release and deployment remain separate decisions.
 
-[PR #64](https://github.com/Koxora-Development/koxora/pull/64) was accepted and merged on 2026-11-23 (`ba11a90`). Studio can save the active project as a reusable snapshot and create independent projects from My templates. The v0.4.0 development build also exports these snapshots, imports ordinary project files as templates and provides a separate Marketplace tab for installing project templates, language packs and appearances from koxora.app. The Marketplace replaces the separate Templates tab and includes local favorites and My templates. Studio requires no account. See [user-saved local templates](docs/development/local-templates.md).
+[PR #64](https://github.com/Koxora-Development/koxora/pull/64) was accepted and merged on 2026-11-23 (`ba11a90`). Studio can save the active project as a reusable snapshot and create independent projects from My templates. Studio also exports these snapshots, imports ordinary project files as templates and provides a separate Marketplace tab for installing project templates, language packs and appearances from koxora.app. The Marketplace replaces the separate Templates tab and includes local favorites and My templates. Studio requires no account. See [user-saved local templates](docs/development/local-templates.md).
 
 Submit project templates, language packs and themes by pull request to [Koxora-Development/koxora-marketplace](https://github.com/Koxora-Development/koxora-marketplace). Browsing and downloading remain open to everyone.
 

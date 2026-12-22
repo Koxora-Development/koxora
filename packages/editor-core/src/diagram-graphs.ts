@@ -70,7 +70,7 @@ export function readFlow(lines: string[]): Graph {
       return node(token, line, token, 'uml-state');
     }
     const m =
-      /^([A-Za-z_]\w{0,62})(?:\[([^[\]<>]+)\]|\(([^()<>]+)\)|\{([^{}<>]+)\})?$/.exec(
+      /^([A-Za-z_]\w{0,62})(?:\[([^[\]<>]*)\]|\(([^()<>]*)\)|\{([^{}<>]*)\})?$/.exec(
         token,
       );
     if (!m) invalid(line);
@@ -79,7 +79,11 @@ export function readFlow(lines: string[]): Graph {
       m[1],
       line,
       title,
-      m[3] ? 'rounded-rectangle' : m[4] ? 'diamond' : 'rectangle',
+      m[3] !== undefined
+        ? 'rounded-rectangle'
+        : m[4] !== undefined
+          ? 'diamond'
+          : 'rectangle',
     );
   }
   for (const [i, raw] of lines.entries()) {

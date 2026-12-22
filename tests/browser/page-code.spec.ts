@@ -230,7 +230,7 @@ test('source undo and redo keep the caret in the field and the last valid drawin
   const original = await input.inputValue();
   await input.focus();
   await input.press('Control+Home');
-  await input.pressSequentially('invalid');
+  await page.keyboard.insertText('invalid');
   await expect(input).toHaveAttribute('aria-invalid', 'true');
   await input.press('Control+z');
   await expect(input).toHaveValue(original);
@@ -261,4 +261,48 @@ test('source undo and redo keep the caret in the field and the last valid drawin
       parseFloat(metrics[0].fontSize),
     );
   }
+});
+
+test('page JSON export and confirmed import create an independent, undoable page offline', async ({
+  page,
+}) => {
+  await rectangle(page);
+  await editor(page).click();
+  const field = code(page);
+  const model = await read(page);
+  model.shapes[0].text = 'Grüße 東京';
+  await field.fill(JSON.stringify(model));
+  await expect(field).toHaveAttribute('aria-invalid', 'false');
+  await page.context().setOffline(true);
+  const download = page.waitForEvent('download');
+  await button(page, 'Export JSON').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/\.json$/);
+  const input = page.locator('.page-code input[type=file]');
+  const tabs = page.locator('.workbook-sheet-tabs [role=tab]');
+  const original = await read(page);
+  await input.setInputFiles(await file.path());
+  const confirm = page.getByRole('group', { name: 'Open JSON' });
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(tabs).toHaveCount(1);
+  await input.setInputFiles({
+    name: 'invalid.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  await confirm.getByRole('button', { name: 'Add page' }).click();
+  await expect(page.locator('.source-editor [role=alert]')).toBeVisible();
+  expect(await read(page)).toEqual(original);
+  await input.setInputFiles(await file.path());
+  await confirm.getByRole('button', { name: 'Add page' }).click();
+  await expect(tabs).toHaveCount(2);
+  const copy = await read(page);
+  expect(copy.shapes[0].id).not.toEqual(original.shapes[0].id);
+  expect(copy.shapes[0].text).toBe('Grüße 東京');
+  await button(page, 'Undo').click();
+  await expect(tabs).toHaveCount(1);
+  expect(await read(page)).toEqual(original);
+  await button(page, 'Redo').click();
+  await expect(tabs).toHaveCount(2);
+  expect(await read(page)).toEqual(copy);
 });

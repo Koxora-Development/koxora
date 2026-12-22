@@ -201,7 +201,7 @@ it('copies just the required datasets, assets, inherited styles and attached act
     targetId: node.id,
     trigger: 'hover',
     operation: 'tooltip',
-    parameters: { text: 'Detail' },
+    parameters: { text: 'Detail', pageId: 'external', nodeId: 'external' },
     extensions: {},
   });
   const original = await reopen(synchronizeIndexes(project)),

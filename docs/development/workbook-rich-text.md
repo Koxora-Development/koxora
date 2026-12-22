@@ -4,6 +4,8 @@ Phase 2.5 implements [Issue #19](https://github.com/Koxora-Development/koxora/is
 
 ## Using the workbook
 
+For Studio v0.4.1 see [copy and batch actions](project-transfers.md#copy-and-batch-actions-in-studio-v041), including document copies, multi-selection, project-to-project paste, grouped editing and Empty Trash. The following notes describe the original Phase 2.5 workflow.
+
 The **Project navigator** lists all local projects. Open a project to expand its documents and pages. Its hierarchy is the sole navigation surface: the bottom document selector and page strip have been removed. Expanded canvas has a **Project navigator** button opening the same tree in a dialog. Long names wrap/truncate with full accessible names; vertical scrolling keeps large workbooks and narrow windows usable.
 
 Click a page to switch; double-click or F2 renames. Use Up/Down/Home/End to focus rows, Left/Right to collapse/expand, Enter to activate and Alt+Up/Down to reorder pages/documents. Drag pages within or between documents, or use **Move to document…** with an explicit destination and position. Right-click, Shift+F10 and visible row action buttons open the same menu beside the interaction, clamped to the viewport. Escape closes it and restores focus. Create page/document buttons remain visible. Page duplication remaps child IDs; rename/reorder/move preserve IDs. Dirty indicators identify changed pages, document order and the project.

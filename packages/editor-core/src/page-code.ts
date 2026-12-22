@@ -1,6 +1,9 @@
 import {
   canonical,
+  createProject,
   DEFAULT_LIMITS,
+  isId,
+  type Layer,
   parseJson,
   ProjectError,
   validateProject,
@@ -9,6 +12,7 @@ import {
 } from '@koxora/project';
 import { applyConnectionCode, connectionCode } from './page-code-connections';
 import { applyShapeCode, shapeCode } from './page-code-shapes';
+import { activePageId } from './project-view';
 import { applyWorkbook } from './workbook';
 
 export const pageCodeBytes = 2 * 1024 * 1024;
@@ -288,4 +292,179 @@ export function applyPageCode(
   const code = renderCode(page, names);
   if (code.readOnly) throw new PageCodeError('2 MiB');
   return { next, code };
+}
+
+// A file is a detached copy of the visible source. Never resolve a name in
+// the destination project, even when the file came from the active page.
+export function importPageCode(
+  project: Project,
+  documentId: string,
+  base: PageCode,
+  text: string,
+  makeId: () => string,
+  now: string,
+): Project {
+  const parent = project.documents.find((doc) => doc.id === documentId);
+  const current = parent?.pages.find((page) => page.id === base.page.id);
+  if (
+    !parent ||
+    !current ||
+    activePageId(project) !== current.id ||
+    !samePageContent(current, base.page)
+  )
+    throw new ProjectError('conflict');
+  const input = parse(text);
+  object(input, '$');
+  const { title, layers, shapes, connections } = input;
+  if (
+    !isId(input.pageId) ||
+    typeof title !== 'string' ||
+    title.trim() !== title ||
+    !title ||
+    title.length > 1024 ||
+    Object.keys(input).length !== 5 ||
+    !Array.isArray(layers) ||
+    !layers.length ||
+    !Array.isArray(shapes) ||
+    !Array.isArray(connections)
+  )
+    throw new PageCodeError('$');
+  // Bound the command work separately from the UTF-8 budget.
+  if (layers.length > 256 || shapes.length + connections.length > 1024)
+    throw new PageCodeError('layers / shapes / connections');
+  const names = new Map<string, string>();
+  function declare(items: unknown[], key: string) {
+    return items.map((item, index) => {
+      const path = key + '[' + index + ']';
+      object(item, path);
+      if (
+        typeof item.id !== 'string' ||
+        !/^[a-zA-Z][a-zA-Z0-9_:-]{0,47}$/.test(item.id) ||
+        names.has(item.id)
+      )
+        throw new PageCodeError(path + '.id');
+      names.set(item.id, makeId());
+      return item;
+    });
+  }
+  const layerRows = declare(layers, 'layers');
+  const layerIds = new Map(names);
+  const mappedLayers = layerRows.map((row, i): Layer => {
+    const path = 'layers[' + i + ']';
+    if (
+      Object.keys(row).some(
+        (key) => !['id', 'title', 'parent', 'visible', 'locked'].includes(key),
+      ) ||
+      typeof row.title !== 'string' ||
+      (row.visible !== undefined && typeof row.visible !== 'boolean') ||
+      (row.locked !== undefined && typeof row.locked !== 'boolean')
+    )
+      throw new PageCodeError(path);
+    return {
+      id: reference(row.id, layerIds, path),
+      title: row.title,
+      extensions: {},
+      locked: row.locked === true,
+      visible: row.visible !== false,
+      ...(row.parent !== undefined && {
+        parentId: reference(row.parent, layerIds, path + '.parent'),
+      }),
+    };
+  });
+  const shapeRows = declare(shapes, 'shapes');
+  const edgeRows = declare(connections, 'connections');
+  const newShapes = shapeRows.map((row, i) =>
+    translateRow(row, names, false, 'shapes[' + i + ']'),
+  );
+  const newEdges = edgeRows.map((row, i) =>
+    translateRow(row, names, true, 'connections[' + i + ']'),
+  );
+  try {
+    let next = applyWorkbook(
+      project,
+      { type: 'newPage', documentId, title },
+      makeId,
+      now,
+    );
+    // Future workspace versions can ignore page selection and still report
+    // the original first page. Refuse to replace any existing page's layers.
+    const pageId = next.documents.find((doc) => doc.id === documentId)?.pages[
+      parent.pages.length
+    ]?.id;
+    if (!pageId || pageId !== activePageId(next))
+      throw new PageCodeError('pageId');
+    function withLayers(value: Project, list: Layer[]): Project {
+      const result = {
+        ...value,
+        documents: value.documents.map((doc) =>
+          doc.id !== documentId
+            ? doc
+            : {
+                ...doc,
+                pages: doc.pages.map((page) =>
+                  page.id === pageId ? { ...page, layers: list } : page,
+                ),
+              },
+        ),
+      };
+      validateProject(result);
+      return result;
+    }
+    // Only the fresh page is writable during reconstruction. Restore the
+    // file's visibility and lock flags before recording a single history step.
+    next = withLayers(
+      next,
+      mappedLayers.map((layer) => ({ ...layer, visible: true, locked: false })),
+    );
+    for (let i = 0; i < newShapes.length; i += 64)
+      next = applyShapeCode(
+        next,
+        documentId,
+        pageId,
+        newShapes.slice(0, i + 64),
+        now,
+      );
+    for (let i = 0; i < newEdges.length; i += 64)
+      next = applyConnectionCode(
+        next,
+        documentId,
+        pageId,
+        newEdges.slice(0, i + 64),
+        now,
+      );
+    next = withLayers(next, mappedLayers);
+    const result = next.documents
+      .find((doc) => doc.id === documentId)!
+      .pages.find((page) => page.id === pageId)!;
+    if (pageCode(result).readOnly) throw new PageCodeError('2 MiB');
+    return next;
+  } catch (error) {
+    if (error instanceof PageCodeError) throw error;
+    const path =
+      error instanceof Error &&
+      /^(shapes|connections)(\[\d+\]|\.[a-zA-Z]+)*$/.test(error.message)
+        ? error.message
+        : '$';
+    throw new PageCodeError(path);
+  }
+}
+
+// Check portability in a fresh document before opening the save dialog.
+// The code view can also display opaque objects that have no insert command.
+export function exportPageCode(
+  code: PageCode,
+  makeId: () => string,
+  now: string,
+) {
+  const isolated = createProject(code.page.title, makeId, now);
+  const target = isolated.documents[0];
+  importPageCode(
+    isolated,
+    target.id,
+    pageCode(target.pages[0]),
+    code.text,
+    makeId,
+    now,
+  );
+  return new TextEncoder().encode(code.text);
 }

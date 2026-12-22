@@ -20,21 +20,23 @@ Versions 0.1/0.3/0.5/0.7/0.9/1.0 and 1.x/2.x are illustrative maturity markers, 
 
 The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 initial engineering-item IDs. No issues, labels, milestones, workflows, or infrastructure are created by these planning tables. Each implementation needs a separate assignment and test evidence.
 
-## Release status on 2026-12-20
+## Release status on 2026-12-22
 
-[Studio v0.3.1](https://github.com/Koxora-Development/koxora/releases/tag/v0.3.1) is the released baseline for this work. It includes pressure and tilt brushes, point editing, an eraser, the initial web update notice and eleven interface languages.
+### Studio v0.4.1 in development
 
-### Studio v0.4.0 in development
+[Issue #135](https://github.com/Koxora-Development/koxora/issues/135) covers JSON exchange for one page, live editing of supported Mermaid, DOT and Markdown diagrams, copies, multiple selection, batch renaming and Empty Trash. Check offline editing and undo, stale saves, concurrent restores, clipboard independence and small screens. Desktop checks include undo, redo and caret alignment in Linux WebKit and recovering a hidden AI chat after activation.
+
+### [Studio v0.4.0](https://github.com/Koxora-Development/koxora/releases/tag/v0.4.0) released
 
 - [Romanian and Ukrainian](product/internationalization.md#studio-language-selection) bring the number of built-in languages to thirteen. Check system-language matching, offline selection, Cyrillic labels and Romanian diacritics on each platform.
 - Editor and distribution, #129–#133. Verify explicit update checks and safe activation, independent project expansion with positioned moves, the Draw and Shapes tools, palette-aware workspaces and category navigation at high scale. Check mixed font sizes across wrapped paragraphs in the editor and export.
-- [Draw](development/drawing-and-web-updates.md) (DIAG-026) adds grouped handwriting, partial erasing, a highlighter and variable widths on devices without stylus sensors. Check pen hardware before release.
+- [Draw](development/drawing-and-web-updates.md) (DIAG-026) adds grouped handwriting, partial erasing, a highlighter and variable widths on devices without stylus sensors. Continue testing pen hardware across platforms.
 - Phase 3 adds [line-delimited JSON](development/json-and-clipboard-import.md) and [chart value tables](development/data-charts.md) with an opt-in [offline HTML view](development/html-export.md). Choose a light or dark palette for the viewer independently of Studio. A separate export option lists connections on each page and links both ends and the path. Live data connections and general HTML filtering remain open.
 - Phase 4 adds 15 isometric devices for a total of 27 and expands contour-based connection choices (DIAG-015). Technical port metadata and topology validation remain open.
 - [Diagram text](development/diagram-text.md) supports editable imports of Mermaid classes, entity relationships, flowcharts, states and Gantt plans, DOT graphs and Markdown hierarchies. Structural export covers Mermaid classes and database schemas, DOT, Markdown and JSON. UML shapes and connection presets extend DIAG-010–012. Curated project examples also cover timelines, Kanban, SIPOC, database schemas and system context (DIAG-008–009, DIAG-013–014). Domain validation and live scheduling remain open.
-- [Local template exchange](development/local-templates.md) extends EDIT-012 with confirmed imports and exports. The Marketplace (SITE-011, PLAT-007) has a dedicated Studio tab with a versioned catalog hosted on koxora.app. It replaces the separate Templates view. Browse editable projects, regional languages and interface palettes, mark local favorites and open My templates even when the site is down. The website and assets require separate review and deployment. Flatpak users import files from the website. Executable plugins depend on the planned sandbox.
+- [Local template exchange](development/local-templates.md) extends EDIT-012 with confirmed imports and exports. The Marketplace (SITE-011, PLAT-007) has a dedicated Studio tab with a versioned catalog hosted on koxora.app. It replaces the separate Templates view. Browse editable projects, regional languages and interface palettes, mark local favorites and open My templates even when the site is down. Contributions go through the [Marketplace repository](https://github.com/Koxora-Development/koxora-marketplace). The website synchronizes published snapshots independently of Studio releases. Flatpak users import files from the website. Executable plugins depend on the planned sandbox.
 - [Workspace layout and optional chat](development/studio-workspace.md) bring forward part of Phase 5. The live text editor, movable panels and workspace reset work offline. The opt-in desktop preview adds local model and provider settings, project generation and reviewed proposals across selected documents and projects. Account functions remain excluded. Provider and platform acceptance is open.
-- See the [unreleased changes](../CHANGELOG.md). Production signing, publication and rollout each require approval.
+- See the [changelog](../CHANGELOG.md). Production signing, publication and rollout each require approval.
 
 ### After v0.4.0
 

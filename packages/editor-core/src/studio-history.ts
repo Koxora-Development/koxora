@@ -1,6 +1,10 @@
-import { applyPageCode, type PageCode } from './page-code';
+import { importPageCode, applyPageCode, type PageCode } from './page-code';
 import type { AssistantPlan } from './assistant';
-import { applyDiagramChange, type DiagramChange } from './diagram-source';
+import {
+  applyDiagramChange,
+  syncDiagramEdit,
+  type DiagramChange,
+} from './diagram-source';
 import {
   documentDelta,
   restoreDocuments,
@@ -31,8 +35,13 @@ import {
 } from '@koxora/project';
 import { applyEdit, type EditCommand } from './editing';
 import { applyWorkbook, WorkbookError, type WorkbookCommand } from './workbook';
+import {
+  workbookResources,
+  restoreWorkbookResources,
+} from './workbook-resources';
 import { activePageId, selectPage } from './project-view';
 interface DocumentEntry {
+  workbook?: ReturnType<typeof workbookResources>;
   diagramFeatures?: string[];
   addedPartsFeature?: boolean;
   addedArtworkFeature?: boolean;
@@ -308,6 +317,7 @@ export class StudioHistory {
     afterPage: string,
     group?: EditGroup,
     diagramFeatures?: string[],
+    workbook?: DocumentEntry['workbook'],
   ): Project {
     const last = this.undo.at(-1);
     const previous = last && 'delta' in last ? last : undefined;
@@ -358,7 +368,8 @@ export class StudioHistory {
       delta,
       beforePage: replace ? previous!.beforePage : beforePage,
       afterPage,
-      bytes: JSON.stringify(delta).length * 2,
+      workbook,
+      bytes: JSON.stringify(delta).length * 2 + (workbook?.bytes ?? 0),
     };
     this.append(
       before.manifest.projectId,
@@ -378,7 +389,12 @@ export class StudioHistory {
   ) {
     return this.record(
       project,
-      applyEdit(project, documentId, pageId, command, now),
+      syncDiagramEdit(
+        project,
+        applyEdit(project, documentId, pageId, command, now),
+        documentId,
+        pageId,
+      ),
       pageId,
       pageId,
       typeof command.historyGroup === 'string' &&
@@ -404,7 +420,7 @@ export class StudioHistory {
   ) {
     const pageId = base.page.id;
     if (activePageId(project) !== pageId) throw new ProjectError('conflict');
-    const { next, code } = applyPageCode(
+    const { next: edited, code } = applyPageCode(
       project,
       documentId,
       base,
@@ -412,6 +428,16 @@ export class StudioHistory {
       makeId,
       now,
     );
+    const next = syncDiagramEdit(project, edited, documentId, pageId);
+    const currentCode =
+      next === edited
+        ? code
+        : {
+            ...code,
+            page: next.documents
+              .find((d) => d.id === documentId)!
+              .pages.find((p) => p.id === pageId)!,
+          };
     const features = next.manifest.requiredFeatures.filter(
       (name) => !project.manifest.requiredFeatures.includes(name),
     );
@@ -423,7 +449,28 @@ export class StudioHistory {
       { id: 'page-code:' + group, documentId, pageId, at: Date.parse(now) },
       features,
     );
-    return { project: saved, code: saved === project ? base : code };
+    return { project: saved, code: saved === project ? base : currentCode };
+  }
+  importPage(
+    project: Project,
+    documentId: string,
+    base: PageCode,
+    text: string,
+    makeId: () => string,
+    now: string,
+  ) {
+    const next = importPageCode(project, documentId, base, text, makeId, now);
+    const features = next.manifest.requiredFeatures.filter(
+      (name) => !project.manifest.requiredFeatures.includes(name),
+    );
+    return this.record(
+      project,
+      next,
+      base.page.id,
+      activePageId(next),
+      undefined,
+      features,
+    );
   }
   workspace({ before, after }: AssistantPlan) {
     if (
@@ -457,7 +504,16 @@ export class StudioHistory {
       next,
       activePageId(project),
       activePageId(next),
-      undefined,
+      change.live
+        ? {
+            id: 'source:' + change.live.group,
+            documentId: project.documents.find((d) =>
+              d.pages.some((p) => p.id === change.pageId),
+            )!.id,
+            pageId: change.pageId,
+            at: Date.parse(now),
+          }
+        : undefined,
       added,
     );
   }
@@ -473,6 +529,15 @@ export class StudioHistory {
       next,
       activePageId(project),
       activePageId(next),
+      undefined,
+      next.manifest.requiredFeatures.filter(
+        (name) => !project.manifest.requiredFeatures.includes(name),
+      ),
+      command.type === 'batch' ||
+        command.type === 'duplicateDocument' ||
+        command.type === 'deleteDocument'
+        ? workbookResources(project, next)
+        : undefined,
     );
   }
   async insertArtwork(
@@ -717,6 +782,12 @@ export class StudioHistory {
         updatedAt: updatedAt(project, now),
       },
     });
+    if (entry.workbook)
+      next = restoreWorkbookResources(
+        next,
+        entry.workbook,
+        direction === 'undo',
+      );
     if (entry.artwork)
       next = artworkMembership(next, entry.artwork, direction === 'undo');
     if (entry.diagramFeatures) {
@@ -741,7 +812,7 @@ export class StudioHistory {
           ? next.manifest.requiredFeatures.filter(
               (name) => name !== PARTS_FEATURE,
             )
-          : [...next.manifest.requiredFeatures, PARTS_FEATURE];
+          : [...new Set([...next.manifest.requiredFeatures, PARTS_FEATURE])];
     const pageId = direction === 'undo' ? entry.beforePage : entry.afterPage;
     const doc = documents.find((d) => d.pages.some((p) => p.id === pageId));
     if (doc) next = selectPage(next, doc.id, pageId);

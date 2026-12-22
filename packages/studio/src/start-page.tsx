@@ -6,9 +6,12 @@ import { Icon } from '@koxora/ui';
 import type { Project } from '@koxora/project';
 import type { ProjectSummary } from '@koxora/persistence';
 import { ProjectTitle } from './project-title';
+import { useLibrarySelection } from './library-selection';
+import type { LibraryActions, LibraryRow } from './library-batch';
 import './start-page.css';
 
 export interface StartPageProps {
+  libraryActions: LibraryActions;
   project: Project | null;
   items: ProjectSummary[];
   busy: boolean;
@@ -28,6 +31,7 @@ export interface StartPageProps {
 
 /** The local library uses the available workspace width independently of disclosure content. */
 export function StartPage({
+  libraryActions,
   project,
   items,
   busy,
@@ -61,6 +65,22 @@ export function StartPage({
         : item.title;
     return !search || searchText(locale, title).includes(search);
   });
+  const rows: LibraryRow[] = matching
+    .filter((item) => item.title !== null)
+    .map((item) => ({
+      kind: 'project',
+      updatedAt:
+        project?.manifest.projectId === item.id
+          ? project.manifest.updatedAt
+          : item.updatedAt,
+      id: item.id,
+      projectId: item.id,
+      title:
+        project?.manifest.projectId === item.id
+          ? project.manifest.title
+          : item.title!,
+    }));
+  const selection = useLibrarySelection(rows, libraryActions);
   const clearSearch = () => {
     setQuery('');
     searchInput.current?.focus();
@@ -142,6 +162,8 @@ export function StartPage({
               })}
             </p>
           </div>
+          {selection.toolbar}
+          {selection.dialog}
           {search && items.some((item) => item.title === null) && (
             <p className="start-search-recovery">
               {t('start.recoverySearchHelp' as MessageKey)}
@@ -175,15 +197,30 @@ export function StartPage({
               <ul className="start-project-list" id={resultsId}>
                 {matching.map((item) => {
                   const active = project?.manifest.projectId === item.id;
+                  const row = rows.find((r) => r.id === item.id);
                   const updated = item.updatedAt
                     ? new Date(item.updatedAt)
                     : null;
                   return (
                     <li
                       key={item.id}
+                      data-batch={row && selection.chosen(row)}
+                      onClickCapture={(event) => {
+                        if (
+                          !row ||
+                          !(event.ctrlKey || event.metaKey || event.shiftKey) ||
+                          (event.target instanceof Element &&
+                            event.target.closest('input'))
+                        )
+                          return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        selection.toggle(row, event.shiftKey);
+                      }}
                       className={`project-card start-project-row ${active ? 'active' : ''}`}
                     >
                       <div className="start-project-main">
+                        {row && selection.checkbox(row)}
                         <span className="start-project-icon" aria-hidden="true">
                           <Icon name="file" />
                         </span>
