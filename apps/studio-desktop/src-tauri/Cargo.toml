@@ -12,7 +12,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 base64 = "=0.23.1"
 keyring = "=4.2.0"
-regex = "=1.13.1"
+regex = "=1.13.2"
 reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls"] }
 zeroize = "1"
 tauri = { version = "2", features = [] }
