@@ -165,7 +165,15 @@ describe('per-mode appearance colors', () => {
       ),
     ).toEqual(light);
     expect(paletteVariables('marketplace', legacy, false)).toEqual(light);
-    expect(paletteVariables('contrast', design, true)).toEqual({});
+    expect(paletteVariables('contrast', undefined, true)).toMatchObject({
+      '--design-surface': '#000000',
+      '--design-ink': '#ffffff',
+      '--design-accent': '#ffed62',
+    });
+    expect(paletteVariables('contrast', design, true)).toMatchObject({
+      '--design-canvas': design.dark.canvas,
+      '--design-grid': design.dark.grid,
+    });
     expect(resolvedPalette(legacy, true)).toMatchObject({
       surface: '#14161b',
       panel: '#212328',

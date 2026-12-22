@@ -361,7 +361,15 @@ it('matches a language pack to its exact catalog locale and message count', asyn
   expect(await sameLanguage(offer, dictionary)).toBe(true);
   dictionary.messages['project.create'] = 'Autre projet';
   expect(await sameLanguage(offer, dictionary)).toBe(false);
-  for (const patch of [{ locale: 'nl-BE' }, { count: 4 }, { preview: 'other' }])
+  await expect(
+    get({ label: JSON.parse(body.toString('utf8')).label }),
+  ).resolves.toMatchObject({ kind: 'language' });
+  for (const patch of [
+    { label: 'Mismatch' },
+    { locale: 'nl-BE' },
+    { count: 4 },
+    { preview: 'other' },
+  ])
     await expect(get(patch)).rejects.toThrow();
 });
 

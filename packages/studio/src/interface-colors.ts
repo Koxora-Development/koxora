@@ -1,3 +1,5 @@
+import { presetColors } from './palette-presets';
+
 export const overrideRoles = [
   'surface',
   'panel',
@@ -9,7 +11,17 @@ export const overrideRoles = [
   'canvas',
   'grid',
 ] as const;
-export type PaletteRole = (typeof overrideRoles)[number];
+export const editorRoles = [
+  'editorBackground',
+  'editorText',
+  'editorKeyword',
+  'editorSymbol',
+  'editorComment',
+  'editorCaret',
+] as const;
+const allRoles = [...overrideRoles, ...editorRoles] as const;
+export type PaletteRole = (typeof allRoles)[number];
+export type EditorRole = (typeof editorRoles)[number];
 export type PaletteOverrides = Partial<Record<PaletteRole, string>>;
 
 export interface PersonalPalette {
@@ -43,7 +55,7 @@ export const additionalPalettes = {
 // different order. Emit them in a stable order for comparison and storage.
 function orderedColors(values: PaletteOverrides): PaletteOverrides {
   const result: PaletteOverrides = {};
-  for (const role of overrideRoles)
+  for (const role of allRoles)
     if (Object.hasOwn(values, role)) result[role] = values[role];
   return result;
 }
@@ -72,8 +84,7 @@ export function readPersonalPalette(
     (Object.getPrototypeOf(v) === Object.prototype ||
       Object.getPrototypeOf(v) === null) &&
     Object.entries(v).every(
-      ([key, value]) =>
-        overrideRoles.some((role) => role === key) && color(value),
+      ([key, value]) => allRoles.some((role) => role === key) && color(value),
     );
   const percent = (v: unknown): v is number =>
     typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100;
@@ -192,15 +203,27 @@ function adjust(seed: string, end: string, readable: (hex: string) => boolean) {
   return mix(seed, end, high);
 }
 
-function resolve(input: PersonalPalette, dark: boolean) {
-  const base = generatedColors(input, dark);
+function resolve(input: PersonalPalette, dark: boolean, preset?: string) {
+  const base =
+    preset && Object.hasOwn(presetColors, preset)
+      ? presetColors[preset as keyof typeof presetColors][dark ? 1 : 0]
+      : generatedColors(input, dark);
   const chosen = dark ? input.dark : input.light;
   // Match the CSS fallbacks for pickers without overriding the browser's
   // existing color-mix or high-contrast rules for uncustomized roles.
   const canvasMix = (surface: string, panel: string) =>
     mix(surface, panel, 0.65);
-  if (!chosen || !Object.keys(chosen).length) {
+  if (!chosen || !overrideRoles.some((role) => chosen[role])) {
+    if (preset === 'classic') {
+      return {
+        colors: base,
+        canvas: dark ? '#0b0e1a' : '#f4f5fb',
+        grid: dark ? '#282e49' : '#cfd3e5',
+      };
+    }
     const canvas = canvasMix(base.surface, base['surface-muted']);
+    if (preset === 'contrast')
+      return { colors: base, canvas, grid: mix(canvas, base.ink, 0.6) };
     return { colors: base, canvas, grid: mix(canvas, base.accent, 0.42) };
   }
   const paper = dark ? '#000000' : '#ffffff';
@@ -218,7 +241,9 @@ function resolve(input: PersonalPalette, dark: boolean) {
   const canvas = chosen.canvas
     ? background(chosen.canvas)
     : canvasMix(surface, panel);
-  const soft = background(mix(surface, chosen.accent ?? input.accent, 0.115));
+  const soft = background(
+    mix(surface, chosen.accent ?? (preset ? base.accent : input.accent), 0.115),
+  );
   const backgrounds = [surface, panel, canvas, soft];
   const legible = (hex: string, threshold = minimum) =>
     backgrounds.every((bg) => contrastRatio(hex, bg) >= threshold);
@@ -238,7 +263,7 @@ function resolve(input: PersonalPalette, dark: boolean) {
     cyan: foreground(base.cyan),
     // The data dialog also uses the primary button fill as a text color.
     primary: adjust(
-      chosen.primary ?? accent,
+      chosen.primary ?? (preset ? base.primary : accent),
       ink,
       (hex) => legible(hex) && contrastRatio(hex, paper) >= minimum,
     ),
@@ -257,10 +282,12 @@ export function interfaceColors(input: PersonalPalette, dark: boolean) {
 export function resolvedPalette(
   input: PersonalPalette,
   dark: boolean,
-): Record<PaletteRole, string> {
+  preset?: string,
+): Record<(typeof overrideRoles)[number], string> {
   const { colors, canvas, grid } = resolve(
     readPersonalPalette(input) ?? personalDefaults,
     dark,
+    preset,
   );
   return {
     surface: colors.surface,
@@ -275,25 +302,81 @@ export function resolvedPalette(
   };
 }
 
+// Syntax tokens are painted both on the document background and on a
+// highlighted line. A change here must never recolor the drawing canvas.
+export function editorColors(
+  design: PersonalPalette,
+  dark: boolean,
+  preset?: string,
+) {
+  const { colors, canvas } = resolve(design, dark, preset);
+  const chosen = dark ? design.dark : design.light;
+  const paper = dark ? '#000000' : '#ffffff';
+  const ink = dark ? '#ffffff' : '#000000';
+  const editorBackground = adjust(
+    chosen?.editorBackground ?? canvas,
+    paper,
+    (value) => contrastRatio(ink, value) >= 5.2,
+  );
+  const active = mix(editorBackground, colors.accent, 0.06);
+  const text = (value: string) =>
+    adjust(
+      value,
+      ink,
+      (color) =>
+        contrastRatio(color, editorBackground) >= 4.5 &&
+        contrastRatio(color, active) >= 4.5,
+    );
+  const editorText = text(chosen?.editorText ?? colors.ink);
+  return {
+    editorBackground,
+    editorText,
+    editorKeyword: text(chosen?.editorKeyword ?? colors.accent),
+    editorSymbol: text(chosen?.editorSymbol ?? colors.cyan),
+    editorComment: text(chosen?.editorComment ?? colors.muted),
+    editorCaret: text(chosen?.editorCaret ?? editorText),
+  };
+}
+
+export function presetDefaults(palette: string): PersonalPalette {
+  return Object.hasOwn(additionalPalettes, palette)
+    ? additionalPalettes[palette as keyof typeof additionalPalettes]
+    : personalDefaults;
+}
+
 export function paletteVariables(
   palette: string,
   personal: PersonalPalette | undefined,
   dark: boolean,
 ): Record<string, string> {
-  const design =
-    palette === 'custom' || palette === 'marketplace'
-      ? (readPersonalPalette(personal) ?? personalDefaults)
-      : Object.hasOwn(additionalPalettes, palette)
-        ? additionalPalettes[palette as keyof typeof additionalPalettes]
-        : undefined;
-  if (!design) return {};
-  const { colors, canvas, grid } = resolve(design, dark);
+  const preset =
+    palette === 'custom' || palette === 'marketplace' ? undefined : palette;
+  if (preset === 'classic' && !personal) return {};
+  const design = readPersonalPalette(personal) ?? presetDefaults(palette);
+  const { colors, canvas, grid } = resolve(design, dark, preset);
   const variables = Object.fromEntries(
     Object.entries(colors).map(([role, color]) => ['--design-' + role, color]),
   );
   const chosen = dark ? design.dark : design.light;
-  if (chosen?.canvas) variables['--design-canvas'] = canvas;
-  if (chosen?.grid) variables['--design-grid'] = grid;
+  if (
+    chosen?.canvas ||
+    (palette === 'classic' && !chosen?.surface && !chosen?.panel)
+  )
+    variables['--design-canvas'] = canvas;
+  if (
+    chosen?.grid ||
+    (palette === 'classic' &&
+      !chosen?.surface &&
+      !chosen?.panel &&
+      !chosen?.canvas &&
+      !chosen?.accent)
+  )
+    variables['--design-grid'] = grid;
+  if (chosen && editorRoles.some((role) => chosen[role])) {
+    const syntax = editorColors(design, dark, preset);
+    for (const role of editorRoles)
+      variables['--design-' + role] = syntax[role];
+  }
   if (design.radius !== undefined)
     variables['--design-radius'] = design.radius + 'px';
   return variables;

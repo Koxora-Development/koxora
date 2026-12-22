@@ -75,13 +75,14 @@ The optional `palette` field in `koxora.preferences.v1` accepts the built-in nam
 
 Choose **Custom** to name a palette, pick an accent and surface tint, and adjust brightness and contrast. Apply stores a local version 1 record with a palette name limited to 40 JavaScript string code units, two six-digit hexadecimal colors and integer sliders from 0 to 100. Switching to a preset retains the last applied personal palette. An invalid personal record falls back to Classic if selected. Generated colors account for the active light or dark scheme. Text and action colors must meet 4.5:1 contrast, including when both input colors are equal. Enhanced accessibility remains independent.
 
-### Fine-tune a personal or installed palette
+### Fine-tune an interface palette
 
-Under **Settings → Appearance**, select **Custom** or your installed Marketplace design. Expand **Fine-tune colors**. Choose **Light** or **Dark** to edit that mode. The miniature shows the selected mode. Studio itself follows your existing appearance preference.
+Under **Settings → Appearance**, select a built-in palette, **Custom** or any installed design. Expand **Fine-tune colors**. Choose **Light** or **Dark** to edit that mode. The miniature shows the selected mode. Studio itself follows your existing appearance preference.
 
 - Select a color swatch or enter six hexadecimal digits for the background, panels, text, secondary text, borders, highlights, buttons, workspace or grid. Studio shows the adjusted value when a requested color needs more contrast. Incomplete values cannot be applied.
-- Use the undo arrow beside a field to return to its generated color. **Reset colors for this mode** clears only the overrides for that mode. Adjust **Corner radius** from 0 to 12 unscaled pixels for both modes.
-- Choose **Apply palette** to save changes on this device. Editing an installed design leaves your personal palette intact. Changing your local settings never changes the publisher’s file. Installing the original design again replaces your local edits to that Marketplace palette.
+- Choose **Editor** for the code background, text, keywords, symbols, comments and caret. These settings apply to JSON, Mermaid, DOT and Markdown. They leave the workspace and your diagram alone.
+- Use the undo arrow beside a field to return to its original color. **Reset colors for this mode** resets the selected group and mode. Adjust **Corner radius** from 0 to 12 unscaled pixels for both modes.
+- Choose **Apply palette** to save changes on this device. Editing an installed design leaves your personal palette intact. Changing your local settings never changes the publisher’s file. Reapplying the same file keeps local edits. To revert an installed or built-in palette, choose **Restore original palette** and apply. Studio uses the saved design as the original for downloads from older versions.
 - A version 1 palette can also include optional `light`, `dark` and `radius` fields. Existing six-field palettes retain their original colors. See [theme submissions](https://github.com/Koxora-Development/koxora-marketplace/tree/main/items/themes) for the format and the GitHub review process.
 
 Single-choice dropdowns keep the HTML select for labels, forms and values. Studio opens a shared, palette-aware listbox for mouse, touch and keyboard input, including in dialogs. Forced colors and multi-select lists retain the system controls. Engines without popovers place the list inside the current dialog or workspace. Test the closed field and opened list with the keyboard on each packaged desktop.

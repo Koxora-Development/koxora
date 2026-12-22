@@ -43,16 +43,19 @@ export function LocalTemplates({
     timeStyle: 'short',
   });
   return (
-    <>
-      {!unavailable && (
-        <p role="status">
-          {loading
-            ? t('templates.loadingLocal')
-            : matchCount === 1
-              ? t('marketplace.single')
-              : t('templates.results', { count: matchCount })}
-        </p>
-      )}
+    <section className="template-local" aria-labelledby={localHeading}>
+      <div className="template-local-heading">
+        <h2 id={localHeading}>{t('templates.category.local')}</h2>
+        {!unavailable && (
+          <span role="status" aria-atomic="true">
+            {loading
+              ? t('templates.loadingLocal')
+              : matchCount === 1
+                ? t('marketplace.single')
+                : t('templates.results', { count: matchCount })}
+          </span>
+        )}
+      </div>
       {!unavailable && !loading && !matchCount && (
         <div className="template-empty">
           <p>{t(localEmpty ? 'templates.localEmpty' : 'templates.empty')}</p>
@@ -64,64 +67,61 @@ export function LocalTemplates({
         </div>
       )}
       {localMatches.length > 0 && (
-        <section className="template-local" aria-labelledby={localHeading}>
-          <h2 id={localHeading}>{t('templates.category.local')}</h2>
-          <ul className="template-grid local-template-list">
-            {localMatches.map((item) => (
-              <li className="template-card" key={item.id}>
-                <Icon name="file" />
-                <div>
-                  <h3>{item.title}</h3>
-                  <p className="template-local-meta">
-                    {t('project.structure', {
-                      documents: item.documents,
-                      pages: item.pages,
+        <ul className="template-grid local-template-list">
+          {localMatches.map((item) => (
+            <li className="template-card" key={item.id}>
+              <Icon name="file" />
+              <div>
+                <h3>{item.title}</h3>
+                <p className="template-local-meta">
+                  {t('project.structure', {
+                    documents: item.documents,
+                    pages: item.pages,
+                  })}
+                  <br />
+                  <time dateTime={item.updatedAt}>
+                    {t('templates.savedOn', {
+                      date: formatSavedTime.format(new Date(item.updatedAt)),
                     })}
-                    <br />
-                    <time dateTime={item.updatedAt}>
-                      {t('templates.savedOn', {
-                        date: formatSavedTime.format(new Date(item.updatedAt)),
-                      })}
-                    </time>
-                  </p>
-                </div>
-                <div className="template-card-actions">
-                  <button
-                    aria-label={t('templates.useNamed', { title: item.title })}
-                    className="button primary"
-                    disabled={busy || loading}
-                    onClick={() => onUseLocal(item.id)}
-                  >
-                    {t('templates.use')}
-                  </button>
-                  <button
-                    className="button"
-                    disabled={busy || loading}
-                    aria-label={t('marketplace.exportNamed', {
-                      title: item.title,
-                    })}
-                    onClick={() => onExport(item)}
-                  >
-                    <Icon name="export" />
-                    {t('marketplace.export')}
-                  </button>
-                  <button
-                    aria-label={t('templates.removeNamed', {
-                      title: item.title,
-                    })}
-                    className="icon-button"
-                    title={t('templates.removeTitle')}
-                    disabled={busy || loading}
-                    onClick={() => onRemoveLocal(item)}
-                  >
-                    <Icon name="trash" />
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
+                  </time>
+                </p>
+              </div>
+              <div className="template-card-actions">
+                <button
+                  aria-label={t('templates.useNamed', { title: item.title })}
+                  className="button primary"
+                  disabled={busy || loading}
+                  onClick={() => onUseLocal(item.id)}
+                >
+                  {t('templates.use')}
+                </button>
+                <button
+                  className="button"
+                  disabled={busy || loading}
+                  aria-label={t('marketplace.exportNamed', {
+                    title: item.title,
+                  })}
+                  onClick={() => onExport(item)}
+                >
+                  <Icon name="export" />
+                  {t('marketplace.export')}
+                </button>
+                <button
+                  aria-label={t('templates.removeNamed', {
+                    title: item.title,
+                  })}
+                  className="icon-button"
+                  title={t('templates.removeTitle')}
+                  disabled={busy || loading}
+                  onClick={() => onRemoveLocal(item)}
+                >
+                  <Icon name="trash" />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
-    </>
+    </section>
   );
 }

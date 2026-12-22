@@ -1,3 +1,4 @@
+import { installedThemes, themeName } from './palette-library';
 import {
   type CSSProperties,
   useId,
@@ -44,28 +45,30 @@ export function HtmlExportDialog({
     translate(locale, key, values);
   const [scope, setScope] = useState<HtmlExportScope>('page');
   const group = useId();
-  const [palette, setPalette] = useState<InterfacePalette>('classic');
+  const [palette, setPalette] = useState('classic');
   const [dark, setDark] = useState(false);
-  const choices: InterfacePalette[] = interfacePalettes.filter(
-    (p) => p !== 'custom' || palettes.customPalette,
-  );
-  if (palettes.marketplacePalette) choices.push('marketplace');
-  const selected = choices.includes(palette) ? palette : 'classic';
-  const personal =
-    selected === 'marketplace'
-      ? palettes.marketplacePalette
-      : selected === 'custom'
-        ? palettes.customPalette
-        : undefined;
-  function styleName(item: InterfacePalette) {
-    if (item === 'marketplace')
-      return [palettes.marketplacePalette?.name, t('marketplace.title')]
-        .filter(Boolean)
-        .join(' · ');
-    if (item === 'custom' && palettes.customPalette?.name)
-      return palettes.customPalette.name + ' · ' + t('palette.custom');
-    return t(`palette.${item}`);
-  }
+  const themes = installedThemes(palettes);
+  const choices = [
+    ...interfacePalettes
+      .filter((p) => p !== 'custom' || palettes.customPalette)
+      .map((p) => ({
+        key: p as string,
+        palette: p as InterfacePalette,
+        label:
+          p === 'custom' && palettes.customPalette?.name
+            ? palettes.customPalette.name + ' · ' + t('palette.custom')
+            : t(`palette.${p}`),
+        personal: p === 'custom' ? palettes.customPalette : undefined,
+      })),
+    ...themes.map((theme, index) => ({
+      key: index === 0 ? 'marketplace' : 'marketplace-' + index,
+      palette: 'marketplace' as const,
+      label: themeName(themes, theme) + ' · ' + t('marketplace.title'),
+      personal: theme.current,
+    })),
+  ];
+  const choice = choices.find((option) => option.key === palette) ?? choices[0];
+  const { palette: selected, personal } = choice;
   const [includeValues, setIncludeValues] = useState(false);
   const [includeConnections, setIncludeConnections] = useState(false);
   const [working, setWorking] = useState(false);
@@ -157,18 +160,13 @@ export function HtmlExportDialog({
           <label className="project-data-field">
             {t('htmlExport.style')}
             <select
-              value={selected}
+              value={choice.key}
               disabled={working}
-              onChange={(event) => {
-                const next = choices.find(
-                  (p) => p === event.currentTarget.value,
-                );
-                if (next) setPalette(next);
-              }}
+              onChange={(event) => setPalette(event.currentTarget.value)}
             >
               {choices.map((item) => (
-                <option key={item} value={item}>
-                  {styleName(item)}
+                <option key={item.key} value={item.key}>
+                  {item.label}
                 </option>
               ))}
             </select>

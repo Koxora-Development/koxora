@@ -16,9 +16,18 @@ import {
   readPersonalPalette,
   paletteVariables,
   personalDefaults,
+  presetDefaults,
   type PersonalPalette,
 } from './interface-colors';
 
+import {
+  effectivePalette,
+  selectedTheme,
+  themeName,
+  installedThemes,
+  samePalette,
+  tunePreset,
+} from './palette-library';
 import { PaletteDetails } from './palette-details';
 
 export interface PaletteControl {
@@ -41,39 +50,76 @@ export function InterfacePalettePicker({
   const [invalid, setInvalid] = useState(false);
   const [revision, resetFields] = useState(0);
   const hint = useId();
-  const choices: readonly InterfacePalette[] = saved.marketplacePalette
-    ? [...interfacePalettes, 'marketplace']
-    : interfacePalettes;
-  const selected = preview?.palette ?? saved.palette;
-  const personal =
-    preview?.customPalette ?? saved.customPalette ?? personalDefaults;
-  const installed = preview?.marketplacePalette ?? saved.marketplacePalette;
+  const draft = preview ?? saved;
+  const themes = installedThemes(saved);
+  const pending = installedThemes(draft);
+  const selected = draft.palette;
   const marketplace = selected === 'marketplace';
-  const custom = marketplace && installed ? installed : personal;
-  const baseline = marketplace
-    ? saved.marketplacePalette
-    : (saved.customPalette ?? personalDefaults);
-  // Normalize field order before comparing. The preferences guard also
-  // compares the last stored value to detect concurrent palette changes.
+  const preset =
+    selected === 'custom' || selected === 'marketplace' ? undefined : selected;
+  const draftTheme = selectedTheme(draft);
+  const selectedIndex = pending.findIndex(
+    (item) => item.original === draftTheme?.original,
+  );
+  const selectedKey = marketplace ? 'marketplace-' + selectedIndex : selected;
+  const savedTheme = selectedTheme(saved);
+  const savedKey =
+    saved.palette === 'marketplace'
+      ? 'marketplace-' +
+        themes.findIndex((item) => item.original === savedTheme?.original)
+      : saved.palette;
+  const original = pending[selectedIndex]?.original;
+  const defaults = preset
+    ? presetDefaults(preset)
+    : marketplace && original
+      ? original
+      : personalDefaults;
+  const custom = effectivePalette(draft) ?? defaults;
   const normalized = readPersonalPalette(custom);
-  const edited = JSON.stringify(normalized) !== JSON.stringify(baseline);
   const changed =
-    selected !== saved.palette ||
-    ((marketplace || selected === 'custom') && edited);
-  function edit(changes: Partial<PersonalPalette>) {
-    const next = { ...custom, ...changes };
-    onPreview({
-      palette: selected,
-      customPalette: marketplace ? personal : next,
-      marketplacePalette: marketplace ? next : installed,
-    });
+    selectedKey !== savedKey ||
+    !samePalette(normalized, effectivePalette(saved) ?? defaults);
+  const choices = [
+    ...interfacePalettes.map((palette) => ({
+      key: palette as string,
+      theme: undefined,
+      palette,
+      design: effectivePalette({ ...draft, palette }),
+    })),
+    ...pending.map((theme, index) => ({
+      key: 'marketplace-' + index,
+      palette: 'marketplace' as const,
+      design: theme.current,
+      theme,
+    })),
+  ];
+  function update(value: PersonalPalette, base: PaletteChoice): PaletteChoice {
+    if (selected === 'marketplace') {
+      return {
+        palette: selected,
+        marketplacePalette: value,
+        marketplaceSource: original,
+        installedThemes: installedThemes(base).map((theme, index) =>
+          index === selectedIndex ? { ...theme, current: value } : theme,
+        ),
+      };
+    }
+    if (selected === 'custom')
+      return { palette: selected, customPalette: value };
+    return tunePreset(base, selected, value);
   }
-  function choose(palette: InterfacePalette) {
+  function edit(changes: Partial<PersonalPalette>) {
+    onPreview({ ...draft, ...update({ ...custom, ...changes }, draft) });
+  }
+  function choose(palette: InterfacePalette, theme?: (typeof pending)[number]) {
     setInvalid(false);
     onPreview({
+      ...draft,
       palette,
-      customPalette: personal,
-      marketplacePalette: installed,
+      ...(theme && {
+        marketplacePalette: theme.current,
+        marketplaceSource: theme.original,
+      }),
     });
   }
   const group = useRef<HTMLFieldSetElement>(null);
@@ -82,7 +128,7 @@ export function InterfacePalettePicker({
   // Closing the dialog and leaving Appearance both discard an uncommitted preview.
   useLayoutEffect(() => () => onPreview(null), [onPreview]);
 
-  function returnFocus(value: InterfacePalette) {
+  function returnFocus(value: string) {
     group.current
       ?.querySelector<HTMLInputElement>(`input[value="${value}"]`)
       ?.focus();
@@ -98,18 +144,18 @@ export function InterfacePalettePicker({
         {t('palette.hint')}
       </p>
       <div className="interface-palette-grid">
-        {choices.map((palette) => (
-          <label key={palette}>
+        {choices.map(({ key, palette, design, theme }) => (
+          <label key={key}>
             <input
               type="radio"
               name={name}
-              value={palette}
-              checked={selected === palette}
-              onChange={() => choose(palette)}
+              value={key}
+              checked={selectedKey === key}
+              onChange={() => choose(palette, theme)}
             />
             <span>
               {palette === 'marketplace'
-                ? saved.marketplacePalette?.name
+                ? themeName(pending, theme)
                 : t(`palette.${palette}`)}
               {palette === 'custom' && saved.customPalette?.name && (
                 <small className="personal-name">
@@ -120,13 +166,8 @@ export function InterfacePalettePicker({
             <span
               className="palette-sample"
               data-palette={palette}
-              style={
-                paletteVariables(
-                  palette,
-                  palette === 'marketplace' ? installed : personal,
-                  dark,
-                ) as CSSProperties
-              }
+              data-tuned={design ? '' : undefined}
+              style={paletteVariables(palette, design, dark) as CSSProperties}
               aria-hidden="true"
             />
           </label>
@@ -185,14 +226,6 @@ export function InterfacePalettePicker({
             </label>
           ))}
           <p className="settings-note">{t('palette.customHint')}</p>
-          <PaletteDetails
-            key={selected + '-' + revision}
-            locale={locale}
-            custom={custom}
-            dark={dark}
-            edit={edit}
-            onInvalid={setInvalid}
-          />
         </div>
       )}
       <div className="palette-actions">
@@ -201,14 +234,9 @@ export function InterfacePalettePicker({
           className="button primary"
           disabled={!changed || invalid || !normalized}
           onClick={() => {
-            onApply(
-              marketplace
-                ? { palette: selected, marketplacePalette: normalized }
-                : selected === 'custom'
-                  ? { palette: selected, customPalette: normalized }
-                  : { palette: selected },
-            );
-            returnFocus(selected);
+            if (!normalized) return;
+            onApply(update(normalized, saved));
+            returnFocus(selectedKey);
           }}
         >
           {t('palette.apply')}
@@ -221,7 +249,7 @@ export function InterfacePalettePicker({
             setInvalid(false);
             resetFields((value) => value + 1);
             onPreview(null);
-            returnFocus(saved.palette);
+            returnFocus(savedKey);
           }}
         >
           {t('palette.cancel')}
@@ -238,6 +266,29 @@ export function InterfacePalettePicker({
           {t('palette.reset')}
         </button>
       </div>
+      <PaletteDetails
+        key={selectedKey + '-' + revision}
+        locale={locale}
+        custom={custom}
+        preset={preset}
+        original={marketplace ? original : undefined}
+        dark={dark}
+        edit={edit}
+        onInvalid={setInvalid}
+      />
+      {(preset || marketplace) && !samePalette(normalized, defaults) && (
+        <button
+          className="button"
+          type="button"
+          onClick={() => {
+            setInvalid(false);
+            resetFields((v) => v + 1);
+            onPreview({ ...draft, ...update(defaults, draft) });
+          }}
+        >
+          {t('palette.restore')}
+        </button>
+      )}
       <p className="settings-note" role="status">
         {changed
           ? t('palette.preview')

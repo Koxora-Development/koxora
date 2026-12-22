@@ -480,11 +480,66 @@ export interface LocalTemplateSummary {
   updatedAt: string;
   documents: number;
   pages: number;
+  marketplace?: MarketplaceTemplateSource;
+  /** Only older libraries lack both an explicit local marker and an origin. */
+  legacy?: true;
+}
+
+export interface MarketplaceTemplateSource {
+  /** Publisher, catalog item and language, independent of title or filename. */
+  key: string;
+  /** SHA-256 of the verified download, before creating the local copy. */
+  sha256: string;
+}
+
+function validTemplateSource(value: MarketplaceTemplateSource) {
+  return (
+    typeof value?.key === 'string' &&
+    value.key.length <= 114 &&
+    value.key.length - value.key.lastIndexOf('/') <= 33 &&
+    /^[a-z][a-z0-9-]{0,39}\/[a-z][a-z0-9-]{0,39}\/[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(
+      value.key,
+    ) &&
+    typeof value.sha256 === 'string' &&
+    /^[0-9a-f]{64}$/.test(value.sha256)
+  );
+}
+
+export function marketplaceTemplateStatus(
+  templates: LocalTemplateSummary[],
+  source: MarketplaceTemplateSource,
+) {
+  let update = false;
+  for (const { marketplace } of templates) {
+    if (marketplace?.key !== source.key) continue;
+    if (marketplace.sha256 === source.sha256) return 'saved';
+    update = true;
+  }
+  return update ? 'update' : 'new';
+}
+
+// A UUIDv8 derived from this version gives every tab the same insert-only
+// key. It is local to the template library. New projects still get fresh IDs.
+async function marketplaceTemplateId(source: MarketplaceTemplateSource) {
+  const hash = await sha256(
+    new TextEncoder().encode(
+      'koxora.template.v1/' + source.key + '/' + source.sha256,
+    ),
+  );
+  return [
+    hash.slice(0, 8),
+    hash.slice(8, 12),
+    '8' + hash.slice(13, 16),
+    '8' + hash.slice(17, 20),
+    hash.slice(20, 32),
+  ].join('-');
 }
 
 interface LocalTemplateRecord {
   summary: LocalTemplateSummary;
   snapshot: string;
+  /** Explicitly local saves never acquire a Marketplace origin. */
+  local?: boolean;
 }
 
 function templateRecord(raw: string, id: string): LocalTemplateRecord | null {
@@ -510,7 +565,25 @@ function templateRecord(raw: string, id: string): LocalTemplateRecord | null {
     summary.pages < summary.documents
   )
     return null;
-  return { summary, snapshot: data.snapshot };
+  if (
+    data.local ||
+    (summary.marketplace && !validTemplateSource(summary.marketplace))
+  )
+    delete summary.marketplace;
+  return { summary, snapshot: data.snapshot, local: data.local };
+}
+
+function templateSummary(project: Project): LocalTemplateSummary {
+  return {
+    id: project.manifest.projectId,
+    title: project.manifest.title,
+    updatedAt: project.manifest.updatedAt,
+    documents: project.documents.length,
+    pages: project.documents.reduce(
+      (count, doc) => count + doc.pages.length,
+      0,
+    ),
+  };
 }
 
 export class LocalTemplateRepository {
@@ -525,29 +598,118 @@ export class LocalTemplateRepository {
       if (raw === null) continue;
       // Read the summary without decoding embedded project assets.
       const record = templateRecord(raw, id);
-      if (record) items.push(record.summary);
+      if (record)
+        items.push(
+          record.local || record.summary.marketplace
+            ? record.summary
+            : { ...record.summary, legacy: true },
+        );
     }
     return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   async save(project: Project): Promise<LocalTemplateSummary> {
-    const summary: LocalTemplateSummary = {
-      id: project.manifest.projectId,
-      title: project.manifest.title,
-      updatedAt: project.manifest.updatedAt,
-      documents: project.documents.length,
-      pages: project.documents.reduce(
-        (count, doc) => count + doc.pages.length,
-        0,
-      ),
-    };
+    const summary = templateSummary(project);
     const snapshot = await serializeProject(project);
     await this.store.write(
       summary.id,
       null,
-      JSON.stringify({ summary, snapshot }),
+      JSON.stringify({ summary, snapshot, local: true }),
     );
     return summary;
+  }
+
+  /** Returns false if this exact version was already present. The caller
+   * supplies the ordinary workbook copier so self-links follow the local ID. */
+  async saveMarketplace(
+    source: MarketplaceTemplateSource,
+    copy: (id: string, timestamp: string) => Project,
+    library?: LocalTemplateSummary[],
+  ): Promise<boolean> {
+    if (!validTemplateSource(source)) throw new ProjectError('invalid');
+    const marketplace = { key: source.key, sha256: source.sha256 };
+    const id = await marketplaceTemplateId(marketplace);
+    const project = copy(id, new Date().toISOString());
+    if (project.manifest.projectId !== id) throw new ProjectError('invalid');
+    const summary = { ...templateSummary(project), marketplace };
+    const candidateForCopy = (item: LocalTemplateSummary) =>
+      item.title === summary.title &&
+      item.documents === summary.documents &&
+      item.pages === summary.pages;
+    // Narrow the already loaded list before reading legacy archives.
+    // Recheck each candidate, holding only one record at a time.
+    for (const candidate of library ?? (await this.list())) {
+      if (
+        candidate.legacy
+          ? !candidateForCopy(candidate)
+          : candidate.marketplace?.key !== marketplace.key ||
+            candidate.marketplace.sha256 !== marketplace.sha256
+      )
+        continue;
+      const key = candidate.id;
+      const raw = await this.store.read(key);
+      if (raw === null) continue;
+      const prior = templateRecord(raw, key);
+      if (!prior || prior.local) continue;
+      const item = prior.summary;
+      if (item.marketplace) {
+        if (marketplaceTemplateStatus([item], marketplace) === 'saved')
+          return false;
+        continue;
+      }
+      if (!candidateForCopy(item)) continue;
+      // Older Studio versions replaced the project ID and timestamps.
+      // Replay those changes and compare the entire native snapshot.
+      let expected: string;
+      try {
+        expected = await serializeProject(copy(key, item.updatedAt));
+      } catch (error) {
+        // A legacy ID or timestamp may not be valid for this workbook.
+        if (error instanceof ProjectError) continue;
+        throw error;
+      }
+      if (expected !== prior.snapshot) continue;
+      await this.writeMarketplace(
+        key,
+        raw,
+        JSON.stringify({
+          ...JSON.parse(raw),
+          summary: { ...item, marketplace },
+        }),
+        marketplace,
+      );
+      return false;
+    }
+    const snapshot = await serializeProject(project);
+    return this.writeMarketplace(
+      id,
+      null,
+      JSON.stringify({ summary, snapshot }),
+      marketplace,
+    );
+  }
+
+  private async writeMarketplace(
+    id: string,
+    expected: string | null,
+    next: string,
+    source: MarketplaceTemplateSource,
+  ) {
+    try {
+      await this.store.write(id, expected, next);
+      return true;
+    } catch (error) {
+      if (!(error instanceof ProjectError) || error.code !== 'conflict')
+        throw error;
+      const raw = await this.store.read(id);
+      const stored = raw && templateRecord(raw, id);
+      if (
+        stored &&
+        marketplaceTemplateStatus([stored.summary], source) === 'saved'
+      )
+        return false;
+      throw error;
+    }
   }
 
   async open(id: string): Promise<Project> {
@@ -561,10 +723,17 @@ export class LocalTemplateRepository {
     return project;
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, expectedTime?: string): Promise<void> {
     if (!isId(id)) throw new ProjectError('invalid');
     const raw = await this.store.read(id);
-    if (raw !== null) await this.store.remove(id, raw);
+    if (raw === null) return;
+    // A reinstall after the confirmation opened can reuse the version's ID.
+    if (
+      expectedTime &&
+      templateRecord(raw, id)?.summary.updatedAt !== expectedTime
+    )
+      throw new ProjectError('conflict');
+    await this.store.remove(id, raw);
   }
 }
 

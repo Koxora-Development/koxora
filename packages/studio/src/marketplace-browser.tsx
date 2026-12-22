@@ -2,12 +2,18 @@ import { useEffect, useState, useRef, type ReactNode, type Ref } from 'react';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
 import { Icon } from '@koxora/ui';
 import {
+  marketplaceTemplateStatus,
+  type LocalTemplateSummary,
+} from '@koxora/persistence';
+import {
   fetchCatalog,
+  projectTemplateSource,
   sameLanguage,
   previewImage,
   type Catalog,
   type Offer,
 } from './marketplace';
+import { themeName, samePalette, type InstalledTheme } from './palette-library';
 import { interfaceColors, type PersonalPalette } from './interface-colors';
 import { openExternalLink } from './external-links';
 import { favoriteId, useFavorites } from './marketplace-favorites';
@@ -108,7 +114,11 @@ export function MarketplaceBrowser({
   locale,
   busy,
   flatpak,
+  templates,
   appearance,
+  themes,
+  onActivateTheme,
+  onRemoveTheme,
   dark,
   onImport,
   titleRef,
@@ -122,7 +132,11 @@ export function MarketplaceBrowser({
   locale: string;
   busy: boolean;
   flatpak: boolean;
+  templates: LocalTemplateSummary[];
   appearance?: PersonalPalette;
+  themes: InstalledTheme[];
+  onRemoveTheme: (theme: InstalledTheme) => void;
+  onActivateTheme: (theme: InstalledTheme) => void;
   dark: boolean;
   onImport: (file: File, clear: () => void, languageOnly: boolean) => void;
   titleRef: Ref<HTMLHeadingElement>;
@@ -220,6 +234,7 @@ export function MarketplaceBrowser({
             matches(
               [
                 item.locale,
+                item.label,
                 languageNames.of(item.locale),
                 item.preview,
                 item.publisher.name,
@@ -231,6 +246,10 @@ export function MarketplaceBrowser({
               Number(b.locale.split('-')[0] === base) -
               Number(a.locale.split('-')[0] === base),
           );
+  const localThemes =
+    filter === 'appearances'
+      ? themes.filter((theme) => matches(themeName(themes, theme)))
+      : [];
   const styles =
     onlyFavorites || filter === 'all' || filter === 'appearances'
       ? appearances.filter((item) =>
@@ -298,17 +317,31 @@ export function MarketplaceBrowser({
         />
       );
     }
+    const template =
+      item.kind === 'project'
+        ? marketplaceTemplateStatus(templates, projectTemplateSource(item))
+        : undefined;
+    const theme =
+      item.kind === 'appearance'
+        ? themes.find(({ original }) => samePalette(original, item.preview))
+        : undefined;
     const installed =
-      item.kind === 'appearance' &&
-      JSON.stringify(appearance) === JSON.stringify(item.preview);
+      template === 'saved' ||
+      (theme && samePalette(appearance, theme.original));
     const label = t(
-      installed
-        ? 'marketplace.installed'
-        : item.kind === 'project'
-          ? 'marketplace.getProject'
-          : item.kind === 'language'
-            ? 'marketplace.install'
-            : 'marketplace.apply',
+      template === 'saved'
+        ? 'marketplace.templateSaved'
+        : template === 'update'
+          ? 'marketplace.getTemplateUpdate'
+          : installed
+            ? 'marketplace.installed'
+            : theme
+              ? 'marketplace.activate'
+              : item.kind === 'project'
+                ? 'marketplace.getProject'
+                : item.kind === 'language'
+                  ? 'marketplace.install'
+                  : 'marketplace.apply',
     );
     return (
       <button
@@ -316,9 +349,9 @@ export function MarketplaceBrowser({
         className="button market-get"
         aria-label={label + ' · ' + name}
         disabled={busy || installed}
-        onClick={() => onGet(item)}
+        onClick={() => (theme ? onActivateTheme(theme) : onGet(item))}
       >
-        {!installed && <Icon name="import" />}
+        {!installed && !theme && <Icon name="import" />}
         {label}
       </button>
     );
@@ -433,6 +466,51 @@ export function MarketplaceBrowser({
           {t('templates.back')}
         </button>
       </div>
+      {localThemes.length > 0 && (
+        <section
+          className="market-local-languages"
+          aria-label={t('marketplace.installedThemes')}
+        >
+          <h2>{t('marketplace.installedThemes')}</h2>
+          {localThemes.map((theme) => {
+            const active = samePalette(appearance, theme.original);
+            const action = t(
+              active ? 'marketplace.installed' : 'marketplace.activate',
+            );
+            return (
+              <div
+                className="market-language-row"
+                key={JSON.stringify(theme.original)}
+              >
+                <bdi>{themeName(themes, theme)}</bdi>
+                <button
+                  type="button"
+                  className="button subtle"
+                  disabled={busy || active}
+                  aria-label={action + ' · ' + themeName(themes, theme)}
+                  onClick={() => onActivateTheme(theme)}
+                >
+                  {action}
+                </button>
+                <button
+                  type="button"
+                  className="button subtle"
+                  disabled={busy}
+                  aria-label={
+                    t('packs.remove') + ' · ' + themeName(themes, theme)
+                  }
+                  onClick={() => {
+                    onRemoveTheme(theme);
+                    importButton.current?.focus();
+                  }}
+                >
+                  {t('packs.remove')}
+                </button>
+              </div>
+            );
+          })}
+        </section>
+      )}
       {languageOnly && (
         <section
           className="market-local-languages"
@@ -533,7 +611,8 @@ export function MarketplaceBrowser({
               <h2>{t('marketplace.languages')}</h2>
               <div className="market-grid market-packs">
                 {packs.map((item) => {
-                  const name = languageNames.of(item.locale) ?? item.locale;
+                  const name =
+                    item.label ?? languageNames.of(item.locale) ?? item.locale;
                   return (
                     <article className="market-tile" key={item.locale}>
                       {star(favoriteId(item), name)}
@@ -617,6 +696,7 @@ export function MarketplaceBrowser({
           {!projects.length &&
             !packs.length &&
             !localLanguages.length &&
+            !localThemes.length &&
             !styles.length &&
             !missing.length && (
               <p role="status">

@@ -22,79 +22,11 @@ body[data-palette] {
   --cyan: var(--classic-cyan);
   --surface-muted: var(--drawing-surface-muted);
 }
-[data-palette='lagoon'] {
-  --surface: #fcffff;
-  --surface-muted: #e8f4f4;
-  --ink: #12363e;
-  --muted: #3c6068;
-  --line: #b6d2d6;
-  --accent: #006358;
-  --accent-soft: #d3f4ea;
-  --cyan: #145da3;
-  --primary: #00695d;
-  --primary-ink: #ffffff;
-}
-:root[data-theme='dark'] [data-palette='lagoon'] {
-  --surface: #0e2028;
-  --surface-muted: #15323b;
-  --ink: #edfffa;
-  --muted: #adcfce;
-  --line: #385a62;
-  --accent: #6ae9c8;
-  --accent-soft: #16463f;
-  --cyan: #83caff;
-  --primary: #6ae9c8;
-  --primary-ink: #082a29;
-}
-[data-palette='amber'] {
-  --surface: #fffcf7;
-  --surface-muted: #f9f0e5;
-  --ink: #39231e;
-  --muted: #704e43;
-  --line: #ddc8b6;
-  --accent: #8d3909;
-  --accent-soft: #ffe5c7;
-  --cyan: #97354b;
-  --primary: #9c3d0b;
-  --primary-ink: #ffffff;
-}
-:root[data-theme='dark'] [data-palette='amber'] {
-  --surface: #251b1b;
-  --surface-muted: #382827;
-  --ink: #fff7ec;
-  --muted: #e0bfae;
-  --line: #654840;
-  --accent: #ffc47d;
-  --accent-soft: #513423;
-  --cyan: #ffa8b6;
-  --primary: #ffc47d;
-  --primary-ink: #351a09;
-}
-[data-palette='contrast'] {
-  --surface: #ffffff;
-  --surface-muted: #f2f4ff;
-  --ink: #000000;
-  --muted: #232431;
-  --line: #292b37;
-  --accent: #0025a2;
-  --accent-soft: #dce5ff;
-  --cyan: #78004c;
-  --primary: #0025a2;
-  --primary-ink: #ffffff;
-}
-:root[data-theme='dark'] [data-palette='contrast'] {
-  --surface: #000000;
-  --surface-muted: #151515;
-  --ink: #ffffff;
-  --muted: #ebebeb;
-  --line: #e7e7e7;
-  --accent: #ffed62;
-  --accent-soft: #343112;
-  --cyan: #68eeff;
-  --primary: #ffed62;
-  --primary-ink: #000000;
-}
 :is(
+  [data-palette='lagoon'],
+  [data-palette='amber'],
+  [data-palette='contrast'],
+  [data-palette='classic'][data-tuned],
   [data-palette='forest'],
   [data-palette='rose'],
   [data-palette='slate'],
@@ -288,7 +220,8 @@ body[data-palette] {
 
 /* Resolve these on the palette owner before the drawing resets its own ink
    and surface. The root document and export defaults remain independent. */
-body[data-palette]:not([data-palette='classic']) {
+body[data-palette]:not([data-palette='classic']),
+body[data-palette='classic'][data-tuned] {
   --canvas: var(
     --design-canvas,
     color-mix(in srgb, var(--surface-muted) 65%, var(--surface))
@@ -298,7 +231,7 @@ body[data-palette]:not([data-palette='classic']) {
     color-mix(in srgb, var(--canvas), var(--accent) 42%)
   );
 }
-:root body[data-palette='contrast'],
+:root body[data-palette='contrast']:not([data-grid-tuned]),
 :root[data-accessibility='true'] body[data-palette] {
   --grid: color-mix(in srgb, var(--canvas), var(--ink) 60%);
 }
@@ -311,7 +244,8 @@ body[data-palette]:not([data-palette='classic']) {
   }
 }
 
-body:is([data-palette='custom'], [data-palette='marketplace']) .studio-shell {
+body:is([data-palette='custom'], [data-palette='marketplace'], [data-rounded])
+  .studio-shell {
   --control-radius: calc(var(--design-radius, 2px) * var(--ui-scale, 1));
   --radius: calc(var(--design-radius, 3px) * var(--ui-scale, 1));
 }
@@ -332,10 +266,15 @@ body:is([data-palette='custom'], [data-palette='marketplace']) .studio-shell {
   gap: 0.9em;
   padding-top: 0.9em;
 }
+.palette-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13em), 1fr));
+  gap: 0.6em;
+}
 .palette-mode {
-  display: flex;
-  flex-wrap: wrap;
-  justify-self: start;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.3em), 1fr));
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
   padding: 3px;
@@ -344,8 +283,7 @@ body:is([data-palette='custom'], [data-palette='marketplace']) .studio-shell {
 .palette-mode .button {
   background: transparent;
   border-color: transparent;
-  min-width: 6em;
-  flex: 1;
+  min-width: 0;
 }
 .palette-mode button[aria-pressed='true'] {
   background: var(--accent-soft);
@@ -478,4 +416,14 @@ body:is([data-palette='custom'], [data-palette='marketplace']) .studio-shell {
   height: auto;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.palette-editor-sample {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  padding: 0.8em 1em;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  font-family: 'JetBrains Mono', 'Liberation Mono', monospace;
 }

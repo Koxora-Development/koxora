@@ -28,9 +28,19 @@
   font-size: calc(15px * var(--ui-scale, 1));
   overflow-wrap: anywhere;
 }
-.template-local > h2 {
-  margin: 0 0 calc(12px * var(--ui-scale, 1));
-  font-size: calc(16px * var(--ui-scale, 1));
+.template-local-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5em 0.75em;
+  margin: 1.8em 0 1em;
+}
+.market-browser .template-local-heading h2 {
+  margin: 0;
+}
+.template-local-heading [role='status'] {
+  color: var(--muted);
+  font-size: 0.9em;
 }
 .template-local-meta {
   color: var(--muted);

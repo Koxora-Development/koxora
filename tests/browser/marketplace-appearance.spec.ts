@@ -122,3 +122,50 @@ test('an extended local appearance works without a catalog and only applies afte
     marketplacePalette: { ...detailed, radius: 8 },
   });
 });
+
+test('installed designs remain available offline, can be switched and removed individually', async ({
+  page,
+}) => {
+  await page.route('https://koxora.app/marketplace/**', (r) => r.abort());
+  await page.goto('/');
+  await activateOfficeMenu(page, 'File', 'Marketplace');
+  const picker = page.locator('.market-files input[type=file]');
+  for (const name of ['Frost', 'Pine', 'Frost']) {
+    await picker.setInputFiles({
+      name: name + '.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ ...detailed, name })),
+    });
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Apply palette' })
+      .click();
+  }
+  await page.reload();
+  await page.getByRole('button', { name: 'Settings…', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await expect(dialog.getByRole('radio', { name: 'Frost' })).toBeChecked();
+  await dialog.getByRole('radio', { name: 'Pine' }).check();
+  await dialog.getByRole('button', { name: 'Apply palette' }).click();
+  await page.keyboard.press('Escape');
+  await activateOfficeMenu(page, 'File', 'Marketplace');
+  await page.getByRole('button', { name: 'Appearances', exact: true }).click();
+  const list = page.getByRole('region', { name: 'Installed themes' });
+  await expect(list.locator('bdi')).toHaveText(['Frost', 'Pine']);
+  await list.getByRole('button', { name: 'Remove · Pine' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-palette',
+    'marketplace',
+  );
+  await list.getByRole('button', { name: 'Remove · Pine' }).click();
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-palette', 'classic');
+  await expect(list.locator('bdi')).toHaveText(['Frost']);
+  await list.getByRole('button', { name: 'Activate · Frost' }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-palette',
+    'marketplace',
+  );
+});

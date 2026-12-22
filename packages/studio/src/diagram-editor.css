@@ -293,8 +293,8 @@
   position: relative;
   border: 1px solid var(--line);
   border-radius: var(--control-radius);
-  color: var(--ink);
-  background: var(--canvas);
+  color: var(--design-editorText, var(--ink));
+  background: var(--design-editorBackground, var(--canvas));
 }
 .source-code:focus-within {
   border-color: var(--accent);
@@ -354,7 +354,7 @@
 .source-lines > textarea {
   padding-inline: 0.8em;
   color: transparent;
-  caret-color: var(--ink);
+  caret-color: var(--design-editorCaret, var(--ink));
   -webkit-text-fill-color: transparent;
   overflow: auto;
   scrollbar-width: thin;
@@ -390,14 +390,14 @@
   background: var(--error-bg);
 }
 .source-keyword {
-  color: var(--accent);
+  color: var(--design-editorKeyword, var(--accent));
 }
 .source-symbol {
-  color: var(--cyan);
+  color: var(--design-editorSymbol, var(--cyan));
 }
 .source-mirror i {
   font-style: normal;
-  color: var(--muted);
+  color: var(--design-editorComment, var(--muted));
 }
 .source-feedback {
   background: var(--error-bg);
@@ -465,8 +465,8 @@
   display: none;
 }
 .studio-shell[data-accessibility='true'] .source-lines > textarea {
-  color: var(--ink);
-  -webkit-text-fill-color: var(--ink);
+  color: var(--design-editorText, var(--ink));
+  -webkit-text-fill-color: var(--design-editorText, var(--ink));
 }
 .studio-shell[data-ui-narrow='true'] .office-canvas-layout.source-open {
   display: flex;
@@ -524,7 +524,7 @@
   color: var(--cyan);
 }
 .source-literal {
-  color: var(--ink);
+  color: var(--design-editorText, var(--ink));
 }
 .page-code .source-toolbar .office-tool-button {
   flex: none;

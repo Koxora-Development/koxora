@@ -618,3 +618,51 @@ test('installed themes accept local overrides without replacing the personal pal
   await expect(page.locator('body')).toHaveCSS('--design-canvas', '#081b24');
   await expect(page.locator('body')).toHaveCSS('--design-radius', '12px');
 });
+
+test('a standard palette keeps its editor overrides through restart and restores its own defaults', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const dialog = await settings(page);
+  await dialog.getByRole('radio', { name: 'Lagoon' }).check();
+  const canvas = () =>
+    page
+      .locator('body')
+      .evaluate((el) => getComputedStyle(el).getPropertyValue('--canvas'));
+  const original = await canvas();
+  await dialog.getByText('Fine-tune colors', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Editor', exact: true }).click();
+  await dialog
+    .getByRole('textbox', { name: 'Hex value for Editor background' })
+    .fill('#fff6ed');
+  await dialog
+    .getByRole('textbox', { name: 'Hex value for Text cursor' })
+    .fill('#762403');
+  await dialog.getByRole('button', { name: 'Apply palette' }).click();
+  expect(await canvas()).toEqual(original);
+  await page.reload();
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  const tab = page.getByRole('tab', { name: 'Editor', exact: true });
+  if (!(await tab.isVisible()))
+    await page
+      .locator('.office-quickbar')
+      .getByRole('button', { name: 'Inspector', exact: true })
+      .click();
+  await tab.click();
+  const code = page.locator('.source-code:visible');
+  await expect(code).toHaveCSS('background-color', 'rgb(255, 246, 237)');
+  await expect(code.locator('textarea')).toHaveCSS(
+    'caret-color',
+    'rgb(118, 36, 3)',
+  );
+  await settings(page);
+  await dialog
+    .getByRole('button', { name: 'Restore original palette' })
+    .click();
+  await dialog.getByRole('button', { name: 'Apply palette' }).click();
+  await expect(dialog.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(code).not.toHaveCSS('background-color', 'rgb(255, 246, 237)');
+  expect((await stored(page)).presetEdits).toBeUndefined();
+});

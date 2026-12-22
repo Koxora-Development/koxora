@@ -32,8 +32,21 @@ import {
   PackError,
   readLanguageFile,
 } from './language-packs';
+import {
+  installedThemes,
+  installTheme,
+  selectedTheme,
+  themeName,
+  removeTheme,
+  type InstalledTheme,
+} from './palette-library';
 import { type PersonalPalette } from './interface-colors';
-import { downloadOffer, parseAppearanceFile, type Offer } from './marketplace';
+import {
+  downloadOffer,
+  parseAppearanceFile,
+  projectTemplateSource,
+  type Offer,
+} from './marketplace';
 import { WorkbenchControls } from './workbench-controls';
 import { WorkbookTabs } from './workbook-tabs';
 import { StorageSettings } from './storage-settings';
@@ -139,6 +152,8 @@ import {
 import {
   IndexedDbStore,
   LocalTemplateRepository,
+  marketplaceTemplateStatus,
+  type MarketplaceTemplateSource,
   NativeStore,
   ProjectRepository,
   type LocalTemplateSummary,
@@ -150,6 +165,15 @@ import { native as nativeCore } from './native-core';
 const native = nativeCore;
 type Operation = 'loading' | 'opening' | 'saving' | 'importing' | 'exporting';
 type ProjectDataMode = 'import' | 'export';
+const templateChangeKey = 'koxora.templates.changed';
+function notifyTemplateChange() {
+  // Only an invalidation token crosses tabs. The repository owns the data.
+  try {
+    localStorage.setItem(templateChangeKey, crypto.randomUUID());
+  } catch {
+    // Storage events are optional. The insert itself is guarded by IndexedDB.
+  }
+}
 type PageExportSource = {
   project: Project;
   document: ProjectDocument;
@@ -1044,23 +1068,35 @@ export function Projects({
     if (canvasRef.current && !canvasRef.current.prepare()) return;
     snapshot();
     setTemplateError(null);
+    void loadLocalTemplates();
     setView('marketplace');
     if (window.innerWidth < 1000 * (guiScale / 100)) setNavigatorVisible(false);
     setFocusVersion((n) => n + 1);
   }
-  async function loadLocalTemplates() {
-    if (localTemplatesLoading) return;
+  const templateRequest = useRef(0);
+  const loadLocalTemplates = useCallback(async () => {
+    const request = ++templateRequest.current;
     setLocalTemplatesLoading(true);
     setTemplateListFailed(false);
     try {
-      setLocalTemplates(await templateRepository.list());
+      const templates = await templateRepository.list();
+      if (request === templateRequest.current) setLocalTemplates(templates);
     } catch {
+      if (request !== templateRequest.current) return;
       setLocalTemplates([]);
       setTemplateListFailed(true);
     } finally {
-      setLocalTemplatesLoading(false);
+      if (request === templateRequest.current) setLocalTemplatesLoading(false);
     }
-  }
+  }, [templateRepository]);
+  useEffect(() => {
+    if (view !== 'marketplace') return;
+    function refreshTemplates(event: StorageEvent) {
+      if (event.key === templateChangeKey) void loadLocalTemplates();
+    }
+    window.addEventListener('storage', refreshTemplates);
+    return () => window.removeEventListener('storage', refreshTemplates);
+  }, [view, loadLocalTemplates]);
   function beginSaveTemplate() {
     if (busy || propertyDraft || navigationLock.current) return;
     if (canvasRef.current && !canvasRef.current.prepare()) return;
@@ -1081,6 +1117,7 @@ export function Projects({
       await templateRepository.save(
         copyTemplateProject(renamed, () => crypto.randomUUID(), now),
       );
+      notifyTemplateChange();
       setTemplateName(null);
       setNotice(t('templates.saved'));
     } catch (error) {
@@ -1095,20 +1132,33 @@ export function Projects({
       setOperation(null);
     }
   }
-  async function addTemplate(source: Project, showAdded?: () => void) {
+  async function addTemplate(
+    source: Project,
+    showAdded?: () => void,
+    origin?: MarketplaceTemplateSource,
+  ) {
     if (busy || navigationLock.current) return;
     setOperation('saving');
     try {
-      const item = await templateRepository.save(
-        copyTemplateProject(
-          source,
-          () => crypto.randomUUID(),
-          new Date().toISOString(),
-        ),
-      );
-      setLocalTemplates((items) => [item, ...items]);
+      const copy = (id: string, timestamp: string) =>
+        copyTemplateProject(source, () => id, timestamp);
+      let inserted = true;
+      if (origin)
+        inserted = await templateRepository.saveMarketplace(
+          origin,
+          copy,
+          templateListFailed ? undefined : localTemplates,
+        );
+      else
+        await templateRepository.save(
+          copy(crypto.randomUUID(), new Date().toISOString()),
+        );
+      notifyTemplateChange();
+      await loadLocalTemplates();
       showAdded?.();
-      setNotice(t('templates.saved'));
+      setNotice(
+        t(inserted ? 'templates.saved' : 'marketplace.templateAlreadySaved'),
+      );
     } catch (error) {
       setTemplateError(
         error instanceof ProjectError
@@ -1159,16 +1209,19 @@ export function Projects({
   function confirmAppearance(appearance: PersonalPalette) {
     setConfirmation({
       title: 'marketplace.appearances',
-      message: palette.saved.marketplacePalette
-        ? 'marketplace.replaceAppearance'
-        : 'marketplace.useAppearance',
+      message: 'marketplace.useAppearance',
       values: { name: appearance.name },
       confirmLabel: 'marketplace.apply',
-      action: () =>
-        palette.onApply({
-          palette: 'marketplace',
-          marketplacePalette: appearance,
-        }),
+      action: () => palette.onApply(installTheme(palette.saved, appearance)),
+    });
+  }
+  function confirmRemoveTheme(theme: InstalledTheme) {
+    setConfirmation({
+      title: 'marketplace.installedThemes',
+      message: 'marketplace.removeTheme',
+      values: { name: themeName(installedThemes(palette.saved), theme) },
+      confirmLabel: 'packs.remove',
+      action: () => palette.onApply(removeTheme(palette.saved, theme)),
     });
   }
   async function importLibraryItem(
@@ -1182,6 +1235,16 @@ export function Projects({
     setNotice(null);
     try {
       let bytes: Uint8Array<ArrayBuffer>;
+      const origin =
+        'kind' in source && source.kind === 'project'
+          ? projectTemplateSource(source)
+          : undefined;
+      const status =
+        origin && marketplaceTemplateStatus(localTemplates, origin);
+      if (status === 'saved') {
+        setNotice(t('marketplace.templateAlreadySaved'));
+        return;
+      }
       if ('kind' in source) {
         const file = await downloadOffer(source);
         if (file.kind === 'language') return confirmLanguage(file.text);
@@ -1208,7 +1271,10 @@ export function Projects({
       const workbook = await importProject(bytes);
       setConfirmation({
         title: 'marketplace.import',
-        message: 'marketplace.add',
+        message:
+          status === 'update'
+            ? 'marketplace.addTemplateUpdate'
+            : 'marketplace.add',
         values: {
           title: workbook.manifest.title,
           structure: t('marketplace.structure', {
@@ -1220,7 +1286,7 @@ export function Projects({
           }),
         },
         confirmLabel: 'marketplace.save',
-        action: () => void addTemplate(workbook, showAdded),
+        action: () => void addTemplate(workbook, showAdded, origin),
       });
     } catch (error) {
       setTemplateError(
@@ -1283,15 +1349,16 @@ export function Projects({
       message: 'templates.removeConfirm',
       values: { title: item.title },
       confirmLabel: 'templates.removeTitle',
-      action: () => void removeLocalTemplate(item.id),
+      action: () => void removeLocalTemplate(item),
     });
   }
-  async function removeLocalTemplate(id: string) {
+  async function removeLocalTemplate(item: LocalTemplateSummary) {
     setOperation('saving');
     setError(null);
     try {
-      await templateRepository.remove(id);
-      setLocalTemplates((items) => items.filter((item) => item.id !== id));
+      await templateRepository.remove(item.id, item.updatedAt);
+      notifyTemplateChange();
+      await loadLocalTemplates();
       setNotice(t('templates.removed'));
       setFocusVersion((n) => n + 1);
     } catch (error) {
@@ -3580,6 +3647,7 @@ export function Projects({
         {view === 'marketplace' ? (
           <MarketplaceBrowser
             locale={locale}
+            templates={localTemplates}
             titleRef={titleRef}
             busy={busy || propertyDraft || localTemplatesLoading}
             flatpak={updateStatus?.mode === 'flatpak'}
@@ -3590,9 +3658,14 @@ export function Projects({
               void importLibraryItem(file, clear, languageOnly)
             }
             dark={palette.dark}
+            themes={installedThemes(palette.saved)}
+            onRemoveTheme={confirmRemoveTheme}
+            onActivateTheme={(theme) =>
+              palette.onApply(installTheme(palette.saved, theme.original))
+            }
             appearance={
               palette.saved.palette === 'marketplace'
-                ? palette.saved.marketplacePalette
+                ? selectedTheme(palette.saved)?.original
                 : undefined
             }
             onLocal={() => void loadLocalTemplates()}

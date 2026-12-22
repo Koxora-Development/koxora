@@ -18,10 +18,25 @@ interface Publisher {
 }
 export type Offer = Asset & { id: string; publisher: Publisher } & (
     | { kind: 'project'; locale: string; title: string; preview: Asset }
-    | { kind: 'language'; locale: string; count: number; preview: string }
+    | {
+        kind: 'language';
+        locale: string;
+        label?: string;
+        count: number;
+        preview: string;
+      }
     | { kind: 'appearance'; preview: PersonalPalette }
   );
 export type Catalog = { items: Offer[] };
+
+export function projectTemplateSource(
+  item: Extract<Offer, { kind: 'project' }>,
+) {
+  return {
+    key: [item.publisher.id, item.id, item.locale].join('/'),
+    sha256: item.sha256,
+  };
+}
 
 function invalid(): never {
   throw new Error('Invalid Marketplace data');
@@ -208,6 +223,8 @@ export function parseCatalog(payload: unknown): Offer[] {
       };
     if (
       kind === 'language' &&
+      (row.label === undefined ||
+        (label(row.label) && row.label.length <= 60)) &&
       label(preview) &&
       typeof count === 'number' &&
       Number.isSafeInteger(count) &&
@@ -220,6 +237,7 @@ export function parseCatalog(payload: unknown): Offer[] {
         locale,
         kind,
         count,
+        ...(row.label && { label: row.label }),
         preview,
         ...asset(row, '.json', packByteLimit),
       };
@@ -280,6 +298,7 @@ export async function downloadOffer(offer: Offer) {
   const pack = parseLanguagePack(text);
   if (
     pack.locale !== offer.locale ||
+    (offer.label !== undefined && pack.label !== offer.label) ||
     !(await sameLanguage(offer, pack)) ||
     Object.keys(pack.messages).length !== offer.count ||
     pack.messages['project.create'] !== offer.preview
