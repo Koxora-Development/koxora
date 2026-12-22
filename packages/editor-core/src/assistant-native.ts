@@ -3,7 +3,7 @@ import { edgeLimit, nodeLimit } from './diagram-model';
 import { importPageCode, pageCode } from './page-code';
 import { buildScene } from './scene';
 import { shapeKinds } from './shapes';
-import { fitBounds } from './viewport';
+import { fitBounds, intersects, visibleBounds } from './viewport';
 
 export const nativePageFields = [
   'title',
@@ -170,7 +170,13 @@ export function compileAssistantJson(
       scene.connections.length === connections.length &&
       scene.connections.every((edge) => edge.editable),
   );
-  const camera = fitBounds(scene.bounds, { width: 930, height: 620 });
+  const size = { width: 930, height: 620 };
+  let camera = fitBounds(scene.bounds, size);
+  // Very sparse layouts can hit the minimum zoom with only whitespace
+  // in the middle. Preserve all coordinates and open on the first device.
+  const visible = visibleBounds(camera, size);
+  if (!scene.nodes.some((node) => intersects(node.bounds, visible)))
+    camera = fitBounds(scene.nodes[0].bounds, size);
   const framed: Page = {
     ...page,
     viewport: { ...camera, zoom: Math.min(camera.zoom, 1) },

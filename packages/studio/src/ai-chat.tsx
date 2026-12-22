@@ -17,7 +17,6 @@ import { AiWorkspace, AiReview } from './ai-workspace';
 import {
   assistantProject,
   compileDiagram,
-  diagramSource,
   pageCode,
   assistantPlans,
   parseActionProposal,
@@ -583,10 +582,7 @@ export function AiChat({
                             {doc.pages.map((page) => (
                               <div key={page.id}>
                                 <bdi>{page.title}</bdi>
-                                <pre dir="ltr">
-                                  {diagramSource(page)?.text ??
-                                    pageCode(page).text}
-                                </pre>
+                                <pre dir="ltr">{pageCode(page).text}</pre>
                               </div>
                             ))}
                           </details>

@@ -679,9 +679,11 @@ test('the library and workbook share one docked chat with no project creation me
     'Third follow-up.',
   ]);
   await home.locator('.ai-document summary').first().click();
-  await expect(home.locator('.ai-document pre').first()).toHaveText(
-    'flowchart LR\nA[Plan] --> B[Build]',
+  const plan = JSON.parse(
+    await home.locator('.ai-document pre').first().innerText(),
   );
+  expect(plan.shapes).toMatchObject([{ text: 'Plan' }, { text: 'Build' }]);
+  expect(plan.connections).toHaveLength(1);
   await button(home, 'Create and open project').click();
   await expect(tab(page, 'AI chat')).toHaveAttribute('aria-selected', 'true');
   await expect(chat(page)).toContainText('A follow-up answer.');
@@ -1640,7 +1642,22 @@ test('all-project access still requires review for a styled home network in a pr
   await button(root, 'Cancel').click();
   await send(page, reply);
   await root.locator('.ai-document summary').click();
-  await expect(root.locator('.ai-document pre')).toContainText('WLAN Client 3');
+  const preview = JSON.parse(
+    await root.locator('.ai-document pre').innerText(),
+  );
+  expect(preview.shapes).toContainEqual(
+    expect.objectContaining({
+      text: 'Router',
+      style: expect.objectContaining({
+        fill: '#ff9966',
+        stroke: '#333333',
+        strokeWidth: 2,
+      }),
+    }),
+  );
+  expect(preview.shapes).toContainEqual(
+    expect.objectContaining({ text: 'WLAN Client 3' }),
+  );
   expect(await saved()).toBe(1);
   await create.click();
   await expect(root).toContainText('“Heimnetzwerk” is open.');

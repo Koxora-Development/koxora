@@ -204,7 +204,20 @@ describe('native assistant pages', () => {
     ])
       expect(() => assistantProject(table(patch), uuid, now)).toThrow();
   });
+  it('opens on a visible shape when the minimum zoom cannot frame the page', () => {
+    const sparse = {
+      ...page,
+      shapes: [shape, { ...next, x: 100000 }],
+      connections: [],
+    };
+    const [opened] = assistantProject(workbook(sparse), uuid, now).documents[0]
+      .pages;
+    expect(opened.viewport).toMatchObject({ x: 80, y: 40, zoom: 1 });
+    expect(opened.nodes[1].geometry.x).toBe(100000);
+  });
   it.each([
+    { shapes: [], connections: [] },
+    { connections: [{ ...edge, style: { fill: '#112233' } }] },
     { pageId: uuid() },
     { layers: [{ ...layer, visible: false }] },
     { layers: [{ ...layer, locked: true }] },
