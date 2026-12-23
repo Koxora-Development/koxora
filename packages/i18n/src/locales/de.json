@@ -1774,7 +1774,7 @@
   "ai.incomplete": "Der Anbieter hat die Vollständigkeit der Antwort nicht bestätigt. Es wurde nichts geändert. Versuche es erneut oder wechsle das Modell.",
   "ai.contextLimit": "Das Kontextfenster des Modells ist voll. Sende weniger Seiten, Dateien oder frühere Nachrichten mit.",
   "ai.reasoningLimit": "Das Modell hat den Großteil der Antworttoken fürs Reasoning verwendet. Erhöhe das Antwortlimit oder schalte Reasoning aus, falls das Modell dies unterstützt.",
-  "ai.unsupportedTool": "Das Modell hat ein Werkzeug angefordert, das Studio nicht unterstützt. Es wurde nichts geändert. Versuche es mit einem Modell, das JSON ausgeben kann.",
+  "ai.unsupportedTool": "Studio konnte den Werkzeugaufruf nicht verarbeiten. Es wurde nichts geändert. Bitte das Modell um eine vollständige Studio-Aktion.",
   "ai.sharePage": "Öffne das Zieldokument und gib die aktive Seite über + frei. Sende die Anfrage dann erneut.",
   "ai.editRequest": "Anfrage bearbeiten",
   "ai.refused": "Der Anbieter hat die Anfrage abgelehnt. Formuliere sie anders.",

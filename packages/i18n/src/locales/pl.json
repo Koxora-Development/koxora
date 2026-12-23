@@ -1776,7 +1776,7 @@
   "ai.incomplete": "Dostawca nie potwierdził, że odpowiedź jest kompletna. Nie wprowadzono zmian. Spróbuj ponownie lub zmień model.",
   "ai.contextLimit": "Okno kontekstowe modelu jest pełne. Udostępnij mniej stron, plików lub wcześniejszych wiadomości.",
   "ai.reasoningLimit": "Model wykorzystał większość tokenów odpowiedzi na rozumowanie. Zwiększ limit odpowiedzi lub wyłącz rozumowanie, jeśli model na to pozwala.",
-  "ai.unsupportedTool": "Model poprosił o użycie nieobsługiwanego narzędzia. Nie wprowadzono zmian. Wypróbuj model, który potrafi zwrócić odpowiedź w formacie JSON.",
+  "ai.unsupportedTool": "Studio nie mogło przetworzyć wywołania narzędzia. Nie wprowadzono zmian. Poproś model o pełną akcję dla Studio.",
   "ai.sharePage": "Otwórz dokument docelowy i udostępnij aktywną stronę przyciskiem +. Następnie wyślij żądanie ponownie.",
   "ai.editRequest": "Edytuj żądanie",
   "ai.refused": "Dostawca odrzucił żądanie. Spróbuj sformułować je inaczej.",

@@ -1774,7 +1774,7 @@
   "ai.incomplete": "Leverantören bekräftade inte att svaret var fullständigt. Inget har ändrats. Försök igen eller byt modell.",
   "ai.contextLimit": "Modellens kontextfönster är fullt. Dela färre sidor, filer eller tidigare meddelanden.",
   "ai.reasoningLimit": "Modellen använde större delen av svarsutrymmet för resonemang. Höj svarsgränsen eller stäng av resonemang om modellen stöder det.",
-  "ai.unsupportedTool": "Modellen begärde ett verktyg som inte stöds. Inget har ändrats. Prova en modell som kan svara i JSON-format.",
+  "ai.unsupportedTool": "Studio kunde inte behandla verktygsanropet. Inget har ändrats. Be modellen om en fullständig åtgärd för Studio.",
   "ai.sharePage": "Öppna måldokumentet och dela den aktiva sidan via + innan du skickar förfrågan igen.",
   "ai.editRequest": "Redigera förfrågan",
   "ai.refused": "Leverantören avvisade din begäran. Prova att formulera om den.",

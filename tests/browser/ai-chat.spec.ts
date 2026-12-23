@@ -246,6 +246,18 @@ async function attach(page: Page, index = 1) {
 }
 const actions = (...actions: Record<string, unknown>[]) =>
   JSON.stringify({ actions });
+function xmlActions(...actions: Record<string, unknown>[]) {
+  return actions
+    .map(({ op, ...fields }) => {
+      const parameters = Object.entries({ action: op, ...fields }).map(
+        ([key, value]) =>
+          `<parameter=${key}>${typeof value === 'string' ? value : JSON.stringify(value)}</parameter>`,
+      );
+      return `<tool_call><function=tool>${parameters.join('')}</function></tool_call>`;
+    })
+    .join('');
+}
+
 test('the inspector restores chat and removes its tab and layout setting while AI is off', async ({
   page,
 }) => {
@@ -1565,12 +1577,7 @@ async function grantProjectAccess(
   await expect(button(root, 'Revoke project access')).toBeVisible();
 }
 
-test('native page JSON creates an editable network with custom layout and links', async ({
-  page,
-}, testInfo) => {
-  await desktop(page);
-  await enable(page);
-  const root = chat(page);
+function nativeNetwork() {
   const shapes = ['Router', 'Desktop', 'Laptop'].map((text, index) => ({
     id: 's' + index,
     layer: 'base',
@@ -1590,6 +1597,15 @@ test('native page JSON creates an editable network with custom layout and links'
     label: index ? 'WLAN' : 'LAN',
     arrow: false,
   }));
+  return { layers: [{ id: 'base', title: 'Geräte' }], shapes, connections };
+}
+
+test('native page JSON creates an editable network with custom layout and links', async ({
+  page,
+}, testInfo) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
   await send(
     page,
     actions({
@@ -1602,9 +1618,7 @@ test('native page JSON creates an editable network with custom layout and links'
             {
               title: 'Topologie',
               format: 'json',
-              layers: [{ id: 'base', title: 'Geräte' }],
-              shapes,
-              connections,
+              ...nativeNetwork(),
             },
           ],
         },
@@ -2048,15 +2062,13 @@ test('a concurrent inactive project edit prevents the entire automatic batch fro
   );
 });
 
-test('all-project access holds a mixed deletion until approval and undoes both edits together', async ({
-  page,
-}) => {
+async function checkMixedDeletion(page: Page, encode: typeof actions) {
   const { root, active: goals, steps } = await twoProjectSession(page, 'all');
   const records = () => page.evaluate(() => [...window.chatFixture.records]);
   const before = await records();
   await send(
     page,
-    actions(
+    encode(
       { op: 'renamePage', page: steps.page, title: 'Schedule' },
       { op: 'deletePage', page: goals.page },
     ),
@@ -2074,7 +2086,15 @@ test('all-project access holds a mixed deletion until approval and undoes both e
   await expect(tab(page, 'Goals')).toBeVisible();
   await expect(tab(page, 'Steps')).toBeVisible();
   await expect(tab(page, 'Schedule')).toHaveCount(0);
-});
+}
+
+test('all-project access holds a mixed deletion until approval and undoes both edits together', async ({
+  page,
+}) => checkMixedDeletion(page, actions));
+
+test('one XML deletion holds every edit for approval and a single undo restores both pages', async ({
+  page,
+}) => checkMixedDeletion(page, xmlActions));
 
 test('all-project access asks before moving an inactive project to Trash and then ends the grant', async ({
   page,
@@ -2562,6 +2582,108 @@ const pageTool = [
   '</tool_call>',
 ].join('\n');
 
+test('full access applies XML edits across projects and opens an allowed tool', async ({
+  page,
+}) => {
+  const { root, active, other, original } = await twoProjectSession(
+    page,
+    'all',
+  );
+  await send(
+    page,
+    xmlActions({ op: 'renamePage', page: active.page, title: 'Network' }) +
+      '\n' +
+      xmlActions({ op: 'renamePage', page: other.page, title: 'Archive' }),
+  );
+  await expect(root.locator('.ai-turn').last()).toContainText(
+    'Saved changes in',
+  );
+  await expect(root.locator('.ai-review')).toHaveCount(0);
+  await expect(tab(page, 'Network')).toBeVisible();
+  await expect(
+    page.locator(
+      `.project-tree [data-project-id="${original[0]}"][data-kind="page"] .tree-name`,
+    ),
+  ).toHaveText('Archive');
+  await send(page, xmlActions({ op: 'tool', name: 'workspace' }));
+  await expect(page.getByRole('dialog').locator('#layout-pages')).toBeVisible();
+});
+
+test('incomplete or out-of-scope XML batches never apply their valid first edit', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  const records = () => page.evaluate(() => [...window.chatFixture.records]);
+  const before = await records();
+  const first = { op: 'renamePage', page: 'p1', title: 'Never apply' };
+  const second = { op: 'newPage', page: 'p1', title: 'Extra' };
+  await page.evaluate(
+    (response) => {
+      window.chatFixture.response = response;
+    },
+    xmlActions(first, second).slice(0, -1),
+  );
+  const input = root.getByLabel('Your message');
+  await input.fill('Update the pages');
+  await input.press('Enter');
+  await expect(root.getByRole('alert')).toContainText('unsupported tool call');
+  await expect(input).toHaveValue('Update the pages');
+  await expect(tab(page, 'Never apply')).toHaveCount(0);
+  await send(page, xmlActions(first, { ...second, page: 'p99' }));
+  await expect(root.getByRole('alert')).toContainText('Nothing was changed');
+  await expect(root.locator('.ai-review')).toHaveCount(0);
+  await expect(tab(page, 'Never apply')).toHaveCount(0);
+  expect(await records()).toEqual(before);
+});
+
+test('XML creates a project and appends a native diagram from JSON parameters', async ({
+  page,
+}) => {
+  await desktop(page, false, true);
+  await enable(page, false);
+  await button(page, 'AI chat').click();
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  await send(
+    page,
+    xmlActions({
+      op: 'createProject',
+      title: 'Office',
+      documents: [
+        {
+          title: 'IT',
+          pages: [{ title: 'Notes', format: 'md', text: '# Equipment' }],
+        },
+      ],
+    }),
+  );
+  await expect(root).toContainText('“Office” is open.');
+  await expect(tab(page, 'Notes')).toBeVisible();
+  await send(
+    page,
+    xmlActions({
+      op: 'diagram',
+      page: 'p1',
+      title: 'Network',
+      format: 'json',
+      ...nativeNetwork(),
+    }),
+  );
+  await expect(tab(page, 'Network')).toBeVisible();
+  await expect(root.locator('.ai-review')).toHaveCount(0);
+  await tab(page, 'Network').click();
+  await expect(tab(page, 'Network')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
+    3,
+  );
+  await expect(
+    page.locator('.interactive-canvas [data-connection-id]'),
+  ).toHaveCount(2);
+});
+
 test('unsupported tool calls preserve the request and let the user check access before retrying', async ({
   page,
 }) => {
@@ -2590,19 +2712,30 @@ test('unsupported tool calls preserve the request and let the user check access 
     (reply) => {
       window.chatFixture.response = reply;
     },
+    xmlActions({ op: 'tool', name: 'unknown' }),
+  );
+  await input.press('Enter');
+  await expect(root.getByRole('alert')).toContainText('unsupported tool call');
+  await expect(input).toHaveValue(request);
+  await expect(root.locator('.ai-turn')).toHaveCount(0);
+  await page.evaluate(
+    (reply) => {
+      window.chatFixture.response = reply;
+    },
     actions({ op: 'newPage', page: 'p1', title: 'Company network' }),
   );
   await input.press('Enter');
   await expect(tab(page, 'Company network')).toBeVisible();
   await expect(root.getByRole('alert')).toHaveCount(0);
   const requests = await page.evaluate(() => window.chatFixture.requests);
-  expect(requests).toHaveLength(2);
+  expect(requests).toHaveLength(3);
   expect(requests[0]).toMatchObject({ prompt: request, workspace: null });
-  expect(requests[1]).toMatchObject({
-    prompt: request,
-    workspace: expect.any(String),
-    history: [],
-  });
+  for (const retry of requests.slice(1))
+    expect(retry).toMatchObject({
+      prompt: request,
+      workspace: expect.any(String),
+      history: [],
+    });
 });
 
 test('interrupted edits stay read-only with full access and can be revised without sending', async ({

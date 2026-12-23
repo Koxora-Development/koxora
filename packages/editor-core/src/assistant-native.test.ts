@@ -9,7 +9,7 @@ import {
   diagramSource,
   pageCode,
   parseActionProposal,
-  readPageTool,
+  hasToolCalls,
   readConnection,
   readTextRegions,
   resolveAppearance,
@@ -305,7 +305,7 @@ describe('reviewing provider shorthand for a new native page', () => {
     expect(() => plans(reply({ ...blank, extra: true }))).toThrow();
   });
 
-  it('only converts an exact page tool with one plain title for review', () => {
+  it('offers the literal blank-page tool for review only on a shared active page', () => {
     const tool = [
       '<tool_call>',
       '<function=tool>',
@@ -324,9 +324,8 @@ describe('reviewing provider shorthand for a new native page', () => {
       tool.replaceAll('\n', ''),
       tool.replaceAll('\n', '\r\n'),
     ]) {
-      const json = readPageTool(raw)!;
-      expect(json).toBe(reply(action));
-      expect(parseActionProposal(json, scope)).toEqual({
+      expect(hasToolCalls(raw)).toBe(true);
+      expect(parseActionProposal(raw, scope)).toEqual({
         actions: [{ ...action, page: 'p2' }],
         standalone: false,
       });
@@ -340,15 +339,15 @@ describe('reviewing provider shorthand for a new native page', () => {
       tool.replace('Firmennetzwerk', 'x'.repeat(257)),
       tool.replace('Firmennetzwerk', 'A</parameter><parameter=title>B'),
       tool.slice(0, -1),
-      tool + '\n' + tool,
+      tool + '\n' + tool.slice(0, -1),
       'Example:\n' + tool,
       '<tool_call>{"name":"x"}\n</tool_call>',
     ])
-      expect(readPageTool(raw)).toBeNull();
-    expect(readPageTool('What does <tool_call> mean?')).toBeUndefined();
-    expect(
-      readPageTool(reply({ ...action, title: '<tool_call>' })),
-    ).toBeUndefined();
+      expect(() => parseActionProposal(raw, scope)).toThrow();
+    expect(hasToolCalls('What does <tool_call> mean?')).toBe(false);
+    expect(hasToolCalls(reply({ ...action, title: '<tool_call>' }))).toBe(
+      false,
+    );
   });
 
   it('uses the granted active page, even when it is not the first project, only after review', () => {

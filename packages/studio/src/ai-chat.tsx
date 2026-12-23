@@ -20,7 +20,7 @@ import {
   pageCode,
   assistantPlans,
   parseActionProposal,
-  readPageTool,
+  hasToolCalls,
   type AssistantSelection,
   type DiagramSource,
 } from '@koxora/editor-core';
@@ -349,23 +349,46 @@ export function AiChat({
         byteSize(answer) > 256 * 1024
       )
         throw new Error();
-      const pageTool = readPageTool(answer);
-      if (pageTool !== undefined) {
+      const toolReply = hasToolCalls(answer);
+      let toolProposal;
+      if (toolReply) {
         if (interruption) throw interruption;
-        if (!pageTool) throw 'unsupportedTool';
-        if (!scope || !scope.activePage) throw 'sharePage';
+        try {
+          toolProposal = parseActionProposal(answer, scope || undefined);
+        } catch {
+          throw 'unsupportedTool';
+        }
+        if (!toolProposal) throw 'unsupportedTool';
+        // Creating a project and invoking an allowed Studio control do not
+        // require sharing existing pages. Explicit aliases can be inactive.
+        const [first] = toolProposal.actions;
+        if (
+          first.op === 'tool' &&
+          !tools.some((item) => item.id === first.name)
+        )
+          throw 'unsupportedTool';
+        if (
+          first.op !== 'createProject' &&
+          first.op !== 'tool' &&
+          (!scope ||
+            (!scope.activePage &&
+              toolProposal.actions.some(
+                (action) => !Object.hasOwn(action, 'page'),
+              )))
+        )
+          throw 'sharePage';
       }
       const turn: Turn = {
         id: crypto.randomUUID(),
         prompt,
         sentFiles,
-        answer,
+        answer: toolReply ? '' : answer,
         owner,
         capacity,
         usage,
         summary,
         interruption,
-        outsideHistory: !!interruption || !!pageTool,
+        outsideHistory: !!interruption || toolReply,
       };
       // Incomplete replies are readable only. A story or a code example
       // is ordinary text unless it actually contains an action envelope.
@@ -373,9 +396,10 @@ export function AiChat({
       if (!interruption)
         try {
           const proposal =
-            pageTool || /"actions"\s*:/.test(answer)
-              ? parseActionProposal(pageTool ?? answer, scope || undefined)
-              : null;
+            toolProposal ??
+            (/"actions"\s*:/.test(answer)
+              ? parseActionProposal(answer, scope || undefined)
+              : null);
           if (proposal) {
             const { actions } = proposal;
             standalone = proposal.standalone;
@@ -702,7 +726,8 @@ export function AiChat({
                 ) : turn.title && !tool && !(current && turn.plans?.length) ? (
                   <bdi>{turn.title}</bdi>
                 ) : null}
-                {(!structured || turn.invalid) &&
+                {turn.answer &&
+                  (!structured || turn.invalid) &&
                   (proposal ? (
                     <pre dir="auto">{turn.answer}</pre>
                   ) : (

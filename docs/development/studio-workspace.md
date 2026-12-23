@@ -60,7 +60,7 @@ Check the selected server, origin and model ID after a connection failure. Studi
 - **Reply limit.** Reasoning can use much of the output budget even for a short request. Studio highlights this when the provider reports a cutoff and more than half of the output tokens went to reasoning. In **Replies and history**, try **Off if supported** for reasoning or increase the maximum reply length. A larger budget can increase costs.
 - **Context window.** Share fewer pages, files or previous messages. The model also needs room for its reply.
 - **Unconfirmed completion.** A cancelled, null or unknown finish reason leaves visible text available for reading. Studio excludes incomplete replies from outgoing history and blocks all edits, even with access to all projects. Choose **Edit request** on the latest partial reply to put the text of your request back in the empty composer. Reattach any files you still want to send. Studio waits for you to send it.
-- **Unsupported tool call.** Some models emit tool markup instead of a Studio action. Studio recognizes a single plain-text `newPage` call with a title and offers it for review in the shared active document. Other tool calls leave your request in the composer. Check **+ → Project access** or share just the active page. Switching models ends the grant. Use a model that follows JSON instructions. Studio supplies a blank-page example using the shared active page as its target.
+- **Unsupported tool call.** Some models return a function call in plain text. Studio accepts the [text tool format](#text-tool-calls) for every supported action. If the model sends an unknown action or an incomplete call, your draft stays in the composer. Check **+ → Project access** or share just the active page. Switching models ends the grant.
 
 ## Control context and reasoning
 
@@ -86,7 +86,7 @@ Use the visible access button above the composer to revoke access and stop any p
 
 ## Review a proposal
 
-Try “Create a project for a library. Put the loan process and book states on separate pages. Give the database schema its own document.” Check the proposed documents and pages in chat. Choose **Create and open project** to continue in the ordinary workspace with the same chat. Use the project title, document selector and page tabs as usual. A new project receives fresh local IDs. Studio saves pending work first. No workbook is created by a reply alone.
+Try “Create a project for a library. Put the loan process and book states on separate pages. Give the database schema its own document.” By default, check the proposed documents and pages in chat. Choose **Create and open project** to continue in the ordinary workspace with the same chat. Use the project title, document selector and page tabs as usual. A new project receives fresh local IDs. Studio saves pending work first.
 
 Studio requests native page JSON by default for new projects. For example, ask for a home network with a router, five wired desktops and three Wi-Fi clients. The model can describe visible layers, positioned shapes, labels, colors and attached connections directly. Expand a document to inspect the resulting page JSON, including colors translated from a flowchart. With **All local projects**, a complete standalone creation action saves and opens the workbook immediately. When reviewing a proposal, select **Create and open project**. Continue on the canvas or in **Editor → JSON**.
 
@@ -102,6 +102,26 @@ The chat stays open when you switch pages, documents or projects or return to th
 - **Workspace** supports page and document creation, duplication of pages, renaming, native shapes, connectors, movement, stacking, fills, labels, simple table cells, tidy layout and diagram pages. Project and document renames require the complete respective selection. Formulas and mixed text formatting are protected.
 - **Approval** defaults to a separate decision for each affected project. Apply changes to the unchanged active workbook as one undoable edit, or create a copy of the snapshot. Outside **All local projects**, edits to other projects and project renames use new local copies. If a project changes while you wait, inspect the latest contents and repeat the request before editing it. A copy includes the whole selected project, including pages that stayed local.
 - **Studio commands** run directly with **All local projects**. With other grants, choose the corresponding chat button. Examples include opening the data and chart tools, choosing drawing tools, fitting the view, opening the Marketplace and reviewing export options. File and export dialogs remain interactive. The model cannot access accounts, credentials, the clipboard, arbitrary files or browser and shell commands.
+
+### Text tool calls
+
+Studio prefers JSON. A model can also return one or more complete XML-style `<tool_call>` blocks as its entire text reply. Each block contains one action. A request to create a blank page in the document containing the shared page `p1` can produce the following reply.
+
+```text
+<tool_call>
+  <function=tool>
+    <parameter=action>newPage</parameter>
+    <parameter=page>p1</parameter>
+    <parameter=title>Office network</parameter>
+  </function>
+</tool_call>
+```
+
+The model can use `op` in place of `action` or name the operation directly with `<function=newPage>` and omit the selector. A Studio command uses `action=tool` and a separate `name`, such as `fit`. Only available Studio commands can run. A bare `action=workspace` cannot open settings or create a page.
+
+The 19 workspace operations, `createProject` and `tool` use the same fields and permissions as their JSON equivalents. Coordinates, offsets and cell indices are numbers. The `documents`, `layers`, `shapes` and `connections` parameters contain JSON arrays. Text and labels stay strings. Escape literal `<` and `&` as `&lt;` and `&amp;`. Studio reads the delimiters as text and never loads external resources or executes provider functions.
+
+Use the page aliases from the current request. A single blank-page call without a target requires a shared active page and review. For explicit targets, the existing access rules apply across projects. A deletion holds the entire batch for review. A malformed, interrupted or out-of-scope batch cannot apply its first action separately. Project creation, moving a project to Trash and invoking a Studio command each require a separate reply. Raw tool markup stays out of follow-up messages.
 
 ## Limits and checks
 

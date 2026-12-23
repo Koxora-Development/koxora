@@ -1774,7 +1774,7 @@
   "ai.incomplete": "The provider did not confirm a complete reply. No changes were made. Try again or switch models.",
   "ai.contextLimit": "The model's context window is full. Share fewer pages, files or previous messages.",
   "ai.reasoningLimit": "Reasoning used most of the reply token limit. Increase the reply length or turn off reasoning if supported.",
-  "ai.unsupportedTool": "The model returned an unsupported tool call. No changes were made. Try a model that can return JSON.",
+  "ai.unsupportedTool": "The model returned an unsupported tool call. No changes were made. Try again with a complete Studio action.",
   "ai.sharePage": "Open the target document and share the active page via + before sending again.",
   "ai.editRequest": "Edit request",
   "ai.refused": "The provider declined this request. Try rephrasing it.",

@@ -1775,7 +1775,7 @@
   "ai.incomplete": "Furnizorul nu a confirmat că răspunsul este complet. Nu s-a modificat nimic. Încearcă din nou sau schimbă modelul.",
   "ai.contextLimit": "Fereastra de context a modelului este plină. Include mai puține pagini, fișiere sau mesaje anterioare.",
   "ai.reasoningLimit": "Raționamentul a consumat majoritatea tokenurilor alocate răspunsului. Mărește limita răspunsului sau dezactivează raționamentul dacă modelul permite acest lucru.",
-  "ai.unsupportedTool": "Modelul a solicitat un instrument neacceptat. Nu s-a modificat nimic. Încearcă un model care poate returna JSON.",
+  "ai.unsupportedTool": "Studio nu a putut procesa apelul către instrument. Nu s-a modificat nimic. Cere modelului o acțiune completă pentru Studio.",
   "ai.sharePage": "Deschide documentul de destinație și partajează pagina activă folosind butonul + înainte de a retrimite cererea.",
   "ai.editRequest": "Editează cererea",
   "ai.refused": "Furnizorul a refuzat cererea. Încearcă să o reformulezi.",

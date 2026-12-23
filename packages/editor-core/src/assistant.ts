@@ -16,6 +16,7 @@ import { applyEdit, renameProject, type EditCommand } from './editing';
 import { buildScene } from './scene';
 import { activePageId, selectPage } from './project-view';
 import { applyDiagramChange, syncDiagramEdit } from './diagram-source';
+import { hasToolCalls, readToolCalls } from './assistant-tool-calls';
 import { repairStyleKeys, reviewDiagram } from './assistant-recovery';
 import { compileAssistantPage } from './assistant-page';
 import { compileAssistantJson, nativePageFields } from './assistant-native';
@@ -25,6 +26,8 @@ import { isShapeKind, layerStates, resolveAppearance } from './shapes';
 import { readTextRegions, tableCellAnchor } from './text-regions';
 import { evaluateTable } from './table-formulas';
 import { tidyGeometries } from './interaction';
+
+export { hasToolCalls };
 
 export type AssistantSelection = { project: Project; pages: string[] };
 interface Target {
@@ -44,6 +47,7 @@ function check(value: unknown): asserts value {
   if (!value) throw new Error('Invalid workspace proposal');
 }
 const limit = 256 * 1024;
+const maxActions = 32;
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 // One local lookup per request. Never send the lookup, real IDs, files, raw
@@ -234,29 +238,56 @@ function rewrite(previous: RichText, text: string) {
       for (const run of p.runs) run.style = { ...runs[0].style };
   return result;
 }
-// A few compatible models emit literal tool markup instead of JSON. Recognize
-// one complete, text-only blank-page request. Never interpret XML or dispatch
-// arbitrary function names. The missing page key forces review below.
-export function readPageTool(answer: string) {
-  if (!/^[\t ]*<tool_call>/m.test(answer)) return undefined;
-  const match =
-    /^<tool_call>\s*<function=tool>\s*<parameter=action>\s*newPage\s*<\/parameter>\s*<parameter=title>([^<>]{1,512})<\/parameter>\s*<\/function>\s*<\/tool_call>$/u.exec(
-      answer.trim(),
-    );
-  if (!match) return null;
-  try {
-    return JSON.stringify({
-      actions: [{ op: 'newPage', title: title(match[1]) }],
-    });
-  } catch {
-    return null;
-  }
+
+function readActionJson(value: string) {
+  const data = new TextEncoder().encode(value);
+  check(data.length <= limit);
+  return parseJson(data, '$', DEFAULT_LIMITS, undefined, {
+    rejectRoundedNumbers: true,
+  });
+}
+
+function workspaceFields(action: Row, allowInferredPage = false) {
+  const op = word(action.op) as AssistantOperation;
+  check(Object.hasOwn(fields, op));
+  const native = op === 'diagram' && action.format === 'json';
+  const args = native ? nativePageFields : fields[op];
+  const hasPage = Object.hasOwn(action, 'page');
+  check(
+    (hasPage || (allowInferredPage && (op === 'newPage' || native))) &&
+      Object.keys(action).length === args.length + (hasPage ? 2 : 1) &&
+      args.every((k) => Object.hasOwn(action, k)),
+  );
+  return { op, args };
 }
 
 export function parseActionProposal(answer: string, scope?: AssistantScope) {
   // Use the very same match for extraction and consent. A JSON example in a
   // longer reply must never qualify for automatic application.
   const reply = answer.trim();
+  if (hasToolCalls(reply)) {
+    check(bytes(answer) <= limit);
+    const actions = readToolCalls(reply, readActionJson, maxActions);
+    check(actions.length && bytes(JSON.stringify(actions)) <= limit);
+    for (const action of actions) {
+      if (action.op === 'createProject' || action.op === 'tool') {
+        check(actions.length === 1);
+        if (action.op === 'tool')
+          check(
+            Object.keys(action).length === 2 && typeof action.name === 'string',
+          );
+        else
+          check(
+            Object.keys(action).length === 3 && Array.isArray(action.documents),
+          );
+      } else {
+        workspaceFields(action, true);
+      }
+      if (action.op === 'newPage' && !Object.hasOwn(action, 'page'))
+        title(action.title);
+    }
+    return proposalFor(actions, scope, true, false);
+  }
   const fences = reply.match(/^[ \t]*`{3}/gm)?.length ?? 0;
   check(fences <= 2);
   const fenced =
@@ -270,27 +301,20 @@ export function parseActionProposal(answer: string, scope?: AssistantScope) {
     ? reply.slice(open.index + open[0].length)
     : (fenced?.[1] ?? (reply.startsWith('{') ? reply : null));
   if (!text) return null;
-  function read(value: string) {
-    const data = new TextEncoder().encode(value);
-    check(data.length <= limit);
-    return parseJson(data, '$', DEFAULT_LIMITS, undefined, {
-      rejectRoundedNumbers: true,
-    });
-  }
   let repaired = false;
   let parsed: unknown;
   try {
-    parsed = read(text);
+    parsed = readActionJson(text);
   } catch {
     check(!open && scope?.activePage && bytes(text) <= limit);
     const fixed = repairStyleKeys(text).trimEnd();
     // Only one redundant closing array/object pair is recoverable. Still
     // require a complete, strictly valid document with no trailing prose.
     try {
-      parsed = read(fixed);
+      parsed = readActionJson(fixed);
     } catch {
       check(fixed.endsWith(']}]}]}'));
-      parsed = read(fixed.slice(0, -2));
+      parsed = readActionJson(fixed.slice(0, -2));
     }
     repaired = true;
   }
@@ -299,13 +323,25 @@ export function parseActionProposal(answer: string, scope?: AssistantScope) {
     Object.keys(parsed).length === 1 &&
       Array.isArray(parsed.actions) &&
       parsed.actions.length > 0 &&
-      parsed.actions.length <= 32,
+      parsed.actions.length <= maxActions,
   );
   const actions = parsed.actions.map((action: unknown) => {
     object(action);
     return action;
   });
   if (open) check(actions.length === 1 && actions[0].op === 'createProject');
+  // Indented closing fences were never eligible for automatic application.
+  const standalone = !open && (!fenced || (fenced[0] === reply && !fenced[2]));
+  return proposalFor(actions, scope, standalone, repaired);
+}
+
+// Both wire formats must pass the same target inference and review rules.
+function proposalFor(
+  actions: Row[],
+  scope: AssistantScope | undefined,
+  standalone: boolean,
+  repaired: boolean,
+) {
   if (scope?.activePage) {
     // A blank page with no target can be offered for the shared active
     // document. Inferred targets always need review, even with full access.
@@ -324,11 +360,7 @@ export function parseActionProposal(answer: string, scope?: AssistantScope) {
     const diagram = reviewDiagram(actions, scope.activePage, repaired);
     if (diagram) return { actions: [diagram], standalone: false };
   }
-  // Indented closing fences were never eligible for automatic application.
-  return {
-    actions,
-    standalone: !open && (!fenced || (fenced[0] === reply && !fenced[2])),
-  };
+  return { actions, standalone };
 }
 
 // Compile the whole response into validated immutable projects before enabling
@@ -340,7 +372,11 @@ export function assistantPlans(
   now: string,
   allowDeletionReview = false,
 ): AssistantPlan[] {
-  check(Array.isArray(actions) && actions.length > 0 && actions.length <= 32);
+  check(
+    Array.isArray(actions) &&
+      actions.length > 0 &&
+      actions.length <= maxActions,
+  );
   check(bytes(JSON.stringify(actions)) <= limit);
   const plans = new Map<Project, AssistantPlan>();
   const aliases = new Map<string, Map<string, string>>();
@@ -349,16 +385,8 @@ export function assistantPlans(
     object(action);
     const key = word(action.page),
       target = scope.targets.get(key);
-    const op = word(action.op) as AssistantOperation;
-    check(target && Object.hasOwn(fields, op));
-    const args =
-      op === 'diagram' && action.format === 'json'
-        ? nativePageFields
-        : fields[op];
-    check(
-      Object.keys(action).length === args.length + 2 &&
-        args.every((k) => Object.hasOwn(action, k)),
-    );
+    check(target);
+    const { op, args } = workspaceFields(action);
     const { project, documentId } = target;
     const plan: AssistantPlan = plans.get(project) ?? {
       before: project,

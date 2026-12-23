@@ -1774,7 +1774,7 @@
   "ai.incomplete": "Il fornitore non ha confermato che la risposta sia completa. Nessuna modifica effettuata. Riprova o cambia modello.",
   "ai.contextLimit": "La finestra di contesto del modello è piena. Includi meno pagine, file o messaggi precedenti.",
   "ai.reasoningLimit": "Il ragionamento ha usato la maggior parte dei token della risposta. Aumenta il limite di token o disattiva il ragionamento se il modello lo consente.",
-  "ai.unsupportedTool": "Il modello ha richiesto uno strumento non supportato. Nessuna modifica effettuata. Prova un modello in grado di restituire JSON.",
+  "ai.unsupportedTool": "Studio non ha potuto elaborare la chiamata allo strumento. Nessuna modifica effettuata. Chiedi al modello un’azione completa per Studio.",
   "ai.sharePage": "Apri il documento di destinazione e condividi la pagina attiva con il pulsante + prima di inviare di nuovo la richiesta.",
   "ai.editRequest": "Modifica richiesta",
   "ai.refused": "Il fornitore ha rifiutato la richiesta. Prova a riformularla.",

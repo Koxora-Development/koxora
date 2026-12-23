@@ -1774,7 +1774,7 @@
   "ai.incomplete": "Sağlayıcı yanıtın tamamlandığını doğrulamadı. Değişiklik yapılmadı. Yeniden deneyin veya modeli değiştirin.",
   "ai.contextLimit": "Modelin bağlam penceresi dolu. Daha az sayfa, dosya veya önceki mesaj paylaşın.",
   "ai.reasoningLimit": "Model, yanıt için ayrılan tokenların çoğunu akıl yürütmek için kullandı. Yanıt sınırını artırın veya model destekliyorsa akıl yürütmeyi kapatın.",
-  "ai.unsupportedTool": "Model desteklenmeyen bir araç istedi. Değişiklik yapılmadı. JSON döndürebilen bir model deneyin.",
+  "ai.unsupportedTool": "Studio araç çağrısını işleyemedi. Değişiklik yapılmadı. Modelden eksiksiz bir Studio işlemi isteyin.",
   "ai.sharePage": "Hedef belgeyi açın ve etkin sayfayı + düğmesiyle paylaşın. Ardından isteği yeniden gönderin.",
   "ai.editRequest": "İsteği düzenle",
   "ai.refused": "Sağlayıcı bu isteği reddetti. İsteğinizi farklı şekilde ifade etmeyi deneyin.",

@@ -1774,7 +1774,7 @@
   "ai.incomplete": "El proveedor no ha confirmado que la respuesta esté completa. No se ha modificado nada. Vuelve a intentarlo o cambia de modelo.",
   "ai.contextLimit": "La ventana de contexto del modelo está llena. Comparte menos páginas, archivos o mensajes anteriores.",
   "ai.reasoningLimit": "El razonamiento ha consumido la mayoría de los tokens de la respuesta. Aumenta el límite de tokens o desactiva el razonamiento si el modelo lo permite.",
-  "ai.unsupportedTool": "El modelo ha solicitado una herramienta no compatible. No se ha modificado nada. Prueba con un modelo que pueda devolver JSON.",
+  "ai.unsupportedTool": "Studio no ha podido procesar la llamada a la herramienta. No se ha modificado nada. Pide al modelo una acción completa para Studio.",
   "ai.sharePage": "Abre el documento de destino y comparte la página activa con el botón + antes de volver a enviar la solicitud.",
   "ai.editRequest": "Editar solicitud",
   "ai.refused": "El proveedor ha rechazado la solicitud. Prueba a reformularla.",

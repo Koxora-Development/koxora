@@ -1774,7 +1774,7 @@
   "ai.incomplete": "De aanbieder heeft niet bevestigd dat het antwoord volledig is. Er is niets gewijzigd. Probeer het opnieuw of kies een ander model.",
   "ai.contextLimit": "Het contextvenster van het model is vol. Deel minder pagina’s, bestanden of eerdere berichten.",
   "ai.reasoningLimit": "Het model heeft de meeste tokens voor het antwoord gebruikt om te redeneren. Verhoog de antwoordlimiet of schakel redeneren uit als het model dat ondersteunt.",
-  "ai.unsupportedTool": "Het model vroeg om een hulpmiddel dat Studio niet ondersteunt. Er is niets gewijzigd. Probeer een model dat JSON kan teruggeven.",
+  "ai.unsupportedTool": "Studio kon de aanroep van het hulpmiddel niet verwerken. Er is niets gewijzigd. Vraag het model om een volledige Studio-actie.",
   "ai.sharePage": "Open het doeldocument en deel de actieve pagina via + voordat je het verzoek opnieuw verstuurt.",
   "ai.editRequest": "Verzoek bewerken",
   "ai.refused": "De aanbieder heeft dit verzoek geweigerd. Probeer het anders te formuleren.",
