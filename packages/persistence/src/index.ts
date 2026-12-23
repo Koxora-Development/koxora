@@ -12,7 +12,14 @@ interface SnapshotUpdate {
   value: string;
 }
 export class PartialTransferError extends Error {}
+/** At least one file may differ from its pre-batch revision. Reload before retrying. */
+export class PartialBatchError extends Error {}
 export interface SnapshotStore {
+  /** Check every revision and the final permission guard in one transaction. */
+  writeBatch?(
+    updates: readonly SnapshotUpdate[],
+    canCommit: () => boolean,
+  ): Promise<void>;
   /** Commit both revisions together where the storage engine supports transactions. */
   writePair?(
     source: SnapshotUpdate,
@@ -69,6 +76,16 @@ function envelope(raw: string): RecordData {
 function purgeable(id: string, expected: string): void {
   if (!isId(id)) throw new ProjectError('invalid');
   if (envelope(expected).deleted !== true) throw new ProjectError('conflict');
+}
+function validBatch(entries: readonly { id: string; expected: string }[]) {
+  return (
+    entries.length > 0 &&
+    entries.length <= 16 &&
+    entries.every(
+      ({ id, expected }) => isId(id) && typeof expected === 'string',
+    ) &&
+    new Set(entries.map(({ id }) => id)).size === entries.length
+  );
 }
 export class ProjectRepository {
   constructor(private readonly store: SnapshotStore) {}
@@ -164,10 +181,80 @@ export class ProjectRepository {
       ...(recoverySource === undefined ? {} : { recoverySource }),
     });
   }
-  async save(project: Project, expected: string | null): Promise<string> {
+  async save(
+    project: Project,
+    expected: string | null,
+    canCommit?: () => boolean,
+  ): Promise<string> {
     const next = await this.revision(project, expected);
+    if (canCommit && !canCommit()) throw new ProjectError('conflict');
     await this.store.write(project.manifest.projectId, expected, next);
     return next;
+  }
+  /** Edit existing projects only. Return committed revisions in request order. */
+  async saveBatch(
+    entries: readonly { project: Project; expected: string }[],
+    canCommit: () => boolean = () => true,
+  ): Promise<string[]> {
+    const targets = entries.map(({ project, expected }) => ({
+      id: project.manifest.projectId,
+      project,
+      expected,
+    }));
+    if (!validBatch(targets)) throw new ProjectError('invalid');
+    const updates: SnapshotUpdate[] = [];
+    for (const { id, project, expected } of targets) {
+      const value = await this.revision(project, expected);
+      if (project.manifest.projectId !== id) throw new ProjectError('conflict');
+      updates.push({ id, expected, value });
+    }
+    if (!canCommit()) throw new ProjectError('conflict');
+    if (this.store.writeBatch) await this.store.writeBatch(updates, canCommit);
+    else await this.writeFiles(updates, canCommit);
+    return updates.map(({ value }) => value);
+  }
+  private async writeFiles(
+    updates: readonly SnapshotUpdate[],
+    canCommit: () => boolean,
+  ): Promise<void> {
+    for (const { id, expected } of updates)
+      await this.checkRevision(id, expected);
+    const written: SnapshotUpdate[] = [];
+    try {
+      for (const update of updates) {
+        const { id, expected, value } = update;
+        if (!canCommit()) throw new ProjectError('conflict');
+        if (value === expected) continue;
+        try {
+          await this.store.write(id, expected, value);
+        } catch (error) {
+          // A sync error can occur after the native file was replaced. A CAS
+          // conflict, however, always belongs to another writer.
+          if (error instanceof ProjectError && error.code === 'conflict')
+            throw error;
+          const current = await this.store.read(id).catch(() => null);
+          if (current === value) written.push(update);
+          else if (current !== expected) throw new PartialBatchError();
+          throw error;
+        }
+        written.push(update);
+      }
+      for (const { id, value } of updates) await this.checkRevision(id, value);
+      if (!canCommit()) throw new ProjectError('conflict');
+    } catch (error) {
+      // Restore exact envelopes, including previous saves. A later write by
+      // another window must survive even if it prevents a complete rollback.
+      let partial = false;
+      for (const { id, expected, value } of written.reverse()) {
+        try {
+          await this.store.write(id, value, expected);
+        } catch {
+          partial = true;
+        }
+      }
+      if (partial) throw new PartialBatchError();
+      throw error;
+    }
   }
   async saveTransfer(
     source: Project,
@@ -424,31 +511,31 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
   }
 
   writePair(source: SnapshotUpdate, destination: SnapshotUpdate) {
-    if (
-      source.id === destination.id ||
-      !isId(source.id) ||
-      !isId(destination.id)
-    )
+    return this.writeBatch([destination, source]);
+  }
+
+  writeBatch(
+    updates: readonly SnapshotUpdate[],
+    canCommit: () => boolean = () => true,
+  ) {
+    if (!validBatch(updates))
       return Promise.reject(new ProjectError('invalid'));
     return this.transaction<void>('readwrite', (store, done, conflict) => {
-      const first = store.get(source.id);
-      const second = store.get(destination.id);
-      second.onsuccess = () => {
-        if (
-          first.result !== source.expected ||
-          second.result !== destination.expected
-        ) {
-          conflict();
-          return;
-        }
-        try {
-          store.put(destination.value, destination.id);
-          store.put(source.value, source.id);
-          done(undefined);
-        } catch {
-          store.transaction.abort();
-        }
-      };
+      let remaining = updates.length;
+      for (const { id, expected } of updates) {
+        const request = store.get(id);
+        request.onsuccess = () => {
+          if (request.result !== expected) return conflict();
+          if (--remaining) return;
+          try {
+            if (!canCommit()) return conflict();
+            for (const update of updates) store.put(update.value, update.id);
+            done(undefined);
+          } catch {
+            store.transaction.abort();
+          }
+        };
+      }
     });
   }
   async remove(id: string, expected: string): Promise<void> {

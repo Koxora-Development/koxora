@@ -17,6 +17,8 @@ export type Turn = Pick<Reply, 'usage' | 'summary' | 'truncated'> & {
   sentFiles?: SentFile[];
   answer: string;
   plans?: AssistantPlan[];
+  reviewAccess?: ProjectAccess;
+  reviewRequired?: boolean;
   project?: Project;
   result?: MessageKey;
   title?: string;

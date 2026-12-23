@@ -12,7 +12,7 @@ import { Icon } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import { NavigationContext } from './navigation-context';
 import { AccessPicker } from './ai-access';
-import { useProjectScope } from './ai-project-scope';
+import { includeCreatedProject, useProjectScope } from './ai-project-scope';
 import { AiWorkspace, AiReview } from './ai-workspace';
 import {
   assistantProject,
@@ -391,6 +391,7 @@ export function AiChat({
                 actions,
                 () => crypto.randomUUID(),
                 new Date().toISOString(),
+                access?.mode === 'all',
               );
               // Identical labels and cells produce no plan to review or apply.
               if (!turn.plans.length) turn.result = 'ai.noChanges';
@@ -416,9 +417,64 @@ export function AiChat({
           turn.invalid = true;
         }
       const assistant = live.current?.assistant;
+      const unchanged = () =>
+        live.current?.access === access &&
+        live.current?.assistant?.current === navigation?.assistant?.current;
+      const deletion = turn.plans?.some((plan) => plan.deletion);
+      let created: string | undefined;
       if (
+        access?.mode === 'all' &&
+        !turn.invalid &&
+        !turn.result &&
+        turn.structured
+      ) {
+        if (!standalone || deletion) {
+          turn.reviewRequired = true;
+          if (turn.plans || turn.project) turn.reviewAccess = access;
+        } else if (!assistant || !unchanged()) {
+          turn.result = 'ai.conflict';
+        } else if (turn.project) {
+          update((old) => ({ ...old, pending: undefined }));
+          if (await assistant.create(turn.project, unchanged)) {
+            created = turn.project.manifest.projectId;
+            turn.title = turn.project.manifest.title;
+            turn.project = undefined;
+            turn.result = 'ai.opened';
+          } else turn.result = 'ai.conflict';
+        } else if (turn.plans) {
+          update((old) => ({ ...old, pending: undefined }));
+          turn.result = await assistant.savePlans(
+            turn.plans,
+            access,
+            unchanged,
+          );
+          if (
+            turn.result === 'ai.savedProjects' ||
+            turn.result === 'ai.noChanges' ||
+            turn.result === 'ai.applied'
+          ) {
+            turn.title = turn.plans
+              .map((p) => p.after.manifest.title)
+              .join(', ');
+            turn.plans = undefined;
+          }
+        } else if (turn.tool) {
+          const tool = assistant.tools.find((item) => item.id === turn.tool);
+          if (
+            tool &&
+            !tool.disabled &&
+            (!assistant.current ||
+              access.ids.includes(assistant.current.manifest.projectId))
+          ) {
+            tool.run();
+            turn.title = tool.label;
+            turn.tool = undefined;
+          } else turn.result = 'ai.conflict';
+        }
+      } else if (
         access &&
         standalone &&
+        !deletion &&
         live.current?.access === access &&
         turn.plans &&
         assistant
@@ -496,6 +552,7 @@ export function AiChat({
           });
         return {
           ...old,
+          ...includeCreatedProject(old.access, access, created),
           draft: '',
           pending: undefined,
           withoutHistory: false,
@@ -511,14 +568,22 @@ export function AiChat({
     }
   }
   function finish(turn: Turn, result: MessageKey) {
+    const projectId = turn.project?.manifest.projectId;
     update((old) => ({
       ...old,
+      ...includeCreatedProject(
+        old.access,
+        turn.reviewAccess,
+        result === 'ai.opened' ? projectId : undefined,
+      ),
       turns: old.turns.map((item) =>
         item === turn
           ? {
               ...item,
               title: item.project?.manifest.title,
               project: undefined,
+              reviewAccess: undefined,
+              reviewRequired: false,
               result,
             }
           : item,
@@ -566,6 +631,15 @@ export function AiChat({
                     <p dir="auto">{turn.summary}</p>
                   </details>
                 )}
+                {turn.reviewRequired && !turn.plans && (
+                  <p role="status">{t('ai.reviewRequired')}</p>
+                )}
+                {(turn.result === 'ai.conflict' ||
+                  turn.result === 'ai.partialSave') && (
+                  <p className="source-feedback" role="alert">
+                    {t(turn.result)}
+                  </p>
+                )}
                 {turn.project && create ? (
                   <>
                     <strong dir="auto">{turn.project.manifest.title}</strong>
@@ -609,9 +683,10 @@ export function AiChat({
                 ) : turn.result === 'ai.applied' ||
                   turn.result === 'ai.noChanges' ? (
                   <span role="status">{t(turn.result)}</span>
-                ) : turn.result === 'ai.opened' ? (
+                ) : turn.result === 'ai.opened' ||
+                  turn.result === 'ai.savedProjects' ? (
                   <span role="status">
-                    {translate(locale, 'ai.opened', {
+                    {translate(locale, turn.result, {
                       title: turn.title ?? '',
                     })}
                   </span>
@@ -646,10 +721,21 @@ export function AiChat({
                   </button>
                 )}
                 {current &&
-                  turn.plans?.map((plan) => (
+                  (turn.reviewAccess
+                    ? turn.plans?.slice(0, 1)
+                    : turn.plans
+                  )?.map((plan) => (
                     <AiReview
                       key={plan.before.manifest.projectId}
                       plan={plan}
+                      remaining={
+                        turn.reviewAccess ? turn.plans?.slice(1) : undefined
+                      }
+                      reviewAccess={turn.reviewAccess}
+                      conflict={
+                        turn.result === 'ai.conflict' ||
+                        turn.result === 'ai.partialSave'
+                      }
                       locale={locale}
                       busy={busy || Boolean(navigation?.busy)}
                     />
@@ -771,7 +857,9 @@ export function AiChat({
           )}
           {attached && <pre dir="ltr">{source.text}</pre>}
           {access ? (
-            <p>{t('ai.accessHint')}</p>
+            <p>
+              {t(access.mode === 'all' ? 'ai.fullAccessHint' : 'ai.accessHint')}
+            </p>
           ) : (
             <>
               <AccessPicker

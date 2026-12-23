@@ -139,6 +139,7 @@ import {
   samePageContent,
   exportPageCode,
   type PageCodeCommit,
+  type AssistantPlan,
 } from '@koxora/editor-core';
 import {
   createProject,
@@ -160,6 +161,7 @@ import {
   type LocalTemplateSummary,
   type ProjectSummary,
   PartialTransferError,
+  PartialBatchError,
 } from '@koxora/persistence';
 import { native as nativeCore } from './native-core';
 const native = nativeCore;
@@ -405,6 +407,9 @@ export function Projects({
   const nameRef = useRef<HTMLInputElement>(null);
   const session = useRef(0);
   const [history] = useState(() => new StudioHistory());
+  // Match a background proposal to the precise archive sent for this turn,
+  // even when a refresh has loaded another version with the same project ID.
+  const [assistantRevisions] = useState(() => new WeakMap<Project, string>());
   const [loadVersion, setLoadVersion] = useState(0);
   const canvasRef = useRef<CanvasHandle>(null);
   const [queuedExport, setQueuedExport] = useState<string | null>(null);
@@ -1395,9 +1400,20 @@ export function Projects({
       setOperation(null);
     }
   }
-  async function saveNewProject(next: Project) {
+  async function saveNewProject(next: Project, canCommit?: () => boolean) {
+    if (
+      canCommit &&
+      (propertyDraft ||
+        pendingArtwork ||
+        dialogOpen ||
+        session.current !== loadVersion ||
+        canvasRef.current?.hasPendingInput() ||
+        !canCommit())
+    )
+      return false;
     return preserveAndRun(async () => {
-      const nextToken = await repository.save(next, null);
+      if (canCommit && !canCommit()) throw new ProjectError('conflict');
+      const nextToken = await repository.save(next, null, canCommit);
       enter(next);
       setToken(nextToken);
       setSaved(next);
@@ -2962,6 +2978,100 @@ export function Projects({
       ],
     },
   ];
+  async function saveAssistantPlans(
+    plans: AssistantPlan[],
+    access: import('./ai-project-scope').ProjectAccess,
+    canCommit: () => boolean,
+    reviewed = false,
+  ): Promise<import('./navigation-context').AssistantSave> {
+    if (
+      access.mode !== 'all' ||
+      access !== ai?.conversation.access ||
+      !plans.length ||
+      propertyDraft ||
+      pendingArtwork ||
+      dialogOpen ||
+      session.current !== loadVersion ||
+      canvasRef.current?.hasPendingInput() ||
+      !canCommit() ||
+      plans.some(
+        ({ before, after, deletion }) =>
+          !access.ids.includes(before.manifest.projectId) ||
+          before.manifest.projectId !== after.manifest.projectId ||
+          (deletion && !reviewed),
+      )
+    )
+      return 'ai.conflict';
+    const active = plans.find(
+      (plan) => plan.before.manifest.projectId === project?.manifest.projectId,
+    );
+    if (active && project !== active.before) return 'ai.conflict';
+    const trash = plans.find((plan) =>
+      plan.changes.some((c) => c.op === 'deleteProject'),
+    );
+    if (
+      trash &&
+      (!reviewed || plans.length !== 1 || trash.changes.length !== 1)
+    )
+      return 'ai.conflict';
+    let partial = false;
+    let noChanges = false;
+    const savedAll = await preserveAndRun(async (latest) => {
+      const current = projectRef.current;
+      const valid = () =>
+        canCommit() &&
+        session.current === loadVersion &&
+        current === projectRef.current &&
+        (!active || active.before === current);
+      if (!valid()) throw new ProjectError('conflict');
+      const expected = (plan: AssistantPlan) => {
+        const revision =
+          plan === active ? latest : assistantRevisions.get(plan.before);
+        if (!revision) throw new ProjectError('conflict');
+        return revision;
+      };
+      if (trash) {
+        const id = trash.before.manifest.projectId;
+        await repository.setDeleted(id, expected(trash), true);
+        revokeBeforeReplacement(id);
+        closeDeletedProject(id);
+        return;
+      }
+      const staged = active && history.prepareWorkspace(active);
+      if (active && plans.length === 1 && staged?.project === active.before) {
+        noChanges = true;
+        return;
+      }
+      const entries = plans.map((plan) => ({
+        project: plan === active && staged ? staged.project : plan.after,
+        expected: expected(plan),
+      }));
+      try {
+        const tokens = await repository.saveBatch(entries, valid);
+        if (staged && active)
+          return () => {
+            staged.commit();
+            setToken(tokens[plans.indexOf(active)]);
+            setSaved(staged.project);
+            setProject(staged.project);
+            setPageId(activePageId(staged.project));
+            setPendingNavigation(false);
+            setFocusTarget(null);
+            setSourceVersion((n) => n + 1);
+          };
+      } catch (error) {
+        if (error instanceof PartialBatchError) {
+          partial = true;
+          await refresh().catch(() => undefined);
+        }
+        throw error;
+      }
+    });
+    if (!savedAll) return partial ? 'ai.partialSave' : 'ai.conflict';
+    if (noChanges) return 'ai.noChanges';
+    if (trash) return 'ai.trashed';
+    return active && plans.length === 1 ? 'ai.applied' : 'ai.savedProjects';
+  }
   const projectNavigation: import('react').ContextType<
     typeof NavigationContext
   > = {
@@ -2969,9 +3079,10 @@ export function Projects({
     busy: busy && operation !== 'saving',
     loadProject: async (id) => {
       const current = projectRef.current;
-      return current?.manifest.projectId === id
-        ? current
-        : (await repository.open(id)).project;
+      if (current?.manifest.projectId === id) return current;
+      const opened = await repository.open(id);
+      assistantRevisions.set(opened.project, opened.token);
+      return opened.project;
     },
     assistant: {
       settings: () => setSettingsCategory('ai'),
@@ -3001,6 +3112,7 @@ export function Projects({
       ],
       current: workspacePageId ? project : null,
       create: saveNewProject,
+      savePlans: saveAssistantPlans,
       apply: (plan) => {
         if (
           navigationLock.current ||

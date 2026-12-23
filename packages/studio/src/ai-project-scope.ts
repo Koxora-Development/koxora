@@ -9,6 +9,19 @@ export type ProjectAccess = {
   ids: string[];
 };
 
+// Only add the output of this model in this session. A broader library
+// refresh must not silently grant access to imports or restored projects.
+export function includeCreatedProject(
+  current: ProjectAccess | undefined,
+  issued: ProjectAccess | undefined,
+  created: string | undefined,
+) {
+  if (!created || current?.mode !== 'all' || current !== issued) return {};
+  if (current.ids.length >= 16)
+    return { access: undefined, error: 'ai.accessChanged' as const };
+  return { access: { ...current, ids: [...current.ids, created] } };
+}
+
 // Keep the navigator's local identifiers out of the model's page aliases.
 // Include already loaded snapshots, even if a refresh renamed a stored project.
 export function localNames(
@@ -116,6 +129,7 @@ function buildScope(
       return {
         scope: selection.length ? assistantScope(selection, active) : null,
       };
+    if (access.mode === 'all' && !access.ids.length) return { scope: null };
     if (
       access.ids.some(
         (id) =>

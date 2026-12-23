@@ -27,7 +27,6 @@ export function AccessPicker({
     .map((item) => item.id);
   if (active && !available.includes(active.manifest.projectId))
     available.unshift(active.manifest.projectId);
-  if (!available.length) return null;
   const ids =
     mode === 'current'
       ? active
@@ -80,12 +79,14 @@ export function AccessPicker({
             <p>{ids.map((id) => names(id)).join(', ')}</p>
           )}
           <strong dir="ltr">{destination}</strong>
-          <p>{t('ai.accessHint')}</p>
+          <p>{t(mode === 'all' ? 'ai.fullAccessHint' : 'ai.accessHint')}</p>
           {ids.length > 16 && <p role="alert">{t('ai.large')}</p>}
           <button
             type="button"
             className="button"
-            disabled={busy || !ids.length || ids.length > 16}
+            disabled={
+              busy || (!ids.length && mode !== 'all') || ids.length > 16
+            }
             onClick={() => onGrant({ mode, ids })}
           >
             {t('ai.grantAccess')}

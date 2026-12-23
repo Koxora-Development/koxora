@@ -15,7 +15,7 @@ import { applyWorkbook } from './workbook';
 import { applyEdit, renameProject, type EditCommand } from './editing';
 import { buildScene } from './scene';
 import { activePageId, selectPage } from './project-view';
-import { applyDiagramChange } from './diagram-source';
+import { applyDiagramChange, syncDiagramEdit } from './diagram-source';
 import { repairStyleKeys, reviewDiagram } from './assistant-recovery';
 import { compileAssistantPage } from './assistant-page';
 import { compileAssistantJson, nativePageFields } from './assistant-native';
@@ -164,6 +164,10 @@ const fields = {
   newDocument: ['title'],
   newPage: ['title'],
   duplicatePage: ['title'],
+  deleteProject: [],
+  deleteDocument: [],
+  deletePage: [],
+  deleteShape: ['id'],
   diagram: ['title', 'format', 'text'],
   shape: ['id', 'kind', 'x', 'y', 'text'],
   connect: ['from', 'to', 'label'],
@@ -178,6 +182,7 @@ export type AssistantOperation = keyof typeof fields;
 export interface AssistantPlan {
   before: Project;
   after: Project;
+  deletion?: boolean;
   changes: {
     op: AssistantOperation;
     // Resolve local namesakes in the review UI. Provider messages use p1, p2, etc.
@@ -300,6 +305,7 @@ export function assistantPlans(
   actions: unknown,
   makeId: () => string,
   now: string,
+  allowDeletionReview = false,
 ): AssistantPlan[] {
   check(Array.isArray(actions) && actions.length > 0 && actions.length <= 32);
   check(bytes(JSON.stringify(actions)) <= limit);
@@ -329,6 +335,7 @@ export function assistantPlans(
     const current = plan.after,
       doc = current.documents.find((d) => d.id === documentId)!;
     const page = doc.pages.find((p) => p.id === target.page.id)!;
+    check(page);
     const ids = aliases.get(key) ?? new Map(target.nodes);
     aliases.set(key, ids);
     function node(id: unknown) {
@@ -343,7 +350,12 @@ export function assistantPlans(
       return value.id;
     }
     function edit(command: EditCommand) {
-      return applyEdit(current, documentId, page.id, command, now);
+      return syncDiagramEdit(
+        current,
+        applyEdit(current, documentId, page.id, command, now),
+        documentId,
+        page.id,
+      );
     }
     function alignment(id: string) {
       const styles = [
@@ -357,6 +369,35 @@ export function assistantPlans(
     }
     let position: AssistantPlan['changes'][number]['position'];
     switch (op) {
+      case 'deleteProject':
+        // Trash is a separate, reversible storage action. Never mix it
+        // with ordinary edits or encode it as an empty replacement.
+        check(
+          allowDeletionReview && target.wholeProject && actions.length === 1,
+        );
+        plan.deletion = true;
+        break;
+      case 'deleteDocument':
+      case 'deletePage':
+        check(
+          allowDeletionReview &&
+            (op !== 'deleteDocument' || target.wholeDocument),
+        );
+        plan.after = applyWorkbook(
+          current,
+          op === 'deleteDocument'
+            ? { type: op, documentId }
+            : { type: op, pageId: page.id },
+          makeId,
+          now,
+        );
+        plan.deletion = true;
+        break;
+      case 'deleteShape':
+        check(allowDeletionReview);
+        plan.after = edit({ type: 'delete', ids: [node(action.id)] });
+        plan.deletion = true;
+        break;
       case 'renameProject':
         check(target.wholeProject);
         plan.after = renameProject(current, word(action.title), now);
@@ -549,6 +590,12 @@ export function assistantPlans(
         break;
       }
     }
+    if (plan.after === current && op !== 'deleteProject') continue;
+    if (
+      (op === 'label' || op === 'cell') &&
+      /^[\s\p{Default_Ignorable_Code_Point}\p{Cc}]*$/u.test(word(action.text))
+    )
+      plan.deletion = true;
     const involved = [action.id, action.from, action.to].flatMap((alias) => {
       const item = page.nodes.find((n) => n.id === ids.get(String(alias)));
       if (!item || typeof alias !== 'string') return [];
@@ -612,8 +659,12 @@ function changeSummary(
       return name(action.id) + ' · Δx ' + action.dx + ', Δy ' + action.dy;
     case 'color':
       return name(action.id) + ' → ' + action.fill;
+    case 'deleteShape':
     case 'stack':
       return name(action.id);
+    case 'deleteDocument':
+    case 'deleteProject':
+    case 'deletePage':
     case 'tidy':
       return '';
     default:

@@ -40,6 +40,101 @@ const all = (project: Project) => ({
 const propose = (p: Project, actions: unknown) =>
   assistantPlans(assistantScope([all(p)]), actions, uuid, now)[0];
 describe('scoped workspace assistant', () => {
+  it('stages the active project rename with its page edits without consuming Undo on a failed save', () => {
+    const project = make();
+    const history = new StudioHistory();
+    const rename = { op: 'renameProject', page: 'p1', title: 'Revised' };
+    expect(
+      propose(project, [{ ...rename, title: project.manifest.title }]),
+    ).toBeUndefined();
+    const staged = history.prepareWorkspace(
+      propose(project, [
+        rename,
+        { op: 'label', page: 'p1', id: 'n1', text: 'Approved' },
+      ]),
+    );
+    expect(history.status().undo).toBe(0);
+    expect(staged.project.manifest.title).toBe('Revised');
+    expect(diagramSource(sheet(staged.project))?.text).toContain('Approved');
+    staged.commit();
+    expect(history.status().undo).toBe(1);
+    const undone = history.travel(staged.project, '', '', 'undo', now);
+    expect(undone.manifest.title).toBe(project.manifest.title);
+    expect(undone.documents).toEqual(project.documents);
+    expect(history.travel(undone, '', '', 'redo', now).manifest.title).toBe(
+      'Revised',
+    );
+    const manual = {
+      ...staged.project,
+      manifest: { ...staged.project.manifest, title: 'Manual' },
+    };
+    expect(history.travel(manual, '', '', 'undo', now).manifest.title).toBe(
+      'Manual',
+    );
+  });
+  it('retains a title-only undo entry and rejects oversized edits before committing', () => {
+    const project = make();
+    const plan = propose(project, [
+      { op: 'renameProject', page: 'p1', title: 'New' },
+    ]);
+    expect(() => new StudioHistory(100, 1).prepareWorkspace(plan)).toThrow();
+    const history = new StudioHistory();
+    const staged = history.prepareWorkspace(plan);
+    staged.commit();
+    expect(
+      history.travel(staged.project, '', '', 'undo', now).manifest.title,
+    ).toBe(project.manifest.title);
+  });
+  it('keeps deletion plans review-only and protects unshared and last pages', () => {
+    const project = applyWorkbook(
+      make(),
+      { type: 'newDocument', title: 'Second' },
+      uuid,
+      now,
+    );
+    const scope = assistantScope([all(project)]);
+    const deletion = { op: 'deleteProject', page: 'p1' };
+    expect(() => assistantPlans(scope, [deletion], uuid, now)).toThrow();
+    const [trash] = assistantPlans(scope, [deletion], uuid, now, true);
+    expect(trash.deletion).toBe(true);
+    expect(trash.after).toBe(project);
+    expect(() => new StudioHistory().prepareWorkspace(trash)).toThrow();
+    const remove = { op: 'deleteDocument', page: 'p2' };
+    expect(() =>
+      assistantPlans(scope, [deletion, remove], uuid, now, true),
+    ).toThrow();
+    const one = assistantScope([{ project, pages: [sheet(project).id] }]);
+    expect(() => assistantPlans(one, [deletion], uuid, now, true)).toThrow();
+    expect(() => assistantPlans(one, [remove], uuid, now, true)).toThrow();
+    expect(() =>
+      assistantPlans(one, [{ op: 'deletePage', page: 'p1' }], uuid, now, true),
+    ).toThrow();
+    const [plan] = assistantPlans(scope, [remove], uuid, now, true);
+    expect(plan.deletion).toBe(true);
+    const history = new StudioHistory();
+    const staged = history.prepareWorkspace(plan);
+    expect(staged.project.documents).toHaveLength(1);
+    staged.commit();
+    expect(
+      history.travel(staged.project, '', '', 'undo', now).documents,
+    ).toEqual(project.documents);
+    const [shape] = assistantPlans(
+      scope,
+      [{ op: 'deleteShape', page: 'p1', id: 'n1' }],
+      uuid,
+      now,
+      true,
+    );
+    expect(shape.deletion).toBe(true);
+    expect(sheet(shape.after).nodes).toHaveLength(1);
+    expect(sheet(shape.after).connections).toHaveLength(0);
+    for (const text of ['', ' ', '\u200b']) {
+      expect(
+        propose(project, [{ op: 'label', page: 'p1', id: 'n1', text }])
+          .deletion,
+      ).toBe(true);
+    }
+  });
   it('minimizes the outgoing snapshot and rekeys aliases per request', () => {
     const p = make(),
       page = sheet(p);

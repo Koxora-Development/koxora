@@ -1,4 +1,8 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
+import {
+  parseProject,
+  serializeProject,
+} from '../../packages/project/src/index';
 import { activateOfficeMenu } from './office-menu-path';
 
 test.setTimeout(60_000);
@@ -1544,12 +1548,17 @@ async function expectPausedRequests(page: Page, commands: string[]) {
 
 async function grantProjectAccess(
   root: Locator,
-  mode: 'current' | 'all' = 'current',
+  mode: 'current' | 'selected' | 'all' = 'current',
 ) {
   await root.locator('.ai-add').click();
   const access = root.getByLabel('Project access', { exact: true });
   await expect(access).toHaveValue('manual');
   await access.selectOption(mode);
+  if (mode === 'selected') {
+    const projects = root.locator('.ai-access input[type=checkbox]');
+    await expect(projects).toHaveCount(2);
+    for (const project of await projects.all()) await project.check();
+  }
   await expect(button(root, 'Revoke project access')).toHaveCount(0);
   await button(root, 'Grant access').click();
   await expect(access).toBeHidden();
@@ -1816,17 +1825,52 @@ test('full project access refreshes every page and applies validated edits as on
   expect(requests[3]).not.toHaveProperty('files');
 });
 
-test('full project access across projects edits the active project and requires approval for a separate copy', async ({
+test('all-project access can create the first project and a follow-up can rename it', async ({
   page,
 }) => {
+  await desktop(page, false, true);
+  await enable(page, false);
+  await button(page, 'AI chat').click();
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  await send(page, proposal);
+  await expect(root).toContainText('“Release” is open.');
+  await expect(button(root, 'Revoke project access')).toContainText('(1)');
+  await send(
+    page,
+    actions({ op: 'renameProject', page: 'p1', title: 'Preview' }),
+  );
+  await expect(root.locator('.ai-turn').last()).toContainText(
+    'Changes applied.',
+  );
+  await send(
+    page,
+    actions({ op: 'renameProject', page: 'p1', title: 'Preview' }),
+  );
+  await expect(root.locator('.ai-turn').last()).toContainText('already match');
+  await activateOfficeMenu(page, 'Edit', 'Undo');
+  await expect(
+    page.getByRole('textbox', { name: 'Project name', exact: true }),
+  ).toHaveValue('Release');
+});
+
+async function twoProjectSession(page: Page, mode: 'all' | 'selected') {
+  await page.setViewportSize({ width: 1440, height: 940 });
   await desktop(page);
   await enable(page);
   const root = chat(page);
   const [original] = await page.evaluate(() => [...window.chatFixture.records]);
+  if (mode === 'all') await grantProjectAccess(root, mode);
   await send(page, proposal);
-  await button(root, 'Create and open project').click();
+  if (mode === 'selected')
+    await button(root, 'Create and open project').click();
   await expect(root).toContainText('“Release” is open.');
-  await grantProjectAccess(root, 'all');
+  await expect(button(root, 'Create and open project')).toHaveCount(0);
+  const saved = await page.evaluate(() => [...window.chatFixture.records]);
+  expect(saved).toHaveLength(2);
+  expect(saved[0]).toEqual(original);
+  if (mode === 'selected') await grantProjectAccess(root, mode);
+  await expect(button(root, 'Revoke project access')).toContainText('(2)');
   await send(page, 'Four pages');
   const workspace = await page.evaluate(
     () => window.chatFixture.requests[1].workspace as string,
@@ -1838,6 +1882,19 @@ test('full project access across projects edits the active project and requires 
     (item) => item.project === 'Release' && item.title === 'Goals',
   )!;
   const other = pages.find((item) => item.project !== 'Release')!;
+  const steps = pages.find(
+    (item) => item.project === 'Release' && item.title === 'Steps',
+  )!;
+  return { root, original, active, other, steps, created: saved[1][0] };
+}
+
+test('selecting both projects still requires approval for a separate copy of the inactive project', async ({
+  page,
+}) => {
+  const { root, original, active, other } = await twoProjectSession(
+    page,
+    'selected',
+  );
   await send(
     page,
     actions(
@@ -1854,6 +1911,201 @@ test('full project access across projects edits the active project and requires 
   const saved = await page.evaluate(() => [...window.chatFixture.records]);
   expect(saved).toHaveLength(3);
   expect(saved).toContainEqual(original);
+});
+
+test('all-project access opens a new project and saves edits to both originals without a confirmation step', async ({
+  page,
+}) => {
+  const { root, original, active, other, created } = await twoProjectSession(
+    page,
+    'all',
+  );
+  const name = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await expect(name).toHaveValue('Release');
+  await send(
+    page,
+    actions(
+      { op: 'renameProject', page: active.page, title: 'Delivery' },
+      { op: 'renamePage', page: active.page, title: 'Milestones' },
+      { op: 'renameProject', page: other.page, title: 'Archive' },
+      { op: 'renamePage', page: other.page, title: 'References' },
+    ),
+  );
+  await expect(root.locator('.ai-turn').last()).toContainText(
+    'Saved changes in',
+  );
+  await expect(root.locator('.ai-review')).toHaveCount(0);
+  await expect(name).toHaveValue('Delivery');
+  await expect(tab(page, 'Milestones')).toBeVisible();
+  await expect(page.locator(`[data-tree-id="${original[0]}"]`)).toHaveText(
+    'Archive',
+  );
+  const read = async (id: string) => {
+    const raw = await page.evaluate(
+      (id) => window.chatFixture.records.get(id)!,
+      id,
+    );
+    return parseProject(JSON.parse(raw).current);
+  };
+  const delivery = await read(created);
+  expect(delivery.manifest.title).toBe('Delivery');
+  expect(delivery.documents[0].pages[1].title).toBe('Milestones');
+  const archive = await read(original[0]);
+  expect(archive.manifest.title).toBe('Archive');
+  expect(archive.documents[0].pages[0].title).toBe('References');
+  await send(
+    page,
+    actions({ op: 'newPage', page: other.page, title: 'Notes' }),
+  );
+  const workspace = await page.evaluate(
+    () => window.chatFixture.requests.at(-1)!.workspace as string,
+  );
+  expect(JSON.parse(workspace).pages).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ project: 'Delivery', title: 'Milestones' }),
+      expect.objectContaining({ project: 'Archive', title: 'References' }),
+    ]),
+  );
+  await expect(root.locator('.ai-turn').last()).toContainText(
+    'Saved changes in Archive',
+  );
+  await expect(name).toHaveValue('Delivery');
+  expect(
+    (await read(original[0])).documents[0].pages.map((p) => p.title),
+  ).toEqual(['References', 'Notes']);
+  expect(await page.evaluate(() => window.chatFixture.records.size)).toBe(2);
+  // Only projects created by the model during this grant join it automatically.
+  await activateOfficeMenu(page, 'File', 'New project');
+  await expect
+    .poll(() => page.evaluate(() => window.chatFixture.records.size))
+    .toBe(3);
+  await openChat(page);
+  await expect(button(root, 'Revoke project access')).toContainText('(2)');
+  await send(page, 'Review shared pages');
+  const shared = await page.evaluate(
+    () => window.chatFixture.requests.at(-1)!.workspace as string,
+  );
+  const pages = JSON.parse(shared).pages as {
+    project: string;
+    active?: boolean;
+  }[];
+  expect(pages).toHaveLength(5);
+  expect(
+    pages.every(
+      ({ project, active }) =>
+        !active && ['Delivery', 'Archive'].includes(project),
+    ),
+  ).toBe(true);
+});
+
+test('a concurrent inactive project edit prevents the entire automatic batch from being applied', async ({
+  page,
+}) => {
+  const { root, original, active, other } = await twoProjectSession(
+    page,
+    'all',
+  );
+  const response = actions(
+    { op: 'renamePage', page: active.page, title: 'Wrong goals' },
+    { op: 'renamePage', page: other.page, title: 'Stale change' },
+  );
+  await page.evaluate((response) => {
+    window.chatFixture.pause = true;
+    window.chatFixture.response = response;
+  }, response);
+  const prompt = root.getByLabel('Your message');
+  await prompt.fill('Rename both pages');
+  await button(root, 'Send to Ollama').click();
+  await expect
+    .poll(() => page.evaluate(() => window.chatFixture.paused.length))
+    .toBe(1);
+  // Simulate a second window committing a valid revision while the model is running.
+  const previous = JSON.parse(original[1]).current;
+  const project = await parseProject(previous);
+  project.manifest.title = 'Edited elsewhere';
+  const current = await serializeProject(project);
+  const before = await page.evaluate(
+    ({ id, value }) => {
+      const fixture = window.chatFixture;
+      fixture.records.set(id, value);
+      fixture.pause = false;
+      fixture.paused[0].release();
+      return [...fixture.records];
+    },
+    { id: original[0], value: JSON.stringify({ current, previous }) },
+  );
+  await expect(root).toContainText('Unable to apply this proposal');
+  await expect(tab(page, 'Goals')).toBeVisible();
+  await expect(tab(page, 'Wrong goals')).toHaveCount(0);
+  expect(await page.evaluate(() => [...window.chatFixture.records])).toEqual(
+    before,
+  );
+});
+
+test('all-project access holds a mixed deletion until approval and undoes both edits together', async ({
+  page,
+}) => {
+  const { root, active: goals, steps } = await twoProjectSession(page, 'all');
+  const records = () => page.evaluate(() => [...window.chatFixture.records]);
+  const before = await records();
+  await send(
+    page,
+    actions(
+      { op: 'renamePage', page: steps.page, title: 'Schedule' },
+      { op: 'deletePage', page: goals.page },
+    ),
+  );
+  const review = root.locator('.ai-review');
+  await expect(review).toContainText('Schedule');
+  await expect(review).toContainText('Goals');
+  await expect(tab(page, 'Steps')).toBeVisible();
+  await expect(tab(page, 'Goals')).toBeVisible();
+  expect(await records()).toEqual(before);
+  await button(review, 'Delete').click();
+  await expect(tab(page, 'Schedule')).toBeVisible();
+  await expect(tab(page, 'Goals')).toHaveCount(0);
+  await activateOfficeMenu(page, 'Edit', 'Undo');
+  await expect(tab(page, 'Goals')).toBeVisible();
+  await expect(tab(page, 'Steps')).toBeVisible();
+  await expect(tab(page, 'Schedule')).toHaveCount(0);
+});
+
+test('all-project access asks before moving an inactive project to Trash and then ends the grant', async ({
+  page,
+}) => {
+  const { root, original, other } = await twoProjectSession(page, 'all');
+  const records = () => page.evaluate(() => [...window.chatFixture.records]);
+  const before = await records();
+  await send(page, actions({ op: 'deleteProject', page: other.page }));
+  const review = root.locator('.ai-review');
+  await expect(review).toContainText(other.project);
+  await expect(page.locator('.navigator-trash-entry')).toHaveCount(0);
+  expect(await records()).toEqual(before);
+  await button(review, 'Delete').click();
+  await expect(page.locator('.navigator-trash-entry')).toHaveCount(1);
+  await expect(button(root, 'Revoke project access')).toHaveCount(0);
+  const after = await records();
+  expect(after).toHaveLength(2);
+  expect(after[1]).toEqual(before[1]);
+  expect(after[0][0]).toBe(original[0]);
+  expect(JSON.parse(after[0][1])).toMatchObject({
+    deleted: true,
+    current: JSON.parse(original[1]).current,
+  });
+  await send(page, 'No access');
+  expect(
+    await page.evaluate(() => window.chatFixture.requests.at(-1)!.workspace),
+  ).toBeNull();
+});
+
+test('all-project access opens the workspace settings for an approved tool without a second click', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  await grantProjectAccess(chat(page), 'all');
+  await send(page, actions({ op: 'tool', name: 'workspace' }));
+  await expect(page.getByRole('dialog').locator('#layout-pages')).toBeVisible();
 });
 
 test('revoking full project access stops a pending edit and changing models clears a fresh grant', async ({
@@ -1875,7 +2127,7 @@ test('revoking full project access stops a pending edit and changing models clea
   const root = chat(page);
   const revoke = button(root, 'Revoke project access');
   const input = root.getByLabel('Your message');
-  await grantProjectAccess(root);
+  await grantProjectAccess(root, 'all');
   await page.evaluate(
     (response) => {
       window.chatFixture.pause = true;
