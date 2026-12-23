@@ -79,7 +79,15 @@ export function AccessPicker({
             <p>{ids.map((id) => names(id)).join(', ')}</p>
           )}
           <strong dir="ltr">{destination}</strong>
-          <p>{t(mode === 'all' ? 'ai.fullAccessHint' : 'ai.accessHint')}</p>
+          <p>
+            {t(
+              mode === 'all'
+                ? 'ai.fullAccessHint'
+                : mode === 'current'
+                  ? 'ai.currentAccessHint'
+                  : 'ai.accessHint',
+            )}
+          </p>
           {ids.length > 16 && <p role="alert">{t('ai.large')}</p>}
           <button
             type="button"

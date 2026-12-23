@@ -47,6 +47,7 @@ function check(value: unknown): asserts value {
   if (!value) throw new Error('Invalid workspace proposal');
 }
 const limit = 256 * 1024;
+export const ASSISTANT_PAGE_LIMIT = 64;
 const maxActions = 32;
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
@@ -55,11 +56,17 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 export function assistantScope(
   selection: AssistantSelection[],
   active?: Project | null,
+  detailTitles?: ReadonlySet<string>,
 ): AssistantScope {
   let activePage: string | undefined;
   const targets = new Map<string, Target>();
   const pages: unknown[] = [];
   let size = 0;
+  const append = (item: unknown) => {
+    size += bytes(JSON.stringify(item));
+    check(size <= limit);
+    pages.push(item);
+  };
   const seen = new Set<string>();
   for (const { project, pages: ids } of selection) {
     const selected = new Set(ids);
@@ -76,12 +83,43 @@ export function assistantScope(
       const wholeDocument = doc.pages.every((p) => selected.has(p.id));
       for (const page of doc.pages) {
         if (!selected.delete(page.id)) continue;
-        check(pages.length < 64);
+        check(pages.length < ASSISTANT_PAGE_LIMIT);
         const key = 'p' + (pages.length + 1);
+        if (project === active && page.id === activePageId(project))
+          activePage = key;
+        const header = {
+          page: key,
+          ...(key === activePage && { active: true }),
+          project: project.manifest.title,
+          document: doc.title,
+          title: page.title,
+          wholeDocument,
+          wholeProject,
+        };
+        const nodes = new Map<string, string>();
+        targets.set(key, {
+          project,
+          documentId: doc.id,
+          page,
+          nodes,
+          wholeDocument,
+          wholeProject,
+        });
+        // Keep the address of every granted page. An overview intentionally
+        // has no shape aliases, so a guessed or stale n1 cannot be edited.
+        if (
+          detailTitles &&
+          key !== activePage &&
+          !detailTitles.has(header.project) &&
+          !detailTitles.has(header.document) &&
+          !detailTitles.has(header.title)
+        ) {
+          append({ ...header, overview: true });
+          continue;
+        }
         const scene = buildScene(page);
         const edges = new Set(scene.connections.map((edge) => edge.id));
-        const nodes = new Map<string, string>(),
-          aliases = new Map<string, string>();
+        const aliases = new Map<string, string>();
         const shapes = scene.nodes.flatMap((n) => {
           if (
             !isShapeKind(n.kind) &&
@@ -128,30 +166,7 @@ export function assistantScope(
           const { label, arrow, startArrow, routing } = readConnection(c);
           return [{ from, to, label, arrow, startArrow, routing }];
         });
-        if (project === active && page.id === activePageId(project))
-          activePage = key;
-        const item = {
-          page: key,
-          ...(key === activePage && { active: true }),
-          project: project.manifest.title,
-          document: doc.title,
-          title: page.title,
-          wholeDocument,
-          wholeProject,
-          shapes,
-          connections,
-        };
-        size += bytes(JSON.stringify(item));
-        check(size <= limit);
-        pages.push(item);
-        targets.set(key, {
-          project,
-          documentId: doc.id,
-          page,
-          nodes,
-          wholeDocument,
-          wholeProject,
-        });
+        append({ ...header, shapes, connections });
       }
     }
     check(!selected.size);

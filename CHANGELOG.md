@@ -2,6 +2,10 @@
 
 ## v0.4.1 (unreleased)
 
+- **Live desktop chat.** Read replies as they arrive. See the model reported by a router, time to first output and total request time. Connection failures, local timeouts and provider deadlines have distinct messages.
+- **Model support.** Load model capabilities in AI settings. Supported models can propose edits through native function calls. Studio waits for a complete reply before applying any action.
+- **Project context.** With full access, Studio sends an overview of granted pages and details for the active page and items you name. Inspect the snapshot before sending or explicitly select entire projects.
+
 - **AI replies.** Chat distinguishes a reply limit, a full context window and an unconfirmed reply. Edit the last interrupted request without retyping it. Unsupported calls leave the draft intact.
 - **AI actions.** Models that return XML-style text calls can now use all 21 Studio actions, including project creation, diagrams, connectors and cross-project edits. XML and JSON follow the same project access, conflict and deletion rules. Studio validates the entire batch before applying any changes.
 - **Desktop settings.** Switch between replies, chat models and privacy without expanding sections or losing edits. The Project storage heading matches the category name. View omits panels hidden in Workspace. View → Toolbars temporarily hides or restores six bars without changing saved positions.

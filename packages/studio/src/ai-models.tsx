@@ -4,7 +4,12 @@ import { native } from './native-core';
 import { validId } from './ai-history';
 import './ai-models.css';
 
-export type ModelOption = { id: string; contextWindow: number | null };
+import type { ModelFeatures } from './ai-context';
+export type ModelOption = {
+  id: string;
+  contextWindow: number | null;
+  features?: ModelFeatures;
+};
 export function AiModels({
   locale,
   model,

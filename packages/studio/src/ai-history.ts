@@ -12,6 +12,19 @@ export function windowFor(profile: Profile, model: string) {
   return typeof size === 'number' ? size : profile.contextWindow;
 }
 
+// Match Profile::tools in the desktop boundary. Only reserve a tool
+// definition for a model that will actually receive one.
+export function usesTools(profile: Profile) {
+  return (
+    profile.modelFeatures?.[profile.model]?.tools ??
+    (profile.provider === 'openai' ||
+      profile.provider === 'anthropic' ||
+      (profile.provider === 'compatible' &&
+        profile.model === 'openrouter/free' &&
+        /^https:\/\/openrouter\.ai(?::\d+)?(?:\/|$)/.test(profile.origin)))
+  );
+}
+
 type Content = {
   request: string;
   format: string;
@@ -36,6 +49,7 @@ export function recentTurns<
     ? (capacity ?? 0) -
       profile.maxTokens -
       3072 -
+      (usesTools(profile) ? 1536 : 0) -
       byteSize(JSON.stringify(content))
     : Infinity;
   let bytesLeft = 256 * 1024;

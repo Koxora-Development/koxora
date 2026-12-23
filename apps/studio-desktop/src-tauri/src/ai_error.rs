@@ -122,7 +122,24 @@ pub fn provider_error(
         .or_else(|| fallback["message"].as_str())
         .or_else(|| fallback["detail"].as_str())
         .unwrap_or_default();
-    let code = match (status, kind) {
+    // A generation can fail inside HTTP 200 after streaming has started.
+    // Preserve the actual HTTP status rather than inventing a transport error.
+    let api_code = error["code"]
+        .as_u64()
+        .and_then(|n| u16::try_from(n).ok())
+        .or_else(|| field("code").and_then(|v| v.parse::<u16>().ok()));
+    let code = match (
+        if status == 200 {
+            api_code.unwrap_or(status)
+        } else {
+            status
+        },
+        kind,
+    ) {
+        (408 | 504, _) | (_, Some("timeout" | "request_timeout" | "provider_timeout")) => {
+            "providerTimeout"
+        }
+        (503 | 529, _) | (_, Some("overloaded_error" | "service_unavailable")) => "unavailable",
         (429, _) => "limit",
         (404, _) => "notFound",
         (_, Some("invalid_api_key" | "authentication_error" | "permission_error")) => {
@@ -173,6 +190,25 @@ mod tests {
         ] {
             assert_eq!(provider_error(200, data, None, false), None);
         }
+    }
+
+    #[test]
+    fn distinguishes_provider_limits_from_local_timeouts_including_sse_errors() {
+        check(504, json!({}), "providerTimeout", None);
+        check(200, json!({"error":{"code":408}}), "providerTimeout", None);
+        check(
+            200,
+            json!({"choices":[{"error":{"code":"503"}}]}),
+            "unavailable",
+            None,
+        );
+        check(200, json!({"error":{"code":429}}), "limit", None);
+        check(
+            529,
+            json!({"error":{"message":"Busy"}}),
+            "unavailable",
+            Some("Busy"),
+        );
     }
 
     #[test]

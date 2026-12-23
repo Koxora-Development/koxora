@@ -22,6 +22,7 @@ import {
   destination,
   type Provider,
   type Profile,
+  type ModelFeatures,
   type Change,
   type Settings,
 } from './ai-context';
@@ -178,6 +179,9 @@ export function AiSettings({
   const [enabled, setEnabled] = useState<string[]>(
     profile ? enabledModels(profile) : [],
   );
+  const [features, setFeatures] = useState(
+    () => new Map(Object.entries(profile?.modelFeatures ?? {})),
+  );
   const [windows, setWindows] = useState(() => profileWindows(profile));
   const [filtering, setFiltering] = useState(false);
   const [automatic, setAutomatic] = useState(profile?.autoHistory ?? false);
@@ -216,6 +220,13 @@ export function AiSettings({
   const [choice, setChoice] = useState(profile?.model ?? '');
   const [manual, setManual] = useState(profile?.model ?? '');
   const model = choice || manual.trim();
+  const detected = features.get(model);
+  const tags = [
+    detected?.tools && t('ai.nativeTools'),
+    detected?.streaming && t('ai.streaming'),
+    detected?.images && t('ai.imageInput'),
+    detected?.reasoning && t('ai.reasoning'),
+  ].filter(Boolean);
   const selected = [
     ...new Set([...enabled, ...(validId(model) ? [model] : [])]),
   ];
@@ -245,12 +256,14 @@ export function AiSettings({
     setManual(saved?.model ?? '');
     setEnabled(saved ? enabledModels(saved) : []);
     setWindows(profileWindows(saved));
+    setFeatures(new Map(Object.entries(saved?.modelFeatures ?? {})));
     setAutomatic(saved?.autoHistory ?? false);
     setModels(null);
     resetResult();
     setForget(false);
   }
   function resetModels() {
+    setFeatures(new Map());
     resetResult();
     setModels(null);
     setManual(model);
@@ -270,13 +283,15 @@ export function AiSettings({
         key: secret.current?.value.trim() || null,
       };
       if (test) {
-        const operation = aiRequest(native, 'ai_test', {
+        const operation = aiRequest<ModelFeatures | null>(native, 'ai_test', {
           ...connection,
           model,
-          reasoningOff: reasoning.current?.value === 'off',
+          reasoningOff:
+            reasoning.current?.value === 'off' && detected?.reasoning !== false,
         });
         stop.current = operation.stop;
-        await operation.result;
+        const info = await operation.result;
+        if (info) setFeatures((old) => new Map(old).set(model, info));
         setPassed(true);
       } else {
         const operation = aiRequest<(ModelOption | string)[]>(
@@ -292,6 +307,18 @@ export function AiSettings({
             : entry,
         );
         setModels(list);
+        setFeatures((old) => {
+          const next = new Map<string, ModelFeatures>();
+          for (const entry of list) {
+            // Ollama advertises capabilities in /api/show during a test,
+            // not in the regular list of installed tags.
+            const flags =
+              entry.features ??
+              (provider === 'ollama' ? old.get(entry.id) : undefined);
+            if (flags) next.set(entry.id, flags);
+          }
+          return next;
+        });
         setWindows((old) => {
           // A fresh list replaces reported capacities, including missing ones.
           // An explicit override or an intentionally empty field takes precedence.
@@ -382,6 +409,9 @@ export function AiSettings({
           authenticated: !!key || keyed,
           includeHistory: includeHistory.current!.checked,
           models: selected,
+          modelFeatures: Object.fromEntries(
+            [...features].filter(([id]) => selected.includes(id)),
+          ),
           manualWindows: selected.filter((id) => windows.get(id)?.manual),
           modelWindows: Object.fromEntries(
             selected.flatMap((id) => {
@@ -581,7 +611,7 @@ export function AiSettings({
             {t(loading ? 'ai.stop' : 'ai.models')}
           </button>
           <p className="ai-probe-hint" id="ai-probe-hint">
-            {t('ai.testHint')}
+            {t(provider === 'ollama' ? 'ai.ollamaTestHint' : 'ai.testHint')}
           </p>
           <button
             type="button"
@@ -598,6 +628,9 @@ export function AiSettings({
             {t(testing ? 'ai.stop' : 'ai.test')}
           </button>
         </div>
+        {tags.length > 0 && (
+          <small className="ai-features">{tags.join(' · ')}</small>
+        )}
         {models?.length === 0 && <p role="status">{t('ai.emptyModels')}</p>}
         {stopped && <p role="status">{t('ai.stopped')}</p>}
         {passed && (

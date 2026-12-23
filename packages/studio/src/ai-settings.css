@@ -391,3 +391,9 @@
   min-width: 0;
   max-width: 100%;
 }
+
+.ai-features {
+  font-size: 0.94em;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

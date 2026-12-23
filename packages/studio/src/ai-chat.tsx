@@ -34,6 +34,7 @@ import {
   type Profile,
   type Turn,
   type Reply,
+  type Timing,
 } from './ai-context';
 import { native } from './native-core';
 import { aiRequest, preventRepeatedRequest } from './ai-request';
@@ -45,7 +46,13 @@ import {
   fileLabel,
 } from './ai-files';
 import { AiFileList, ChatPrompt } from './ai-file-list';
-import { byteSize, enabledModels, recentTurns, windowFor } from './ai-history';
+import {
+  byteSize,
+  enabledModels,
+  recentTurns,
+  windowFor,
+  validId,
+} from './ai-history';
 function proposedDiagram(answer: string) {
   const text = answer.trim();
   if ((text.match(/^\x60{3}/gm)?.length ?? 0) > 2) return null;
@@ -67,11 +74,41 @@ function proposedDiagram(answer: string) {
     : null;
 }
 
-function Progress({ locale, started }: { locale: string; started: number }) {
+function Durations({ locale, timing }: { locale: string; timing: Timing }) {
+  const format = new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit: 'second',
+    unitDisplay: 'short',
+    maximumFractionDigits: 1,
+  });
+  return (
+    <>
+      {timing.first !== undefined && (
+        <span>
+          {translate(locale, 'ai.firstOutput')}{' '}
+          {format.format(timing.first / 1000)}
+        </span>
+      )}
+      <span>
+        {translate(locale, 'ai.totalTime')} {format.format(timing.total / 1000)}
+      </span>
+    </>
+  );
+}
+
+function Progress({
+  locale,
+  started,
+  preview,
+}: {
+  locale: string;
+  started: number;
+  preview?: string;
+}) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const timer = setInterval(
-      () => setSeconds(Math.floor((Date.now() - started) / 1000)),
+      () => setSeconds(Math.floor((performance.now() - started) / 1000)),
       1000,
     );
     return () => clearInterval(timer);
@@ -79,7 +116,12 @@ function Progress({ locale, started }: { locale: string; started: number }) {
   return (
     <div className="ai-author">
       <i aria-hidden="true" />
-      <span role="status">{translate(locale, 'ai.wait')}</span>
+      <span role="status">
+        {translate(
+          locale,
+          preview === undefined ? 'ai.wait' : 'ai.streamActive',
+        )}
+      </span>
       <time>
         {new Intl.NumberFormat(locale, {
           style: 'unit',
@@ -161,6 +203,8 @@ export function AiChat({
       stopped,
       waiting,
       error,
+      errorTiming,
+      errorPreview,
       withoutHistory,
     },
     update,
@@ -172,6 +216,7 @@ export function AiChat({
     access,
     selection,
     generation,
+    prompt,
   );
   // Only a mounted chat with the original grant and unchanged active
   // snapshot may commit an edit. Never use an old navigation closure.
@@ -199,9 +244,15 @@ export function AiChat({
   const field = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const last = turns.at(-1)?.id;
+  const follow = useRef(true);
   useLayoutEffect(() => {
     const list = transcript.current;
-    if (list && !contextOpen) list.scrollTop = list.scrollHeight;
+    if (
+      list &&
+      !contextOpen &&
+      (pending?.preview === undefined || follow.current)
+    )
+      list.scrollTop = list.scrollHeight;
   }, [last, pending, contextOpen, host]);
   useLayoutEffect(() => {
     const input = field.current;
@@ -217,7 +268,13 @@ export function AiChat({
   const blocked = scope === false || loading || failed;
   const errorKey = typeof error === 'string' ? error : error?.key;
   const setError = (error: AiFeedback | null) =>
-    update((old) => ({ ...old, error, stopped: false }));
+    update((old) => ({
+      ...old,
+      error,
+      errorTiming: undefined,
+      errorPreview: undefined,
+      stopped: false,
+    }));
   const locked = useRef(false);
   async function addFiles(chosen: File[]) {
     if (busy || locked.current || !chosen.length) return;
@@ -305,9 +362,33 @@ export function AiChat({
       return;
     }
     locked.current = true;
-    const started = Date.now();
+    const started = performance.now();
+    follow.current = true;
+    let first: number | undefined;
+    const timing = () => ({ first, total: performance.now() - started });
+    let received = '';
+    // A channel belongs to exactly one invocation. Only the final Rust reply
+    // can enter history or the action validator, even after a stop or switch.
+    const progress =
+      native.Channel &&
+      new native.Channel<string>((delta) => {
+        if (typeof delta !== 'string') return;
+        first ??= performance.now() - started;
+        received += delta;
+        // Do not display partial action JSON, XML or fenced source as prose.
+        const preview =
+          /^\s*[<{[`]/u.test(received) || hasToolCalls(received)
+            ? ''
+            : received;
+        update((old) =>
+          old.pending?.stop === operation.stop
+            ? { ...old, pending: { ...old.pending, preview } }
+            : old,
+        );
+      });
     const sentFiles = files.length ? files.map(fileLabel) : undefined;
     const operation = aiRequest<Reply>(native, 'ai_chat', {
+      progress,
       request: {
         profile,
         prompt,
@@ -321,6 +402,8 @@ export function AiChat({
     update((old) => ({
       ...old,
       waiting: true,
+      errorPreview: undefined,
+      errorTiming: undefined,
       pending: { text: prompt, started, sentFiles, stop: operation.stop },
       stopped: false,
       // If sending fails, removed attachments must not free room for extra
@@ -339,6 +422,8 @@ export function AiChat({
     try {
       const {
         text: answer,
+        model,
+        nativeCall,
         usage,
         summary,
         interruption,
@@ -349,7 +434,7 @@ export function AiChat({
         byteSize(answer) > 256 * 1024
       )
         throw new Error();
-      const toolReply = hasToolCalls(answer);
+      const toolReply = nativeCall || hasToolCalls(answer);
       let toolProposal;
       if (toolReply) {
         if (interruption) throw interruption;
@@ -383,8 +468,20 @@ export function AiChat({
         prompt,
         sentFiles,
         answer: toolReply ? '' : answer,
+        timing: timing(),
+        model:
+          model &&
+          validId(model) &&
+          (model !== profile.model || profile.showUsage)
+            ? model
+            : undefined,
         owner,
-        capacity,
+        capacity:
+          model && model !== profile.model
+            ? typeof profile.modelWindows?.[model] === 'number'
+              ? profile.modelWindows[model]
+              : null
+            : capacity,
         usage,
         summary,
         interruption,
@@ -552,6 +649,8 @@ export function AiChat({
             }
             const {
               id,
+              timing,
+              model,
               prompt,
               sentFiles,
               answer,
@@ -568,6 +667,8 @@ export function AiChat({
             } = item;
             return {
               id,
+              timing,
+              model,
               prompt,
               sentFiles,
               answer,
@@ -594,7 +695,24 @@ export function AiChat({
       });
     } catch (e) {
       if (e === 'cancelled') update((old) => ({ ...old, stopped: true }));
-      else setError(aiError(e));
+      else {
+        const errorTiming = timing();
+        const error = aiError(e);
+        const key = typeof error === 'string' ? error : error.key;
+        const retain = [
+          'ai.network',
+          'ai.timeout',
+          'ai.providerTimeout',
+          'ai.unavailable',
+        ].includes(key);
+        update((old) => ({
+          ...old,
+          error,
+          errorPreview: retain ? old.pending?.preview : undefined,
+          errorTiming,
+          stopped: false,
+        }));
+      }
     } finally {
       locked.current = false;
       update((old) => ({ ...old, pending: undefined, waiting: false }));
@@ -645,6 +763,11 @@ export function AiChat({
         role="log"
         aria-label={t('source.chat')}
         ref={transcript}
+        onScroll={(event) => {
+          const list = event.currentTarget;
+          follow.current =
+            list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+        }}
       >
         {turns.map((turn) => {
           // Commands and approvals refer to the page that issued the request.
@@ -806,6 +929,14 @@ export function AiChat({
                   </button>
                 )}
 
+                {(turn.model || turn.timing) && (
+                  <div className="ai-stats">
+                    {turn.model && <bdi dir="ltr">{turn.model}</bdi>}
+                    {turn.timing && (
+                      <Durations locale={locale} timing={turn.timing} />
+                    )}
+                  </div>
+                )}
                 {profile.showUsage && (
                   <Usage turn={turn} locale={locale} capacity={turn.capacity} />
                 )}
@@ -813,10 +944,27 @@ export function AiChat({
             </div>
           );
         })}
+        {error && errorTiming && errorPreview && (
+          <div className="ai-turn">
+            <p className="ai-reply" dir="auto">
+              {errorPreview}
+            </p>
+            <p className="source-feedback">{t('ai.incomplete')}</p>
+          </div>
+        )}
         {pending && (
           <div className="ai-turn">
             <ChatPrompt text={pending.text} sentFiles={pending.sentFiles} />
-            <Progress locale={locale} started={pending.started} />
+            {pending.preview && (
+              <p className="ai-reply ai-preview" dir="auto" aria-live="off">
+                {pending.preview}
+              </p>
+            )}
+            <Progress
+              locale={locale}
+              started={pending.started}
+              preview={pending.preview}
+            />
           </div>
         )}
       </div>
@@ -825,6 +973,11 @@ export function AiChat({
         {error && (
           <p role="alert" className="source-feedback">
             {feedbackText(locale, error)}
+            {errorTiming && (
+              <span className="ai-stats">
+                <Durations locale={locale} timing={errorTiming} />
+              </span>
+            )}
           </p>
         )}
         {(errorKey === 'ai.unsupportedTool' || errorKey === 'ai.sharePage') &&
@@ -927,7 +1080,13 @@ export function AiChat({
           {attached && <pre dir="ltr">{source.text}</pre>}
           {access ? (
             <p>
-              {t(access.mode === 'all' ? 'ai.fullAccessHint' : 'ai.accessHint')}
+              {t(
+                access.mode === 'all'
+                  ? 'ai.fullAccessHint'
+                  : access.mode === 'current'
+                    ? 'ai.currentAccessHint'
+                    : 'ai.accessHint',
+              )}
             </p>
           ) : (
             <>
