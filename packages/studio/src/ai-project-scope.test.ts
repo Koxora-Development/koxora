@@ -56,6 +56,7 @@ describe('project context under a standing grant', () => {
         'Tested Caféteria CAFE\u0301 „нова“ Campus-WLAN Room 24 𐐀Beta Fix_v1 Test [x].*',
       ),
     ).toEqual(['Café', 'Нова', 'Test', '[x].*']);
+    expect(mentionedTitles(['X', 'Y', 'Z'], '𐐀X Y𐐀 🏠Z🏠')).toEqual(['Z']);
   });
 
   it('preserves grants and page keys while withholding inactive shape data and rejecting guessed aliases', () => {

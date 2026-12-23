@@ -66,6 +66,14 @@ type Loaded = {
 // expand a request. Match whole names, including non-Latin and accented text.
 export function mentionedTitles(titles: string[], prompt: string) {
   const text = prompt.normalize().toLowerCase();
+  // Walk complete code points, keeping UTF-16 offsets for indexOf. A trailing
+  // regex anchor can miss a letter represented by a surrogate pair in V8.
+  const starts = new Set<number>();
+  const ends = new Set<number>();
+  for (const match of text.matchAll(/[\p{L}\p{M}\p{N}_-]/gu)) {
+    starts.add(match.index);
+    ends.add(match.index + match[0].length);
+  }
   return titles.filter((title) => {
     const name = title.trim().normalize().toLowerCase();
     if (!name) return false;
@@ -74,11 +82,7 @@ export function mentionedTitles(titles: string[], prompt: string) {
       at >= 0;
       at = text.indexOf(name, at + 1)
     ) {
-      if (
-        !/[\p{L}\p{M}\p{N}_-]$/u.test(text.slice(0, at)) &&
-        !/^[\p{L}\p{M}\p{N}_-]/u.test(text.slice(at + name.length))
-      )
-        return true;
+      if (!ends.has(at) && !starts.has(at + name.length)) return true;
     }
     return false;
   });
