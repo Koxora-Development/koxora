@@ -270,6 +270,7 @@ export function Projects({
   const projectOrder = useProjectOrder();
   const [items, setItems] = useState<ProjectSummary[]>([]),
     [operation, setOperation] = useState<Operation | null>('loading');
+  const [branchVersion, setBranchVersion] = useState(0);
   const [view, setView] = useState<'dashboard' | 'workspace' | 'marketplace'>(
       'dashboard',
     ),
@@ -2486,6 +2487,7 @@ export function Projects({
       onAddChild={addChild}
       order={projectOrder}
       loadBranch={loadTransferTarget}
+      branchVersion={branchVersion}
       onHistory={travel}
     />
   );
@@ -3067,6 +3069,8 @@ export function Projects({
         throw error;
       }
     });
+    if (plans.some((plan) => plan !== active))
+      setBranchVersion((version) => version + 1);
     if (!savedAll) return partial ? 'ai.partialSave' : 'ai.conflict';
     if (noChanges) return 'ai.noChanges';
     if (trash) return 'ai.trashed';

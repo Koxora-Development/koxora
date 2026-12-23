@@ -1922,6 +1922,10 @@ test('all-project access opens a new project and saves edits to both originals w
   );
   const name = page.getByRole('textbox', { name: 'Project name', exact: true });
   await expect(name).toHaveValue('Release');
+  const backgroundPages = page.locator(
+    `.project-tree [data-project-id="${original[0]}"][data-kind="page"] .tree-name`,
+  );
+  await expect(backgroundPages).toHaveText([other.title]);
   await send(
     page,
     actions(
@@ -1940,6 +1944,7 @@ test('all-project access opens a new project and saves edits to both originals w
   await expect(page.locator(`[data-tree-id="${original[0]}"]`)).toHaveText(
     'Archive',
   );
+  await expect(backgroundPages).toHaveText(['References']);
   const read = async (id: string) => {
     const raw = await page.evaluate(
       (id) => window.chatFixture.records.get(id)!,
@@ -1969,6 +1974,7 @@ test('all-project access opens a new project and saves edits to both originals w
   await expect(root.locator('.ai-turn').last()).toContainText(
     'Saved changes in Archive',
   );
+  await expect(backgroundPages).toHaveText(['References', 'Notes']);
   await expect(name).toHaveValue('Delivery');
   expect(
     (await read(original[0])).documents[0].pages.map((p) => p.title),

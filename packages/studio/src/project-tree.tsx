@@ -49,6 +49,7 @@ export function ProjectTree({
   onAddChild,
   order,
   loadBranch,
+  branchVersion,
   onHistory,
 }: {
   libraryActions: LibraryActions;
@@ -68,6 +69,7 @@ export function ProjectTree({
     command: Extract<WorkbookCommand, { type: 'newPage' | 'newDocument' }>,
   ) => Promise<boolean>;
   loadBranch: (id: string) => Promise<OpenProject>;
+  branchVersion: number;
   onOpen: (id: string, page?: string) => void;
   hasPendingInput: () => boolean;
   onCreate: () => void;
@@ -263,14 +265,18 @@ export function ProjectTree({
         () => complete(null),
       );
     }
-  }, [items, activeId, expanded, loadBranch, previews]);
+  }, [items, activeId, expanded, loadBranch, previews, branchVersion]);
   useEffect(() => {
     const pending = loading.current;
     return () => pending.clear();
-  }, [loadBranch]);
-  const [lastActive, setLastActive] = useState(activeId);
-  if (lastActive !== activeId) {
-    setLastActive(activeId);
+  }, [loadBranch, branchVersion]);
+  // An in-place background save can keep the active project, the page
+  // count and even the modification timestamp. Discard its old drop token
+  // and any pending read, while preserving the expanded branches.
+  const previewKey = (activeId ?? '') + ':' + branchVersion;
+  const [lastPreview, setLastPreview] = useState(previewKey);
+  if (lastPreview !== previewKey) {
+    setLastPreview(previewKey);
     setPreviews(new Map());
   }
   function destination(source: LibraryRow[], row: Row, position: number) {
