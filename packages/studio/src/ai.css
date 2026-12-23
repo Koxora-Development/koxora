@@ -13,7 +13,7 @@
 .source-chat p.source-feedback {
   color: var(--error);
 }
-.source-chat .ai-turn > p[dir] {
+.source-chat .ai-turn > .ai-prompt {
   width: fit-content;
   max-width: 90%;
   margin-inline-start: auto;

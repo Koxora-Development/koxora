@@ -3156,10 +3156,26 @@ test('a stream shows prose as it arrives, then reports routing and timing withou
   await expect(root.locator('.ai-preview')).toHaveText('Two');
   await page.evaluate(() => window.chatFixture.streams[0]('devices.'));
   await expect(root.locator('.ai-preview')).toHaveText('Two devices.');
+  await expect(root.locator('.ai-preview')).toHaveCSS('padding-left', '0px');
+  const previewStyle = await root.locator('.ai-preview').evaluate((reply) => {
+    const style = getComputedStyle(reply);
+    return {
+      background: style.backgroundColor,
+      margin: style.marginInlineStart,
+    };
+  });
   await expect(root.getByRole('status')).toContainText('Receiving reply');
   await page.evaluate(() => window.chatFixture.paused[0].release());
   await expect(root.locator('.ai-preview')).toHaveCount(0);
   await expect(root.locator('.ai-reply')).toHaveText('Two devices.');
+  await expect(root.locator('.ai-reply')).toHaveCSS(
+    'background-color',
+    previewStyle.background,
+  );
+  await expect(root.locator('.ai-reply')).toHaveCSS(
+    'margin-inline-start',
+    previewStyle.margin,
+  );
   const stats = root.locator('.ai-stats');
   for (const label of ['example/actual:free', 'First output', 'Total time'])
     await expect(stats).toContainText(label);
@@ -3275,6 +3291,7 @@ test('on a broken stream the preview remains readable but cannot be applied or s
   });
   await expect(root.getByRole('alert')).toContainText('Cannot reach');
   await expect(root.locator('.ai-reply')).toHaveText('An unfinished sentence');
+  await expect(root.locator('.ai-reply')).toHaveCSS('padding-left', '0px');
   await expect(input).toHaveValue('My question');
   await expect(root.locator('.ai-review')).toHaveCount(0);
   await page.evaluate(() => {
