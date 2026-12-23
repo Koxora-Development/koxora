@@ -53,7 +53,14 @@ fn diagnostic(text: &str, key: Option<&str>) -> Option<String> {
 fn reasoning_rejected(param: Option<&str>, text: &str) -> bool {
     if matches!(
         param,
-        Some("reasoning_effort" | "reasoning" | "thinking" | "thinking.type" | "think")
+        Some(
+            "reasoning_effort"
+                | "reasoning"
+                | "reasoning.effort"
+                | "thinking"
+                | "thinking.type"
+                | "think"
+        )
     ) {
         return true;
     }
@@ -123,6 +130,14 @@ pub fn provider_error(
         }
         (_, Some("rate_limit_error" | "rate_limit_exceeded")) => "limit",
         (_, Some("model_not_found")) => "notFound",
+        (
+            _,
+            Some(
+                "context_length_exceeded"
+                | "context_window_exceeded"
+                | "model_context_window_exceeded",
+            ),
+        ) => return failure("contextLimit", None),
         (200 | 400 | 422, _) if reasoning_off && reasoning_rejected(field("param"), text) => {
             "reasoning"
         }
@@ -162,6 +177,24 @@ mod tests {
 
     #[test]
     fn extract_only_the_recognized_json_diagnostic() {
+        check(
+            400,
+            json!({"error":{"code":"context_length_exceeded","message":"Too much input"}}),
+            "contextLimit",
+            None,
+        );
+        check(
+            200,
+            json!({"choices":[{"error":{"code":"context_window_exceeded"}}]}),
+            "contextLimit",
+            None,
+        );
+        check(
+            400,
+            json!({"error":{"param":"reasoning.effort"}}),
+            "reasoning",
+            None,
+        );
         check(
             429,
             json!({"error":{"message":"Rate limit reached","trace":"private"}}),

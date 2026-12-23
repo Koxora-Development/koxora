@@ -5,13 +5,13 @@ import type { AssistantPlan } from '@koxora/editor-core';
 import { translate, type MessageKey } from '@koxora/i18n';
 export type Reply = {
   text: string;
-  truncated?: boolean;
+  interruption?: 'truncated' | 'reasoningLimit' | 'contextLimit' | 'incomplete';
   usage: { input: number; output: number; reasoning: number | null } | null;
   summary: string | null;
 };
 // Local transcript only. Never keep file payloads in the conversation.
 export type SentFile = { name: string; icon: 'file' | 'picture' };
-export type Turn = Pick<Reply, 'usage' | 'summary' | 'truncated'> & {
+export type Turn = Pick<Reply, 'usage' | 'summary' | 'interruption'> & {
   id: string;
   prompt: string;
   sentFiles?: SentFile[];
@@ -159,7 +159,12 @@ export function aiError(value: unknown): AiFeedback {
 function errorKey(value: unknown): MessageKey {
   switch (value) {
     case 'truncated':
-      return 'ai.truncated';
+    case 'reasoningLimit':
+    case 'contextLimit':
+    case 'incomplete':
+    case 'unsupportedTool':
+    case 'sharePage':
+      return `ai.${value}`;
     case 'refused':
       return 'ai.refused';
     case 'emptyReply':

@@ -9,6 +9,7 @@ import {
   diagramSource,
   pageCode,
   parseActionProposal,
+  readPageTool,
   readConnection,
   readTextRegions,
   resolveAppearance,
@@ -287,6 +288,69 @@ describe('reviewing provider shorthand for a new native page', () => {
     return assistantPlans(context, proposal.actions, uuid, now);
   };
 
+  it('offers a single untargeted blank page for review only on a shared active page', () => {
+    expect(parseActionProposal(reply(blank), scope)).toEqual({
+      standalone: false,
+      actions: [{ ...blank, page: 'p2' }],
+    });
+    const [plan] = plans(reply(blank));
+    expect(plan.before).toBe(active);
+    expect(plan.after.documents[0].pages[1].title).toBe(blank.title);
+    expect(() =>
+      plans(reply(blank), assistantScope([all[0]], active)),
+    ).toThrow();
+    expect(() => plans(reply(blank, blank))).toThrow();
+    expect(() => plans(reply({ ...blank, page: null }))).toThrow();
+    expect(() => plans(reply({ ...blank, page: 'p99' }))).toThrow();
+    expect(() => plans(reply({ ...blank, extra: true }))).toThrow();
+  });
+
+  it('only converts an exact page tool with one plain title for review', () => {
+    const tool = [
+      '<tool_call>',
+      '<function=tool>',
+      '<parameter=action>',
+      'newPage',
+      '</parameter>',
+      '<parameter=title>',
+      'Firmennetzwerk',
+      '</parameter>',
+      '</function>',
+      '</tool_call>',
+    ].join('\n');
+    const action = { op: 'newPage', title: 'Firmennetzwerk' };
+    for (const raw of [
+      tool,
+      tool.replaceAll('\n', ''),
+      tool.replaceAll('\n', '\r\n'),
+    ]) {
+      const json = readPageTool(raw)!;
+      expect(json).toBe(reply(action));
+      expect(parseActionProposal(json, scope)).toEqual({
+        actions: [{ ...action, page: 'p2' }],
+        standalone: false,
+      });
+    }
+    for (const raw of [
+      tool.replace('newPage', 'workspace'),
+      tool.replace('newPage', 'deletePage'),
+      tool.replace('Firmennetzwerk', '<tag/>'),
+      tool.replace('Firmennetzwerk', 'A\nB'),
+      tool.replace('Firmennetzwerk', ' '),
+      tool.replace('Firmennetzwerk', 'x'.repeat(257)),
+      tool.replace('Firmennetzwerk', 'A</parameter><parameter=title>B'),
+      tool.slice(0, -1),
+      tool + '\n' + tool,
+      'Example:\n' + tool,
+      '<tool_call>{"name":"x"}\n</tool_call>',
+    ])
+      expect(readPageTool(raw)).toBeNull();
+    expect(readPageTool('What does <tool_call> mean?')).toBeUndefined();
+    expect(
+      readPageTool(reply({ ...action, title: '<tool_call>' })),
+    ).toBeUndefined();
+  });
+
   it('uses the granted active page, even when it is not the first project, only after review', () => {
     expect(
       JSON.parse(scope.payload).pages.filter(
@@ -373,7 +437,7 @@ describe('reviewing provider shorthand for a new native page', () => {
 
   it('never infers permission for another operation, page, conflicting title or extra field', () => {
     for (const raw of [
-      reply(blank),
+      reply({ op: 'newDocument', title: 'No' }),
       reply({ op: 'renamePage', title: 'No' }),
       reply({ ...blank, title: 'Other' }, diagram),
       reply({ ...blank, page: 'p1' }, diagram),

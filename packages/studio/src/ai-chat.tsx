@@ -20,6 +20,7 @@ import {
   pageCode,
   assistantPlans,
   parseActionProposal,
+  readPageTool,
   type AssistantSelection,
   type DiagramSource,
 } from '@koxora/editor-core';
@@ -214,6 +215,7 @@ export function AiChat({
   const [reading, setReading] = useState(false);
   const busy = waiting || switching || reading || !!navigation?.busy;
   const blocked = scope === false || loading || failed;
+  const errorKey = typeof error === 'string' ? error : error?.key;
   const setError = (error: AiFeedback | null) =>
     update((old) => ({ ...old, error, stopped: false }));
   const locked = useRef(false);
@@ -339,7 +341,7 @@ export function AiChat({
         text: answer,
         usage,
         summary,
-        truncated,
+        interruption,
       } = await operation.result;
       if (
         typeof answer !== 'string' ||
@@ -347,6 +349,12 @@ export function AiChat({
         byteSize(answer) > 256 * 1024
       )
         throw new Error();
+      const pageTool = readPageTool(answer);
+      if (pageTool !== undefined) {
+        if (interruption) throw interruption;
+        if (!pageTool) throw 'unsupportedTool';
+        if (!scope || !scope.activePage) throw 'sharePage';
+      }
       const turn: Turn = {
         id: crypto.randomUUID(),
         prompt,
@@ -356,17 +364,18 @@ export function AiChat({
         capacity,
         usage,
         summary,
-        truncated,
-        outsideHistory: truncated,
+        interruption,
+        outsideHistory: !!interruption || !!pageTool,
       };
       // Incomplete replies are readable only. A story or a code example
       // is ordinary text unless it actually contains an action envelope.
       let standalone = false;
-      if (!truncated)
+      if (!interruption)
         try {
-          const proposal = /"actions"\s*:/.test(answer)
-            ? parseActionProposal(answer, scope || undefined)
-            : null;
+          const proposal =
+            pageTool || /"actions"\s*:/.test(answer)
+              ? parseActionProposal(pageTool ?? answer, scope || undefined)
+              : null;
           if (proposal) {
             const { actions } = proposal;
             standalone = proposal.standalone;
@@ -531,7 +540,7 @@ export function AiChat({
               structured,
               usage,
               summary,
-              truncated,
+              interruption,
             } = item;
             return {
               id,
@@ -547,7 +556,7 @@ export function AiChat({
               structured,
               usage,
               summary,
-              truncated,
+              interruption,
             };
           });
         return {
@@ -620,7 +629,7 @@ export function AiChat({
           const structured =
             turn.project || turn.result || turn.structured || turn.invalid;
           const proposal =
-            !structured && !turn.truncated && proposedDiagram(turn.answer);
+            !structured && !turn.interruption && proposedDiagram(turn.answer);
           return (
             <div key={turn.id} className="ai-turn">
               <ChatPrompt text={turn.prompt} sentFiles={turn.sentFiles} />
@@ -701,10 +710,31 @@ export function AiChat({
                       {turn.answer}
                     </div>
                   ))}
-                {turn.truncated && (
-                  <p className="source-feedback" role="status">
-                    {t('ai.truncated')}
-                  </p>
+                {turn.interruption && (
+                  <>
+                    <p className="source-feedback" role="status">
+                      {feedbackText(locale, aiError(turn.interruption))}
+                    </p>
+                    {turn.id === last && !prompt && !pending && (
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={busy}
+                        onClick={() => {
+                          update((old) => ({
+                            ...old,
+                            draft: turn.prompt,
+                            withoutHistory: true,
+                            error: null,
+                            stopped: false,
+                          }));
+                          field.current?.focus();
+                        }}
+                      >
+                        {t('ai.editRequest')}
+                      </button>
+                    )}
+                  </>
                 )}
                 {turn.invalid && (
                   <p className="source-feedback" role="alert">
@@ -772,6 +802,20 @@ export function AiChat({
             {feedbackText(locale, error)}
           </p>
         )}
+        {(errorKey === 'ai.unsupportedTool' || errorKey === 'ai.sharePage') &&
+          !access &&
+          !contextOpen &&
+          navigation?.assistant?.current && (
+            <button
+              type="button"
+              className="button"
+              aria-controls={contextId}
+              disabled={busy}
+              onClick={() => setContextOpen(true)}
+            >
+              {t('ai.access')}
+            </button>
+          )}
         {failed && (
           <p role="alert" className="source-feedback">
             {t('ai.accessChanged')}

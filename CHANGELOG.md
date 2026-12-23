@@ -2,6 +2,7 @@
 
 ## v0.4.1 (unreleased)
 
+- **AI replies.** Chat distinguishes a reply limit, a full context window and an unconfirmed reply. Edit the last interrupted request without retyping it. Review a proposed blank page when a model returns its title in a text tool call. Unsupported calls leave the draft intact.
 - **Desktop settings.** Switch between replies, chat models and privacy without expanding sections or losing edits. The Project storage heading matches the category name. View omits panels hidden in Workspace. View → Toolbars temporarily hides or restores six bars without changing saved positions.
 - **Native AI projects.** Chat now requests editable Koxora JSON for new projects, with positioned shapes, styles and connectors. Review proposed documents and pages by default. Complete proposals with introductory text and supported Mermaid node colors can also be reviewed. Truncated replies never create a project.
 - **All local projects.** Grant access from **+ → Project access** to let a trusted model create, rename and edit multiple original projects directly. Expanded branches show saved changes without switching projects. Review deletions and repaired replies before applying them. A conflicting save stops the batch. Undo applies to the active project. See [project access and recovery](docs/development/studio-workspace.md).

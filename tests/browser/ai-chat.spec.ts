@@ -15,7 +15,7 @@ interface ChatFixture {
   records: Map<string, string>;
   requests: Record<string, unknown>[];
   response: string;
-  truncated?: boolean;
+  interruption?: 'truncated' | 'reasoningLimit' | 'contextLimit' | 'incomplete';
   failures?: { code: string; status: number | null; message: string | null }[];
   networkError?: boolean;
   lookups: string[];
@@ -182,7 +182,7 @@ async function desktop(page: Page, damaged = false, home = false) {
               if (window.chatFixture.networkError) throw 'network';
               return {
                 text: window.chatFixture.response,
-                truncated: window.chatFixture.truncated,
+                interruption: window.chatFixture.interruption,
                 usage: { input: 400, output: 112, reasoning: 20 },
                 summary: window.chatFixture.pause
                   ? 'Short public summary'
@@ -1689,13 +1689,13 @@ test('all-project access still requires review for a styled home network in a pr
     }),
   ].join('\n');
   await page.evaluate(() => {
-    window.chatFixture.truncated = true;
+    window.chatFixture.interruption = 'truncated';
   });
   await send(page, reply);
   await expect(root.locator('.ai-reply').last()).toHaveText(reply);
   await expect(create).toHaveCount(0);
   await page.evaluate(() => {
-    window.chatFixture.truncated = false;
+    window.chatFixture.interruption = undefined;
   });
   const unsafe = reply.replace('fill:#f96', 'fill:url(external)');
   await send(page, unsafe);
@@ -2549,6 +2549,99 @@ test('automatic history budgets text files and stays off when retrying a failed 
   expect(requests[5].history).toHaveLength(4);
 });
 
+const pageTool = [
+  '<tool_call>',
+  '<function=tool>',
+  '<parameter=action>',
+  'newPage',
+  '</parameter>',
+  '<parameter=title>',
+  'Firmennetzwerk',
+  '</parameter>',
+  '</function>',
+  '</tool_call>',
+].join('\n');
+
+test('unsupported tool calls preserve the request and let the user check access before retrying', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  const input = root.getByLabel('Your message');
+  const request =
+    'Create a blank page called “Company network” in this project.';
+  await page.evaluate(() => {
+    window.chatFixture.response =
+      '<tool_call>\n<function=tool>\n<parameter=action>\nworkspace\n</parameter>\n</function>\n</tool_call>';
+  });
+  await input.fill(request);
+  await input.press('Enter');
+  await expect(root.getByRole('alert')).toContainText('unsupported tool call');
+  await expect(input).toHaveValue(request);
+  await expect(root.locator('.ai-turn')).toHaveCount(0);
+  await button(root, 'Project access').click();
+  const access = root.getByLabel('Project access', { exact: true });
+  await expect(access).toHaveValue('manual');
+  await access.selectOption('current');
+  await button(root, 'Grant access').click();
+  await expect(input).toHaveValue(request);
+  await page.evaluate(
+    (reply) => {
+      window.chatFixture.response = reply;
+    },
+    actions({ op: 'newPage', page: 'p1', title: 'Company network' }),
+  );
+  await input.press('Enter');
+  await expect(tab(page, 'Company network')).toBeVisible();
+  await expect(root.getByRole('alert')).toHaveCount(0);
+  const requests = await page.evaluate(() => window.chatFixture.requests);
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toMatchObject({ prompt: request, workspace: null });
+  expect(requests[1]).toMatchObject({
+    prompt: request,
+    workspace: expect.any(String),
+    history: [],
+  });
+});
+
+test('interrupted edits stay read-only with full access and can be revised without sending', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  const input = root.getByLabel('Your message');
+  await grantProjectAccess(root, 'all');
+  const reply = actions({ op: 'newPage', page: 'p1', title: 'Never apply' });
+  const cases = [
+    ['incomplete', 'did not confirm a complete reply'],
+    ['contextLimit', 'context window is full'],
+    ['reasoningLimit', 'Reasoning used most'],
+    ['truncated', 'reached the token limit'],
+  ] as const;
+  for (const [reason, message] of cases) {
+    await page.evaluate((reason) => {
+      window.chatFixture.interruption = reason;
+    }, reason);
+    await send(page, reply);
+    const turn = root.locator('.ai-turn').last();
+    await expect(turn).toContainText(message);
+    await expect(turn.locator('.ai-reply')).toHaveText(reply);
+    await expect(tab(page, 'Never apply')).toHaveCount(0);
+    await expect(root.locator('.ai-review')).toHaveCount(0);
+  }
+  await button(root, 'Edit request').click();
+  await expect(input).toHaveValue('Check layout');
+  await expect(input).toBeFocused();
+  await expect(button(root, 'Edit request')).toHaveCount(0);
+  expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(
+    cases.length,
+  );
+  await root.locator('.ai-add').click();
+  await expect(root.locator('.ai-memory-preview pre')).toHaveCount(0);
+});
+
 test('provider and connection errors preserve the draft while retries leave files and project data behind', async ({
   page,
 }) => {
@@ -2568,6 +2661,9 @@ test('provider and connection errors preserve the draft while retries leave file
       { code: 'timeout', status: null, message: null },
       { code: 'network', status: null, message: null },
       { code: 'truncated', status: null, message: null },
+      { code: 'reasoningLimit', status: null, message: null },
+      { code: 'incomplete', status: null, message: null },
+      { code: 'contextLimit', status: 400, message: null },
       { code: 'refused', status: null, message: null },
       { code: 'emptyReply', status: null, message: null },
     ];
@@ -2583,6 +2679,9 @@ test('provider and connection errors preserve the draft while retries leave file
     'did not respond in time',
     'Cannot reach the AI server',
     'reached the token limit',
+    'Reasoning used most',
+    'did not confirm a complete reply',
+    'context window is full',
     'provider declined',
     'returned no visible text',
   ]) {
@@ -2599,7 +2698,7 @@ test('provider and connection errors preserve the draft while retries leave file
   );
   expect(first.files).toHaveLength(1);
   expect(first.workspace).toEqual(expect.any(String));
-  expect(retries).toHaveLength(6);
+  expect(retries).toHaveLength(9);
   for (const retry of retries) {
     expect(retry).not.toHaveProperty('files');
     expect(retry).toMatchObject({
@@ -2659,7 +2758,7 @@ test('selected project access excludes other projects and keeps partial or inval
   await button(root, 'Revoke project access').click();
   await grantProjectAccess(root);
   await page.evaluate(() => {
-    window.chatFixture.truncated = true;
+    window.chatFixture.interruption = 'truncated';
   });
   const partial = actions({
     op: 'renamePage',
@@ -2672,7 +2771,7 @@ test('selected project access excludes other projects and keeps partial or inval
   await expect(tab(page, 'Never apply')).toHaveCount(0);
   await expect(root.locator('.ai-review')).toHaveCount(0);
   await page.evaluate(() => {
-    window.chatFixture.truncated = false;
+    window.chatFixture.interruption = undefined;
   });
   const story = ['A story', '```', 'Once', '```', '```', 'The end', '```'].join(
     '\n',
@@ -2716,6 +2815,61 @@ test('enabling AI respects hidden tabs and the project toolbar can reveal chat',
   await expect(quick).toHaveCount(0);
   await expect(tab(page, 'AI chat')).toHaveCount(0);
   expect(await page.evaluate(() => window.chatFixture.requests)).toEqual([]);
+});
+
+test('a blank page tool needs a shared active document and a complete response', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  const input = root.getByLabel('Your message');
+  const request = 'Create a blank page called “Firmennetzwerk”.';
+  await page.evaluate((reply) => {
+    window.chatFixture.response = reply;
+  }, pageTool);
+  await input.fill(request);
+  await input.press('Enter');
+  await expect(root.getByRole('alert')).toContainText('share the active page');
+  await expect(input).toHaveValue(request);
+  await grantProjectAccess(root, 'all');
+  await page.evaluate(() => {
+    window.chatFixture.interruption = 'incomplete';
+  });
+  await input.press('Enter');
+  await expect(root.getByRole('alert')).toContainText('did not confirm');
+  await expect(root.locator('.ai-review')).toHaveCount(0);
+  await expect(input).toHaveValue(request);
+  await page.evaluate(() => {
+    window.chatFixture.interruption = undefined;
+  });
+  await input.press('Enter');
+  const review = root.locator('.ai-review');
+  await expect(review).toContainText('Firmennetzwerk');
+  await expect(root).not.toContainText('<tool_call>');
+  await expect(tab(page, 'Firmennetzwerk')).toHaveCount(0);
+  await button(review, 'Apply to this project').click();
+  await expect(tab(page, 'Firmennetzwerk')).toHaveCount(1);
+  await root.locator('.ai-add').click();
+  await expect(root.locator('.ai-memory-preview pre')).toHaveCount(0);
+});
+
+test('a blank page with no target requires review even with all-project access', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  const title = 'Company network';
+  await send(page, actions({ op: 'newPage', title }));
+  const review = root.locator('.ai-review');
+  await expect(review).toContainText(title);
+  await expect(tab(page, title)).toHaveCount(0);
+  await button(review, 'Apply to this project').click();
+  await expect(tab(page, title)).toHaveCount(1);
+  await activateOfficeMenu(page, 'Edit', 'Undo');
+  await expect(tab(page, title)).toHaveCount(0);
 });
 
 test('all-project access reviews a repaired native page exactly once and preserves the original on undo', async ({

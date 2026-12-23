@@ -234,6 +234,25 @@ function rewrite(previous: RichText, text: string) {
       for (const run of p.runs) run.style = { ...runs[0].style };
   return result;
 }
+// A few compatible models emit literal tool markup instead of JSON. Recognize
+// one complete, text-only blank-page request. Never interpret XML or dispatch
+// arbitrary function names. The missing page key forces review below.
+export function readPageTool(answer: string) {
+  if (!/^[\t ]*<tool_call>/m.test(answer)) return undefined;
+  const match =
+    /^<tool_call>\s*<function=tool>\s*<parameter=action>\s*newPage\s*<\/parameter>\s*<parameter=title>([^<>]{1,512})<\/parameter>\s*<\/function>\s*<\/tool_call>$/u.exec(
+      answer.trim(),
+    );
+  if (!match) return null;
+  try {
+    return JSON.stringify({
+      actions: [{ op: 'newPage', title: title(match[1]) }],
+    });
+  } catch {
+    return null;
+  }
+}
+
 export function parseActionProposal(answer: string, scope?: AssistantScope) {
   // Use the very same match for extraction and consent. A JSON example in a
   // longer reply must never qualify for automatic application.
@@ -288,6 +307,20 @@ export function parseActionProposal(answer: string, scope?: AssistantScope) {
   });
   if (open) check(actions.length === 1 && actions[0].op === 'createProject');
   if (scope?.activePage) {
+    // A blank page with no target can be offered for the shared active
+    // document. Inferred targets always need review, even with full access.
+    const first = actions[0];
+    if (
+      !repaired &&
+      actions.length === 1 &&
+      first.op === 'newPage' &&
+      Object.hasOwn(first, 'title') &&
+      Object.keys(first).length === 2
+    )
+      return {
+        actions: [{ ...first, page: scope.activePage }],
+        standalone: false,
+      };
     const diagram = reviewDiagram(actions, scope.activePage, repaired);
     if (diagram) return { actions: [diagram], standalone: false };
   }
