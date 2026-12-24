@@ -1782,6 +1782,7 @@
   "ai.editRequest": "Verzoek bewerken",
   "ai.refused": "De aanbieder heeft dit verzoek geweigerd. Probeer het anders te formuleren.",
   "ai.emptyReply": "Het model gaf geen zichtbare tekst terug. Probeer een ander model of een korter verzoek.",
+  "ai.streamFormat": "Studio kon de gestreamde reactie niet lezen. Er is niets gewijzigd. Probeer een ander model.",
   "ai.failed": "Geen bruikbaar antwoord. Controleer de verbinding en het model.",
   "ai.repair": "Kan AI-profielen niet lezen. Zet AI uit om ze te herstellen. Sleutels blijven bewaard in de sleutelhanger tot je ze verwijdert.",
   "ai.choose": "Projecten en pagina’s kiezen",

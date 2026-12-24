@@ -1782,6 +1782,7 @@
   "ai.editRequest": "Anfrage bearbeiten",
   "ai.refused": "Der Anbieter hat die Anfrage abgelehnt. Formuliere sie anders.",
   "ai.emptyReply": "Das Modell hat keinen sichtbaren Text geliefert. Versuche es mit einem anderen Modell oder einer kürzeren Anfrage.",
+  "ai.streamFormat": "Studio konnte die gestreamte Antwort nicht lesen. Es wurde nichts geändert. Versuche ein anderes Modell.",
   "ai.failed": "Keine verwendbare Antwort. Prüfe die Verbindung und das Modell.",
   "ai.repair": "Die KI-Profile sind nicht lesbar. Schalte die KI aus, um die Profile zurückzusetzen. Gespeicherte Schlüssel bleiben im Schlüsselbund, bis du sie entfernst.",
   "ai.choose": "Projekte und Seiten auswählen",

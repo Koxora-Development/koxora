@@ -2,6 +2,7 @@
 
 ## v0.4.1 (unreleased)
 
+- **OpenRouter replies.** Chat now keeps completed answers and tool calls when OpenRouter sends a separate token count with an empty message. An unreadable stream leaves the draft in place and shows a specific error.
 - **Live desktop chat.** Read replies as they arrive. See the model reported by a router, time to first output and total request time. Connection failures, local timeouts and provider deadlines have distinct messages.
 - **Model support.** Load model capabilities in AI settings. Supported models can propose edits through native function calls. Studio waits for a complete reply before applying any action.
 - **Project context.** With full access, Studio sends an overview of granted pages and details for the active page and items you name. Inspect the snapshot before sending or explicitly select entire projects.

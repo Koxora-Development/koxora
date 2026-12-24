@@ -1784,6 +1784,7 @@
   "ai.editRequest": "Upravit požadavek",
   "ai.refused": "Poskytovatel požadavek odmítl. Zkuste ho přeformulovat.",
   "ai.emptyReply": "Model nevrátil žádný viditelný text. Zkuste jiný model nebo kratší požadavek.",
+  "ai.streamFormat": "Studio nedokázalo přečíst streamovanou odpověď. Nebyly provedeny žádné změny. Zkuste jiný model.",
   "ai.failed": "Žádná použitelná odpověď. Zkontrolujte připojení a model.",
   "ai.repair": "Profily AI nelze načíst. Vypnutím AI je obnovíš. Uložené klíče zůstanou v klíčence, dokud je neodstraníš.",
   "ai.choose": "Vybrat projekty a stránky",

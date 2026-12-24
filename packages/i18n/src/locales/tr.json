@@ -1782,6 +1782,7 @@
   "ai.editRequest": "İsteği düzenle",
   "ai.refused": "Sağlayıcı bu isteği reddetti. İsteğinizi farklı şekilde ifade etmeyi deneyin.",
   "ai.emptyReply": "Modelin yanıtında görünür metin yok. Başka bir model veya daha kısa bir istek deneyin.",
+  "ai.streamFormat": "Studio yanıt akışını okuyamadı. Hiçbir değişiklik yapılmadı. Başka bir model deneyin.",
   "ai.failed": "Kullanılabilir yanıt yok. Bağlantıyı ve modeli kontrol edin.",
   "ai.repair": "YZ profilleri okunamıyor. Sıfırlamak için YZ’yi kapatın. Anahtarlar siz kaldırana kadar sistem anahtarlığında kalır.",
   "ai.choose": "Proje ve sayfa seç",

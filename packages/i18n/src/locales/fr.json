@@ -1782,6 +1782,7 @@
   "ai.editRequest": "Modifier la requête",
   "ai.refused": "Le fournisseur a refusé cette requête. Essayez de la reformuler.",
   "ai.emptyReply": "Le modèle n’a renvoyé aucun texte visible. Essayez un autre modèle ou une requête plus courte.",
+  "ai.streamFormat": "Studio n’a pas pu lire le flux de réponse. Aucune modification n’a été apportée. Essayez un autre modèle.",
   "ai.failed": "Aucune réponse utilisable. Vérifiez la connexion et le modèle.",
   "ai.repair": "Avérés illisibles, les profils seront réinitialisés en désactivant l’IA. Les clés restent dans le trousseau jusqu’à leur suppression.",
   "ai.choose": "Choisir les projets et les pages",

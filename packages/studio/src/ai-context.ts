@@ -182,6 +182,7 @@ function errorKey(value: unknown): MessageKey {
   switch (value) {
     case 'connectTimeout':
     case 'providerTimeout':
+    case 'streamFormat':
     case 'unavailable':
     case 'noImages':
     case 'truncated':

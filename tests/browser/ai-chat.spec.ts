@@ -3271,6 +3271,37 @@ test('a provider deadline stays distinct from a network or local timeout', async
   await expect(root.locator('.ai-turn')).toHaveCount(0);
 });
 
+test('a malformed stream keeps the draft, hides raw diagnostics and never applies a tool', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  const input = root.getByLabel('Your message');
+  await page.evaluate(() => {
+    window.chatFixture.pause = true;
+    window.chatFixture.failures = [
+      { code: 'streamFormat', status: null, message: 'private payload' },
+    ];
+  });
+  await input.fill('Add a page');
+  await input.press('Enter');
+  await expect(button(root, 'Stop request')).toBeEnabled();
+  await page.evaluate(() => {
+    const fixture = window.chatFixture;
+    fixture.streams[0]('{"actions":[{"op":"newPage","title":"Late page"}]}');
+    fixture.paused[0].release();
+  });
+  await expect(root.getByRole('alert')).toContainText(
+    'Studio could not read the response stream',
+  );
+  await expect(root).not.toContainText('private payload');
+  await expect(root).not.toContainText('Late page');
+  await expect(tab(page, 'Late page')).toHaveCount(0);
+  await expect(input).toHaveValue('Add a page');
+  expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(1);
+});
+
 test('on a broken stream the preview remains readable but cannot be applied or shared', async ({
   page,
 }) => {

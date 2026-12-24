@@ -1372,6 +1372,15 @@ async fn fetch(request: &Prepared) -> Result<Vec<u8>, AiError> {
     receive(request, |_| {}).await
 }
 
+// Only decoder failures qualify for retaining a text preview. In particular,
+// an echoed credential rejected by Preview or checked_reply must stay hidden.
+fn stream_error(code: &'static str) -> AiError {
+    match code {
+        "response" => "streamFormat".into(),
+        other => other.into(),
+    }
+}
+
 async fn receive(request: &Prepared, mut emit: impl FnMut(String)) -> Result<Vec<u8>, AiError> {
     let lookup = request.body.is_null();
     let client = reqwest::Client::builder()
@@ -1435,14 +1444,16 @@ async fn receive(request: &Prepared, mut emit: impl FnMut(String)) -> Result<Vec
     let mut data = Vec::new();
     while let Some(bytes) = response.chunk().await.map_err(transport_error)? {
         if let Some(stream) = &mut decoder {
-            stream.push(&bytes, |part| {
-                if part.is_empty() {
-                    // Start of a tool call. Never send arguments to the preview.
-                    emit(String::new());
-                } else {
-                    preview.buffered.push_str(part);
-                }
-            })?;
+            stream
+                .push(&bytes, |part| {
+                    if part.is_empty() {
+                        // Start of a tool call. Never send arguments to the preview.
+                        emit(String::new());
+                    } else {
+                        preview.buffered.push_str(part);
+                    }
+                })
+                .map_err(stream_error)?;
             preview.flush(request.secret.as_ref().map(|s| s.as_str()), &mut emit)?;
             continue;
         }
@@ -1457,7 +1468,7 @@ async fn receive(request: &Prepared, mut emit: impl FnMut(String)) -> Result<Vec
         data.extend_from_slice(&bytes);
     }
     if let Some(stream) = decoder {
-        data = stream.finish()?;
+        data = stream.finish().map_err(stream_error)?;
     }
     if let Some(error) = provider_error(
         status,

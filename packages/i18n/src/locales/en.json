@@ -1782,6 +1782,7 @@
   "ai.editRequest": "Edit request",
   "ai.refused": "The provider declined this request. Try rephrasing it.",
   "ai.emptyReply": "The model returned no visible text. Try another model or a shorter request.",
+  "ai.streamFormat": "Studio could not read the response stream. No changes were made. Try a different model.",
   "ai.failed": "No usable reply. Check the connection and model.",
   "ai.repair": "AI profiles cannot be read. Turn off AI to reset the profiles. Saved keys remain in the system keyring until you remove them.",
   "ai.choose": "Choose projects and pages",

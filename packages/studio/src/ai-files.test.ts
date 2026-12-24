@@ -93,6 +93,7 @@ it('limits diagnostics to expected provider errors', () => {
     'reasoningLimit',
     'contextLimit',
     'incomplete',
+    'streamFormat',
     'unsupportedTool',
     'sharePage',
   ]) {

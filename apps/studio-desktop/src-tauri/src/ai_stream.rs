@@ -62,6 +62,21 @@ fn check_message(message: &Value) -> Result<()> {
     Ok(())
 }
 
+fn empty_delta(value: &Value) -> bool {
+    let Some(fields) = value.as_object() else {
+        return false;
+    };
+    fields.iter().all(|(key, part)| {
+        part.is_null()
+            || match key.as_str() {
+                "role" => part == "assistant",
+                "content" => part == "",
+                "tool_calls" => part.as_array().is_some_and(Vec::is_empty),
+                _ => false,
+            }
+    })
+}
+
 impl Decoder {
     pub fn new(provider: Provider) -> Self {
         Self {
@@ -180,7 +195,10 @@ impl Decoder {
         if self.error_event || frame["type"] == "error" {
             return Err("response");
         }
-        if !frame["model"].is_null() && self.provider != Provider::Anthropic {
+        if !frame["model"].is_null()
+            && self.provider != Provider::Anthropic
+            && (self.stop.is_null() || self.model.is_null())
+        {
             self.model = frame["model"].clone();
         }
         match self.provider {
@@ -201,10 +219,15 @@ impl Decoder {
         let [choice] = choices.as_slice() else {
             return Err("response");
         };
-        if !self.stop.is_null()
-            || !choice["message"].is_null()
-            || choice.get("index").is_some_and(|v| v != 0)
-        {
+        if !choice["message"].is_null() || choice.get("index").is_some_and(|v| v != 0) {
+            return Err("response");
+        }
+        if !self.stop.is_null() {
+            // OpenRouter may send token counts with a placeholder choice after
+            // the actual finish. Never replace that finish or reopen the turn.
+            if frame["usage"].is_object() && self.accounting_only(choice) {
+                return Ok(());
+            }
             return Err("response");
         }
         if let Some(reason) = choice
@@ -240,6 +263,22 @@ impl Decoder {
             }
         }
         Ok(())
+    }
+
+    fn accounting_only(&self, choice: &Value) -> bool {
+        let Some(fields) = choice.as_object() else {
+            return false;
+        };
+        fields.iter().all(|(key, value)| {
+            value.is_null()
+                || match key.as_str() {
+                    "index" => value == 0,
+                    "finish_reason" => value == &self.stop,
+                    "native_finish_reason" => Some(value) == self.native.as_ref(),
+                    "delta" => empty_delta(value),
+                    _ => false,
+                }
+        })
     }
 
     fn function(&mut self, call: &Value) -> Result<()> {
@@ -475,6 +514,101 @@ mod tests {
     }
 
     const DONE: &str = "data: [DONE]\n\n";
+
+    fn accounting(choice: Value) -> String {
+        data(json!({
+            "model":"openrouter/free",
+            "choices":[choice],
+            "usage":{"prompt_tokens":15,"completion_tokens":9,"total_tokens":24}
+        }))
+    }
+
+    fn empty_choice() -> Value {
+        json!({"index":0,"delta":{"role":"assistant","content":""},
+            "finish_reason":null,"native_finish_reason":null,"logprobs":null})
+    }
+
+    #[test]
+    fn openrouter_usage_after_stop_keeps_the_reply_model_and_counts() {
+        let text = data(json!({"model":"example/routed","choices":[{
+            "index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null
+        }]}));
+        let mut stop = empty_choice();
+        stop["finish_reason"] = json!("stop");
+        stop["native_finish_reason"] = json!("completed");
+        let end = data(json!({"model":"example/routed","choices":[stop]}));
+        for choice in [empty_choice(), stop, json!({"index":0,"delta":{}})] {
+            let wire = text.clone() + &end + &accounting(choice) + DONE;
+            let (body, shown) = decode(Provider::Compatible, &wire).unwrap();
+            assert_eq!(shown, ["Hello"]);
+            assert_eq!(body["model"], "example/routed");
+            assert_eq!(body["choices"][0]["message"]["content"], "Hello");
+            assert_eq!(body["choices"][0]["finish_reason"], "stop");
+            assert_eq!(body["choices"][0]["native_finish_reason"], "completed");
+            assert_eq!(body["usage"]["completion_tokens"], 9);
+        }
+    }
+
+    #[test]
+    fn token_counts_cannot_turn_a_truncated_answer_into_a_success() {
+        let text = delta(json!({"content":"partial"}), json!("length"));
+        let wire = text.clone() + &accounting(empty_choice()) + DONE;
+        let (body, _) = decode(Provider::Compatible, &wire).unwrap();
+        assert_eq!(body["choices"][0]["finish_reason"], "length");
+        let wire = text + &accounting(json!({"delta":{},"finish_reason":"stop"})) + DONE;
+        assert_eq!(decode(Provider::Compatible, &wire), Err("response"));
+    }
+
+    #[test]
+    fn openrouter_usage_after_a_tool_call_never_confirms_or_changes_the_action() {
+        let proposal = json!({"actions":[{"op":"newPage","title":"Network","page":"p1"}]});
+        let call = delta(
+            json!({"tool_calls":[{"id":"call-1","index":0,"type":"function",
+            "function":{"name":"koxora","arguments":proposal.to_string()}}]}),
+            Value::Null,
+        );
+        let mut stop = empty_choice();
+        stop["finish_reason"] = json!("tool_calls");
+        stop["native_finish_reason"] = json!("STOP");
+        let end = data(json!({"choices":[stop]}));
+        let prefix = call.clone() + &end;
+        for choice in [empty_choice(), stop] {
+            let wire = prefix.clone() + &accounting(choice);
+            assert_eq!(decode(Provider::Compatible, &wire), Err("incomplete"));
+            let (mut body, shown) = decode(Provider::Compatible, &(wire + DONE)).unwrap();
+            assert_eq!(shown, [""]);
+            let raw = serde_json::to_vec(&body).unwrap();
+            assert!(crate::ai_tools::normalize(Provider::Compatible, &mut body, &raw).unwrap());
+            assert_eq!(
+                body["choices"][0]["message"]["content"],
+                proposal.to_string()
+            );
+        }
+        let missing_stop = call + &accounting(empty_choice()) + DONE;
+        assert_eq!(
+            decode(Provider::Compatible, &missing_stop),
+            Err("incomplete")
+        );
+        for patch in [
+            json!({"index":1}),
+            json!({"finish_reason":"stop"}),
+            json!({"native_finish_reason":"length"}),
+            json!({"message":{"content":"more"}}),
+            json!({"delta":{"role":"user","content":""}}),
+            json!({"delta":{"content":"more"}}),
+            json!({"delta":{"tool_calls":[{"index":0}]}}),
+            json!({"delta":{"refusal":"No"}}),
+            json!({"delta":{"function_call":{"name":"other"}}}),
+        ] {
+            let mut choice = empty_choice();
+            choice
+                .as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            let wire = prefix.clone() + &accounting(choice) + DONE;
+            assert!(decode(Provider::Compatible, &wire).is_err());
+        }
+    }
 
     #[test]
     fn displays_only_public_text_as_soon_as_sse_events_complete() {

@@ -1782,6 +1782,7 @@
   "ai.editRequest": "Modifica richiesta",
   "ai.refused": "Il fornitore ha rifiutato la richiesta. Prova a riformularla.",
   "ai.emptyReply": "Il modello non ha restituito testo visibile. Prova con un altro modello o una richiesta più breve.",
+  "ai.streamFormat": "Studio non è riuscito a leggere il flusso della risposta. Non è stata apportata alcuna modifica. Prova con un altro modello.",
   "ai.failed": "Nessuna risposta valida. Verifica connessione e modello.",
   "ai.repair": "Impossibile leggere i profili IA. Disattiva l’IA per reimpostarli. Le chiavi rimangono nel portachiavi fino alla rimozione.",
   "ai.choose": "Scegli progetti e pagine",

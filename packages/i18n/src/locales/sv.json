@@ -1782,6 +1782,7 @@
   "ai.editRequest": "Redigera förfrågan",
   "ai.refused": "Leverantören avvisade din begäran. Prova att formulera om den.",
   "ai.emptyReply": "Modellens svar innehöll ingen synlig text. Prova en annan modell eller en kortare fråga.",
+  "ai.streamFormat": "Studio kunde inte läsa det strömmade svaret. Inga ändringar gjordes. Prova en annan modell.",
   "ai.failed": "Inget användbart svar. Kontrollera anslutningen och modellen.",
   "ai.repair": "Kan inte läsa AI-profilerna. Stäng av AI för att återställa dem. Nycklarna finns kvar i nyckelringen tills du tar bort dem.",
   "ai.choose": "Välj projekt och sidor",

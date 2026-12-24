@@ -1784,6 +1784,7 @@
   "ai.editRequest": "Edytuj żądanie",
   "ai.refused": "Dostawca odrzucił żądanie. Spróbuj sformułować je inaczej.",
   "ai.emptyReply": "Model nie zwrócił widocznego tekstu. Wypróbuj inny model lub skróć żądanie.",
+  "ai.streamFormat": "Studio nie mogło odczytać strumienia odpowiedzi. Nie wprowadzono żadnych zmian. Wypróbuj inny model.",
   "ai.failed": "Brak poprawnej odpowiedzi. Sprawdź połączenie i model.",
   "ai.repair": "Nie można odczytać profili AI. Wyłącz AI, by je zresetować. Zapisane klucze pozostaną w systemowym magazynie do czasu usunięcia.",
   "ai.choose": "Wybierz projekty i strony",

@@ -1782,6 +1782,7 @@
   "ai.editRequest": "Editar solicitação",
   "ai.refused": "O provedor recusou a solicitação. Tente reformulá-la.",
   "ai.emptyReply": "O modelo não retornou texto visível. Tente outro modelo ou uma solicitação mais curta.",
+  "ai.streamFormat": "O Studio não conseguiu ler o fluxo de resposta. Nenhuma alteração foi feita. Tente outro modelo.",
   "ai.failed": "Sem resposta válida. Verifique a conexão e o modelo.",
   "ai.repair": "Não foi possível ler os perfis de IA. Desative a IA para redefini-los. As chaves permanecerão no chaveiro até serem removidas.",
   "ai.choose": "Selecionar projetos e páginas",

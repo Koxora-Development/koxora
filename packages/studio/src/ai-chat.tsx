@@ -703,6 +703,7 @@ export function AiChat({
           'ai.network',
           'ai.timeout',
           'ai.providerTimeout',
+          'ai.streamFormat',
           'ai.unavailable',
         ].includes(key);
         update((old) => ({

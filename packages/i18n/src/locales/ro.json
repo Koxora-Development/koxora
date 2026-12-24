@@ -1783,6 +1783,7 @@
   "ai.editRequest": "Editează cererea",
   "ai.refused": "Furnizorul a refuzat cererea. Încearcă să o reformulezi.",
   "ai.emptyReply": "Modelul nu a returnat text vizibil. Încearcă alt model sau o cerere mai scurtă.",
+  "ai.streamFormat": "Studio nu a putut citi fluxul de răspuns. Nu s-a făcut nicio modificare. Încearcă alt model.",
   "ai.failed": "Nu s-a primit un răspuns utilizabil. Verifică conexiunea și modelul.",
   "ai.repair": "Profilurile IA nu pot fi citite. Dezactivează IA pentru a reseta profilurile. Cheile salvate rămân în managerul de chei al sistemului până când le elimini.",
   "ai.choose": "Alege proiecte și pagini",
