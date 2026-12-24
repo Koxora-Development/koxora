@@ -16,6 +16,7 @@ import { includeCreatedProject, useProjectScope } from './ai-project-scope';
 import { AiWorkspace, AiReview } from './ai-workspace';
 import {
   assistantProject,
+  reviewProjectColors,
   compileDiagram,
   pageCode,
   assistantPlans,
@@ -503,11 +504,32 @@ export function AiChat({
             turn.structured = true;
             const tool = actions.length === 1 ? actions[0] : null;
             if (tool?.op === 'createProject' && create) {
-              turn.project = assistantProject(
+              const project = assistantProject(
                 tool,
                 () => crypto.randomUUID(),
                 new Date().toISOString(),
               );
+              // Never auto-create a second copy of the active project on a
+              // follow-up. A structurally identical copy can offer colors only.
+              if (
+                scope?.activePage &&
+                scope.targets.get(scope.activePage)?.project.manifest.title ===
+                  project.manifest.title
+              )
+                standalone = false;
+              const colors = scope && reviewProjectColors(scope, project, tool);
+              if (scope && colors) {
+                standalone = false;
+                if (colors.length)
+                  turn.plans = assistantPlans(
+                    scope,
+                    colors,
+                    () => crypto.randomUUID(),
+                    new Date().toISOString(),
+                  );
+                else turn.result = 'ai.noChanges';
+              } else if ('colorsOnly' in proposal) turn.invalid = true;
+              else turn.project = project;
             } else if (
               tool?.op === 'tool' &&
               typeof tool.name === 'string' &&

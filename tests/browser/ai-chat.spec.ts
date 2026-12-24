@@ -250,11 +250,11 @@ async function enable(page: Page, open = true) {
   await button(dialog, 'Close').click();
   if (open) await openChat(page);
 }
-async function send(page: Page, response: string) {
+async function send(page: Page, response: string, prompt = 'Check layout') {
   await page.evaluate((response) => {
     window.chatFixture.response = response;
   }, response);
-  await chat(page).getByLabel('Your message').fill('Check layout');
+  await chat(page).getByLabel('Your message').fill(prompt);
   await button(chat(page), 'Send to Ollama').click();
   await expect(chat(page).getByLabel('Your message')).toHaveValue('');
   await expect(chat(page).locator('time')).toHaveCount(0);
@@ -1686,6 +1686,310 @@ test('native page JSON creates an editable network with custom layout and links'
     await page.screenshot({
       path: testInfo.outputPath('ai-native-network.png'),
     });
+});
+
+test('full access lays out a home network with complete labels below devices and uncrossed links', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1680, height: 980 });
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  const devices = [
+    ['router', 'Router'],
+    ['switch', 'Switch'],
+    ['monitor', 'PC 1'],
+    ['monitor', 'PC 2'],
+    ['monitor', 'PC 3'],
+    ['access-point', 'WLAN Access Point'],
+  ];
+  // The model put the access point beyond the PCs. Its uplink crosses
+  // the switch's downlinks, and device names are inside the symbols.
+  const shapes = devices.map(([kind, text], i) => ({
+    id: 's' + i,
+    kind: 'isometric-' + kind,
+    layer: 'base',
+    text,
+    x: (i < 2 ? i : i - 2) * 140,
+    y: i < 2 ? 0 : 150,
+    width: 100,
+    height: 80,
+  }));
+  const sources = [0, 1, 1, 1, 0];
+  const connections = sources.map((source, i) => ({
+    id: 'link' + i,
+    layer: 'base',
+    from: { shape: 's' + source },
+    to: { shape: 's' + (i + 1) },
+    label: i === 0 ? 'LAN' : i === 4 ? 'WLAN' : '',
+    arrow: false,
+  }));
+  const network = {
+    title: 'Topologie',
+    format: 'json',
+    layers: [{ id: 'base', title: 'Geräte' }],
+    shapes,
+    connections,
+  };
+  await send(
+    page,
+    actions({
+      op: 'createProject',
+      title: 'Heimnetzwerk',
+      documents: [{ title: 'Netzwerk', pages: [network] }],
+    }),
+    'Erstelle ein neues Projekt „Heimnetzwerk“ mit Router, Switch, drei PCs und einem WLAN Access Point.',
+  );
+  await expect(root).toContainText('“Heimnetzwerk” is open.');
+  const canvas = page.locator('.interactive-canvas');
+  const nodes = canvas.locator('[data-node-id]');
+  const links = canvas.locator('.scene-connection');
+  await expect(nodes).toHaveCount(6);
+  await expect(links).toHaveCount(5);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  if (process.env.KOXORA_CAPTURE)
+    await page.screenshot({
+      path: testInfo.outputPath('ai-home-network.png'),
+    });
+  const labels = await nodes.evaluateAll((items) =>
+    items.map((item) => {
+      const symbol = item.querySelector('.scene-node')!.getBoundingClientRect();
+      const text = item.querySelector<SVGGraphicsElement>('.scene-label')!;
+      const box = text.getBoundingClientRect();
+      const content = text.firstElementChild!;
+      const clip = item.querySelector<SVGRectElement>('clipPath rect');
+      return {
+        text: text.textContent?.replace(/\s/g, ''),
+        below: box.top > symbol.bottom,
+        fits:
+          box.width > 0 &&
+          (text instanceof SVGForeignObjectElement
+            ? content.scrollWidth <= content.clientWidth + 1 &&
+              content.scrollHeight <= content.clientHeight + 1
+            : text.getBBox().width <= clip!.width.baseVal.value + 1 &&
+              text.getBBox().height <= clip!.height.baseVal.value + 1),
+      };
+    }),
+  );
+  expect(labels).toEqual(
+    devices.map(([, text]) => ({
+      text: text.replace(/\s/g, ''),
+      below: true,
+      fits: true,
+    })),
+  );
+  const crossing = await links.evaluateAll((items: SVGPathElement[]) => {
+    const side = (a: DOMPoint, b: DOMPoint, p: DOMPoint) =>
+      (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    const lines = items.map((path) => [
+      path.getPointAtLength(0),
+      path.getPointAtLength(path.getTotalLength()),
+    ]);
+    return lines.some(([a, b], i) =>
+      lines
+        .slice(i + 1)
+        .some(
+          ([c, d]) =>
+            side(a, b, c) * side(a, b, d) < 0 &&
+            side(c, d, a) * side(c, d, b) < 0,
+        ),
+    );
+  });
+  expect(crossing).toBe(false);
+  await tab(page, 'Editor').click();
+  const code = page.getByRole('textbox', { name: 'Page code' });
+  const saved = JSON.parse(await code.inputValue());
+  expect(saved.shapes).toMatchObject(
+    shapes.map(({ kind, text }) => ({
+      kind,
+      text,
+      style: { labelPosition: 'below' },
+    })),
+  );
+  expect(saved.connections).toMatchObject(
+    sources.map((source, i) => ({
+      from: { shape: saved.shapes[source].id },
+      to: { shape: saved.shapes[i + 1].id },
+    })),
+  );
+});
+
+function companyNetwork() {
+  const shape = (
+    id: string,
+    kind: string,
+    text: string,
+    x: number,
+    y: number,
+    width = 160,
+    height = 90,
+  ) => ({
+    id,
+    kind,
+    text,
+    x,
+    y,
+    width,
+    height,
+    layer: 'net',
+    style: {
+      strokeWidth: 2,
+      fontSize:
+        kind === 'cloud' ? 14 : kind === 'isometric-access-point' ? 11 : 12,
+      ...(kind.startsWith('isometric-') && { labelPosition: 'below' }),
+    },
+  });
+  const shapes = [
+    shape('cloud', 'cloud', 'Internet', 360, 0, 200, 100),
+    shape('router', 'isometric-router', 'Edge-Router', 380, 160),
+    shape('fw', 'rectangle', 'Firewall', 380, 310, 160, 80),
+    shape('core', 'isometric-switch', 'Core-Switch', 380, 460),
+    shape('b1sw', 'isometric-switch', 'Gebäude A Verteilung', 60, 640),
+    shape('b2sw', 'isometric-switch', 'Gebäude B Verteilung', 700, 640),
+  ];
+  const links = [
+    ['cloud', 'router', 'WAN'],
+    ['router', 'fw'],
+    ['fw', 'core'],
+    ['core', 'b1sw', 'Trunk A'],
+    ['core', 'b2sw', 'Trunk B'],
+  ];
+  // Both buildings intentionally reuse the same three floor labels.
+  for (const [building, left] of [-140, 500].entries()) {
+    const prefix = 'b' + (building + 1);
+    for (const [floor, name] of ['AP EG', 'AP 1.OG', 'AP 2.OG'].entries()) {
+      const id = prefix + 'ap' + (floor ? floor + 1 : '');
+      shapes.push(
+        shape(
+          id,
+          'isometric-access-point',
+          name,
+          left + floor * 200,
+          820,
+          140,
+          80,
+        ),
+      );
+      links.push([prefix + 'sw', id]);
+    }
+  }
+  shapes.push(
+    shape('srv', 'isometric-server', 'Server-Zone', 620, 310, 140, 100),
+  );
+  links.push(['fw', 'srv', 'DMZ']);
+  const connections = links.map(([from, to, label], i) => ({
+    id: 'c' + (i + 1),
+    layer: 'net',
+    from: { shape: from },
+    to: { shape: to },
+    label,
+    arrow: true,
+  }));
+  const colors = shapes.map(({ id }) => {
+    if (id === 'cloud') return { fill: '#e1f5fe', stroke: '#01579b' };
+    if (id === 'fw') return { fill: '#fff3e0', stroke: '#e65100' };
+    if (id === 'core') return { fill: '#e8f5e9', stroke: '#2e7d32' };
+    if (id.endsWith('sw')) return { fill: '#ecf8e7', stroke: '#2e7d32' };
+    if (id === 'srv') return { fill: '#f3e5f5', stroke: '#6a1b9a' };
+    return { fill: '#e3f2fd', stroke: '#01579b' };
+  });
+  const paint = (item: { style: object }, i: number) => ({
+    ...item,
+    style: { ...item.style, ...colors[i] },
+  });
+  const reply = (colored: boolean) => {
+    const network = {
+      title: 'Übersicht',
+      format: 'json',
+      layers: [{ id: 'net', title: 'Netzwerk' }],
+      shapes: colored ? shapes.map(paint) : shapes,
+      connections,
+    };
+    return actions({
+      op: 'createProject',
+      title: 'Firmennetzwerk',
+      documents: [{ title: 'Netzwerktopologie', pages: [network] }],
+    });
+  };
+  return { reply, paint };
+}
+
+test('full access reviews a repaired recoloring of a two-building network without duplicating it', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1840, height: 1180 });
+  await desktop(page, false, true);
+  await enable(page, false);
+  await button(page, 'AI chat').click();
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  const { reply, paint } = companyNetwork();
+  const projects = () =>
+    page.evaluate(() => [...window.chatFixture.records.keys()]);
+  const readPage = async () => {
+    await tab(page, 'Editor').click();
+    const code = page.getByRole('textbox', { name: 'Page code' });
+    const data = JSON.parse(await code.inputValue());
+    await tab(page, 'AI chat').click();
+    return data;
+  };
+  await send(
+    page,
+    reply(false),
+    'Erstelle ein Firmennetzwerk für zwei Gebäude mit jeweils drei Etagen.',
+  );
+  await expect(root).toContainText('“Firmennetzwerk” is open.');
+  const ids = await projects();
+  expect(ids).toHaveLength(1);
+  const original = await readPage();
+  expect(original.shapes).toHaveLength(13);
+  expect(original.connections).toHaveLength(12);
+
+  // The provider repeated createProject with new colors and an extra closing pair.
+  await send(page, reply(true) + ']}', 'Kannst du alles sinnvoll färben?');
+  const review = root.locator('.ai-review');
+  await expect(review).toContainText(
+    'Review this proposal before applying it.',
+  );
+  await expect(button(root, 'Create and open project')).toHaveCount(0);
+  expect(await projects()).toEqual(ids);
+  expect(await readPage()).toEqual(original);
+  await button(review, 'Apply to this project').click();
+  await expect(review).toContainText('Changes applied.');
+  expect(await projects()).toEqual(ids);
+  if (process.env.KOXORA_CAPTURE) {
+    await activateOfficeMenu(page, 'View', 'Fit content');
+    await page.screenshot({
+      path: testInfo.outputPath('ai-company-network.png'),
+    });
+  }
+  const painted = { ...original, shapes: original.shapes.map(paint) };
+  expect(await readPage()).toEqual(painted);
+  await send(page, reply(true), 'Use the same colors.');
+  await expect(root.locator('.ai-turn').last()).toContainText('already match');
+  expect(await projects()).toEqual(ids);
+
+  await send(
+    page,
+    actions(
+      { op: 'color', page: 'p1', id: 'n2', fill: '#b1d5ff', stroke: '#174390' },
+      { op: 'color', page: 'p1', id: 'c1', stroke: '#046db8' },
+    ),
+    'Use blue for the router and its uplink.',
+  );
+  await expect(root.locator('.ai-turn').last()).toContainText(
+    'Changes applied.',
+  );
+  const blue = await readPage();
+  expect(blue.shapes[1].style).toMatchObject({
+    fill: '#b1d5ff',
+    stroke: '#174390',
+  });
+  expect(blue.connections[0].style).toMatchObject({ stroke: '#046db8' });
+  await activateOfficeMenu(page, 'Edit', 'Undo');
+  expect(await readPage()).toEqual(painted);
+  expect(await projects()).toEqual(ids);
 });
 
 test('all-project access still requires review for a styled home network in a prose reply', async ({

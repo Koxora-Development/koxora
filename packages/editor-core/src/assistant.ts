@@ -18,16 +18,24 @@ import { activePageId, selectPage } from './project-view';
 import { applyDiagramChange, syncDiagramEdit } from './diagram-source';
 import { hasToolCalls, readToolCalls } from './assistant-tool-calls';
 import { repairStyleKeys, reviewDiagram } from './assistant-recovery';
+import { projectStyles } from './assistant-palette';
+import { arrangeAssistantNetwork, isNetworkDevice } from './assistant-network';
 import { compileAssistantPage } from './assistant-page';
 import { compileAssistantJson, nativePageFields } from './assistant-native';
 import { DEFAULT_CONNECTION, readConnection } from './connections';
 import { readRichText } from './rich-text';
-import { isShapeKind, layerStates, resolveAppearance } from './shapes';
+import {
+  CONNECTION_KEY,
+  isShapeKind,
+  layerStates,
+  resolveAppearance,
+} from './shapes';
 import { readTextRegions, tableCellAnchor } from './text-regions';
 import { evaluateTable } from './table-formulas';
 import { tidyGeometries } from './interaction';
 
 export { hasToolCalls };
+export { reviewProjectColors } from './assistant-palette';
 
 export type AssistantSelection = { project: Project; pages: string[] };
 interface Target {
@@ -35,6 +43,7 @@ interface Target {
   documentId: string;
   page: Page;
   nodes: Map<string, string>;
+  connections: Map<string, string>;
   wholeDocument: boolean;
   wholeProject: boolean;
 }
@@ -76,6 +85,7 @@ export function assistantScope(
     seen.add(project.manifest.projectId);
     if (!ids.length) continue;
     check(seen.size <= 16);
+    const styles = projectStyles(project);
     const wholeProject = project.documents.every((d) =>
       d.pages.every((p) => selected.has(p.id)),
     );
@@ -97,16 +107,18 @@ export function assistantScope(
           wholeProject,
         };
         const nodes = new Map<string, string>();
+        const connectionIds = new Map<string, string>();
         targets.set(key, {
           project,
           documentId: doc.id,
           page,
           nodes,
+          connections: connectionIds,
           wholeDocument,
           wholeProject,
         });
         // Keep the address of every granted page. An overview intentionally
-        // has no shape aliases, so a guessed or stale n1 cannot be edited.
+        // has no element aliases, so guessed or stale targets cannot be edited.
         if (
           detailTitles &&
           key !== activePage &&
@@ -117,8 +129,8 @@ export function assistantScope(
           append({ ...header, overview: true });
           continue;
         }
-        const scene = buildScene(page);
-        const edges = new Set(scene.connections.map((edge) => edge.id));
+        const scene = buildScene(page, styles);
+        const edges = new Map(scene.connections.map((edge) => [edge.id, edge]));
         const aliases = new Map<string, string>();
         const shapes = scene.nodes.flatMap((n) => {
           if (
@@ -156,15 +168,35 @@ export function assistantScope(
               height,
               rotation,
               editable: n.editable,
+              fill: n.style.fill,
+              stroke: n.style.stroke,
             },
           ];
         });
+        let count = 0;
         const connections = page.connections.flatMap((c) => {
           const from = aliases.get(c.sourceId ?? ''),
             to = aliases.get(c.targetId ?? '');
-          if (!from || !to || !edges.has(c.id)) return [];
+          const edge = edges.get(c.id);
+          if (!from || !to || !edge) return [];
+          const id = 'c' + ++count;
+          // A locked endpoint also protects the connection, even if its own
+          // layer allows edits. Only writable aliases enter the local lookup.
+          if (edge.editable) connectionIds.set(id, c.id);
           const { label, arrow, startArrow, routing } = readConnection(c);
-          return [{ from, to, label, arrow, startArrow, routing }];
+          return [
+            {
+              id,
+              from,
+              to,
+              label,
+              arrow,
+              startArrow,
+              routing,
+              stroke: edge.style.stroke,
+              editable: edge.editable,
+            },
+          ];
         });
         append({ ...header, shapes, connections });
       }
@@ -266,7 +298,12 @@ function workspaceFields(action: Row, allowInferredPage = false) {
   const op = word(action.op) as AssistantOperation;
   check(Object.hasOwn(fields, op));
   const native = op === 'diagram' && action.format === 'json';
-  const args = native ? nativePageFields : fields[op];
+  let args: readonly string[] = native ? nativePageFields : fields[op];
+  if (op === 'color') {
+    if (word(action.id).startsWith('c')) args = ['id', 'stroke'];
+    else if (Object.hasOwn(action, 'stroke'))
+      args = [...fields.color, 'stroke'];
+  }
   const hasPage = Object.hasOwn(action, 'page');
   check(
     (hasPage || (allowInferredPage && (op === 'newPage' || native))) &&
@@ -317,6 +354,7 @@ export function parseActionProposal(answer: string, scope?: AssistantScope) {
     : (fenced?.[1] ?? (reply.startsWith('{') ? reply : null));
   if (!text) return null;
   let repaired = false;
+  let extraPair = false;
   let parsed: unknown;
   try {
     parsed = readActionJson(text);
@@ -330,6 +368,7 @@ export function parseActionProposal(answer: string, scope?: AssistantScope) {
     } catch {
       check(fixed.endsWith(']}]}]}'));
       parsed = readActionJson(fixed.slice(0, -2));
+      extraPair = fixed === text.trimEnd();
     }
     repaired = true;
   }
@@ -345,6 +384,16 @@ export function parseActionProposal(answer: string, scope?: AssistantScope) {
     return action;
   });
   if (open) check(actions.length === 1 && actions[0].op === 'createProject');
+  if (extraPair && actions.length === 1 && actions[0].op === 'createProject') {
+    // This recovery is never permission to create a project. Require an
+    // exact match against the shared active network after native validation.
+    check(
+      scope?.activePage &&
+        scope.targets.get(scope.activePage)?.project.manifest.title ===
+          actions[0].title,
+    );
+    return { actions, standalone: false, colorsOnly: true };
+  }
   // Indented closing fences were never eligible for automatic application.
   const standalone = !open && (!fenced || (fenced[0] === reply && !fenced[2]));
   return proposalFor(actions, scope, standalone, repaired);
@@ -434,16 +483,13 @@ export function assistantPlans(
       );
     }
     function alignment(id: string) {
-      const styles = [
-        ...current.themes.flatMap((t) => t.styles),
-        ...current.documents.flatMap((d) => d.styles),
-      ];
       return resolveAppearance(
         page.nodes.find((n) => n.id === id)!,
-        styles,
+        projectStyles(current),
       ).align;
     }
     let position: AssistantPlan['changes'][number]['position'];
+    let preview = action;
     switch (op) {
       case 'deleteProject':
         // Trash is a separate, reversible storage action. Never mix it
@@ -500,6 +546,27 @@ export function assistantPlans(
             makeId,
             now,
           );
+          // Keep the provider's page-local aliases, but show the actual
+          // coordinates and device captions that the reviewer would save.
+          preview = {
+            ...action,
+            shapes: (action.shapes as Row[]).map((shape, i) => {
+              const node = generated.page.nodes[i];
+              const { x, y } = node.geometry;
+              return {
+                ...shape,
+                x,
+                y,
+                ...(isNetworkDevice(node.kind) && {
+                  style: {
+                    ...(shape.style as Row),
+                    labelPosition: 'below',
+                    align: 'center',
+                  },
+                }),
+              };
+            }),
+          };
           generatedNodes += generated.page.nodes.length;
           check(generatedNodes <= 1000);
           // Append a fully validated, isolated page only. No provider alias
@@ -565,6 +632,19 @@ export function assistantPlans(
           text: word(action.text),
           snap: false,
         });
+        if (isNetworkDevice(kind)) {
+          plan.after = applyEdit(
+            plan.after,
+            documentId,
+            page.id,
+            {
+              type: 'format',
+              ids: [next],
+              patch: { labelPosition: 'below', align: 'center' },
+            },
+            now,
+          );
+        }
         ids.set(id, next);
         break;
       }
@@ -632,14 +712,34 @@ export function assistantPlans(
         });
         break;
       case 'color': {
-        const item = page.nodes.find((n) => n.id === node(action.id))!;
-        check(!['text', 'line', 'arrow', 'freehand'].includes(item.kind));
-        const fill = word(action.fill);
-        check(/^#[a-fA-F0-9]{6}$/.test(fill));
+        const color = (value: unknown) => {
+          const hex = word(value);
+          check(/^#[a-fA-F0-9]{6}$/.test(hex));
+          return hex;
+        };
+        const edge = target.connections.get(word(action.id));
+        if (edge) {
+          plan.after = edit({
+            type: 'format',
+            ids: [edge],
+            patch: { stroke: color(action.stroke) },
+          });
+          break;
+        }
+        const id = node(action.id);
+        const item = page.nodes.find((n) => n.id === id);
+        check(
+          item && !['text', 'line', 'arrow', 'freehand'].includes(item.kind),
+        );
         plan.after = edit({
           type: 'format',
-          ids: [node(action.id)],
-          patch: { fill },
+          ids: [id],
+          patch: {
+            fill: color(action.fill),
+            ...(Object.hasOwn(action, 'stroke') && {
+              stroke: color(action.stroke),
+            }),
+          },
         });
         break;
       }
@@ -672,9 +772,30 @@ export function assistantPlans(
       /^[\s\p{Default_Ignorable_Code_Point}\p{Cc}]*$/u.test(word(action.text))
     )
       plan.deletion = true;
-    const involved = [action.id, action.from, action.to].flatMap((alias) => {
-      const item = page.nodes.find((n) => n.id === ids.get(String(alias)));
-      if (!item || typeof alias !== 'string') return [];
+    const involved = [action.id, action.from, action.to].flatMap<{
+      id: string;
+      text: string;
+    }>((alias) => {
+      if (typeof alias !== 'string') return [];
+      const edgeId = target.connections.get(alias);
+      if (edgeId) {
+        const edge = page.connections.find((c) => c.id === edgeId);
+        check(edge);
+        return [
+          {
+            id: alias,
+            kind: 'connection',
+            text: readConnection(edge).label,
+            stroke: resolveAppearance(
+              edge,
+              projectStyles(current),
+              CONNECTION_KEY,
+            ).stroke,
+          },
+        ];
+      }
+      const item = page.nodes.find((n) => n.id === ids.get(alias));
+      if (!item) return [];
       const { x, y } = item.geometry;
       const regions = readTextRegions(item);
       const old =
@@ -683,7 +804,10 @@ export function assistantPlans(
             ? regions.cells[Number(action.row) - 1][Number(action.column) - 1]
             : regions.cells[0][0]
           : String(item.content.text ?? '').slice(0, 4096);
-      return [{ id: alias, kind: item.kind, x, y, text: old }];
+      const before = { id: alias, kind: item.kind, x, y, text: old };
+      if (op !== 'color') return [before];
+      const { fill, stroke } = resolveAppearance(item, projectStyles(current));
+      return [{ ...before, fill, stroke }];
     });
     plan.changes.push({
       op,
@@ -698,13 +822,65 @@ export function assistantPlans(
           op,
           page: key,
           ...(involved.length ? { before: involved } : {}),
-          ...Object.fromEntries(args.map((k) => [k, action[k]])),
+          ...Object.fromEntries(args.map((k) => [k, preview[k]])),
         },
         null,
         2,
       ),
     });
     plans.set(project, plan);
+  }
+  // A model can also build a network as separate shape/connect actions.
+  // Reflow only a previously empty page and respect explicit positioning edits.
+  for (const [key, ids] of aliases) {
+    const target = scope.targets.get(key)!;
+    const plan = plans.get(target.project);
+    if (
+      !plan ||
+      target.page.nodes.length ||
+      target.page.connections.length ||
+      !ids.size
+    )
+      continue;
+    const changes = plan.changes.filter((c) => c.pageId === target.page.id);
+    if (
+      !changes.every(
+        (c) => c.op === 'shape' || c.op === 'connect' || c.op === 'color',
+      )
+    )
+      continue;
+    const page = plan.after.documents
+      .find((d) => d.id === target.documentId)
+      ?.pages.find((p) => p.id === target.page.id);
+    if (!page || !page.nodes.some((n) => isNetworkDevice(n.kind))) continue;
+    const arranged = arrangeAssistantNetwork(page);
+    const moved = arranged.nodes.filter(
+      (n, i) => n.geometry !== page.nodes[i].geometry,
+    );
+    if (!moved.length) continue;
+    const geometries = Object.fromEntries(moved.map((n) => [n.id, n.geometry]));
+    plan.after = applyEdit(
+      plan.after,
+      target.documentId,
+      page.id,
+      { type: 'transform', geometries },
+      now,
+    );
+    for (const change of changes) {
+      if (change.op !== 'shape') continue;
+      const details = JSON.parse(change.details);
+      const geometry = geometries[ids.get(details.id)!];
+      if (geometry)
+        change.details = JSON.stringify(
+          {
+            ...details,
+            x: geometry.x + geometry.width / 2,
+            y: geometry.y + geometry.height / 2,
+          },
+          null,
+          2,
+        );
+    }
   }
   return [...plans.values()];
 }
@@ -734,7 +910,11 @@ function changeSummary(
     case 'move':
       return name(action.id) + ' · Δx ' + action.dx + ', Δy ' + action.dy;
     case 'color':
-      return name(action.id) + ' → ' + action.fill;
+      return (
+        name(action.id) +
+        ' → ' +
+        [action.fill, action.stroke].filter(Boolean).join(' / ')
+      );
     case 'deleteShape':
     case 'stack':
       return name(action.id);

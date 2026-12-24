@@ -166,7 +166,7 @@ const operations: Record<AssistantOperation, MessageKey> = {
   move: 'ai.move',
   label: 'diagram.label',
   cell: 'shape.table',
-  color: 'diagram.fill',
+  color: 'office.property.format',
   stack: 'stack.heading',
   tidy: 'arrange.tidy',
 };

@@ -47,7 +47,8 @@ pub fn attach(provider: Provider, body: &mut Value, workspace: bool) {
     });
     if workspace {
         for field in [
-            "page", "id", "kind", "text", "label", "from", "to", "fill", "position", "format",
+            "page", "id", "kind", "text", "label", "from", "to", "fill", "stroke", "position",
+            "format",
         ] {
             fields[field] = json!({"type":"string"});
         }
@@ -352,7 +353,9 @@ mod tests {
     fn sample() -> Value {
         json!({"actions":[
             {"op":"newPage","page":"p2","title":"Floor \"A\""},
-            {"op":"move","page":"p1","id":"n1","dx":-3.5,"dy":0}
+            {"op":"move","page":"p1","id":"n1","dx":-3.5,"dy":0},
+            {"op":"color","page":"p1","id":"n1","fill":"#cfe4ff","stroke":"#006699"},
+            {"op":"color","page":"p1","id":"c1","stroke":"#006699"}
         ]})
     }
 
@@ -395,11 +398,14 @@ mod tests {
                 if shared {
                     assert_eq!(fields["op"]["enum"].as_array().unwrap().len(), 21);
                     assert_eq!(fields["page"]["type"], "string");
+                    assert_eq!(fields["fill"]["type"], "string");
+                    assert_eq!(fields["stroke"]["type"], "string");
                     assert_eq!(fields["x"]["type"], "number");
                     assert_eq!(fields["shapes"]["type"], "array");
                 } else {
                     assert_eq!(fields["op"]["enum"], json!(["createProject", "tool"]));
                     assert!(fields.get("page").is_none());
+                    assert!(fields.get("stroke").is_none());
                 }
             }
         }

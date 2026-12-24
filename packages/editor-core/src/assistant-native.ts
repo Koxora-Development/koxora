@@ -1,4 +1,5 @@
 import { createProject, type Page } from '@koxora/project';
+import { arrangeAssistantNetwork } from './assistant-network';
 import { edgeLimit, nodeLimit } from './diagram-model';
 import { importPageCode, pageCode } from './page-code';
 import { buildScene } from './scene';
@@ -162,7 +163,7 @@ export function compileAssistantJson(
     makeId,
     now,
   );
-  const page = imported.documents[0].pages[1];
+  const page = arrangeAssistantNetwork(imported.documents[0].pages[1]);
   const scene = buildScene(page);
   check(
     scene.nodes.length === shapes.length &&
