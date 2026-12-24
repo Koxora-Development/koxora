@@ -20,11 +20,15 @@ Versions 0.1/0.3/0.5/0.7/0.9/1.0 and 1.x/2.x are illustrative maturity markers, 
 
 The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 initial engineering-item IDs. No issues, labels, milestones, workflows, or infrastructure are created by these planning tables. Each implementation needs a separate assignment and test evidence.
 
-## Release status on 2026-12-22
+## Release status
 
-### Studio v0.4.1 in development
+### Studio v0.4.1 in release preparation
 
 [Issue #135](https://github.com/Koxora-Development/koxora/issues/135) covers JSON exchange for one page, live editing of supported Mermaid, DOT and Markdown diagrams, copies, multiple selection, batch renaming and Empty Trash. Check offline editing and undo, stale saves, concurrent restores, clipboard independence and small screens. Desktop checks include undo, redo and caret alignment in Linux WebKit, recovery of a hidden AI chat and native JSON project proposals. Studio and Marketplace changes cover per-mode colors, independent edits to installed designs and offline language pack management.
+
+- [Navigation](development/project-transfers.md) supports direct reordering, exact drop positions between projects and creating a page or document from its parent. The [editor](development/diagram-text.md) keeps supported source edits and canvas changes in sync.
+- [Marketplace](development/local-templates.md#marketplace) separates Discover and Installed, prevents duplicate downloads of the same template version and supports six independent editor colors per mode. Compatible theme files remain available to v0.4.0.
+- [Optional desktop chat](development/studio-workspace.md) streams replies, reports model and timing information and checks complete actions against project access. New network layouts account for device labels and cable crossings. Deletions and repaired replies require review. Web Studio and the offline Flatpak remain independent of model providers.
 
 ### [Studio v0.4.0](https://github.com/Koxora-Development/koxora/releases/tag/v0.4.0) released
 

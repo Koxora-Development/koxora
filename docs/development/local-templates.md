@@ -18,7 +18,7 @@ Applying a template creates a new project ID and timestamps. Document, page, lay
 
 Templates live in IndexedDB for the current browser or desktop app profile independently of the configured desktop project folder. Moving a project folder or exporting a `.koxora` project does not move the template library. Browser and desktop profiles each have their own library. Template files let you transfer individual snapshots manually. There is no automatic synchronization.
 
-## Transfer a template in v0.4.0
+## Transfer a template in v0.4.1
 
 1. Choose **Marketplace → Installed → Project templates** and **Export template** on the saved copy. Review the disclosure before continuing. A template includes the entire workbook, including hidden pages or layers, embedded files, datasets and link targets. Remove sensitive content in a separate project before sharing it.
 2. Transfer the resulting `.template.koxora` file to another device. It is an ordinary portable project. You can also use an existing `.koxora` file as a starter.
