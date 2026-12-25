@@ -12,6 +12,7 @@
     "allow-project-list",
     "allow-project-read",
     "allow-project-write",
+    "allow-project-transfer",
     "allow-project-remove",
     "allow-project-export",
     "allow-dataset-export",

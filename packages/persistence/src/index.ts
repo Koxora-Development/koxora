@@ -20,7 +20,7 @@ export interface SnapshotStore {
     updates: readonly SnapshotUpdate[],
     canCommit: () => boolean,
   ): Promise<void>;
-  /** Commit both revisions together where the storage engine supports transactions. */
+  /** Validate both revisions under a transaction or joint writer locks. */
   writePair?(
     source: SnapshotUpdate,
     destination: SnapshotUpdate,
@@ -851,6 +851,27 @@ export class NativeStore implements SnapshotStore {
   }
   write(id: string, expected: string | null, value: string) {
     return this.call<void>('project_write', { id, expected, value });
+  }
+  async writePair(source: SnapshotUpdate, destination: SnapshotUpdate) {
+    // Fingerprint the entire prior envelope, including its recovery data.
+    // Sending all four envelopes can exceed the WebView's IPC string limit.
+    const compact = async ({ id, expected, value }: SnapshotUpdate) => ({
+      id,
+      value,
+      revision: await sha256(new TextEncoder().encode(expected)),
+    });
+    const args = {
+      source: await compact(source),
+      destination: await compact(destination),
+    };
+    try {
+      await this.invoke<void>('project_transfer', args);
+    } catch (error) {
+      if (error === 'conflict' || error === 'storage' || error === 'invalid')
+        throw new ProjectError(error);
+      // A lost IPC reply can also mean the second rename already happened.
+      throw new PartialTransferError();
+    }
   }
   async remove(id: string, expected: string): Promise<void> {
     purgeable(id, expected);

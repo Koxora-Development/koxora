@@ -211,6 +211,19 @@ fn project_write(
     }
 }
 #[tauri::command]
+async fn project_transfer(
+    app: tauri::AppHandle,
+    source: storage::Update,
+    destination: storage::Update,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let location = location(&app)?;
+        storage::transfer(&location.root()?, source, destination)
+    })
+    .await
+    .map_err(|_| "partial".to_owned())?
+}
+#[tauri::command]
 async fn project_remove(app: tauri::AppHandle, id: String, expected: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let location = location(&app)?;
@@ -481,6 +494,7 @@ fn main() {
             project_read,
             project_read_previous,
             project_write,
+            project_transfer,
             project_remove,
             project_export,
             dataset_export,

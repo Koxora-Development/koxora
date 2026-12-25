@@ -4,6 +4,7 @@ import {
   ProjectError,
   parseProject,
   serializeProject,
+  sha256,
   encodeBase64,
   decodeBase64,
   DEFAULT_LIMITS,
@@ -630,6 +631,68 @@ it('checks both tokens before removing from the source and retains recovery snap
   for (const key of [from, to])
     expect((await repo.open(key, true)).project.manifest.title).toBe('First');
 });
+
+it('uses one native transfer, including both revisions and previous saves', async () => {
+  const { repo, project } = setup();
+  const destination = setup().project;
+  const before = await repo.save(project, null);
+  const target = await repo.save(destination, null);
+  project.manifest.title = 'Remaining';
+  destination.manifest.title = 'Received';
+  const calls: unknown[] = [];
+  const native = new ProjectRepository(
+    new NativeStore(
+      async <T>(command: string, args?: Record<string, unknown>) => {
+        calls.push({ command, args });
+        return undefined as T;
+      },
+    ),
+  );
+  const committed = await native.saveTransfer(
+    project,
+    before,
+    destination,
+    target,
+  );
+  expect(calls).toEqual([
+    {
+      command: 'project_transfer',
+      args: {
+        source: {
+          id: project.manifest.projectId,
+          revision: await sha256(new TextEncoder().encode(before)),
+          value: await repo.save(project, before),
+        },
+        destination: {
+          id: destination.manifest.projectId,
+          revision: await sha256(new TextEncoder().encode(target)),
+          value: committed,
+        },
+      },
+    },
+  ]);
+  expect(JSON.parse(committed).previous).toBe(JSON.parse(target).current);
+});
+
+it.each(['partial', 'lost reply', 'storage', 'conflict'])(
+  'reports native transfer failure (%s) without replaying writes',
+  async (failure) => {
+    const update = { id: crypto.randomUUID(), expected: 'old', value: 'new' };
+    let calls = 0;
+    const store = new NativeStore(async () => {
+      calls++;
+      throw failure;
+    });
+    const result = store.writePair(update, {
+      ...update,
+      id: crypto.randomUUID(),
+    });
+    if (failure === 'storage' || failure === 'conflict')
+      await expect(result).rejects.toMatchObject({ code: failure });
+    else await expect(result).rejects.toThrow(PartialTransferError);
+    expect(calls).toBe(1);
+  },
+);
 
 it('reports a partial copy when a single-file store cannot commit the second revision', async () => {
   const { store, repo, project } = setup();

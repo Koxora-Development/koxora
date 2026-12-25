@@ -41,6 +41,8 @@ The published DOMPurify 3.5.1 archive offers Apache-2.0 as an alternative to MPL
 
 ## Rust and automation
 
+Desktop transfers use the already locked RustCrypto `sha2` 0.11.3 (MIT OR Apache-2.0) directly to compare the SHA-256 fingerprints of complete saved envelopes with Web Crypto. The two prior archives stay out of the combined IPC payload. This adds no new transitive packages or network access.
+
 The desktop uses a committed Cargo lockfile and a pinned Rust toolchain. CI runs `cargo deny --locked check licenses advisories sources` using cargo-deny 0.20.2. Its license allowlist includes permissive licenses, Unicode data licenses and MPL-2.0 for native ecosystem dependencies; private application metadata is excluded. Review failures, source notices and advisories before changing exceptions. Cargo advisories need access to the RustSec GitHub advisory database. Dependency advisories can change independently of a commit.
 
 The exact `Apache-2.0 WITH LLVM-exception` expression is allowed only for `target-lexicon`, a native target-description dependency. Its bundled license was checked; upstream metadata is unchanged.
