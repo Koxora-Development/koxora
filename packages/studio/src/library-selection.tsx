@@ -12,7 +12,7 @@ export function useLibrarySelection(
   onChanged?: () => void,
   onCancelMove?: (row: LibraryRow) => void,
 ) {
-  const { clipboard, locked, busy } = actions;
+  const { clipboard, locked } = actions;
   const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
     translate(actions.locale, key, values);
   const [selected, setSelected] = useState<LibraryRow[]>([]);
@@ -69,7 +69,7 @@ export function useLibrarySelection(
     initial?: LibraryRow,
     source = selected,
   ) {
-    if (locked || busy) return;
+    if (locked) return;
     const targets = operation === 'paste' ? clipboard : source;
     if (targets.length) setReview({ operation, rows: targets, initial });
   }
@@ -131,14 +131,14 @@ export function useLibrarySelection(
           </button>
           <button
             className="button compact"
-            disabled={locked || busy}
+            disabled={locked}
             onClick={() => open('rename')}
           >
             {t('editing.rename')}
           </button>
           <button
             className="button compact"
-            disabled={locked || busy}
+            disabled={locked}
             onClick={() => open('duplicate')}
           >
             {t('editing.duplicate')}
@@ -153,7 +153,7 @@ export function useLibrarySelection(
           {selected[0].kind !== 'project' && (
             <button
               className="button compact"
-              disabled={locked || busy}
+              disabled={locked}
               onClick={() => open('move')}
             >
               {t('tabs.moveConfirm')}
@@ -161,7 +161,7 @@ export function useLibrarySelection(
           )}
           <button
             className="button compact"
-            disabled={locked || busy}
+            disabled={locked}
             onClick={() => open('delete')}
           >
             {t('editing.delete')}
@@ -176,7 +176,7 @@ export function useLibrarySelection(
           </span>
           <button
             className="button compact"
-            disabled={locked || busy}
+            disabled={locked}
             onClick={() => open('paste')}
           >
             {t('tree.paste')}

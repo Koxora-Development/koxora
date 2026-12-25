@@ -979,6 +979,7 @@ export function Projects({
   // Confirmation saves the draft itself. Do not start a timed save between
   // pointer down and submit, which could disable and swallow the confirmation.
   const [choosingTarget, setChoosingTarget] = useState(false);
+  const [autosaving, setAutosaving] = useState(false);
   const save = useCallback(async () => {
     if (
       !project ||
@@ -992,6 +993,7 @@ export function Projects({
     // This timer runs outside React. Publish the busy state before serialization
     // so an immediate link activation queues instead of writing the same revision.
     flushSync(() => {
+      setAutosaving(true);
       setOperation('saving');
       setError(null);
     });
@@ -1003,6 +1005,7 @@ export function Projects({
     } catch (error) {
       report(error);
     } finally {
+      setAutosaving(false);
       setOperation(null);
     }
   }, [project, operation, repository, token, refresh, snapshot]);
@@ -1674,7 +1677,9 @@ export function Projects({
       : items,
     clipboard: libraryClipboard,
     active: project?.manifest.projectId,
-    locked: propertyDraft || navigationBusy,
+    // Reviews can open through a background save. Submission still waits
+    // for the new token and compares it before applying any changes.
+    locked: propertyDraft || navigationBusy || (busy && !autosaving),
     busy,
     error,
     setClipboard: setLibraryClipboard,
