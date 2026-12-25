@@ -1,0 +1,243 @@
+import type { Node, Page, Project } from '@koxora/project';
+import {
+  isNetworkDevice,
+  networkCandidates,
+  networkDefects,
+} from './assistant-network';
+import { buildScene, unionBounds, type Scene } from './scene';
+import {
+  CONNECTION_KEY,
+  ELEMENT_KEY,
+  jsonObject,
+  supportsLabelPosition,
+} from './shapes';
+import { readConnection } from './connections';
+
+export interface NetworkArrangement {
+  type: 'networkLayout';
+  base: Page;
+  ids: string[];
+  orthogonal: boolean;
+}
+function below(node: Node) {
+  const element = jsonObject(node.extensions[ELEMENT_KEY]);
+  const style = jsonObject(element.style);
+  if (!supportsLabelPosition(node.kind) || style.labelPosition === 'below')
+    return node;
+  return {
+    ...node,
+    extensions: {
+      ...node.extensions,
+      [ELEMENT_KEY]: {
+        ...element,
+        version: 1,
+        style: { ...style, labelPosition: 'below' },
+      },
+    },
+  };
+}
+function score(scene: Scene, page: Page) {
+  const [overlaps, combined, crossings] = networkDefects(scene, page);
+  let length = 0;
+  for (const { points } of scene.connections) {
+    for (let i = 1; i < points.length; i++) {
+      length += Math.hypot(
+        points[i].x - points[i - 1].x,
+        points[i].y - points[i - 1].y,
+      );
+    }
+  }
+  return {
+    overlaps,
+    obstructions: combined - crossings,
+    crossings,
+    length: Math.round(length),
+  };
+}
+type Score = ReturnType<typeof score>;
+function wins(current: Score, candidate: Score) {
+  if (
+    candidate.overlaps > current.overlaps ||
+    candidate.crossings > current.crossings ||
+    candidate.obstructions > current.obstructions
+  )
+    return false;
+  return (
+    candidate.overlaps < current.overlaps ||
+    candidate.crossings < current.crossings ||
+    candidate.obstructions < current.obstructions ||
+    (candidate.crossings + candidate.obstructions + candidate.overlaps > 0 &&
+      candidate.length < current.length)
+  );
+}
+
+export function previewNetwork(
+  project: Project,
+  page: Page,
+  { ids, orthogonal }: Pick<NetworkArrangement, 'ids' | 'orthogonal'>,
+) {
+  // Segment comparisons are quadratic. Bound work before constructing a scene.
+  if (
+    page.nodes.length > 192 ||
+    page.connections.length > 384 ||
+    page.connections.reduce(
+      (n, e) => n + Math.max(3, 1 + e.waypoints.length),
+      0,
+    ) > 1200
+  )
+    return null;
+  const styles = [
+    ...project.themes.flatMap((t) => t.styles),
+    ...project.documents.flatMap((d) => d.styles),
+  ];
+  const render = (p: Page) => buildScene(p, styles, project.datasets, project);
+  const scene = render(page);
+  const editable = new Set(
+    scene.nodes.filter((n) => n.editable).map((n) => n.id),
+  );
+  const links = new Set(
+    scene.connections.filter((c) => c.editable).map((c) => c.id),
+  );
+  const selection = new Set(ids);
+  const fixed = new Set<string>();
+  for (const edge of page.connections) {
+    if (
+      edge.waypoints.length ||
+      !links.has(edge.id) ||
+      !edge.sourceId ||
+      !edge.targetId
+    ) {
+      if (edge.sourceId) fixed.add(edge.sourceId);
+      if (edge.targetId) fixed.add(edge.targetId);
+    }
+  }
+  const moving = new Set(
+    page.nodes
+      .filter(
+        (n) =>
+          editable.has(n.id) &&
+          !fixed.has(n.id) &&
+          (!ids.length || selection.has(n.id)) &&
+          n.metadata.pinned !== true &&
+          n.geometry.pinned !== true &&
+          (isNetworkDevice(n.kind) ||
+            ['cloud', 'cloud-network', 'database', 'junction'].includes(
+              n.kind,
+            )),
+      )
+      .map((n) => n.id),
+  );
+  const candidates = page.nodes.filter((n) => moving.has(n.id));
+  if (!candidates.some((n) => isNetworkDevice(n.kind))) return null;
+  const routes = new Set(
+    page.connections
+      .filter(
+        (e) =>
+          !!e.sourceId &&
+          !!e.targetId &&
+          moving.has(e.sourceId) &&
+          moving.has(e.targetId) &&
+          e.sourceId !== e.targetId &&
+          links.has(e.id) &&
+          !e.waypoints.length &&
+          readConnection(e).routing === 'straight',
+      )
+      .map((e) => e.id),
+  );
+  const initial = score(scene, page);
+  let best = page,
+    result = initial;
+  let bends = 0;
+  function consider(next: Page, prefer = false, count = 0) {
+    const rendered = render(next);
+    if (
+      rendered.nodes.length !== scene.nodes.length ||
+      rendered.connections.length !== scene.connections.length
+    )
+      return;
+    const metric = score(rendered, next);
+    const same =
+      metric.crossings === result.crossings &&
+      metric.obstructions === result.obstructions &&
+      metric.overlaps === result.overlaps;
+    if (wins(result, metric) || (prefer && same)) {
+      best = next;
+      result = metric;
+      bends = count;
+    }
+  }
+  const labeled = {
+    ...page,
+    nodes: page.nodes.map((n) =>
+      moving.has(n.id) && isNetworkDevice(n.kind) ? below(n) : n,
+    ),
+  };
+  if (labeled.nodes.some((n, i) => n !== page.nodes[i]))
+    consider(labeled, true);
+  function reroute(candidate: Page, prefer = false) {
+    if (!orthogonal || !routes.size) return;
+    const connections = candidate.connections.map((e) =>
+      routes.has(e.id)
+        ? {
+            ...e,
+            extensions: {
+              ...e.extensions,
+              [CONNECTION_KEY]: {
+                ...jsonObject(e.extensions[CONNECTION_KEY]),
+                version: 1,
+                routing: 'orthogonal',
+              },
+            },
+          }
+        : e,
+    );
+    consider({ ...candidate, connections }, prefer, routes.size);
+  }
+  reroute(best, true);
+  if (result.overlaps || result.obstructions || result.crossings) {
+    const subset = {
+      ...best,
+      nodes: best.nodes.filter((n) => moving.has(n.id)),
+      connections: best.connections.filter(
+        (e) => moving.has(e.sourceId ?? '') && moving.has(e.targetId ?? ''),
+      ),
+    };
+    const original = unionBounds(candidates.map((n) => n.geometry))!;
+    for (const trial of networkCandidates(render(subset), subset)) {
+      const bounds = unionBounds(trial.nodes.map((n) => n.geometry))!;
+      const dx = original.x - bounds.x,
+        dy = original.y - bounds.y;
+      const moved = new Map(
+        trial.nodes.map((n) => [
+          n.id,
+          {
+            ...n,
+            geometry: {
+              ...n.geometry,
+              x: n.geometry.x + dx,
+              y: n.geometry.y + dy,
+            },
+          },
+        ]),
+      );
+      const next = {
+        ...page,
+        nodes: page.nodes.map((n) => moved.get(n.id) ?? n),
+      };
+      consider(next);
+      reroute(next, best === next);
+    }
+  }
+  const changed =
+    best.nodes.some((n, i) => n !== page.nodes[i]) ||
+    best.connections !== page.connections;
+  return {
+    page: best,
+    scene: render(best),
+    before: initial,
+    after: result,
+    changed,
+    bends,
+    count: moving.size,
+  };
+}

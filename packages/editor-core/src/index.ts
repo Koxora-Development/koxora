@@ -7,6 +7,7 @@ export * from './connections';
 export * from './editing';
 export * from './interaction';
 export * from './hierarchy-layout';
+export * from './network-layout';
 export * from './flow-layout';
 export type { DiagramLayoutResult, LayoutDirection } from './layout-geometry';
 export * from './history';

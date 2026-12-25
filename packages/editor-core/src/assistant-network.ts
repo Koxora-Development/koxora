@@ -80,7 +80,7 @@ const side = (a: Point, b: Point, p: Point) =>
 // Score actual routes and visual boxes, including the labels below devices.
 // Shared endpoints are not crossings. A cable may leave through its own
 // device's bounding box, never through an unrelated device or its caption.
-function defects(scene: Scene, page: Page) {
+export function networkDefects(scene: Scene, page: Page) {
   const edges = new Map(page.connections.map((e) => [e.id, e]));
   const boxes = scene.nodes.map(visual);
   let overlaps = 0,
@@ -300,18 +300,10 @@ export function arrangeAssistantNetwork(page: Page) {
     return labeled;
   const scene = buildScene(labeled);
   let best = labeled;
-  let score = defects(scene, labeled);
+  let score = networkDefects(scene, labeled);
   if (!score.some(Boolean)) return best;
-  const components = columns(scene, labeled);
-  for (const [step, adaptive] of [
-    [0, false],
-    [0, true],
-    [-1, true],
-    [1, true],
-  ] as const) {
-    if (step) for (const ranks of components) sweep(ranks, step);
-    const candidate = place(labeled, components, adaptive);
-    const next = defects(buildScene(candidate), candidate);
+  for (const candidate of networkCandidates(scene, labeled)) {
+    const next = networkDefects(buildScene(candidate), candidate);
     if (!next.some(Boolean)) return candidate;
     const first = next.findIndex((value, i) => value !== score[i]);
     if (first >= 0 && next[first] < score[first]) {
@@ -320,4 +312,17 @@ export function arrangeAssistantNetwork(page: Page) {
     }
   }
   return best;
+}
+
+export function* networkCandidates(scene: Scene, labeled: Page) {
+  const components = columns(scene, labeled);
+  for (const [step, adaptive] of [
+    [0, false],
+    [0, true],
+    [-1, true],
+    [1, true],
+  ] as const) {
+    if (step) for (const ranks of components) sweep(ranks, step);
+    yield place(labeled, components, adaptive);
+  }
 }

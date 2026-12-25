@@ -2910,6 +2910,11 @@ export function Projects({
           disabled: unavailable || selected < 2 || propertyDraft,
         },
         {
+          label: t('network.arrange'),
+          disabled: unavailable || propertyDraft,
+          action: command('networkLayout'),
+        },
+        {
           label: t('arrange.automatic'),
           disabled:
             unavailable || commandState.selectedNodes < 2 || propertyDraft,

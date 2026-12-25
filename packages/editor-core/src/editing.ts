@@ -1,3 +1,4 @@
+import { previewNetwork, type NetworkArrangement } from './network-layout';
 import {
   actionLink,
   elementLink,
@@ -120,6 +121,7 @@ import {
   type TextRegions,
 } from './text-regions';
 export type EditCommand =
+  | NetworkArrangement
   | { type: 'link'; id: string; link: LinkChange }
   | {
       type: 'insertChart';
@@ -570,7 +572,30 @@ export function applyEdit(
   let nodes = page.nodes,
     connections = page.connections;
   let extensions = page.extensions;
-  if (command.type === 'link') {
+  if (command.type === 'networkLayout') {
+    if (
+      page.id !== command.base.id ||
+      page.nodes !== command.base.nodes ||
+      page.connections !== command.base.connections ||
+      page.layers !== command.base.layers ||
+      page.extensions !== command.base.extensions
+    )
+      throw new EditError('invalid');
+    const proposed = previewNetwork(project, page, command);
+    if (!proposed?.changed) throw new EditError('invalid');
+    nodes = proposed.page.nodes;
+    connections = proposed.page.connections;
+    for (const item of nodes)
+      if (!page.nodes.includes(item)) {
+        node(item.id);
+        assertGeometry(item.geometry, false, false);
+      }
+    for (const item of connections)
+      if (!page.connections.includes(item)) {
+        editable(item.layerId);
+        assertEditableElement(item);
+      }
+  } else if (command.type === 'link') {
     const item = [...nodes, ...connections].find((e) => e.id === command.id);
     if (!item) throw new EditError('endpoint');
     editable(item.layerId);
