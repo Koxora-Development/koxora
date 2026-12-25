@@ -1,6 +1,6 @@
 # Studio changes
 
-## v0.4.1 (unreleased)
+## v0.4.1 (2026-12-25)
 
 - **Navigation.** Drop a document or page on the insertion line to move it between projects. Reorder projects directly. Right-click a project to create a document or a document to create a page.
 - **Marketplace.** Find templates, language packs and appearances under Discover and Installed. Remove a saved item from its card. Studio recognizes previously downloaded templates and keeps older copies when you choose an update.

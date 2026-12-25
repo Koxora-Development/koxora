@@ -22,9 +22,13 @@ The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 ini
 
 ## Release status
 
-### Studio v0.4.1 in release preparation
+### Studio v0.5.0 planning
 
-[Issue #135](https://github.com/Koxora-Development/koxora/issues/135) covers JSON exchange for one page, live editing of supported Mermaid, DOT and Markdown diagrams, copies, multiple selection, batch renaming and Empty Trash. Check offline editing and undo, stale saves, concurrent restores, clipboard independence and small screens. Desktop checks include undo, redo and caret alignment in Linux WebKit, recovery of a hidden AI chat and native JSON project proposals. Studio and Marketplace changes cover per-mode colors, independent edits to installed designs and offline language pack management.
+The [v0.5.0 plan](planning/studio-0.5.md) and [tracking issue #142](https://github.com/Koxora-Development/koxora/issues/142) start with recovery of interrupted edits and editable draw.io import. Network tools, desktop AI, larger diagrams and Marketplace updates have separate acceptance cases. Prioritize a v0.4.2 patch if testing confirms an urgent regression. There is no scheduled release date.
+
+### [Studio v0.4.1](https://github.com/Koxora-Development/koxora/releases/tag/v0.4.1) released on 2026-12-25
+
+[PR #138](https://github.com/Koxora-Development/koxora/pull/138) shipped JSON exchange for one page, live editing of supported Mermaid, DOT and Markdown diagrams, copies, multiple selection, batch renaming and Empty Trash. [Issue #135](https://github.com/Koxora-Development/koxora/issues/135) remains open for recovery of incomplete drafts and desktop transfer tests.
 
 - [Navigation](development/project-transfers.md) supports direct reordering, exact drop positions between projects and creating a page or document from its parent. The [editor](development/diagram-text.md) keeps supported source edits and canvas changes in sync.
 - [Marketplace](development/local-templates.md#marketplace) separates Discover and Installed, prevents duplicate downloads of the same template version and supports six independent editor colors per mode. Compatible theme files remain available to v0.4.0.
@@ -48,15 +52,15 @@ The [detailed backlog](planning/roadmap-backlog.md) preserves M0–M8 and 27 ini
 - [Editable draw.io imports](planning/drawio-import.md) tracks #20. The proposal covers page fidelity, conversions, review and parser limits. Studio does not yet include a draw.io converter.
 - Office integrations (#15) depend on a stable editing and interoperability baseline. The [release process](development/release-process.md) and [native file opening](development/native-opening.md) describe the checks for #16, #17 and #35. Platform installation, signature, store and update checks remain separate from source-level verification.
 
-### After v0.4.0
+### Optional desktop AI
 
-For the next AI iteration, test multi-step edits against realistic projects, including a vocational school with departments, courses and classes. Give the user a clear choice between editing shared pages and creating a separate project. Show what each proposed change adds, let users correct individual steps, and preserve the original project on incomplete replies. Measure proposal validity, layout quality, follow-up accuracy and recovery across local models and compatible endpoints. Expand the reviewed Studio commands and supported diagram syntax incrementally. Keep manual approval as the default. In 0.4.1, [All local projects](development/studio-workspace.md) applies validated changes across projects, with review for deletions, conflicting revisions and repaired replies. Maintenance releases in the v0.4.x series can follow as needed. Optional provider access uses personal credentials or a configured model server. A future Koxora-hosted AI service and its possible account requirements remain undecided.
+[All local projects](development/studio-workspace.md) applies validated changes across projects when the user explicitly grants access. Review remains the default. [Issue #145](https://github.com/Koxora-Development/koxora/issues/145) covers multi-step edits, recovery and follow-up accuracy with local models and compatible endpoints. A Koxora-hosted AI service and its possible account requirements remain undecided.
 
 ### Marketplace contributions
 
-Authors submit project templates, language packs and themes exclusively by pull request to [Koxora-Development/koxora-marketplace](https://github.com/Koxora-Development/koxora-marketplace). GitHub provides author sign-in and records the proposed files, licenses and revisions for review (PLAT-008, PLAT-009). The planned sync checks the reviewed main branch and updates the catalog on koxora.app after validating each snapshot. A failed sync preserves the last working catalog. Browsing, downloading and importing remain account-free. Neither Studio nor the website offers a Marketplace upload form.
+Authors submit project templates, language packs and themes exclusively by pull request to [Koxora-Development/koxora-marketplace](https://github.com/Koxora-Development/koxora-marketplace). GitHub provides author sign-in and records the proposed files, licenses and revisions for review (PLAT-008, PLAT-009). The publishing service checks the reviewed main branch about every 15 minutes and updates the catalog on koxora.app after validating each snapshot. A failed sync preserves the last working catalog. Browsing, downloading and importing remain account-free. Neither Studio nor the website offers a Marketplace upload form.
 
-Future work includes moderation and version tracking. Optional cloud accounts remain a separate Phase 6 goal.
+Future work includes moderation and [revision tracking across all item types](https://github.com/Koxora-Development/koxora/issues/146). Optional cloud accounts remain a separate Phase 6 goal.
 
 ### Distribution history
 
@@ -104,7 +108,7 @@ The 2026-11-13 Product Owner assignment requested continued development in the e
 | PR #119: chart creation preview | Merged on 2026-12-17 (`8e55083`). Review the [suggested chart and fields](development/data-charts.md) before inserting it. Cancel leaves the project unchanged. |
 | Further Phase 3 data and export | Legacy XLS, other visualization types, further data-source workflows and richer HTML interactions, followed by the planned animation/video experiments. |
 | Late Phase 3: Studio appearance presets | Merged in #124 and released in v0.2.0. Preview, apply, cancel or reset four local interface palettes independently of system appearance and the drawing. See the [Studio appearance plan](planning/studio-design-customization.md#schedule). |
-| Phase 4: visualization breadth | Expand [isometric shapes](planning/network-it-diagrams.md#isometric-library-expansion) beyond the first twelve devices. Continue with network/IT families, ports, metadata, templates and the other diagram families in the preserved table above. See [network and IT planning](planning/network-it-diagrams.md). |
+| Phase 4: visualization breadth | Studio v0.4.0 expanded the [isometric library](planning/network-it-diagrams.md#isometric-library-expansion) from twelve to 27 devices. Continue with network/IT families, ports, metadata, templates and the other diagram families in the preserved table above. See [network and IT planning](planning/network-it-diagrams.md). |
 | Early Phase 4: personal Studio designs and embedded images | A named personal interface palette, three further presets and local image placement shipped in v0.3.0 with #127. Continue expanding network symbols. See [embedded images and symbol libraries](planning/network-it-diagrams.md#embedded-images-and-symbol-libraries). |
 
 The Product Owner's long-term goal is to cover the element and template breadth of competing tools and add further useful content. Maintain a categorized implementation inventory with provenance and actual support evidence; do not advertise complete competitor parity without verification. Element-library expansion maps to EDIT-015 and remains incremental.
