@@ -1,3 +1,4 @@
+import { DraftContext, DraftSession } from './draft-session';
 import { useAi } from './ai-context';
 import { AiChat } from './ai-chat';
 import { LibraryDock } from './inspector-tabs';
@@ -98,6 +99,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -233,7 +235,11 @@ export function Projects({
   const [repository] = useState(
     () =>
       new ProjectRepository(
-        native ? new NativeStore(native.invoke) : new IndexedDbStore(),
+        native
+          ? new NativeStore(native.invoke, () =>
+              setError('source.cleanupFailed'),
+            )
+          : new IndexedDbStore(),
       ),
   );
   const [templateRepository] = useState(() => new LocalTemplateRepository());
@@ -412,6 +418,7 @@ export function Projects({
   // even when a refresh has loaded another version with the same project ID.
   const [assistantRevisions] = useState(() => new WeakMap<Project, string>());
   const [loadVersion, setLoadVersion] = useState(0);
+  const drafts = useMemo(() => new DraftSession(loadVersion), [loadVersion]);
   const canvasRef = useRef<CanvasHandle>(null);
   const [queuedExport, setQueuedExport] = useState<string | null>(null);
   const [pickerFailure, setPickerFailure] = useState<string | null>(null);
@@ -985,7 +992,8 @@ export function Projects({
       !project ||
       operation ||
       navigationLock.current ||
-      (canvasRef.current && !canvasRef.current.prepare())
+      pendingProperties ||
+      (!pendingSource && canvasRef.current && !canvasRef.current.prepare())
     )
       return;
     const current = snapshot();
@@ -998,7 +1006,9 @@ export function Projects({
       setError(null);
     });
     try {
+      const acknowledge = drafts.capture();
       const next = await repository.save(current, token);
+      acknowledge();
       setToken(next);
       setSaved(current);
       await refresh();
@@ -1008,7 +1018,17 @@ export function Projects({
       setAutosaving(false);
       setOperation(null);
     }
-  }, [project, operation, repository, token, refresh, snapshot]);
+  }, [
+    project,
+    operation,
+    repository,
+    token,
+    refresh,
+    snapshot,
+    pendingProperties,
+    pendingSource,
+    drafts,
+  ]);
   useEffect(() => {
     if (
       !dirty ||
@@ -1020,7 +1040,7 @@ export function Projects({
       confirmation ||
       importing ||
       templateName !== null ||
-      propertyDraft
+      pendingProperties
     )
       return;
     const timer = window.setTimeout(() => void save(), 600);
@@ -1036,7 +1056,7 @@ export function Projects({
     confirmation,
     importing,
     templateName,
-    propertyDraft,
+    pendingProperties,
   ]);
   function replace(action: () => void) {
     if (canvasRef.current && !canvasRef.current.prepare()) return;
@@ -1444,7 +1464,9 @@ export function Projects({
       const current = snapshot();
       let latest = token;
       if (current && (current !== saved || token === null)) {
+        const acknowledge = drafts.capture();
         latest = await repository.save(current, token);
+        acknowledge();
         setToken(latest);
         setSaved(current);
       }
@@ -3875,83 +3897,88 @@ export function Projects({
                 >
                   <LayoutContext.Provider value={workspace}>
                     <NavigationContext.Provider value={projectNavigation}>
-                      <Canvas
-                        initialPane={
-                          showChat
-                            ? 'chat'
-                            : liveCodeSession === loadVersion &&
-                                window.innerWidth >= (1000 * guiScale) / 100
-                              ? 'editor'
-                              : window.innerWidth >= (1000 * guiScale) / 100
-                                ? 'properties'
-                                : null
-                        }
-                        onChatVisibility={setChatVisible}
-                        onShowHelp={showShortcuts}
-                        expanded={expanded}
-                        navigatorOpen={navigatorOpen}
-                        onNavigate={() => setNavigatorOpen(true)}
-                        onExpanded={setExpanded}
-                        key={`${loadVersion}:${project.manifest.projectId}:${activePage.id}`}
-                        ref={canvasRef}
-                        project={project}
-                        projectDetails={projectDetails}
-                        onPropertyDraft={setPropertyDraft}
-                        onSourceDraft={setPendingSource}
-                        sourceVersion={sourceVersion}
-                        onDiagramChange={changeDiagram}
-                        onImportPage={importJsonPage}
-                        onExportPage={exportJsonPage}
-                        onPageCode={changePageCode}
-                        onLiveCode={setLiveCodeSession}
-                        sessionId={loadVersion}
-                        onCommandState={setCommandState}
-                        focusTarget={navigationBusy ? null : focusTarget}
-                        onTargetApplied={() => setFocusTarget(null)}
-                        onEditChart={(nodeId) =>
-                          setChartEditor({
-                            nodeId,
-                            pageId: activePage.id,
-                            loadVersion,
-                          })
-                        }
-                        onFollowPage={(id) => {
-                          const doc = projectRef.current?.documents.find((d) =>
-                            d.pages.some((p) => p.id === id),
-                          );
-                          if (
-                            !doc ||
-                            navigationLock.current ||
-                            (canvasRef.current && !canvasRef.current.prepare())
-                          )
-                            return false;
-                          switchPage(doc.id, id);
-                          setNotice(
-                            t('links.navigated', {
-                              page: doc.pages.find((p) => p.id === id)!.title,
-                            }),
-                          );
-                          requestAnimationFrame(() =>
-                            document
-                              .querySelector<HTMLElement>('.interactive-canvas')
-                              ?.focus(),
-                          );
-                          return true;
-                        }}
-                        page={activePage}
-                        styles={renderStyles}
-                        onEdit={edit}
-                        history={history.status(
-                          project,
-                          activeDocument.id,
-                          activePage.id,
-                        )}
-                        onHistory={travel}
-                        documentTitle={activeDocument.title}
-                        locale={locale}
-                        onCommit={commitCanvas}
-                        onPending={setPendingNavigation}
-                      />
+                      <DraftContext.Provider value={{ session: drafts, saved }}>
+                        <Canvas
+                          initialPane={
+                            showChat
+                              ? 'chat'
+                              : liveCodeSession === loadVersion &&
+                                  window.innerWidth >= (1000 * guiScale) / 100
+                                ? 'editor'
+                                : window.innerWidth >= (1000 * guiScale) / 100
+                                  ? 'properties'
+                                  : null
+                          }
+                          onChatVisibility={setChatVisible}
+                          onShowHelp={showShortcuts}
+                          expanded={expanded}
+                          navigatorOpen={navigatorOpen}
+                          onNavigate={() => setNavigatorOpen(true)}
+                          onExpanded={setExpanded}
+                          key={`${loadVersion}:${project.manifest.projectId}:${activePage.id}`}
+                          ref={canvasRef}
+                          project={project}
+                          projectDetails={projectDetails}
+                          onPropertyDraft={setPropertyDraft}
+                          onSourceDraft={setPendingSource}
+                          sourceVersion={sourceVersion}
+                          onDiagramChange={changeDiagram}
+                          onImportPage={importJsonPage}
+                          onExportPage={exportJsonPage}
+                          onPageCode={changePageCode}
+                          onLiveCode={setLiveCodeSession}
+                          sessionId={loadVersion}
+                          onCommandState={setCommandState}
+                          focusTarget={navigationBusy ? null : focusTarget}
+                          onTargetApplied={() => setFocusTarget(null)}
+                          onEditChart={(nodeId) =>
+                            setChartEditor({
+                              nodeId,
+                              pageId: activePage.id,
+                              loadVersion,
+                            })
+                          }
+                          onFollowPage={(id) => {
+                            const doc = projectRef.current?.documents.find(
+                              (d) => d.pages.some((p) => p.id === id),
+                            );
+                            if (
+                              !doc ||
+                              navigationLock.current ||
+                              (canvasRef.current &&
+                                !canvasRef.current.prepare())
+                            )
+                              return false;
+                            switchPage(doc.id, id);
+                            setNotice(
+                              t('links.navigated', {
+                                page: doc.pages.find((p) => p.id === id)!.title,
+                              }),
+                            );
+                            requestAnimationFrame(() =>
+                              document
+                                .querySelector<HTMLElement>(
+                                  '.interactive-canvas',
+                                )
+                                ?.focus(),
+                            );
+                            return true;
+                          }}
+                          page={activePage}
+                          styles={renderStyles}
+                          onEdit={edit}
+                          history={history.status(
+                            project,
+                            activeDocument.id,
+                            activePage.id,
+                          )}
+                          onHistory={travel}
+                          documentTitle={activeDocument.title}
+                          locale={locale}
+                          onCommit={commitCanvas}
+                          onPending={setPendingNavigation}
+                        />
+                      </DraftContext.Provider>
                     </NavigationContext.Provider>
                   </LayoutContext.Provider>
                   <WorkbookTabs

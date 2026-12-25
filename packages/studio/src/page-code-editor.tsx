@@ -10,12 +10,13 @@ import {
   type PageCodeCommit,
 } from '@koxora/editor-core';
 import type { Page, Project } from '@koxora/project';
+import type { DraftText } from './source-recovery';
 import { DiagramSourceField } from './diagram-source-field';
 
 interface State {
   base: PageCode;
   text: string;
-  error?: PageCodeError | 'conflict' | 'composing';
+  error?: PageCodeError | 'conflict' | 'composing' | 'recovered';
 }
 
 function synced(base: PageCode): State {
@@ -33,7 +34,17 @@ export function PageCodeEditor({
   onExportPage,
   onCommit,
   onPending,
+  recovery,
+  initialDraft,
+  onDraft,
 }: {
+  recovery: ReactNode;
+  initialDraft?: DraftText;
+  onDraft: (
+    draft: DraftText | null,
+    base: Page,
+    accepted?: boolean | 'unchanged',
+  ) => void;
   page: Page;
   locale: string;
   format: ReactNode;
@@ -47,7 +58,17 @@ export function PageCodeEditor({
 }) {
   const t = (key: MessageKey, values?: Record<string, string>) =>
     translate(locale, key, values);
-  const [state, setState] = useState<State>(() => synced(pageCode(page)));
+  const [state, setState] = useState<State>(() => {
+    let base = pageCode(page);
+    if (initialDraft?.aliases?.length) {
+      const names = new Map(base.names);
+      for (const [id, alias] of initialDraft.aliases) names.set(id, alias);
+      base = { ...base, names };
+    }
+    return initialDraft === undefined
+      ? synced(base)
+      : { base, text: initialDraft.text, error: 'recovered' };
+  });
   const [help, setHelp] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const [working, setWorking] = useState(false);
@@ -137,7 +158,14 @@ export function PageCodeEditor({
   function edit(value: string) {
     setNotice('');
     const from = accepted.current;
+    const draft: DraftText = {
+      format: 'json',
+      text: value,
+      remember: false,
+      aliases: [...from.names].filter(([, name]) => !name.includes(':')),
+    };
     if (composing.current) {
+      onDraft(draft, from.page);
       setState({ base: from, text: value, error: 'composing' });
       onPending(true);
       return;
@@ -151,8 +179,14 @@ export function PageCodeEditor({
       );
       accepted.current = next;
       setState({ base: next, text: value });
+      onDraft(
+        draft,
+        from.page,
+        samePageContent(next.page, from.page) ? 'unchanged' : true,
+      );
       onPending(false);
     } catch (cause) {
+      onDraft(draft, from.page);
       setState({
         base: from,
         text: value,
@@ -213,6 +247,7 @@ export function PageCodeEditor({
             <Icon name="info" />
           </button>
         </div>
+        {recovery}
         {help && (
           <p className="source-safe">
             {t('source.codeHelp')} {t('source.jsonScope')}
@@ -288,14 +323,17 @@ export function PageCodeEditor({
             <div className="source-feedback" role="alert">
               {stale || error === 'conflict'
                 ? t('source.codeConflict')
-                : t('source.codeError', { path: error.path })}
+                : error === 'recovered'
+                  ? t('source.pending')
+                  : t('source.codeError', { path: error.path })}
             </div>
             <button
               type="button"
               className="button"
               onClick={() => {
+                onDraft(null, base.page);
                 group.current = null;
-                setState(synced(pageCode(page, base)));
+                setState(synced(pageCode(page)));
                 onPending(false);
                 field.current?.focus();
               }}

@@ -12,6 +12,14 @@ Open a project and select **Editor → JSON**. If the inspector is hidden, choos
 
 Incomplete JSON and unsupported edits leave the last valid drawing intact. Correct the draft or choose **Reload page code** to discard it. If the page changed while you were editing, copy any draft text you want to keep before reloading the code. Use `.koxora` to save the complete project. The project file format stays the same.
 
+### Recover interrupted edits (development preview)
+
+When the editor has unfinished JSON, Mermaid, DOT or Markdown text, Studio tries to keep a separate copy in local browser or desktop webview storage. The library can still save the last valid drawing. After restarting, open the same project and page, select **Editor** and inspect the local draft and time. **Resume draft** puts the text back in the editor for review. **Discard draft** removes that copy. Correcting a recovered edit keeps its recovery text until the project save succeeds.
+
+If the saved page has changed, copy any text you need from the read-only preview and reconcile it manually. A change to pan or zoom alone permits resuming. Windows that edit the same recovered copy can leave multiple drafts. Review them one at a time.
+
+Drafts stay in this local profile, separate from exported projects and library backups. Clearing site or webview data removes them. Permanent project removal also requests local draft cleanup. Private browsing, exhausted storage and a shutdown before the local write completes can prevent recovery. Copy important text elsewhere before leaving if Studio reports a problem.
+
 ### Exchange a page as JSON
 
 Choose **Editor → JSON → Export JSON** to save the active page. To add a copy to a document, open a page in that document, choose **Open JSON**, select the file and confirm the addition. The copy has fresh identifiers. Undo removes it in one step. The previous page stays intact.
