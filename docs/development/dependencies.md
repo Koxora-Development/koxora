@@ -53,7 +53,11 @@ Before public distribution, gather licenses and notices for each target artifact
 
 The Product Owner explicitly requested the supported Tauri 2 dialog API. This revision adds `tauri-plugin-dialog` 2.8.3 (MIT OR Apache-2.0) and `tempfile` 3.27.0 (MIT OR Apache-2.0), and makes the already locked `serde` a direct dependency for command deserialization. The lockfile adds 18 packages, including `rfd` 0.16.0 (MIT), `tauri-plugin-fs` 2.7.1 (MIT OR Apache-2.0), and native platform support. Existing package versions are unchanged. The filesystem plugin is a transitive implementation dependency of the official dialog API; the main-window capability grants no general filesystem or frontend dialog permissions. Native Rust code owns destination selection and atomic publication.
 
-These additions implement the requested feature; they are not a dependency-maintenance batch. Dependabot PRs #3–#9 remain untouched. CI applies the existing Cargo license/advisory gate without new exceptions.
+## Desktop dependency review after 0.4.1
+
+The locked dialog plugin moves to 2.8.4 (MIT OR Apache-2.0) with `rfd` 0.17.2 (MIT) and keeps the existing GTK backend and filesystem plugin. The [dialog 2.9.0 manifest](https://docs.rs/crate/tauri-plugin-dialog/2.9.0/source/Cargo.toml) requires Rust 1.94 and Tauri 2.13. Review that upgrade together with the Rust toolchain and native runtime. The current build uses Rust 1.93.1 and Tauri 2.12.7.
+
+The prebuilt Tauri CLI 2.13.1 is a build tool. Its [installer template checks](native-opening.md) cover the NSIS hooks and WiX directory lookup. No new application permissions, Cargo license exceptions or advisory exceptions are needed.
 
 ## Phase 2.2 targeted Tokio security patch
 
