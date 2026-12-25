@@ -9,11 +9,12 @@ import {
 import { applyEdit } from './editing';
 import {
   applyPageCode,
+  exportPageCode,
   pageCode,
   PageCodeError,
   type PageCode,
 } from './page-code';
-import { readCanvas, writeCanvas } from './project-view';
+import { readCanvas, WORKSPACE_KEY, writeCanvas } from './project-view';
 import { StudioHistory } from './studio-history';
 import { applyWorkbook } from './workbook';
 
@@ -342,4 +343,159 @@ it('rejects pasted code for a replaced object at the same position, including af
       now,
     ),
   ).toThrow('shapes[0].id');
+});
+
+describe('detached page JSON', () => {
+  it('rejects import if a future workspace cannot select the appended page', () => {
+    const { base, history } = fixture();
+    const project = createProject('Future workspace', id, now);
+    project.manifest.extensions[WORKSPACE_KEY] = { version: 2 };
+    const snapshot = structuredClone(project);
+    const destination = pageCode(page(project));
+    expect(() =>
+      history.importPage(
+        project,
+        project.documents[0].id,
+        destination,
+        base.text,
+        id,
+        now,
+      ),
+    ).toThrow(PageCodeError);
+    expect(project).toEqual(snapshot);
+    expect(history.status()).toEqual({ undo: 0, redo: 0 });
+  });
+
+  it('imports shapes and connectors across command batches as one undo step', () => {
+    const { base, history, project, documentId } = fixture();
+    const source = append(base);
+    const shapes = Array.from({ length: 66 }, (_, i) => ({
+      ...source.shapes[0],
+      id: 'node' + i,
+      x: 200 * i,
+    }));
+    const connections = shapes.slice(1).map((target, i) => ({
+      ...source.connections[0],
+      id: 'edge' + i,
+      from: { shape: shapes[i].id },
+      to: { shape: target.id },
+    }));
+    const next = history.importPage(
+      project,
+      documentId,
+      base,
+      JSON.stringify({ ...source, shapes, connections }),
+      id,
+      now,
+    );
+    const added = next.documents[0].pages[1];
+    expect(added.nodes).toHaveLength(66);
+    expect(added.connections).toHaveLength(65);
+    expect(added.connections[64]).toMatchObject({
+      sourceId: added.nodes[64].id,
+      targetId: added.nodes[65].id,
+    });
+    expect(history.status()).toEqual({ undo: 1, redo: 0 });
+    expect(
+      history.travel(next, documentId, added.id, 'undo', now).documents,
+    ).toEqual(project.documents);
+  });
+
+  it('only exports source that a fresh project can read back', () => {
+    const { base } = fixture();
+    expect(new TextDecoder().decode(exportPageCode(base, id, now))).toBe(
+      base.text,
+    );
+    const unsupported = read(base);
+    Object.assign(unsupported.shapes[0], { kind: 'unknown-device' });
+    expect(() =>
+      exportPageCode({ ...base, text: JSON.stringify(unsupported) }, id, now),
+    ).toThrow(PageCodeError);
+  });
+
+  it('round-trips aliases, locked layer hierarchy and attachment ports without sharing identities', async () => {
+    const { base } = fixture();
+    const source = append(base);
+    const child = {
+      id: 'locked',
+      title: 'Hidden sublayer',
+      parent: source.layers[0].id,
+      visible: false,
+      locked: true,
+    };
+    source.layers.push(child);
+    source.shapes[1].layer = child.id;
+    const project = createProject('Another project', id, now);
+    const doc = project.documents[0];
+    const dest = pageCode(doc.pages[0]);
+    const history = new StudioHistory();
+    const next = history.importPage(
+      project,
+      doc.id,
+      dest,
+      JSON.stringify(source),
+      id,
+      now,
+    );
+    expect(project.documents[0].pages).toHaveLength(1);
+    expect(next.documents[0].pages[0]).toEqual(doc.pages[0]);
+    const added = next.documents[0].pages[1];
+    expect(added.id).not.toBe(base.page.id);
+    expect(added.layers[1]).toMatchObject({
+      parentId: added.layers[0].id,
+      visible: false,
+      locked: true,
+    });
+    expect(added.nodes[1].layerId).toBe(added.layers[1].id);
+    expect(added.connections[0]).toMatchObject({
+      sourceId: added.nodes[1].id,
+      targetId: added.nodes[2].id,
+    });
+    expect(JSON.parse(pageCode(added).text).connections[0].from.anchor).toEqual(
+      { x: 0.25, y: 0 },
+    );
+    const restored = await importProject(await exportProject(next));
+    expect(restored.documents[0].pages[1]).toEqual(added);
+    const undone = history.travel(next, doc.id, added.id, 'undo', now);
+    expect(undone.documents).toEqual(project.documents);
+    const redone = history.travel(undone, doc.id, dest.page.id, 'redo', now);
+    expect(redone.documents).toEqual(next.documents);
+  });
+  it('rejects broken references, duplicate names, invalid UTF-8 budgets and stale pages atomically', () => {
+    const { base, project, documentId, history } = fixture();
+    const source = append(base);
+    const importText = (text: string) =>
+      history.importPage(project, documentId, base, text, id, now);
+    for (const text of [
+      '{',
+      base.text.replace('"title":', '"title":"x","title":'),
+      '💬'.repeat(530000),
+      JSON.stringify({
+        ...source,
+        shapes: [...source.shapes, source.shapes[0]],
+      }),
+      JSON.stringify({
+        ...source,
+        layers: [{ ...source.layers[0], parent: source.layers[0].id }],
+      }),
+      JSON.stringify({
+        ...source,
+        connections: [{ ...source.connections[0], from: { shape: 'missing' } }],
+      }),
+      JSON.stringify({ ...source, layers: [] }),
+    ]) {
+      expect(() => importText(text)).toThrow();
+    }
+    const changed = applyWorkbook(
+      project,
+      { type: 'renamePage', pageId: base.page.id, title: 'Changed' },
+      id,
+      now,
+    );
+    expect(() =>
+      history.importPage(changed, documentId, base, base.text, id, now),
+    ).toThrow();
+    expect(history.status()).toEqual({ undo: 0, redo: 0 });
+    expect(project.documents[0].pages).toEqual([base.page]);
+  });
 });

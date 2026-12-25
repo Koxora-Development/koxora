@@ -21,13 +21,11 @@ test('opening a project visibly enters its workspace, focuses its name and survi
   });
   const name = await title.textContent();
   const navigator = page.getByRole('complementary', {
-    name: 'Project navigator',
+    name: 'Navigation',
     exact: true,
   });
   if (!(await navigator.isVisible()))
-    await page
-      .getByRole('button', { name: 'Project navigator', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Navigation', exact: true }).click();
   await page.getByRole('button', { name: /Local projects/ }).click();
   if (await page.evaluate(() => innerWidth < 1000))
     await expect(navigator).toBeHidden();
@@ -50,9 +48,7 @@ test('opening a project visibly enters its workspace, focuses its name and survi
   await properties.getByText('Project details', { exact: true }).click();
   await expect(properties.locator('.project-properties')).toBeVisible();
   if (!(await navigator.isVisible()))
-    await page
-      .getByRole('button', { name: 'Project navigator', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Navigation', exact: true }).click();
   const pages = page.locator('[role=treeitem][data-page-id]');
   await pages.last().click();
   await expect(pages.last()).toHaveAttribute('aria-selected', 'true');

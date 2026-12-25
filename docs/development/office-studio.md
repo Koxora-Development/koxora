@@ -63,7 +63,7 @@ The storage change/restore action sits with the effective path, with unchanged m
 
 Additional acceptance: rename a selected and inactive sheet via all entry points, cancel and undo, and verify stable IDs/links. Adjust scale with a property draft open: controls grow, the diagram stays at its previous zoom/pixel size, and the draft remains. Reload offline to retain the scale. At 200% in a narrow window, reach Close/Escape, library project names/actions and the scale control, then restore 100%. Verify path/change proximity and information rows in EN/DE and both themes. Refresh an existing AppImage integration and inspect `.koxora` icons in Dolphin; MIME/GIO unit evidence is not manual desktop-shell acceptance.
 
-On narrow screens the quick toolbar scrolls horizontally; the save status remains rendered and reachable there. Navigator visibility is initialized from the window width, so tests that intend a desktop journey set that width before loading. Mobile navigation journeys explicitly open the navigator through its toolbar control.
+On narrow screens the quick toolbar scrolls horizontally and the save status stays reachable. Studio uses the window width to set the initial visibility of the **Navigation** sidebar. Set the intended width before loading a desktop test. On mobile, use the **Navigation** button to reveal the sidebar and its **Project navigator** tree.
 
 On devices with a coarse primary pointer, zoom and grid controls have a minimum target of 44 by 44 CSS pixels even with Enhanced accessibility off. They wrap below the canvas. Check zoom, reset and grid spacing in both portrait and landscape, including a 320-pixel-wide window. The canvas retains its minimum height and the workspace can scroll vertically.
 
@@ -74,6 +74,16 @@ Settings → Appearance offers Classic, Lagoon, Amber, Forest, Rose, Slate and H
 The optional `palette` field in `koxora.preferences.v1` accepts the built-in names and a custom selection. Missing or invalid values resolve to Classic. Opening Studio or previewing a choice does not rewrite existing records. Other preference updates use the last applied palette. Failed writes leave the choice available for this session and show a localized warning. No colors, styles or resources are loaded from project files or remote services.
 
 Choose **Custom** to name a palette, pick an accent and surface tint, and adjust brightness and contrast. Apply stores a local version 1 record with a palette name limited to 40 JavaScript string code units, two six-digit hexadecimal colors and integer sliders from 0 to 100. Switching to a preset retains the last applied personal palette. An invalid personal record falls back to Classic if selected. Generated colors account for the active light or dark scheme. Text and action colors must meet 4.5:1 contrast, including when both input colors are equal. Enhanced accessibility remains independent.
+
+### Fine-tune an interface palette
+
+Under **Settings → Appearance**, select a built-in palette, **Custom** or any installed design. Expand **Fine-tune colors**. Choose **Light** or **Dark** to edit that mode. The miniature shows the selected mode. Studio itself follows your existing appearance preference.
+
+- Select a color swatch or enter six hexadecimal digits for the background, panels, text, secondary text, borders, highlights, buttons, workspace or grid. Studio shows the adjusted value when a requested color needs more contrast. Incomplete values cannot be applied.
+- Choose **Editor** for the code background, text, keywords, symbols, comments and caret. These settings apply to JSON, Mermaid, DOT and Markdown. They leave the workspace and your diagram alone.
+- Use the undo arrow beside a field to return to its original color. **Reset colors for this mode** resets the selected group and mode. Adjust **Corner radius** from 0 to 12 unscaled pixels for both modes.
+- Choose **Apply palette** to save changes on this device. Editing an installed design leaves your personal palette intact. Changing your local settings never changes the publisher’s file. Reapplying the same file keeps local edits. To revert an installed or built-in palette, choose **Restore original palette** and apply. Studio uses the saved design as the original for downloads from older versions.
+- A version 1 palette can also include optional `light`, `dark` and `radius` fields. Existing six-field palettes retain their original colors. See [theme submissions](https://github.com/Koxora-Development/koxora-marketplace/tree/main/items/themes) for the format and the GitHub review process.
 
 Single-choice dropdowns keep the HTML select for labels, forms and values. Studio opens a shared, palette-aware listbox for mouse, touch and keyboard input, including in dialogs. Forced colors and multi-select lists retain the system controls. Engines without popovers place the list inside the current dialog or workspace. Test the closed field and opened list with the keyboard on each packaged desktop.
 

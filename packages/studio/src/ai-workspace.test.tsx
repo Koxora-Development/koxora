@@ -8,6 +8,26 @@ import {
 import { createProject } from '@koxora/project';
 import { AiReview, AiWorkspace } from './ai-workspace';
 import { NavigationContext } from './navigation-context';
+import { includeCreatedProject, type ProjectAccess } from './ai-project-scope';
+
+it('only adds generated projects to the issuing full grant and closes it at the project limit', () => {
+  const all: ProjectAccess = { mode: 'all', ids: [] };
+  expect(includeCreatedProject(all, all, 'new')).toEqual({
+    access: { mode: 'all', ids: ['new'] },
+  });
+  expect(includeCreatedProject(undefined, all, 'new')).toEqual({});
+  expect(includeCreatedProject({ ...all }, all, 'new')).toEqual({});
+  const selected: ProjectAccess = { mode: 'selected', ids: ['first'] };
+  expect(includeCreatedProject(selected, selected, 'new')).toEqual({});
+  const full: ProjectAccess = {
+    mode: 'all',
+    ids: Array.from({ length: 16 }, (_, i) => String(i)),
+  };
+  expect(includeCreatedProject(full, full, 'new')).toStrictEqual({
+    access: undefined,
+    error: 'ai.accessChanged',
+  });
+});
 
 it('distinguishes namesakes in the local picker and review without sharing their IDs', () => {
   const now = '2026-06-05T00:00:00.000Z';
@@ -53,6 +73,7 @@ it('distinguishes namesakes in the local picker and review without sharing their
           tools: [],
           settings: () => {},
           apply: () => false,
+          savePlans: async () => 'ai.conflict',
           saveCopy: async () => false,
           create: async () => false,
         },

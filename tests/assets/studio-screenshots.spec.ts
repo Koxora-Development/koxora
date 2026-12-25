@@ -47,7 +47,7 @@ const names = {
     expand: 'Expand canvas',
     restore: 'Restore workspace',
     templates: 'Marketplace',
-    back: 'Back to projects',
+    projects: 'Local projects',
     objects: 'Objects',
     element: 'Diagram element',
     properties: 'Element properties',
@@ -93,7 +93,7 @@ const names = {
     expand: 'Zeichenfläche erweitern',
     restore: 'Arbeitsbereich wiederherstellen',
     templates: 'Marketplace',
-    back: 'Zurück zu Projekten',
+    projects: 'Lokale Projekte',
     objects: 'Objekte',
     element: 'Diagrammelement',
     properties: 'Elementeigenschaften',
@@ -478,7 +478,10 @@ async function capture(page: Page, locale: Locale) {
     .toBe(true);
   await settle(page);
   await shoot(page, `docs-templates-${locale}`);
-  await page.getByRole('button', { name: ui.back, exact: true }).click();
+  // The navigation button also announces the number of local projects.
+  await page
+    .getByRole('button', { name: new RegExp(`^${ui.projects}\\s*\\d+$`) })
+    .click();
   const archive = createProject(
     content.archive,
     () => crypto.randomUUID(),
@@ -563,6 +566,7 @@ async function capture(page: Page, locale: Locale) {
   // The documentation pages show what a reader is told about, each reached
   // the way the documentation says to reach it.
   let properties = await select(ids.review);
+  await fit();
   await snap(localized('docs-properties'));
   const tabs = page.locator('.inspector-tabs [role=tab]');
   await tabs.nth(1).click();
@@ -573,6 +577,8 @@ async function capture(page: Page, locale: Locale) {
     }),
   ).toHaveValue(new RegExp(content.review));
   await expect(page.locator('.canvas-stage')).not.toHaveAttribute('inert', '');
+  // The code tab can be wider than Properties. Keep the edge devices in view.
+  await fit();
   await snap(`docs-live-${locale}`);
   await tabs.first().click();
   await expect(properties).toBeVisible();
@@ -746,9 +752,19 @@ async function capture(page: Page, locale: Locale) {
   await dialog.locator('.source-actions .primary').click();
   await expect(dialog).toHaveCount(0);
   await page.locator('.inspector-tabs [role=tab]').nth(1).click();
+  // The imported page is now live in the regular canvas. The preview only
+  // appears while Studio is reviewing an uncommitted source draft.
   await expect(
-    page.locator('.source-projection .diagram-text-preview'),
-  ).toContainText('FK reader_id');
+    page.getByRole('textbox', {
+      name: locale === 'de' ? 'Diagrammtext' : 'Diagram source',
+      exact: true,
+    }),
+  ).toHaveValue(/reader_id FK/);
+  const canvas = page.locator('.interactive-canvas');
+  await expect(canvas.locator('[data-node-id]')).toHaveCount(4);
+  await expect(canvas.locator('[data-connection-id]')).toHaveCount(3);
+  await expect(canvas).toContainText('FK reader_id');
+  await fit();
   await snap(`docs-diagram-${locale}`);
 }
 test('capture studio screenshots for the website', async ({ browser }) => {

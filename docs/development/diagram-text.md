@@ -1,16 +1,22 @@
 # Editable diagrams from text
 
-Studio v0.4.0 supports two-way page editing and local interchange for parts of CORE-008, DIAG-001, DIAG-005, DIAG-008, DIAG-010, DIAG-011, DIAG-013, DIAG-026 and IO-010. The [catalog](../product/feature-catalog.md) describes the longer-term scope.
+Studio v0.4.1 supports two-way page editing and local interchange for parts of CORE-008, DIAG-001, DIAG-005, DIAG-008, DIAG-010, DIAG-011, DIAG-013, DIAG-026 and IO-010. The [catalog](../product/feature-catalog.md) describes the longer-term scope.
 
 ## Edit live
 
-Open a project and select **Editor → Koxora · Live**. If the inspector is hidden, choose **View → Inspector** first. The JSON describes the active page, including drawings you made by hand. You can keep drawing on the canvas while the editor is open.
+Open a project and select **Editor → JSON**. If the inspector is hidden, choose **View → Inspector** first. The JSON describes the active page, including drawings you made by hand. You can keep drawing on the canvas while the editor is open.
 
 1. Draw two rectangles and connect them. Find the rectangles in `shapes` and the connector in `connections`. Its attached ends refer to the shapes by ID.
 2. Move a rectangle on the canvas and watch its `x` and `y` values change. Edit its `width` in the code and watch the rectangle resize. Studio validates changes before applying them to the same page. The usual undo, redo and autosave controls apply.
 3. Use **Draw** to add a freehand stroke. Its points appear in the page code. To remove an object, delete it on the canvas. Studio rejects edits that omit existing objects.
 
 Incomplete JSON and unsupported edits leave the last valid drawing intact. Correct the draft or choose **Reload page code** to discard it. If the page changed while you were editing, copy any draft text you want to keep before reloading the code. Use `.koxora` to save the complete project. The project file format stays the same.
+
+### Exchange a page as JSON
+
+Choose **Editor → JSON → Export JSON** to save the active page. To add a copy to a document, open a page in that document, choose **Open JSON**, select the file and confirm the addition. The copy has fresh identifiers. Undo removes it in one step. The previous page stays intact.
+
+Use UTF-8 files up to 2 MiB per page, with at most 256 layers and 1,024 shapes and connections combined. Studio checks the page before saving or adding it. Use a complete `.koxora` file for project links, embedded files, data sources and content that cannot be exchanged safely as page code. The structural JSON available under **File → Export diagram structure** describes a graph and cannot be opened as page code.
 
 ### Add a shape and a connector
 
@@ -48,13 +54,23 @@ Choose new names of up to 48 characters, starting with an ASCII letter and conti
 
 Move **Review** on the canvas. The arrow follows it. Short names such as `review` can change when you reopen the page. Studio stores stable object IDs in the project so the connector stays attached.
 
-## Preview Mermaid, DOT or Markdown
+## Edit Mermaid, DOT or Markdown
 
-Select the format in **Editor** and type or open a local file. The temporary preview uses the workspace zoom bar. Switching to chat keeps a pending draft visible. **Reset zoom** restores 100% and **Fit content** follows the available space. Commands in **View** zoom the preview without changing the saved page, even when the bar is hidden. An invalid edit highlights the line and leaves the last good preview visible. Studio will not apply a stale preview. You can return to the previous draft after a failed file import or a chat suggestion.
+Select a format in **Editor** and type in the field. For example, on a blank page choose Mermaid and enter these lines.
 
-Use **Apply changes** to update a blank page or a matching generated diagram. The change is undoable. If a page has independent edits, protected references or unsupported structure, the editor uses a separate page. Original element IDs are retained where the same source identifiers are available.
+```text
+flowchart LR
+%% Keep this note
+A[Draft] --> B[Review]
+```
 
-The source option stores the complete text, including comments, in the page extension `org.koxora.diagram-source`. Clear it before applying if you want to omit the text. Treat that source as part of the file when sharing projects and templates. Studio regenerates and compares the diagram before permitting replacement. The source is never executed.
+Change **Draft** to **Plan** in the source. When the input is valid the same drawing updates automatically. Move the first rectangle on the canvas, then change its label there. The source follows that edit and the rectangle stays where you put it. An incomplete line leaves the last valid drawing in place. Correct the line or choose **Discard draft**. Undo and redo cover the drawing and its source together.
+
+For a page drawn by hand, Studio can derive a source from plain rectangles, rounded rectangles, ellipses, diamonds and text with compatible connections. Opening a format does not modify the project. Mermaid flowcharts, DOT and Markdown outlines can synchronize labels and additions while retaining existing object IDs, positions, custom styles, links and ports. Use the canvas to delete objects or **JSON** to adjust geometry. Markdown requires a compatible hierarchy in page order. Other Mermaid formats can regenerate a matching diagram while the original still matches the source.
+
+Studio checks stored text and the current page before applying an edit. If a change would drop objects, overwrite another format's source or change incompatible content, use **New page** to keep both diagrams. The editor previews files, examples and chat suggestions for review. **Apply changes** is available for an empty page. Switching to chat keeps a pending draft visible. **Reset zoom** and **Fit content** affect the preview independently of the page.
+
+Live edits store the source in the page extension `org.koxora.diagram-source`. Native edits can normalize source formatting and move comments to the top. The file import dialog also lets you omit source text before creating a project. Check comments and labels before sharing a project or a template. Studio never executes source text.
 
 ## Try it
 
@@ -93,7 +109,7 @@ In `READER ||--o{ LOAN : borrows` the two ends mean exactly one reader and zero 
 
 ## Export
 
-Choose **File → Export diagram structure** and review the plain text before saving. Studio exports the visible graph of the current page. DOT and JSON include labels and relationship ends. This JSON export uses a different structure from **Koxora · Live** and is export-only. Mermaid output accepts either named class tables with three rows and one column or compatible two-column entity tables. The latter can use a merged title or an explicit Type or Datentyp heading. Keep supported relationships and cardinalities. Structural export omits styling, layout and orientation. Markdown needs a compatible hierarchy. Free endpoints, formulas and unsupported structures can prevent export. Hidden layers, file attachments, project identifiers, link actions and datasets are excluded. Check every visible label for private data.
+Choose **File → Export diagram structure** and review the plain text before saving. Studio exports the visible graph of the current page. DOT and JSON include labels and relationship ends. This JSON export uses a different structure from **Editor → JSON** and is export-only. Mermaid output accepts either named class tables with three rows and one column or compatible two-column entity tables. The latter can use a merged title or an explicit Type or Datentyp heading. Keep supported relationships and cardinalities. Structural export omits styling, layout and orientation. Markdown needs a compatible hierarchy. Free endpoints, formulas and unsupported structures can prevent export. Hidden layers, file attachments, project identifiers, link actions and datasets are excluded. Check every visible label for private data.
 
 ## Limits and safety
 

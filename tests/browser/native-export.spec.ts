@@ -8,7 +8,7 @@ type NativeTest = {
     suggestedName: string;
     bytes: number[];
     labels: Record<string, string>;
-    format?: 'svg' | 'png' | 'jpeg' | 'pdf';
+    format?: 'svg' | 'png' | 'jpeg' | 'pdf' | 'pagejson';
   }[];
   finish: (value: string | null, failure?: boolean) => void;
 };
@@ -380,6 +380,22 @@ test('Flatpak imports Marketplace files offline and exports local templates thro
   await page.reload();
   await activateOfficeMenu(page, 'File', 'Marketplace');
   await expect(page.locator('.market-status')).toContainText('Flatpak');
+  await page.getByRole('button', { name: 'Languages', exact: true }).click();
+  await page
+    .locator('.market-browser input[type=file]')
+    .setInputFiles('docs/examples/language-pack.fr-CA.json');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Install' })
+    .click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr-CA');
+  await page.getByRole('button', { name: 'Remove Français (Canada)' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Remove', exact: true })
+    .click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.getByRole('button', { name: 'All', exact: true }).click();
   await page
     .locator('.market-browser input[type=file]')
     .setInputFiles('tests/assets/marketplace/office-1-en.template.koxora');
@@ -387,7 +403,12 @@ test('Flatpak imports Marketplace files offline and exports local templates thro
     .getByRole('dialog')
     .getByRole('button', { name: 'Save template' })
     .click();
-  await page.getByRole('button', { name: 'My templates', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Installed', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    page.getByRole('button', { name: 'Project templates', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: /Export template/ }).click();
   await page
     .getByRole('dialog')
@@ -405,4 +426,61 @@ test('Flatpak imports Marketplace files offline and exports local templates thro
   ).toHaveLength(5);
   await page.evaluate(() => window.nativeTest.finish(null));
   expect(remote).toEqual([]);
+});
+
+test('Linux source shortcuts use the field history and page JSON uses the native export dialog', async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'platform', {
+      value: 'Linux x86_64',
+      configurable: true,
+    }),
+  );
+  const editor = page.getByRole('tab', { name: 'Editor', exact: true });
+  if (!(await editor.isVisible()))
+    await page
+      .locator('.office-quickbar')
+      .getByRole('button', { name: 'Inspector', exact: true })
+      .click();
+  await editor.click();
+  const input = page.getByRole('textbox', { name: 'Page code' });
+  const text = await input.inputValue();
+  for (const [scale, offset] of [
+    [1, 3],
+    [1.25, 3],
+    [1.5, 4],
+    [1.75, 5],
+    [2, 5],
+  ]) {
+    const shift = await input.evaluate((field, value) => {
+      const root = field.closest<HTMLElement>('.source-code')!;
+      root.style.setProperty('--ui-scale', String(value));
+      const css = getComputedStyle(field);
+      return (parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)) / 2;
+    }, scale);
+    expect(shift).toBeCloseTo(offset, 1);
+  }
+  await input.evaluate((field) =>
+    field
+      .closest<HTMLElement>('.source-code')!
+      .style.removeProperty('--ui-scale'),
+  );
+  await input.focus();
+  await input.press('Control+Home');
+  await page.keyboard.insertText('broken');
+  await input.press('Control+z');
+  await expect(input).toHaveValue(text);
+  await input.press('Control+y');
+  await expect(input).toHaveValue('broken' + text);
+  const button = page.getByRole('button', { name: 'Export JSON' });
+  await expect(button).toBeDisabled();
+  await input.press('Control+z');
+  await button.click();
+  const call = await page.evaluate(() => window.nativeTest.calls[0]);
+  expect(call).toMatchObject({ command: 'diagram_export', format: 'pagejson' });
+  expect(new TextDecoder().decode(new Uint8Array(call.bytes))).toBe(text);
+  await page.evaluate(() => window.nativeTest.finish(null));
+  await expect(button).toBeEnabled();
+  await expect(input).toHaveValue(text);
 });

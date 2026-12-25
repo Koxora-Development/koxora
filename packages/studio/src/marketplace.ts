@@ -1,4 +1,5 @@
 import { packByteLimit } from '@koxora/i18n';
+import { DEFAULT_LIMITS, parseJson } from '@koxora/project';
 import { parseLanguagePack } from './language-packs';
 import { readPersonalPalette, type PersonalPalette } from './interface-colors';
 
@@ -17,10 +18,25 @@ interface Publisher {
 }
 export type Offer = Asset & { id: string; publisher: Publisher } & (
     | { kind: 'project'; locale: string; title: string; preview: Asset }
-    | { kind: 'language'; locale: string; count: number; preview: string }
+    | {
+        kind: 'language';
+        locale: string;
+        label?: string;
+        count: number;
+        preview: string;
+      }
     | { kind: 'appearance'; preview: PersonalPalette }
   );
 export type Catalog = { items: Offer[] };
+
+export function projectTemplateSource(
+  item: Extract<Offer, { kind: 'project' }>,
+) {
+  return {
+    key: [item.publisher.id, item.id, item.locale].join('/'),
+    sha256: item.sha256,
+  };
+}
 
 function invalid(): never {
   throw new Error('Invalid Marketplace data');
@@ -60,11 +76,69 @@ export function parseAppearance(input: unknown) {
   if (
     !appearance ||
     !label(appearance.name) ||
+    (appearance.light && !Object.keys(appearance.light).length) ||
+    (appearance.dark && !Object.keys(appearance.dark).length) ||
     !record(input) ||
-    Object.keys(input).length !== 6
+    Object.keys(input).length !== Object.keys(appearance).length ||
+    Object.keys(input).some((key) => !Object.hasOwn(appearance, key))
   )
     return invalid();
   return appearance;
+}
+
+// Catalogs and palettes have only integer-valued fields. Match the builder's
+// distinction between 2 and 2.0 without interpreting numbers inside strings.
+function marketplaceJson(text: string, limit: number) {
+  if (text.length > limit) return invalid();
+  let value: unknown;
+  try {
+    value = parseJson(new TextEncoder().encode(text), '$', {
+      ...DEFAULT_LIMITS,
+      jsonBytes: limit,
+    });
+  } catch {
+    return invalid();
+  }
+  let quoted = false;
+  for (let at = 0; at < text.length; at++) {
+    const token = text[at];
+    if (quoted && token === '\\') at++;
+    else if (token === '"') quoted = !quoted;
+    else if (!quoted && /[.eE]/.test(token) && /[0-9]/.test(text[at - 1]))
+      return invalid();
+  }
+  return value;
+}
+
+export function parseAppearanceFile(text: string) {
+  return parseAppearance(marketplaceJson(text, 2048));
+}
+
+// The original row must remain usable by Studio 0.4.0. Newer clients
+// select one extended asset without changing its publisher or identity.
+const basicFields = [
+  'version',
+  'name',
+  'accent',
+  'surface',
+  'brightness',
+  'contrast',
+] as const;
+function appearanceAsset(row: Record<string, unknown>) {
+  const original = asset(row, '.appearance.json', 2048);
+  const base = parseAppearance(row.preview);
+  if (Object.keys(base).length !== basicFields.length) return invalid();
+  if (!Object.hasOwn(row, 'enhanced')) return { ...original, preview: base };
+  const { enhanced } = row;
+  if (!record(enhanced) || Object.keys(enhanced).length !== 4) return invalid();
+  const extended = asset(enhanced, '.appearance.json', 2048);
+  const preview = parseAppearance(enhanced.preview);
+  if (
+    extended.file === original.file ||
+    basicFields.some((key) => preview[key] !== base[key])
+  )
+    return invalid();
+  return { ...extended, preview };
 }
 
 // The feed may add or remove items, but cannot supply URLs, markup, commands
@@ -120,10 +194,10 @@ export function parseCatalog(payload: unknown): Offer[] {
         publisher,
         id,
         kind,
-        preview: parseAppearance(preview),
-        ...asset(row, '.appearance.json', 2048),
+        ...appearanceAsset(row),
       };
     }
+    if ('enhanced' in row) return invalid();
     if (
       typeof locale !== 'string' ||
       locale.length > 32 ||
@@ -149,6 +223,8 @@ export function parseCatalog(payload: unknown): Offer[] {
       };
     if (
       kind === 'language' &&
+      (row.label === undefined ||
+        (label(row.label) && row.label.length <= 60)) &&
       label(preview) &&
       typeof count === 'number' &&
       Number.isSafeInteger(count) &&
@@ -161,6 +237,7 @@ export function parseCatalog(payload: unknown): Offer[] {
         locale,
         kind,
         count,
+        ...(row.label && { label: row.label }),
         preview,
         ...asset(row, '.json', packByteLimit),
       };
@@ -169,34 +246,44 @@ export function parseCatalog(payload: unknown): Offer[] {
 }
 
 export async function fetchCatalog(signal: AbortSignal): Promise<Catalog> {
-  const bytes = await requestFile(catalogFile, 96 * 1024, signal);
+  const limit = 96 * 1024;
+  const bytes = await requestFile(catalogFile, limit, signal);
   return {
     items: parseCatalog(
-      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+      marketplaceJson(
+        new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+        limit,
+      ),
     ),
   };
 }
 
-async function sameFile(file: Asset, bytes: Uint8Array<ArrayBuffer>) {
-  if (bytes.length !== file.bytes) return false;
+async function digest(bytes: Uint8Array<ArrayBuffer>) {
   const hash = await crypto.subtle.digest('SHA-256', bytes);
-  return (
-    Array.from(new Uint8Array(hash), (x) =>
-      x.toString(16).padStart(2, '0'),
-    ).join('') === file.sha256
-  );
+  return Array.from(new Uint8Array(hash), (x) =>
+    x.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
+async function sameFile(file: Asset, bytes: Uint8Array<ArrayBuffer>) {
+  return bytes.length === file.bytes && (await digest(bytes)) === file.sha256;
 }
 
 // Reconstruct the site's canonical JSON from the effective, validated
 // dictionary. A matching locale alone does not establish its provenance.
-export function sameLanguage(
+export async function languageIdentity(dictionary: unknown) {
+  const bytes = new TextEncoder().encode(
+    JSON.stringify(dictionary, null, 2) + '\n',
+  );
+  return { bytes: bytes.length, sha256: await digest(bytes) };
+}
+
+export async function sameLanguage(
   offer: Extract<Offer, { kind: 'language' }>,
   dictionary: unknown,
 ) {
-  return sameFile(
-    offer,
-    new TextEncoder().encode(JSON.stringify(dictionary, null, 2) + '\n'),
-  );
+  const file = await languageIdentity(dictionary);
+  return offer.bytes === file.bytes && offer.sha256 === file.sha256;
 }
 
 async function verified(file: Asset, signal?: AbortSignal) {
@@ -209,7 +296,7 @@ export async function downloadOffer(offer: Offer) {
   if (offer.kind === 'project') return { kind: offer.kind, bytes };
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   if (offer.kind === 'appearance') {
-    const appearance = parseAppearance(JSON.parse(text));
+    const appearance = parseAppearanceFile(text);
     if (JSON.stringify(offer.preview) !== JSON.stringify(appearance))
       return invalid();
     return { kind: offer.kind, appearance };
@@ -217,6 +304,7 @@ export async function downloadOffer(offer: Offer) {
   const pack = parseLanguagePack(text);
   if (
     pack.locale !== offer.locale ||
+    (offer.label !== undefined && pack.label !== offer.label) ||
     !(await sameLanguage(offer, pack)) ||
     Object.keys(pack.messages).length !== offer.count ||
     pack.messages['project.create'] !== offer.preview

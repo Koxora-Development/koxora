@@ -11,7 +11,7 @@ export function ChatPrompt({
   sentFiles?: SentFile[];
 }) {
   return (
-    <p dir="auto">
+    <p className="ai-prompt" dir="auto">
       {text}
       {sentFiles?.length ? (
         <span className="ai-sent-files" role="list">

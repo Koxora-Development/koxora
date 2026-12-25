@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
@@ -22,6 +22,7 @@ import {
   destination,
   type Provider,
   type Profile,
+  type ModelFeatures,
   type Change,
   type Settings,
 } from './ai-context';
@@ -128,6 +129,9 @@ export function AiProvider({ children }: { children: ReactNode }) {
   );
 }
 
+const sections = ['responses', 'modelList', 'privacy'] as const;
+type Section = (typeof sections)[number];
+
 type WindowEntry = { size: number | null; manual: boolean };
 function profileWindows(profile?: Profile) {
   const values = new Map<string, WindowEntry>();
@@ -160,12 +164,23 @@ export function AiSettings({
   const profile = ai.settings.profiles.find(
     (item) => item.provider === provider,
   );
+  const tabId = useId();
+  const [section, setSection] = useState<Section>('responses');
+  const panel = (id: Section) => ({
+    id: tabId + '-' + id,
+    role: 'tabpanel',
+    'aria-labelledby': tabId + '-' + id + '-tab',
+    hidden: id !== section,
+  });
   const [error, setError] = useState<AiFeedback | null>(null);
   const [saving, setSaving] = useState(false);
   const [forget, setForget] = useState(false);
   const [models, setModels] = useState<ModelOption[] | null>(null);
   const [enabled, setEnabled] = useState<string[]>(
     profile ? enabledModels(profile) : [],
+  );
+  const [features, setFeatures] = useState(
+    () => new Map(Object.entries(profile?.modelFeatures ?? {})),
   );
   const [windows, setWindows] = useState(() => profileWindows(profile));
   const [filtering, setFiltering] = useState(false);
@@ -205,6 +220,13 @@ export function AiSettings({
   const [choice, setChoice] = useState(profile?.model ?? '');
   const [manual, setManual] = useState(profile?.model ?? '');
   const model = choice || manual.trim();
+  const detected = features.get(model);
+  const tags = [
+    detected?.tools && t('ai.nativeTools'),
+    detected?.streaming && t('ai.streaming'),
+    detected?.images && t('ai.imageInput'),
+    detected?.reasoning && t('ai.reasoning'),
+  ].filter(Boolean);
   const selected = [
     ...new Set([...enabled, ...(validId(model) ? [model] : [])]),
   ];
@@ -234,12 +256,14 @@ export function AiSettings({
     setManual(saved?.model ?? '');
     setEnabled(saved ? enabledModels(saved) : []);
     setWindows(profileWindows(saved));
+    setFeatures(new Map(Object.entries(saved?.modelFeatures ?? {})));
     setAutomatic(saved?.autoHistory ?? false);
     setModels(null);
     resetResult();
     setForget(false);
   }
   function resetModels() {
+    setFeatures(new Map());
     resetResult();
     setModels(null);
     setManual(model);
@@ -259,13 +283,15 @@ export function AiSettings({
         key: secret.current?.value.trim() || null,
       };
       if (test) {
-        const operation = aiRequest(native, 'ai_test', {
+        const operation = aiRequest<ModelFeatures | null>(native, 'ai_test', {
           ...connection,
           model,
-          reasoningOff: reasoning.current?.value === 'off',
+          reasoningOff:
+            reasoning.current?.value === 'off' && detected?.reasoning !== false,
         });
         stop.current = operation.stop;
-        await operation.result;
+        const info = await operation.result;
+        if (info) setFeatures((old) => new Map(old).set(model, info));
         setPassed(true);
       } else {
         const operation = aiRequest<(ModelOption | string)[]>(
@@ -281,6 +307,18 @@ export function AiSettings({
             : entry,
         );
         setModels(list);
+        setFeatures((old) => {
+          const next = new Map<string, ModelFeatures>();
+          for (const entry of list) {
+            // Ollama advertises capabilities in /api/show during a test,
+            // not in the regular list of installed tags.
+            const flags =
+              entry.features ??
+              (provider === 'ollama' ? old.get(entry.id) : undefined);
+            if (flags) next.set(entry.id, flags);
+          }
+          return next;
+        });
         setWindows((old) => {
           // A fresh list replaces reported capacities, including missing ones.
           // An explicit override or an intentionally empty field takes precedence.
@@ -318,6 +356,7 @@ export function AiSettings({
         return;
       }
       if (selected.length > 256) {
+        setSection('modelList');
         setError('ai.modelRange');
         return;
       }
@@ -325,14 +364,17 @@ export function AiSettings({
         !historyLimit.current?.value ||
         !historyLimit.current.checkValidity()
       ) {
+        setSection('responses');
         setError('ai.historyRange');
         return;
       }
       if (!timeout.current?.value || !timeout.current.checkValidity()) {
+        setSection('responses');
         setError('ai.timeoutRange');
         return;
       }
       if (!tokens.current?.value || !tokens.current.checkValidity()) {
+        setSection('responses');
         setError('ai.tokenRange');
         return;
       }
@@ -346,6 +388,7 @@ export function AiSettings({
           );
         })
       ) {
+        setSection('responses');
         setError('ai.invalidWindow');
         return;
       }
@@ -366,6 +409,9 @@ export function AiSettings({
           authenticated: !!key || keyed,
           includeHistory: includeHistory.current!.checked,
           models: selected,
+          modelFeatures: Object.fromEntries(
+            [...features].filter(([id]) => selected.includes(id)),
+          ),
           manualWindows: selected.filter((id) => windows.get(id)?.manual),
           modelWindows: Object.fromEntries(
             selected.flatMap((id) => {
@@ -565,7 +611,7 @@ export function AiSettings({
             {t(loading ? 'ai.stop' : 'ai.models')}
           </button>
           <p className="ai-probe-hint" id="ai-probe-hint">
-            {t('ai.testHint')}
+            {t(provider === 'ollama' ? 'ai.ollamaTestHint' : 'ai.testHint')}
           </p>
           <button
             type="button"
@@ -582,6 +628,9 @@ export function AiSettings({
             {t(testing ? 'ai.stop' : 'ai.test')}
           </button>
         </div>
+        {tags.length > 0 && (
+          <small className="ai-features">{tags.join(' · ')}</small>
+        )}
         {models?.length === 0 && <p role="status">{t('ai.emptyModels')}</p>}
         {stopped && <p role="status">{t('ai.stopped')}</p>}
         {passed && (
@@ -595,144 +644,197 @@ export function AiSettings({
             {feedbackText(locale, error)}
           </p>
         )}
-        <AiModels
-          key={serverVersion}
-          locale={locale}
-          selected={selected}
-          loaded={models}
-          model={model}
-          busy={busy}
-          onBusy={(value) => {
-            setFiltering(value);
-            onBusy(value);
-          }}
-          onChange={(ids) => {
-            setEnabled(ids);
-            if (!validId(model) && ids.length) {
-              setChoice(ids[0]!);
-              setManual(ids[0]!);
-              resetResult();
-            }
-          }}
-        />
-        <details className="ai-notes">
-          <summary>{t('ai.privacy')}</summary>
+        <div
+          className="ai-tabs"
+          role="tablist"
+          aria-label={t('office.settings.ai')}
+        >
+          {sections.map((id, index) => (
+            <button
+              type="button"
+              role="tab"
+              key={id}
+              id={tabId + '-' + id + '-tab'}
+              aria-controls={tabId + '-' + id}
+              aria-selected={section === id}
+              tabIndex={section === id ? 0 : -1}
+              onClick={() => setSection(id)}
+              onKeyDown={(event) => {
+                if (
+                  !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(
+                    event.key,
+                  )
+                )
+                  return;
+                event.preventDefault();
+                const offset = event.key === 'ArrowRight' ? 1 : -1;
+                const target =
+                  event.key === 'Home'
+                    ? 0
+                    : event.key === 'End'
+                      ? sections.length - 1
+                      : (index + offset + sections.length) % sections.length;
+                setSection(sections[target]);
+                document
+                  .getElementById(tabId + '-' + sections[target] + '-tab')
+                  ?.focus();
+              }}
+            >
+              <Icon
+                name={
+                  id === 'responses'
+                    ? 'settings'
+                    : id === 'privacy'
+                      ? 'shield'
+                      : 'layers'
+                }
+              />
+              {t(`ai.${id}`)}
+              {id === 'modelList' && <span>{selected.length}</span>}
+            </button>
+          ))}
+        </div>
+        <div {...panel('responses')} className="ai-replies">
+          <div className="ai-generation">
+            <label>
+              {t('ai.reasoning')}
+              <select
+                ref={reasoning}
+                defaultValue={profile?.reasoningOff ? 'off' : 'default'}
+                disabled={busy}
+                onChange={resetResult}
+              >
+                <option value="default">{t('ai.standard')}</option>
+                <option value="off">{t('ai.reasoningOff')}</option>
+              </select>
+            </label>
+            <label>
+              {t('ai.tokens')}
+              <input
+                ref={tokens}
+                type="number"
+                dir="ltr"
+                disabled={busy}
+                min={128}
+                max={32768}
+                step={1}
+                defaultValue={profile?.maxTokens ?? 4096}
+              />
+            </label>
+            <label>
+              {t('ai.window')}
+              <input
+                ref={windowSize}
+                placeholder={t('ai.windowPlaceholder')}
+                type="number"
+                dir="ltr"
+                min={1}
+                max={4294967295}
+                step={1}
+                key={model}
+                disabled={busy || !model}
+                value={size ?? ''}
+                onChange={(event) => {
+                  const next = event.currentTarget.value
+                    ? event.currentTarget.valueAsNumber
+                    : null;
+                  setWindows((old) =>
+                    new Map(old).set(model, { size: next, manual: true }),
+                  );
+                }}
+              />
+            </label>
+          </div>
+          <div className="ai-generation">
+            <label>
+              {t('ai.timeoutMinutes')}
+              <input
+                ref={timeout}
+                type="number"
+                dir="ltr"
+                disabled={busy}
+                min={1}
+                max={60}
+                step={1}
+                defaultValue={profile?.timeoutMinutes ?? 10}
+                onChange={resetResult}
+              />
+            </label>
+            <label>
+              {t('ai.historyMode')}
+              <select
+                disabled={busy}
+                value={automatic ? 'auto' : 'fixed'}
+                onChange={(e) => setAutomatic(e.target.value === 'auto')}
+              >
+                <option value="fixed">{t('ai.fixed')}</option>
+                <option value="auto">{t('ai.automatic')}</option>
+              </select>
+            </label>
+            <label>
+              {t('ai.historyLimit')}
+              <input
+                ref={historyLimit}
+                type="number"
+                dir="ltr"
+                disabled={busy}
+                min={1}
+                max={50}
+                step={1}
+                defaultValue={profile?.historyLimit ?? 4}
+              />
+            </label>
+          </div>
+          {automatic && (
+            <p role="status">{t(size ? 'ai.autoHint' : 'ai.noWindow')}</p>
+          )}
+          <div className="ai-switches">
+            <label className="ai-memory">
+              <input
+                type="checkbox"
+                ref={usage}
+                disabled={busy}
+                defaultChecked={profile?.showUsage ?? false}
+              />
+              {t('ai.showUsage')}
+            </label>
+            <label className="ai-memory">
+              <input
+                ref={includeHistory}
+                type="checkbox"
+                disabled={busy}
+                defaultChecked={profile?.includeHistory ?? false}
+              />
+              {t('ai.memory')}
+            </label>
+          </div>
+        </div>
+        <div {...panel('modelList')} className="ai-model-list">
+          <AiModels
+            key={serverVersion}
+            locale={locale}
+            selected={selected}
+            loaded={models}
+            model={model}
+            busy={busy}
+            onBusy={(value) => {
+              setFiltering(value);
+              onBusy(value);
+            }}
+            onChange={(ids) => {
+              setEnabled(ids);
+              if (!validId(model) && ids.length) {
+                setChoice(ids[0]!);
+                setManual(ids[0]!);
+                resetResult();
+              }
+            }}
+          />
+        </div>
+        <div {...panel('privacy')} className="ai-notes" tabIndex={0}>
           {provider === 'compatible' && <p>{t('ai.compatibleHint')}</p>}
           <p>{t(custom ? 'ai.ollama' : 'ai.cloud')}</p>
           <p>{t('ai.lookupHint')}</p>
-        </details>
-        <h3>{t('ai.responses')}</h3>
-        <div className="ai-generation">
-          <label>
-            {t('ai.reasoning')}
-            <select
-              ref={reasoning}
-              defaultValue={profile?.reasoningOff ? 'off' : 'default'}
-              disabled={busy}
-              onChange={resetResult}
-            >
-              <option value="default">{t('ai.standard')}</option>
-              <option value="off">{t('ai.reasoningOff')}</option>
-            </select>
-          </label>
-          <label>
-            {t('ai.tokens')}
-            <input
-              ref={tokens}
-              type="number"
-              dir="ltr"
-              disabled={busy}
-              min={128}
-              max={32768}
-              step={1}
-              defaultValue={profile?.maxTokens ?? 4096}
-            />
-          </label>
-          <label>
-            {t('ai.window')}
-            <input
-              ref={windowSize}
-              type="number"
-              dir="ltr"
-              min={1}
-              max={4294967295}
-              step={1}
-              key={model}
-              disabled={busy || !model}
-              value={size ?? ''}
-              onChange={(event) => {
-                const next = event.currentTarget.value
-                  ? event.currentTarget.valueAsNumber
-                  : null;
-                setWindows((old) =>
-                  new Map(old).set(model, { size: next, manual: true }),
-                );
-              }}
-            />
-          </label>
-        </div>
-        <div className="ai-generation">
-          <label>
-            {t('ai.timeoutMinutes')}
-            <input
-              ref={timeout}
-              type="number"
-              dir="ltr"
-              disabled={busy}
-              min={1}
-              max={60}
-              step={1}
-              defaultValue={profile?.timeoutMinutes ?? 10}
-              onChange={resetResult}
-            />
-          </label>
-          <label>
-            {t('ai.historyMode')}
-            <select
-              disabled={busy}
-              value={automatic ? 'auto' : 'fixed'}
-              onChange={(e) => setAutomatic(e.target.value === 'auto')}
-            >
-              <option value="fixed">{t('ai.fixed')}</option>
-              <option value="auto">{t('ai.automatic')}</option>
-            </select>
-          </label>
-          <label>
-            {t('ai.historyLimit')}
-            <input
-              ref={historyLimit}
-              type="number"
-              dir="ltr"
-              disabled={busy}
-              min={1}
-              max={50}
-              step={1}
-              defaultValue={profile?.historyLimit ?? 4}
-            />
-          </label>
-        </div>
-        {automatic && (
-          <p role="status">{t(size ? 'ai.autoHint' : 'ai.noWindow')}</p>
-        )}
-        <div className="ai-switches">
-          <label className="ai-memory">
-            <input
-              type="checkbox"
-              ref={usage}
-              disabled={busy}
-              defaultChecked={profile?.showUsage ?? false}
-            />
-            {t('ai.showUsage')}
-          </label>
-          <label className="ai-memory">
-            <input
-              ref={includeHistory}
-              type="checkbox"
-              disabled={busy}
-              defaultChecked={profile?.includeHistory ?? false}
-            />
-            {t('ai.memory')}
-          </label>
         </div>
       </div>
       {footer &&

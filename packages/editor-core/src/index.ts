@@ -43,3 +43,5 @@ export * from './diagram-source';
 export * from './assistant';
 
 export * from './page-code';
+
+export { applyWorkbookBatch, type WorkbookBatch } from './workbook-batch';

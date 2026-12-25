@@ -1,6 +1,10 @@
-import { applyPageCode, type PageCode } from './page-code';
+import { importPageCode, applyPageCode, type PageCode } from './page-code';
 import type { AssistantPlan } from './assistant';
-import { applyDiagramChange, type DiagramChange } from './diagram-source';
+import {
+  applyDiagramChange,
+  syncDiagramEdit,
+  type DiagramChange,
+} from './diagram-source';
 import {
   documentDelta,
   restoreDocuments,
@@ -31,8 +35,14 @@ import {
 } from '@koxora/project';
 import { applyEdit, type EditCommand } from './editing';
 import { applyWorkbook, WorkbookError, type WorkbookCommand } from './workbook';
+import {
+  workbookResources,
+  restoreWorkbookResources,
+} from './workbook-resources';
 import { activePageId, selectPage } from './project-view';
 interface DocumentEntry {
+  title?: { before: string; after: string };
+  workbook?: ReturnType<typeof workbookResources>;
   diagramFeatures?: string[];
   addedPartsFeature?: boolean;
   addedArtworkFeature?: boolean;
@@ -301,14 +311,20 @@ export class StudioHistory {
     )
       this.undo.shift();
   }
-  private record(
+  private record(...args: Parameters<StudioHistory['prepareRecord']>) {
+    const staged = this.prepareRecord(...args);
+    staged.commit();
+    return staged.project;
+  }
+  private prepareRecord(
     before: Project,
     after: Project,
     beforePage: string,
     afterPage: string,
     group?: EditGroup,
     diagramFeatures?: string[],
-  ): Project {
+    workbook?: DocumentEntry['workbook'],
+  ) {
     const last = this.undo.at(-1);
     const previous = last && 'delta' in last ? last : undefined;
     const coalesce =
@@ -322,10 +338,18 @@ export class StudioHistory {
       group.at >= this.group.at &&
       group.at - this.group.at <= 1500;
     let delta = documentDelta(before.documents, after.documents);
-    if (!delta.length) {
+    const title =
+      before.manifest.title !== after.manifest.title
+        ? { before: before.manifest.title, after: after.manifest.title }
+        : undefined;
+    if (!delta.length && !title) {
       // Even a no-op command from another control ends a contiguous typing group.
-      if (!coalesce) this.group = null;
-      return before;
+      return {
+        project: before,
+        commit: () => {
+          if (!coalesce) this.group = null;
+        },
+      };
     }
     let replace = false;
     if (coalesce && previous) {
@@ -342,6 +366,7 @@ export class StudioHistory {
       }
     }
     const entry: DocumentEntry = {
+      title,
       diagramFeatures:
         replace && previous?.diagramFeatures
           ? [
@@ -358,16 +383,25 @@ export class StudioHistory {
       delta,
       beforePage: replace ? previous!.beforePage : beforePage,
       afterPage,
-      bytes: JSON.stringify(delta).length * 2,
+      workbook,
+      bytes:
+        JSON.stringify(delta).length * 2 +
+        (workbook?.bytes ?? 0) +
+        (title ? JSON.stringify(title).length * 2 : 0),
     };
-    this.append(
-      before.manifest.projectId,
-      delta.length ? entry : null,
-      replace,
-    );
-    this.group =
-      group && this.undo.at(-1) === entry ? { ...group, entry } : null;
-    return after;
+    if (entry.bytes > this.maxBytes) throw new WorkbookError('historyLimit');
+    return {
+      project: after,
+      commit: () => {
+        this.append(
+          before.manifest.projectId,
+          delta.length || title ? entry : null,
+          replace,
+        );
+        this.group =
+          group && this.undo.at(-1) === entry ? { ...group, entry } : null;
+      },
+    };
   }
   execute(
     project: Project,
@@ -378,7 +412,12 @@ export class StudioHistory {
   ) {
     return this.record(
       project,
-      applyEdit(project, documentId, pageId, command, now),
+      syncDiagramEdit(
+        project,
+        applyEdit(project, documentId, pageId, command, now),
+        documentId,
+        pageId,
+      ),
       pageId,
       pageId,
       typeof command.historyGroup === 'string' &&
@@ -404,7 +443,7 @@ export class StudioHistory {
   ) {
     const pageId = base.page.id;
     if (activePageId(project) !== pageId) throw new ProjectError('conflict');
-    const { next, code } = applyPageCode(
+    const { next: edited, code } = applyPageCode(
       project,
       documentId,
       base,
@@ -412,6 +451,16 @@ export class StudioHistory {
       makeId,
       now,
     );
+    const next = syncDiagramEdit(project, edited, documentId, pageId);
+    const currentCode =
+      next === edited
+        ? code
+        : {
+            ...code,
+            page: next.documents
+              .find((d) => d.id === documentId)!
+              .pages.find((p) => p.id === pageId)!,
+          };
     const features = next.manifest.requiredFeatures.filter(
       (name) => !project.manifest.requiredFeatures.includes(name),
     );
@@ -423,24 +472,64 @@ export class StudioHistory {
       { id: 'page-code:' + group, documentId, pageId, at: Date.parse(now) },
       features,
     );
-    return { project: saved, code: saved === project ? base : code };
+    return { project: saved, code: saved === project ? base : currentCode };
   }
-  workspace({ before, after }: AssistantPlan) {
+  importPage(
+    project: Project,
+    documentId: string,
+    base: PageCode,
+    text: string,
+    makeId: () => string,
+    now: string,
+  ) {
+    const next = importPageCode(project, documentId, base, text, makeId, now);
+    const features = next.manifest.requiredFeatures.filter(
+      (name) => !project.manifest.requiredFeatures.includes(name),
+    );
+    return this.record(
+      project,
+      next,
+      base.page.id,
+      activePageId(next),
+      undefined,
+      features,
+    );
+  }
+  workspace(plan: AssistantPlan) {
+    if (plan.before.manifest.title !== plan.after.manifest.title)
+      throw new ProjectError('conflict');
+    const staged = this.prepareWorkspace(plan);
+    staged.commit();
+    return staged.project;
+  }
+  // Validate and budget the edit before storage starts. The host holds the
+  // navigation lock until the batch succeeds and only then publishes Undo.
+  prepareWorkspace({ before, after, changes }: AssistantPlan) {
     if (
       before.manifest.projectId !== after.manifest.projectId ||
-      before.manifest.title !== after.manifest.title
+      changes.some((c) => c.op === 'deleteProject')
     )
       throw new ProjectError('conflict');
     const page = activePageId(before);
-    const parent = before.documents.find((d) =>
+    const parent = after.documents.find((d) =>
       d.pages.some((p) => p.id === page),
-    )!;
-    const next = selectPage(after, parent.id, page);
+    );
+    const next = parent ? selectPage(after, parent.id, page) : after;
     const features = next.manifest.requiredFeatures.filter(
       (name) => !before.manifest.requiredFeatures.includes(name),
     );
     validateProject(next);
-    return this.record(before, next, page, page, undefined, features);
+    return this.prepareRecord(
+      before,
+      next,
+      page,
+      activePageId(next),
+      undefined,
+      features,
+      changes.some((c) => c.op === 'deleteDocument')
+        ? workbookResources(before, next)
+        : undefined,
+    );
   }
   diagram(
     project: Project,
@@ -457,7 +546,16 @@ export class StudioHistory {
       next,
       activePageId(project),
       activePageId(next),
-      undefined,
+      change.live
+        ? {
+            id: 'source:' + change.live.group,
+            documentId: project.documents.find((d) =>
+              d.pages.some((p) => p.id === change.pageId),
+            )!.id,
+            pageId: change.pageId,
+            at: Date.parse(now),
+          }
+        : undefined,
       added,
     );
   }
@@ -473,6 +571,15 @@ export class StudioHistory {
       next,
       activePageId(project),
       activePageId(next),
+      undefined,
+      next.manifest.requiredFeatures.filter(
+        (name) => !project.manifest.requiredFeatures.includes(name),
+      ),
+      command.type === 'batch' ||
+        command.type === 'duplicateDocument' ||
+        command.type === 'deleteDocument'
+        ? workbookResources(project, next)
+        : undefined,
     );
   }
   async insertArtwork(
@@ -714,9 +821,24 @@ export class StudioHistory {
       documents,
       manifest: {
         ...project.manifest,
+        // A later manual rename is independent of the workbook undo stack.
+        title:
+          entry.title &&
+          project.manifest.title ===
+            (direction === 'undo' ? entry.title.after : entry.title.before)
+            ? direction === 'undo'
+              ? entry.title.before
+              : entry.title.after
+            : project.manifest.title,
         updatedAt: updatedAt(project, now),
       },
     });
+    if (entry.workbook)
+      next = restoreWorkbookResources(
+        next,
+        entry.workbook,
+        direction === 'undo',
+      );
     if (entry.artwork)
       next = artworkMembership(next, entry.artwork, direction === 'undo');
     if (entry.diagramFeatures) {
@@ -741,7 +863,7 @@ export class StudioHistory {
           ? next.manifest.requiredFeatures.filter(
               (name) => name !== PARTS_FEATURE,
             )
-          : [...next.manifest.requiredFeatures, PARTS_FEATURE];
+          : [...new Set([...next.manifest.requiredFeatures, PARTS_FEATURE])];
     const pageId = direction === 'undo' ? entry.beforePage : entry.afterPage;
     const doc = documents.find((d) => d.pages.some((p) => p.id === pageId));
     if (doc) next = selectPage(next, doc.id, pageId);

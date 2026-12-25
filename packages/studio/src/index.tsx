@@ -1,3 +1,4 @@
+import { effectivePalette } from './palette-library';
 import { AiProvider } from './ai-settings';
 import { StorageGate } from './storage-settings';
 import './phase25.css';
@@ -135,12 +136,17 @@ export function Studio() {
     document.documentElement.dataset.theme = theme;
     const design = previewPalette ?? preferences;
     document.body.dataset.palette = design.palette;
-    const variables = paletteVariables(
-      design.palette,
-      design.palette === 'marketplace'
-        ? preferences.marketplacePalette
-        : design.customPalette,
-      theme === 'dark',
+    const personal = effectivePalette(design);
+    const dark = theme === 'dark';
+    const variables = paletteVariables(design.palette, personal, dark);
+    document.body.toggleAttribute('data-tuned', Boolean(personal));
+    document.body.toggleAttribute(
+      'data-grid-tuned',
+      Boolean((dark ? personal?.dark : personal?.light)?.grid),
+    );
+    document.body.toggleAttribute(
+      'data-rounded',
+      personal?.radius !== undefined,
     );
     for (const [name, color] of Object.entries(variables))
       document.body.style.setProperty(name, color);

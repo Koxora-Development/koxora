@@ -1,6 +1,7 @@
 import { hideProperties } from './canvas-layout';
 import { test, expect, type Page, type Locator } from './download-test';
 import { activateOfficeMenu } from './office-menu-path';
+import { returnToProjects } from './marketplace-local';
 
 const guide = (page: Page) =>
   page.getByRole('dialog', { name: 'Keyboard shortcuts', exact: true });
@@ -148,7 +149,7 @@ test('editing works from app controls without stealing native text keys or chang
   ).toBeDisabled();
   await quick.press('Control+z');
   await page.getByRole('treeitem', { selected: true }).press('Control+z');
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await returnToProjects(page);
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await expect(nodes).toHaveCount(4);
 });

@@ -1,4 +1,4 @@
-import { useContext, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { translate, type MessageKey } from '@koxora/i18n';
 import type {
   AssistantPlan,
@@ -8,7 +8,8 @@ import type {
 import type { Project } from '@koxora/project';
 import { NavigationContext } from './navigation-context';
 
-import { localNames } from './ai-project-scope';
+import { localNames, type ProjectAccess } from './ai-project-scope';
+import { useAi } from './ai-context';
 
 function Check({
   ids,
@@ -155,13 +156,17 @@ const operations: Record<AssistantOperation, MessageKey> = {
   newDocument: 'tabs.newDocument',
   newPage: 'tabs.newPage',
   duplicatePage: 'tabs.duplicate',
+  deleteProject: 'tree.deleteProject',
+  deleteDocument: 'tree.deleteDocument',
+  deletePage: 'tabs.delete',
+  deleteShape: 'editing.delete',
   diagram: 'import.graph.title',
   shape: 'office.menu.insertShapes',
   connect: 'office.menu.insertConnections',
   move: 'ai.move',
   label: 'diagram.label',
   cell: 'shape.table',
-  color: 'diagram.fill',
+  color: 'office.property.format',
   stack: 'stack.heading',
   tidy: 'arrange.tidy',
 };
@@ -170,23 +175,36 @@ export function AiReview({
   plan,
   locale,
   busy,
+  reviewAccess,
+  remaining = [],
+  conflict = false,
 }: {
   plan: AssistantPlan;
   locale: string;
   busy: boolean;
+  reviewAccess?: ProjectAccess;
+  remaining?: AssistantPlan[];
+  conflict?: boolean;
 }) {
   const navigation = useContext(NavigationContext);
+  const access = useAi()?.conversation.access;
+  const granted = !!reviewAccess && reviewAccess === access;
+  const live = useRef(false);
+  useLayoutEffect(() => {
+    live.current = granted;
+    return () => {
+      live.current = false;
+    };
+  }, [granted]);
   const [result, setResult] = useState<MessageKey | null>(null);
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
   const t = (key: MessageKey) => translate(locale, key);
   if (!navigation?.assistant) return null;
   const assistant = navigation.assistant;
-  const projectNames = localNames(navigation.projects, [plan.before]);
-  const documents = localNames(plan.before.documents);
-  const pages = new Map(
-    plan.before.documents.map((doc) => [doc.id, localNames(doc.pages)]),
-  );
+  const batch = [plan, ...remaining];
+  const deletion = batch.some((p) => p.deletion);
+  const trash = plan.changes.some((c) => c.op === 'deleteProject');
   const active =
     assistant.current === plan.before &&
     plan.before.manifest.title === plan.after.manifest.title;
@@ -195,6 +213,17 @@ export function AiReview({
     lock.current = true;
     setSaving(true);
     try {
+      if (!copy && reviewAccess) {
+        const status = await assistant.savePlans(
+          batch,
+          reviewAccess,
+          () => live.current,
+          true,
+        );
+        setResult(status);
+        if (status === 'ai.conflict') lock.current = false;
+        return;
+      }
       const ok = copy
         ? await assistant.saveCopy(plan.after)
         : assistant.apply(plan);
@@ -206,6 +235,75 @@ export function AiReview({
   }
   return (
     <section className="ai-review">
+      {reviewAccess && !result && <p role="status">{t('ai.reviewRequired')}</p>}
+      {batch.map((p) => (
+        <PlanDetails
+          key={p.before.manifest.projectId}
+          plan={p}
+          locale={locale}
+        />
+      ))}
+      {trash && !result && <p>{t('tree.deleteProjectWarning')}</p>}
+      {result && (
+        <p role="status">
+          {result === 'ai.savedProjects' || result === 'ai.trashed'
+            ? translate(locale, result, {
+                title: batch.map((p) => p.after.manifest.title).join(', '),
+              })
+            : t(result)}
+        </p>
+      )}
+      {(!result || result === 'ai.conflict') && (
+        <>
+          {!conflict && (reviewAccess ? granted : active) && (
+            <button
+              className="button primary"
+              disabled={saving || busy}
+              onClick={() => void save(false)}
+            >
+              {t(deletion ? 'editing.delete' : 'ai.apply')}
+            </button>
+          )}
+          {!deletion && !remaining.length && (
+            <button
+              className="button"
+              disabled={saving || busy}
+              onClick={() => void save(true)}
+            >
+              {t('ai.saveCopy')}
+            </button>
+          )}
+          {reviewAccess && (
+            <button
+              className="button"
+              disabled={saving || busy}
+              onClick={() => setResult('project.cancel')}
+            >
+              {t('project.cancel')}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function PlanDetails({
+  plan,
+  locale,
+}: {
+  plan: AssistantPlan;
+  locale: string;
+}) {
+  const navigation = useContext(NavigationContext)!;
+  const t = (key: MessageKey) => translate(locale, key);
+  const projectNames = localNames(navigation.projects, [plan.before]);
+  const documents = localNames(plan.before.documents);
+  const pages = new Map(
+    plan.before.documents.map((doc) => [doc.id, localNames(doc.pages)]),
+  );
+  return (
+    <>
       <h4>
         <bdi>{projectNames(plan.before.manifest.projectId)}</bdi>
       </h4>
@@ -225,23 +323,26 @@ export function AiReview({
         ) => (
           <details key={i}>
             <summary>
-              {op !== 'renameProject' && op !== 'newDocument' && (
-                <>
-                  <bdi>{documents(documentId, document)}</bdi>
-                  {op !== 'renameDocument' &&
-                    op !== 'newPage' &&
-                    op !== 'diagram' && (
-                      <>
-                        {' '}
-                        /{' '}
-                        <bdi>
-                          {pages.get(documentId)?.(pageId, page) ?? page}
-                        </bdi>
-                      </>
-                    )}{' '}
-                  ·{' '}
-                </>
-              )}
+              {op !== 'renameProject' &&
+                op !== 'deleteProject' &&
+                op !== 'newDocument' && (
+                  <>
+                    <bdi>{documents(documentId, document)}</bdi>
+                    {op !== 'renameDocument' &&
+                      op !== 'deleteDocument' &&
+                      op !== 'newPage' &&
+                      op !== 'diagram' && (
+                        <>
+                          {' '}
+                          /{' '}
+                          <bdi>
+                            {pages.get(documentId)?.(pageId, page) ?? page}
+                          </bdi>
+                        </>
+                      )}{' '}
+                    ·{' '}
+                  </>
+                )}
               {position ? t(`stack.${position}`) : t(operations[op])}
               {summary && (
                 <strong>
@@ -253,27 +354,6 @@ export function AiReview({
           </details>
         ),
       )}
-      {result && <p role="status">{t(result)}</p>}
-      {(!result || result === 'ai.conflict') && (
-        <>
-          {active && (
-            <button
-              className="button primary"
-              disabled={saving || busy}
-              onClick={() => void save(false)}
-            >
-              {t('ai.apply')}
-            </button>
-          )}
-          <button
-            className="button"
-            disabled={saving || busy}
-            onClick={() => void save(true)}
-          >
-            {t('ai.saveCopy')}
-          </button>
-        </>
-      )}
-    </section>
+    </>
   );
 }

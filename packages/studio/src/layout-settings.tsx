@@ -36,7 +36,7 @@ export function LayoutSettings({
       {(['navigator', ...panes] as const).map((key) => (
         <div key={key} className="layout-row">
           <label htmlFor={'layout-' + key}>
-            {key === 'navigator' ? t('tree.heading') : t(paneKeys[key])}
+            {key === 'navigator' ? t('office.navigation') : t(paneKeys[key])}
           </label>
           <select
             id={'layout-' + key}

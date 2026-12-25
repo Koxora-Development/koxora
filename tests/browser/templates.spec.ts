@@ -1,8 +1,13 @@
 import {
   startFixture,
   addFixture,
+  expectAllInstalled,
+  expectEmptyLibrary,
   gallery,
+  marketButton,
+  returnToProjects,
   useLocal,
+  useTemplateButton,
 } from './marketplace-local';
 import { createHash } from 'node:crypto';
 import {
@@ -79,16 +84,56 @@ test('the Marketplace replaces the bundled gallery and keeps a local library whe
     page.getByRole('button', { name: 'Templates', exact: true }),
   ).toHaveCount(0);
   await gallery(page);
-  await expect(page.locator('.template-card')).toHaveCount(0);
-  await expect(page.locator('.template-empty')).toBeVisible();
-  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(page.locator('.market-browser')).not.toContainText(
+    'My templates',
+  );
+  await expect(page.locator('.template-local')).toHaveCount(0);
+  await expectEmptyLibrary(page);
+  await expect(page.locator('.market-status')).toHaveCount(0);
+  await marketButton(page, 'Discover').click();
   await expect(page.locator('.market-status')).toContainText('unavailable');
   await expect(page.locator('.market-tile')).toHaveCount(0);
-  await page
-    .getByRole('button', { name: 'Back to projects', exact: true })
-    .click();
+  await expect(marketButton(page, 'Back to projects')).toHaveCount(0);
+  await returnToProjects(page);
   await expect(page.locator('.start-project-row')).toHaveCount(0);
 });
+
+test('Marketplace search has one keyboard focus ring around the entire field', async ({
+  page,
+  browserName,
+}) => {
+  await page.goto('/');
+  await gallery(page);
+  const search = page.getByRole('searchbox', { name: 'Search Marketplace' });
+  const field = page.locator('.market-search');
+  async function checkRing() {
+    await page.locator('.market-source').press('Tab');
+    await expect(search).toBeFocused();
+    await expect(search).toHaveCSS('outline-style', 'none');
+    await expect(search).toHaveCSS('box-shadow', 'none');
+    await expect(field).toHaveCSS('outline-style', 'solid');
+    await expect(field).toHaveCSS('outline-width', '2px');
+    const fill = await field.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    );
+    await expect(field).not.toHaveCSS('outline-color', fill);
+  }
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-theme',
+      colorScheme,
+    );
+    await checkRing();
+  }
+  if (browserName === 'chromium') {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await checkRing();
+  }
+  await marketButton(page, 'Discover').focus();
+  await expect(field).toHaveCSS('outline-style', 'none');
+});
+
 test('each use creates fresh ordinary editable content with standard duplication, deletion and history', async ({
   page,
 }) => {
@@ -142,7 +187,7 @@ test('template browsing preserves unsaved work and using a template requires rep
   await page.goto('/');
   await gallery(page);
   await addFixture(page, 'planning-week');
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await returnToProjects(page);
   await page.getByRole('button', { name: 'New project', exact: true }).click();
   await saved(page);
   await page.evaluate(() => {
@@ -165,9 +210,7 @@ test('template browsing preserves unsaved work and using a template requires rep
   const retained = await exported(page, false);
   expect(retained.manifest.title).toBe('Keep my current project');
   expect(retained.documents[0].pages[0].nodes).toEqual([]);
-  await page
-    .getByRole('button', { name: 'Back to projects', exact: true })
-    .click();
+  await returnToProjects(page);
   await expect(page.locator('.start-project-row.active')).toContainText(
     'Keep my current project',
   );
@@ -293,7 +336,7 @@ test('a saved local template is an offline snapshot with independent projects an
     .getByRole('button', { name: 'Delete template', exact: true })
     .click();
   await expect(local).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await returnToProjects(page);
   for (const name of ['Simple process', 'Edited from template', title])
     await expect(
       page.getByRole('heading', { name, exact: true }),
@@ -339,6 +382,13 @@ test('the German template flow captures edits even when project autosave fails',
     JSON.parse(readFileSync('packages/i18n/src/locales/de.json', 'utf8')),
   );
   const local = card(page, 'Teamplanung');
+  await expect(
+    page.getByRole('heading', {
+      level: 2,
+      name: 'Projektvorlagen',
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(local).toContainText('Seiten: 2');
   await local
     .getByRole('button', { name: 'Vorlage verwenden: Teamplanung' })
@@ -387,7 +437,7 @@ for (const locale of ['en', 'de'])
         name: messages['marketplace.search'],
         exact: true,
       });
-      const local = page.locator('.market-library');
+      const local = marketButton(page, messages['marketplace.library']);
       const heading = page.locator('.market-browser h1');
       await expect(heading).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
@@ -399,12 +449,20 @@ for (const locale of ['en', 'de'])
         ),
       ).toBeLessThan(1.1);
       await reachable(search);
+      await search.focus();
+      await expect(search).toHaveCSS('outline-style', 'none');
+      await expect(page.locator('.market-search')).toHaveCSS(
+        'outline-width',
+        '3px',
+      );
+      await returnToProjects(page, messages);
+      await entry.click();
       await reachable(local);
       await local.click();
       await addFixture(page, 'mindmap-study', messages);
       await search.fill(messages['templates.mindmap-study.title']);
       await expect(page.locator('.template-card')).toHaveCount(1);
-      const use = page.locator('.template-card').getByRole('button').first();
+      const use = useTemplateButton(page, 'mindmap-study', messages);
       await reachable(use);
       await use.focus();
       await page.keyboard.press('Enter');
@@ -484,7 +542,7 @@ test('template files round-trip offline without replacing the open project or a 
   });
   await dialog.getByRole('button', { name: 'Save template' }).click();
   await expect(copies).toHaveCount(3);
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await returnToProjects(page);
   await expect(
     page.getByRole('heading', { name: 'Keep this project', exact: true }),
   ).toBeVisible();
@@ -567,7 +625,9 @@ it('Marketplace downloads only selected public files, verifies their bytes and a
     .getByRole('dialog')
     .getByRole('button', { name: 'Save template' })
     .click();
-  await page.getByRole('button', { name: 'My templates', exact: true }).click();
+  await expectAllInstalled(page);
+  await marketButton(page, 'Installed').click();
+  await expect(search).toHaveValue('');
   await expect(page.locator('.template-local')).toContainText('Server network');
   expect(requests.filter((name) => name.endsWith('.koxora'))).toEqual([
     'servers-1-en.template.koxora',
@@ -660,10 +720,10 @@ it('Marketplace handles an unavailable feed, picks up server changes, and applie
   await expect(page.locator('.market-status [role=alert]')).toContainText(
     'koxora.app',
   );
-  await page.locator('.market-library').click();
+  await marketButton(page, 'Installed').click();
   await expect(page.locator('.market-status')).toHaveCount(0);
-  await expect(page.locator('.template-empty')).toBeVisible();
-  await page.locator('.market-toolbar div button').first().click();
+  await expectEmptyLibrary(page);
+  await marketButton(page, 'Discover').click();
   available = true;
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.locator('.market-tile')).toHaveCount(2);
@@ -695,6 +755,12 @@ it('Marketplace handles an unavailable feed, picks up server changes, and applie
     'data-palette',
     'marketplace',
   );
+  await expect(marketButton(page, 'Discover')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.market-style')).toHaveCount(0);
+  await expect(page.locator('.market-tile')).toHaveCount(1);
   const install = page.locator('.market-tile:has(.market-sample) .market-get');
   await expect(dialog).toHaveCount(0);
   await expect(install).toBeEnabled();
@@ -707,7 +773,29 @@ it('Marketplace handles an unavailable feed, picks up server changes, and applie
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Install' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr-CA');
-  await expect(install).toBeDisabled();
+  await expectAllInstalled(page);
+  await marketButton(page, 'Favorites').click();
+  await expectAllInstalled(page);
+  await marketButton(page, 'Installed').click();
+  await expect(marketButton(page, 'Favorites')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.market-tile')).toHaveCount(2);
+  await expect(
+    page.locator('.market-tile').getByRole('button', { name: /^Active · / }),
+  ).toHaveCount(2);
+  await marketButton(page, 'All').click();
+  const search = page.getByRole('searchbox', { name: 'Search Marketplace' });
+  await search.fill('Ocean');
+  await expect(page.locator('.market-tile')).toHaveCount(1);
+  await expect(marketButton(page, 'Active · Ocean')).toBeDisabled();
+  await search.fill('fr-CA');
+  await expect(page.locator('.market-tile')).toHaveCount(1);
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Languages', exact: true }),
+  ).toBeVisible();
+  await search.clear();
   expect(downloads).toEqual([
     'ocean.appearance.json',
     'ocean.appearance.json',
@@ -755,6 +843,13 @@ it('Marketplace handles an unavailable feed, picks up server changes, and applie
   await expect(page.locator('.market-tile [role=status]')).toContainText(
     'different',
   );
+  await expect(page.locator('.market-tile')).toHaveCount(1);
+  await expect(
+    page.locator('.market-tile:has(.market-sample) .market-get'),
+  ).toHaveCount(0);
+  await marketButton(page, 'Installed').click();
+  await expect(page.locator('.market-tile')).toHaveCount(2);
+  await expect(marketButton(page, 'Remove Français (Canada)')).toBeVisible();
   const preview = page.locator('.market-style');
   await expect(preview).toBeVisible();
   expect(
@@ -762,9 +857,9 @@ it('Marketplace handles an unavailable feed, picks up server changes, and applie
       (element) => element.scrollWidth - element.clientWidth,
     ),
   ).toBeLessThanOrEqual(1);
-  await expect(
-    page.locator('.market-tile:has(.market-sample) .market-get'),
-  ).toHaveCount(0);
+  await marketButton(page, 'Favorites').click();
+  await expect(page.locator('.market-tile')).toHaveCount(1);
+  await expect(marketButton(page, 'Active · Ocean')).toBeDisabled();
   expect(
     await page.evaluate(() => localStorage.getItem('koxora.languages.v1')),
   ).toContain('Projet local');

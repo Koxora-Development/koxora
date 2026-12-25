@@ -216,9 +216,11 @@ test('workbook tree keeps focus, reorder, duplicate, delete/undo, views and docu
     .click();
   const dialog = page.getByRole('dialog');
   await dialog
-    .getByRole('combobox', { name: 'Document', exact: true })
+    .getByRole('combobox', { name: 'Destination document', exact: true })
     .selectOption({ label: 'Operations' });
-  await dialog.getByLabel('Position', { exact: true }).fill('2');
+  await dialog
+    .getByRole('combobox', { name: 'Position', exact: true })
+    .selectOption('1');
   await dialog.getByRole('button', { name: 'Move', exact: true }).click();
   const result = await exported(page);
   expect(result.documents[1].pages[1].id).toBe(first);
@@ -463,7 +465,7 @@ test('many pages, all fonts and compact German selection controls remain reachab
   await preference(page, 'Language', 'de');
   await page.setViewportSize({ width: 390, height: 900 });
   await expect(page.locator('.project-sidebar')).toBeHidden();
-  await button(page, 'Projektnavigation').click();
+  await button(page, 'Navigation').click();
   await expect(page.locator('.project-sidebar')).toBeVisible();
   const tabs = page.locator('[role=treeitem][data-page-id]');
   await tabs.first().focus();
@@ -481,9 +483,7 @@ test('many pages, all fonts and compact German selection controls remain reachab
   await expect(
     page.getByText('Ausrichten / Verteilen', { exact: true }),
   ).toHaveCount(0);
-  await page
-    .getByRole('button', { name: 'Projektnavigation', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
   await expect(page.locator('.project-sidebar')).toBeHidden();
   // Narrow windows collapse properties automatically; reopening the navigator
   // above must not reopen properties over the drawing tools.

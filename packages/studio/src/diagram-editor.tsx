@@ -4,6 +4,7 @@ import type { ZoomHandler } from './zoom-controls';
 import {
   type Ref,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -17,7 +18,10 @@ import {
   compileDiagram,
   diagramSource,
   diagramTextLimit,
-  canUpdateDiagram,
+  parseDiagramText,
+  diagramView,
+  samePageContent,
+  type PageCode,
   exportDiagramText,
   DiagramTextError,
   type DiagramInput,
@@ -54,6 +58,8 @@ type Props = { locale: string; busy: boolean } & (
       showPageCode: boolean;
       selected: string | null;
       onPageCode: PageCodeCommit;
+      onImportPage: (base: PageCode, text: string) => void;
+      onExportPage: (base: PageCode) => Promise<boolean>;
       project: Project;
       editor: HTMLElement | null;
       chat: HTMLElement | null;
@@ -61,10 +67,15 @@ type Props = { locale: string; busy: boolean } & (
       previewZoom: Ref<ZoomHandler>;
       onChangePane: () => void;
       onDirty: (value: boolean) => void;
-      onApply: (change: DiagramChange) => boolean;
+      onApply: (change: DiagramChange, fit?: boolean) => boolean;
     }
 );
-type Draft = DiagramSource & { name: string; remember: boolean };
+type Draft = DiagramSource & {
+  name: string;
+  remember: boolean;
+  review?: boolean;
+  base?: Page;
+};
 interface Result {
   input: Draft;
   project?: Project;
@@ -86,13 +97,33 @@ export function DiagramEditor(props: Props) {
   const t = (key: MessageKey, values?: Record<string, string>) =>
     translate(locale, key, values);
   const saved = page && diagramSource(page);
-  const baseline: Draft = {
-    format: saved?.format ?? 'mmd',
-    text: saved?.text ?? '',
-    name: '',
-    remember: true,
-  };
-  const [draft, setDraft] = useState<Draft>(baseline);
+  const native = !!page && props.nativeCode;
+  const [format, setFormat] = useState<DiagramInput>(saved?.format ?? 'mmd');
+  const view = useMemo(
+    () =>
+      !native && page && project ? diagramView(project, page, format) : null,
+    [native, page, project, format],
+  );
+  const baseline: Draft = useMemo(
+    () => ({
+      format,
+      text: view?.text ?? '',
+      name: '',
+      remember: true,
+    }),
+    [format, view?.text],
+  );
+  const [input, setDraft] = useState<Draft | null>(null);
+  const draft = input ?? baseline;
+  // Consent is bound to this exact source value. Never attach the native
+  // conflict snapshot, even when the user explicitly shares the diagram.
+  const chatSource = useMemo(
+    () => ({ format: draft.format, text: native ? '' : draft.text }),
+    [draft, native],
+  );
+  const [separate, setSeparate] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const group = useRef<string | null>(null);
   const [previous, setPrevious] = useState<Draft | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [scene, setScene] = useState<Scene | null>(null);
@@ -101,16 +132,26 @@ export function DiagramEditor(props: Props) {
   const pending = useRef(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const editable = useMemo(
-    () => page && project && canUpdateDiagram(project, page),
-    [page, project],
-  );
   const changed =
     baseline.text !== draft.text ||
-    Boolean(saved && (baseline.format !== draft.format || !draft.remember));
-  const native = !!page && props.nativeCode;
+    baseline.format !== draft.format ||
+    Boolean(saved && !draft.remember);
+  const conflict = Boolean(
+    page && draft.base && !samePageContent(page, draft.base),
+  );
+  // Files, examples and AI suggestions always require an explicit review.
+  const live =
+    !!view?.live && !draft.review && draft.remember && draft.format === format;
+  const automatic = live && !separate && !conflict;
+  const editable =
+    !!view?.live &&
+    !separate &&
+    !conflict &&
+    !!page &&
+    !page.nodes.length &&
+    !page.connections.length;
   const [nativePending, setNativePending] = useState(false);
-  const dirty = native ? nativePending : changed || working;
+  const dirty = native ? nativePending : changed || working || composing;
   useEffect(() => {
     if (page || !dirty) return;
     function warn(event: BeforeUnloadEvent) {
@@ -146,13 +187,15 @@ export function DiagramEditor(props: Props) {
   const failedFile =
     notice === 'export.graph.size' || notice === 'import.graph.fileError';
   const canSubmit =
-    !locked && !failedFile && !!valid && (!page || changed || !editable);
+    !locked && !failedFile && !composing && !!valid && (!page || changed);
   const [typed, setTyped] = useState(false);
   const version = page ? props.version : 0;
   const [lastVersion, setLastVersion] = useState(version);
   if (version !== lastVersion) {
     setLastVersion(version);
-    setDraft(baseline);
+    if (saved) setFormat(saved.format);
+    setDraft(null);
+    setSeparate(false);
     setScene(null);
     setResult(null);
     setPrevious(null);
@@ -163,10 +206,53 @@ export function DiagramEditor(props: Props) {
   useLayoutEffect(() => {
     onEditStatus?.(working ? 'busy' : typed && changed ? 'edited' : 'clean');
   }, [working, typed, changed, onEditStatus]);
+  const sync = useEffectEvent((next: Draft, count: number) => {
+    if (
+      !page ||
+      !automatic ||
+      !next.base ||
+      draft !== next ||
+      locked ||
+      composing ||
+      failedFile
+    )
+      return;
+    if (
+      !props.onApply(
+        {
+          pageId: page.id,
+          source: { text: next.text, format: next.format },
+          remember: true,
+          destination: 'current',
+          title: page.title,
+          live: {
+            base: next.base,
+            group: (group.current ??= crypto.randomUUID()),
+          },
+        },
+        count > page.nodes.length,
+      )
+    )
+      setSeparate(true);
+  });
+  const ready = !!(
+    writing &&
+    !native &&
+    !composing &&
+    !locked &&
+    !failedFile &&
+    (!page || changed)
+  );
   useEffect(() => {
-    if (native || !writing) return;
+    if (!ready) return;
     const timer = window.setTimeout(() => {
       try {
+        if (automatic) {
+          // The transaction performs full layout and validation. Parse just
+          // enough here to report a line error without a second full layout.
+          sync(draft, parseDiagramText(draft.text, draft.format).topics.length);
+          return;
+        }
         const generated = compileDiagram(
           draft,
           draft.remember,
@@ -188,7 +274,7 @@ export function DiagramEditor(props: Props) {
       }
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [draft, writing, locale, native]);
+  }, [draft, ready, locale, automatic]);
   function update(next: Draft, replace = false) {
     if (
       next.text.length > diagramTextLimit ||
@@ -200,7 +286,16 @@ export function DiagramEditor(props: Props) {
     if (replace && draft.text) setPrevious(draft);
     setNotice(null);
     if (!next.text.trim()) setScene(null);
-    setDraft(next);
+    setSeparate(false);
+    setDraft(
+      page
+        ? next.text === baseline.text &&
+          next.format === baseline.format &&
+          next.remember
+          ? null
+          : { ...next, base: next.base ?? page, review: replace || next.review }
+        : next,
+    );
     return true;
   }
   function focus() {
@@ -243,7 +338,10 @@ export function DiagramEditor(props: Props) {
   }
   function restore() {
     setPrevious(null);
-    update(baseline);
+    setDraft(null);
+    setNotice(null);
+    setScene(null);
+    setSeparate(false);
     focus();
   }
   function derive() {
@@ -314,7 +412,18 @@ export function DiagramEditor(props: Props) {
           if (page && !changed) props.onNativeCode(true);
           return;
         }
-        if (page) props.onNativeCode(false);
+        if (page) {
+          props.onNativeCode(false);
+          if (!changed) {
+            setFormat(format as DiagramInput);
+            setDraft(null);
+            setNotice(null);
+            setPrevious(null);
+            setSeparate(false);
+            setScene(null);
+            return;
+          }
+        }
         update({ ...draft, format: format as DiagramInput });
       }}
     >
@@ -327,10 +436,10 @@ export function DiagramEditor(props: Props) {
         <option key={key} value={key}>
           {t(
             key === 'mmd'
-              ? 'import.graph.mmd'
+              ? 'source.mermaid'
               : key === 'dot'
-                ? 'export.graph.dot'
-                : 'export.graph.md',
+                ? 'source.dot'
+                : 'source.markdown',
           )}
         </option>
       ))}
@@ -367,7 +476,15 @@ export function DiagramEditor(props: Props) {
           />
         </div>
         <div className="source-bar">
-          <bdi>{draft.name || t('import.graph.source')}</bdi>
+          <bdi>
+            {draft.name || (automatic ? page?.title : t('import.graph.source'))}
+          </bdi>
+          {automatic && !dirty && draft.text && !failedFile && (
+            <span className="page-code-synced">
+              <Icon name="check" />
+              {t('source.synced')}
+            </span>
+          )}
           {failedFile && draft.text && (
             <button
               type="button"
@@ -409,7 +526,7 @@ export function DiagramEditor(props: Props) {
                 type="button"
                 disabled={locked}
                 onClick={() => {
-                  update({ ...draft, text: examples[draft.format] });
+                  update({ ...draft, text: examples[draft.format] }, true);
                   focus();
                 }}
               >
@@ -424,6 +541,13 @@ export function DiagramEditor(props: Props) {
           locale={locale}
           locked={locked}
           invalidLine={line}
+          onBlur={() => {
+            group.current = null;
+          }}
+          onComposing={(active, value) => {
+            setComposing(active);
+            if (!active) update({ ...draft, text: value });
+          }}
           onChange={(text) => {
             setTyped(true);
             update({ ...draft, text });
@@ -457,45 +581,61 @@ export function DiagramEditor(props: Props) {
             )}
           </div>
         )}
-        {page && !editable && (
-          <p className="source-safe">{t('source.separate')}</p>
+        {page && (automatic || !editable) && (
+          <p className="source-safe">
+            {t(
+              conflict
+                ? 'source.codeConflict'
+                : automatic
+                  ? 'source.liveHelp'
+                  : draft.review
+                    ? 'source.separate'
+                    : 'source.keepPage',
+            )}
+          </p>
         )}
-        <label className="source-remember">
-          <input
-            type="checkbox"
-            checked={draft.remember}
-            disabled={locked}
-            onChange={(event) =>
-              update({ ...draft, remember: event.target.checked })
-            }
-          />
-          {t('source.remember')}
-        </label>
+        {(!page || !automatic) && (
+          <label className="source-remember">
+            <input
+              type="checkbox"
+              checked={draft.remember}
+              disabled={locked}
+              onChange={(event) =>
+                update({ ...draft, remember: event.target.checked })
+              }
+            />
+            {t('source.remember')}
+          </label>
+        )}
       </div>
-      <div className="source-actions">
-        <button
-          type="button"
-          className="button"
-          disabled={working || Boolean(page && !dirty && !notice)}
-          onClick={() => (page ? restore() : props.onClose())}
-        >
-          {t(page ? 'source.discard' : 'project.cancel')}
-        </button>
-        <button
-          type="button"
-          className="button primary"
-          disabled={!canSubmit}
-          onClick={() => void submit()}
-        >
-          {t(
-            !page
-              ? 'project.create'
-              : editable
-                ? 'diagram.apply'
-                : 'tabs.newPage',
+      {(!automatic || dirty || notice) && (
+        <div className="source-actions">
+          <button
+            type="button"
+            className="button"
+            disabled={working || Boolean(page && !dirty && !notice)}
+            onClick={() => (page ? restore() : props.onClose())}
+          >
+            {t(page ? 'source.discard' : 'project.cancel')}
+          </button>
+          {!automatic && (
+            <button
+              type="button"
+              className="button primary"
+              disabled={!canSubmit}
+              onClick={() => void submit()}
+            >
+              {t(
+                !page
+                  ? 'project.create'
+                  : editable
+                    ? 'diagram.apply'
+                    : 'tabs.newPage',
+              )}
+            </button>
           )}
-        </button>
-      </div>
+        </div>
+      )}
     </section>
   );
   if (!page)
@@ -510,7 +650,8 @@ export function DiagramEditor(props: Props) {
       {!native &&
         props.preview &&
         writing &&
-        (changed || editable) &&
+        changed &&
+        !automatic &&
         createPortal(preview, props.preview)}
       {props.editor &&
         createPortal(
@@ -519,6 +660,9 @@ export function DiagramEditor(props: Props) {
                 <PageCodeEditor
                   locale={locale}
                   page={page}
+                  project={props.project}
+                  onImportPage={props.onImportPage}
+                  onExportPage={props.onExportPage}
                   selected={props.selected}
                   locked={locked}
                   format={formatPicker}
@@ -534,7 +678,7 @@ export function DiagramEditor(props: Props) {
           key={ai.revision}
           locale={locale}
           profile={ai.active}
-          source={native ? { format: draft.format, text: '' } : draft}
+          source={chatSource}
           host={props.chat}
           reviewBlocked={nativePending || locked}
           onReview={(text) => {

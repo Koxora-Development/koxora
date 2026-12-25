@@ -3,12 +3,13 @@ import { translate, type MessageKey } from '@koxora/i18n';
 import { Icon } from '@koxora/ui';
 import {
   pageCode,
+  pageCodeBytes,
   PageCodeError,
   samePageContent,
   type PageCode,
   type PageCodeCommit,
 } from '@koxora/editor-core';
-import type { Page } from '@koxora/project';
+import type { Page, Project } from '@koxora/project';
 import { DiagramSourceField } from './diagram-source-field';
 
 interface State {
@@ -27,6 +28,9 @@ export function PageCodeEditor({
   format,
   selected,
   locked,
+  project,
+  onImportPage,
+  onExportPage,
   onCommit,
   onPending,
 }: {
@@ -35,6 +39,9 @@ export function PageCodeEditor({
   format: ReactNode;
   selected: string | null;
   locked: boolean;
+  project: Project;
+  onImportPage: (base: PageCode, text: string) => void;
+  onExportPage: (base: PageCode) => Promise<boolean>;
   onCommit: PageCodeCommit;
   onPending: (dirty: boolean) => void;
 }) {
@@ -42,6 +49,15 @@ export function PageCodeEditor({
     translate(locale, key, values);
   const [state, setState] = useState<State>(() => synced(pageCode(page)));
   const [help, setHelp] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const [working, setWorking] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [file, setFile] = useState<{
+    name: string;
+    text: string;
+    base: PageCode;
+    projectId: string;
+  } | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const group = useRef<string | null>(null);
   const composing = useRef(false);
@@ -55,7 +71,71 @@ export function PageCodeEditor({
   const stale = !samePageContent(base.page, page);
   if (!error && stale) setState(synced(pageCode(page, base)));
 
+  async function openFile(input: File) {
+    setNotice('');
+    setFile(null);
+    if (input.size > pageCodeBytes) {
+      setNotice(t('source.jsonLimit'));
+      return;
+    }
+    setWorking(true);
+    try {
+      const content = new TextDecoder('utf-8', { fatal: true }).decode(
+        await input.arrayBuffer(),
+      );
+      setFile({
+        name: input.name,
+        text: content,
+        base,
+        projectId: project.manifest.projectId,
+      });
+    } catch {
+      setNotice(t('import.graph.fileError'));
+    } finally {
+      setWorking(false);
+    }
+  }
+  function addPage() {
+    if (!file) return;
+    try {
+      if (
+        file.projectId !== project.manifest.projectId ||
+        !samePageContent(file.base.page, page) ||
+        error
+      )
+        throw new Error('conflict');
+      onImportPage(file.base, file.text);
+    } catch (cause) {
+      setNotice(
+        cause instanceof PageCodeError
+          ? cause.path === '2 MiB'
+            ? t('source.jsonLimit')
+            : t('source.codeError', { path: cause.path })
+          : t('source.codeConflict'),
+      );
+    } finally {
+      setFile(null);
+    }
+  }
+  async function saveFile() {
+    setNotice('');
+    setWorking(true);
+    try {
+      await onExportPage(base);
+    } catch (cause) {
+      setNotice(
+        t(
+          cause instanceof PageCodeError
+            ? 'source.jsonUnsupported'
+            : 'export.graph.failed',
+        ),
+      );
+    } finally {
+      setWorking(false);
+    }
+  }
   function edit(value: string) {
+    setNotice('');
     const from = accepted.current;
     if (composing.current) {
       setState({ base: from, text: value, error: 'composing' });
@@ -90,6 +170,38 @@ export function PageCodeEditor({
       <div className="source-editor-main">
         <div className="source-toolbar">
           {format}
+          <input
+            type="file"
+            accept=".json,application/json"
+            hidden
+            ref={picker}
+            onChange={(event) => {
+              const input = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (input) void openFile(input);
+            }}
+          />
+          <button
+            type="button"
+            className="office-tool-button"
+            aria-label={t('source.openJson')}
+            title={t('source.openJson')}
+            disabled={locked || !!error || working || !!file}
+            onClick={() => picker.current?.click()}
+          >
+            <Icon name="import" />
+          </button>
+          <button
+            type="button"
+            className="office-tool-button"
+            aria-label={t('source.exportJson')}
+            title={t('source.exportJson') + ' · ' + t('source.jsonScope')}
+            aria-description={t('source.jsonScope')}
+            disabled={locked || !!error || working || !!file || base.readOnly}
+            onClick={() => void saveFile()}
+          >
+            <Icon name="export" />
+          </button>
           <button
             type="button"
             className="office-tool-button"
@@ -101,7 +213,43 @@ export function PageCodeEditor({
             <Icon name="info" />
           </button>
         </div>
-        {help && <p className="source-safe">{t('source.codeHelp')}</p>}
+        {help && (
+          <p className="source-safe">
+            {t('source.codeHelp')} {t('source.jsonScope')}
+          </p>
+        )}
+        {file && (
+          <div
+            className="page-import"
+            role="group"
+            aria-label={t('source.openJson')}
+          >
+            <p role="status">{t('source.jsonConfirm', { name: file.name })}</p>
+            <p className="source-safe">{t('source.jsonScope')}</p>
+            <div className="source-toolbar">
+              <button
+                type="button"
+                className="button"
+                onClick={() => setFile(null)}
+              >
+                {t('project.cancel')}
+              </button>
+              <button
+                type="button"
+                className="button primary"
+                disabled={locked || !!error}
+                onClick={addPage}
+              >
+                {t('tabs.addSheet')}
+              </button>
+            </div>
+          </div>
+        )}
+        {notice && (
+          <div className="source-feedback" role="alert">
+            {notice}
+          </div>
+        )}
         <div className="source-bar">
           <bdi>{page.title}</bdi>
           {!error && !base.readOnly && (

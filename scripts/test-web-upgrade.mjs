@@ -8,13 +8,20 @@ import { once } from 'node:events';
 import { chromium, expect } from '@playwright/test';
 
 const [released, legacy] = process.argv.slice(2);
-if (!released) throw new Error('Provide the unpacked Studio 0.3.1 directory');
+if (!released)
+  throw new Error('Provide the unpacked Studio 0.4.0 or 0.3.1 directory');
 const built = resolve('apps/studio-web/dist');
 const entry = (dir) =>
   readFileSync(join(dir, 'index.html'), 'utf8').match(
     /src="(\/assets\/index-[^"]+\.js)"/,
   )[1];
-assert.equal(entry(released), '/assets/index-CAMhCU4D.js');
+const releases = new Map([
+  ['/assets/index-CAMhCU4D.js', '0.3.1'],
+  ['/assets/index-Bl-mtNuH.js', '0.4.0'],
+]);
+const version = releases.get(entry(released));
+assert.ok(version, 'Expected a verified Studio 0.4.0 or 0.3.1 archive');
+console.log('Upgrade from', version, entry(released), 'to', entry(built));
 assert.notEqual(entry(built), entry(released));
 let root;
 const server = createServer((req, res) => {

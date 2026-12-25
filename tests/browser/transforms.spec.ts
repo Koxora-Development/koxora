@@ -208,9 +208,7 @@ test('start page reflows at every scale in a small window and rename stays acces
 }) => {
   await fixture(page);
   if (!(await page.locator('.project-sidebar').isVisible()))
-    await page
-      .getByRole('button', { name: 'Project navigator', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Navigation', exact: true }).click();
   await page.getByRole('button', { name: /^Local projects/ }).click();
   for (const width of [1024, 640, 390]) {
     await page.setViewportSize({ width, height: 480 });

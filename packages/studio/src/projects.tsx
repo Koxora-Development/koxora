@@ -2,7 +2,12 @@ import { useAi } from './ai-context';
 import { AiChat } from './ai-chat';
 import { LibraryDock } from './inspector-tabs';
 import { usePaneHost } from './docks';
-import { useWorkspaceLayout, LayoutContext } from './workspace-layout';
+import {
+  useWorkspaceLayout,
+  LayoutContext,
+  viewBars,
+  labels as barLabels,
+} from './workspace-layout';
 import { PanelDivider } from './panel-divider';
 import { KeyboardShortcuts } from './keyboard-shortcuts';
 import {
@@ -19,11 +24,28 @@ import {
   savePickedProject,
 } from './browser-save';
 import { StartPage } from './start-page';
-import { LocalTemplates } from './local-templates';
 import { MarketplaceBrowser } from './marketplace-browser';
-import { languagePacks, parseLanguagePack, PackError } from './language-packs';
+import {
+  languagePacks,
+  parseLanguagePack,
+  PackError,
+  readLanguageFile,
+} from './language-packs';
+import {
+  installedThemes,
+  installTheme,
+  selectedTheme,
+  themeName,
+  removeTheme,
+  type InstalledTheme,
+} from './palette-library';
 import { type PersonalPalette } from './interface-colors';
-import { downloadOffer, parseAppearance, type Offer } from './marketplace';
+import {
+  downloadOffer,
+  parseAppearanceFile,
+  projectTemplateSource,
+  type Offer,
+} from './marketplace';
 import { WorkbenchControls } from './workbench-controls';
 import { WorkbookTabs } from './workbook-tabs';
 import { StorageSettings } from './storage-settings';
@@ -37,7 +59,16 @@ import { WebUpdateNotice } from './web-update-notice';
 import type { GuiScale, Theme } from './preferences';
 import { NativeOpen } from './native-open';
 import { NavigationContext } from './navigation-context';
+import { orderedProjects, useProjectOrder } from './project-order';
 import { ProjectTree, type ProjectAction } from './project-tree';
+import {
+  applyLibraryBatch,
+  resolveDrop,
+  validateSelection,
+  type LibraryActions,
+  type LibraryRow,
+} from './library-batch';
+import type { EmptyTrashActions } from './empty-trash';
 import { ProjectData } from './project-data';
 import { ChartInsertDialog, ChartSettingsDialog } from './chart-settings';
 import { importArtwork } from './artwork-import';
@@ -95,8 +126,7 @@ import {
   StudioHistory,
   WorkbookError,
   type WorkbookCommand,
-  transferToProject,
-  type ProjectTransfer,
+  applyWorkbook,
   renameProject,
   EditError,
   type EditCommand,
@@ -105,7 +135,11 @@ import {
   type CanvasState,
   type DiagramOutput,
   type DiagramChange,
+  type PageCode,
+  samePageContent,
+  exportPageCode,
   type PageCodeCommit,
+  type AssistantPlan,
 } from '@koxora/editor-core';
 import {
   createProject,
@@ -120,17 +154,28 @@ import {
 import {
   IndexedDbStore,
   LocalTemplateRepository,
+  marketplaceTemplateStatus,
+  type MarketplaceTemplateSource,
   NativeStore,
   ProjectRepository,
   type LocalTemplateSummary,
   type ProjectSummary,
   PartialTransferError,
-  type OpenProject,
+  PartialBatchError,
 } from '@koxora/persistence';
 import { native as nativeCore } from './native-core';
 const native = nativeCore;
 type Operation = 'loading' | 'opening' | 'saving' | 'importing' | 'exporting';
 type ProjectDataMode = 'import' | 'export';
+const templateChangeKey = 'koxora.templates.changed';
+function notifyTemplateChange() {
+  // Only an invalidation token crosses tabs. The repository owns the data.
+  try {
+    localStorage.setItem(templateChangeKey, crypto.randomUUID());
+  } catch {
+    // Storage events are optional. The insert itself is guarded by IndexedDB.
+  }
+}
 type PageExportSource = {
   project: Project;
   document: ProjectDocument;
@@ -222,8 +267,10 @@ export function Projects({
   const navigationLock = useRef(false);
   const [navigationBusy, setNavigationBusy] = useState(false);
   const [navigatorOpen, setNavigatorOpen] = useState(false);
+  const projectOrder = useProjectOrder();
   const [items, setItems] = useState<ProjectSummary[]>([]),
     [operation, setOperation] = useState<Operation | null>('loading');
+  const [branchVersion, setBranchVersion] = useState(0);
   const [view, setView] = useState<'dashboard' | 'workspace' | 'marketplace'>(
       'dashboard',
     ),
@@ -273,7 +320,11 @@ export function Projects({
   >(null);
   const [htmlTarget, setHtmlTarget] = useState<PageExportSource | null>(null);
   const savedLayout = useWorkspaceLayout();
-  const { layout } = savedLayout;
+  const { layout, displayed } = savedLayout;
+  const hasInspector =
+    layout.properties !== 'hidden' ||
+    layout.editor !== 'hidden' ||
+    (!!ai?.active && layout.chat !== 'hidden');
   const showChat = !!ai?.active && chatVisible && layout.chat !== 'hidden';
   const chatOpen = showChat && view === 'dashboard';
   const [navigatorVisible, setNavigatorVisible] = useState(
@@ -357,6 +408,9 @@ export function Projects({
   const nameRef = useRef<HTMLInputElement>(null);
   const session = useRef(0);
   const [history] = useState(() => new StudioHistory());
+  // Match a background proposal to the precise archive sent for this turn,
+  // even when a refresh has loaded another version with the same project ID.
+  const [assistantRevisions] = useState(() => new WeakMap<Project, string>());
   const [loadVersion, setLoadVersion] = useState(0);
   const canvasRef = useRef<CanvasHandle>(null);
   const [queuedExport, setQueuedExport] = useState<string | null>(null);
@@ -696,6 +750,60 @@ export function Projects({
     }
     return result.code;
   };
+  function checkedPageProject(base: PageCode) {
+    const current = projectRef.current;
+    const target = current?.documents
+      .find((doc) => doc.id === activeDocument?.id)
+      ?.pages.find((value) => value.id === base.page.id);
+    if (
+      !current ||
+      current.manifest.projectId !== project?.manifest.projectId ||
+      navigationLock.current ||
+      pendingProperties ||
+      session.current !== loadVersion ||
+      workspacePageRef.current !== base.page.id ||
+      !target ||
+      !samePageContent(target, base.page) ||
+      (busy && operation !== 'saving')
+    )
+      throw new ProjectError('conflict');
+    return current;
+  }
+  function importJsonPage(base: PageCode, text: string) {
+    const current = checkedPageProject(base);
+    if (!activeDocument || (canvasRef.current && !canvasRef.current.prepare()))
+      throw new ProjectError('conflict');
+    const next = history.importPage(
+      snapshot() ?? current,
+      activeDocument.id,
+      base,
+      text,
+      () => crypto.randomUUID(),
+      new Date().toISOString(),
+    );
+    setFocusTarget(null);
+    setProject(next);
+    setPageId(activePageId(next));
+    setSourceVersion((n) => n + 1);
+    setPendingNavigation(false);
+    setError(null);
+  }
+  async function exportJsonPage(base: PageCode) {
+    checkedPageProject(base);
+    return saveDiagramFile(
+      {
+        filename: diagramExportFilename(base.page.title, 'json'),
+        bytes: exportPageCode(
+          base,
+          () => crypto.randomUUID(),
+          new Date().toISOString(),
+        ),
+        mimeType: 'application/json',
+      },
+      'pagejson',
+      base.page.title,
+    );
+  }
   function changeDiagram(change: DiagramChange): boolean {
     if (
       navigationLock.current ||
@@ -809,7 +917,9 @@ export function Projects({
       setError(
         error instanceof PartialTransferError
           ? 'tree.transferPartial'
-          : 'tree.transferBlocked',
+          : error.code === 'references'
+            ? 'tree.transferBlocked'
+            : `tabs.error.${error.code}`,
       );
       setErrorPath(null);
       return;
@@ -965,23 +1075,35 @@ export function Projects({
     if (canvasRef.current && !canvasRef.current.prepare()) return;
     snapshot();
     setTemplateError(null);
+    void loadLocalTemplates();
     setView('marketplace');
     if (window.innerWidth < 1000 * (guiScale / 100)) setNavigatorVisible(false);
     setFocusVersion((n) => n + 1);
   }
-  async function loadLocalTemplates() {
-    if (localTemplatesLoading) return;
+  const templateRequest = useRef(0);
+  const loadLocalTemplates = useCallback(async () => {
+    const request = ++templateRequest.current;
     setLocalTemplatesLoading(true);
     setTemplateListFailed(false);
     try {
-      setLocalTemplates(await templateRepository.list());
+      const templates = await templateRepository.list();
+      if (request === templateRequest.current) setLocalTemplates(templates);
     } catch {
+      if (request !== templateRequest.current) return;
       setLocalTemplates([]);
       setTemplateListFailed(true);
     } finally {
-      setLocalTemplatesLoading(false);
+      if (request === templateRequest.current) setLocalTemplatesLoading(false);
     }
-  }
+  }, [templateRepository]);
+  useEffect(() => {
+    if (view !== 'marketplace') return;
+    function refreshTemplates(event: StorageEvent) {
+      if (event.key === templateChangeKey) void loadLocalTemplates();
+    }
+    window.addEventListener('storage', refreshTemplates);
+    return () => window.removeEventListener('storage', refreshTemplates);
+  }, [view, loadLocalTemplates]);
   function beginSaveTemplate() {
     if (busy || propertyDraft || navigationLock.current) return;
     if (canvasRef.current && !canvasRef.current.prepare()) return;
@@ -1002,6 +1124,7 @@ export function Projects({
       await templateRepository.save(
         copyTemplateProject(renamed, () => crypto.randomUUID(), now),
       );
+      notifyTemplateChange();
       setTemplateName(null);
       setNotice(t('templates.saved'));
     } catch (error) {
@@ -1016,20 +1139,33 @@ export function Projects({
       setOperation(null);
     }
   }
-  async function addTemplate(source: Project, showAdded?: () => void) {
+  async function addTemplate(
+    source: Project,
+    showAdded?: () => void,
+    origin?: MarketplaceTemplateSource,
+  ) {
     if (busy || navigationLock.current) return;
     setOperation('saving');
     try {
-      const item = await templateRepository.save(
-        copyTemplateProject(
-          source,
-          () => crypto.randomUUID(),
-          new Date().toISOString(),
-        ),
-      );
-      setLocalTemplates((items) => [item, ...items]);
+      const copy = (id: string, timestamp: string) =>
+        copyTemplateProject(source, () => id, timestamp);
+      let inserted = true;
+      if (origin)
+        inserted = await templateRepository.saveMarketplace(
+          origin,
+          copy,
+          templateListFailed ? undefined : localTemplates,
+        );
+      else
+        await templateRepository.save(
+          copy(crypto.randomUUID(), new Date().toISOString()),
+        );
+      notifyTemplateChange();
+      await loadLocalTemplates();
       showAdded?.();
-      setNotice(t('templates.saved'));
+      setNotice(
+        t(inserted ? 'templates.saved' : 'marketplace.templateAlreadySaved'),
+      );
     } catch (error) {
       setTemplateError(
         error instanceof ProjectError
@@ -1040,7 +1176,21 @@ export function Projects({
       setOperation(null);
     }
   }
-  function confirmLanguage(text: string) {
+  function removeLanguage(tag: string) {
+    if (busy || navigationLock.current) return;
+    setTemplateError(null);
+    try {
+      languagePacks.remove(tag);
+      if (tag === locale) onLocale('system');
+      setNotice(t('packs.removed') + ' · ' + tag);
+    } catch (error) {
+      setNotice(null);
+      setTemplateError(
+        error instanceof PackError ? `packs.${error.reason}` : 'packs.invalid',
+      );
+    }
+  }
+  function confirmLanguage(text: string, showAdded?: () => void) {
     const pack = parseLanguagePack(text);
     setConfirmation({
       title: 'marketplace.languages',
@@ -1051,6 +1201,7 @@ export function Projects({
         try {
           const tag = languagePacks.install(text);
           onLocale(tag);
+          showAdded?.();
           setNotice(translate(tag, 'packs.added'));
         } catch (error) {
           setTemplateError(
@@ -1062,22 +1213,34 @@ export function Projects({
       },
     });
   }
-  function confirmAppearance(appearance: PersonalPalette) {
+  function confirmAppearance(
+    appearance: PersonalPalette,
+    showAdded?: () => void,
+  ) {
     setConfirmation({
       title: 'marketplace.appearances',
       message: 'marketplace.useAppearance',
       values: { name: appearance.name },
       confirmLabel: 'marketplace.apply',
-      action: () =>
-        palette.onApply({
-          palette: 'marketplace',
-          marketplacePalette: appearance,
-        }),
+      action: () => {
+        palette.onApply(installTheme(palette.saved, appearance));
+        showAdded?.();
+      },
+    });
+  }
+  function confirmRemoveTheme(theme: InstalledTheme) {
+    setConfirmation({
+      title: 'marketplace.installedThemes',
+      message: 'marketplace.removeTheme',
+      values: { name: themeName(installedThemes(palette.saved), theme) },
+      confirmLabel: 'packs.remove',
+      action: () => palette.onApply(removeTheme(palette.saved, theme)),
     });
   }
   async function importLibraryItem(
     source: File | Offer,
-    showAdded?: () => void,
+    showAdded?: (kind: Offer['kind']) => void,
+    languageOnly = false,
   ) {
     if (busy || localTemplatesLoading || navigationLock.current) return;
     setOperation('importing');
@@ -1085,12 +1248,26 @@ export function Projects({
     setNotice(null);
     try {
       let bytes: Uint8Array<ArrayBuffer>;
+      const origin =
+        'kind' in source && source.kind === 'project'
+          ? projectTemplateSource(source)
+          : undefined;
+      const status =
+        origin && marketplaceTemplateStatus(localTemplates, origin);
+      if (status === 'saved') {
+        setNotice(t('marketplace.templateAlreadySaved'));
+        return;
+      }
       if ('kind' in source) {
         const file = await downloadOffer(source);
         if (file.kind === 'language') return confirmLanguage(file.text);
         if (file.kind === 'appearance')
           return confirmAppearance(file.appearance);
         bytes = file.bytes;
+      } else if (languageOnly) {
+        return confirmLanguage(await readLanguageFile(source), () =>
+          showAdded?.('language'),
+        );
       } else if (/\.json$/i.test(source.name)) {
         if (source.size > packByteLimit) throw new ProjectError('tooLarge');
         const text = new TextDecoder('utf-8', { fatal: true }).decode(
@@ -1098,9 +1275,11 @@ export function Projects({
         );
         const value: unknown = JSON.parse(text);
         if (typeof value === 'object' && value && 'namespace' in value)
-          return confirmLanguage(text);
+          return confirmLanguage(text, () => showAdded?.('language'));
         if (source.size > 2048) throw new ProjectError('tooLarge');
-        return confirmAppearance(parseAppearance(value));
+        return confirmAppearance(parseAppearanceFile(text), () =>
+          showAdded?.('appearance'),
+        );
       } else {
         if (source.size > MAX_BYTES) throw new ProjectError('tooLarge');
         if (!/\.koxora$/i.test(source.name)) throw new ProjectError('invalid');
@@ -1109,7 +1288,10 @@ export function Projects({
       const workbook = await importProject(bytes);
       setConfirmation({
         title: 'marketplace.import',
-        message: 'marketplace.add',
+        message:
+          status === 'update'
+            ? 'marketplace.addTemplateUpdate'
+            : 'marketplace.add',
         values: {
           title: workbook.manifest.title,
           structure: t('marketplace.structure', {
@@ -1121,7 +1303,8 @@ export function Projects({
           }),
         },
         confirmLabel: 'marketplace.save',
-        action: () => void addTemplate(workbook, showAdded),
+        action: () =>
+          void addTemplate(workbook, () => showAdded?.('project'), origin),
       });
     } catch (error) {
       setTemplateError(
@@ -1184,15 +1367,16 @@ export function Projects({
       message: 'templates.removeConfirm',
       values: { title: item.title },
       confirmLabel: 'templates.removeTitle',
-      action: () => void removeLocalTemplate(item.id),
+      action: () => void removeLocalTemplate(item),
     });
   }
-  async function removeLocalTemplate(id: string) {
+  async function removeLocalTemplate(item: LocalTemplateSummary) {
     setOperation('saving');
     setError(null);
     try {
-      await templateRepository.remove(id);
-      setLocalTemplates((items) => items.filter((item) => item.id !== id));
+      await templateRepository.remove(item.id, item.updatedAt);
+      notifyTemplateChange();
+      await loadLocalTemplates();
       setNotice(t('templates.removed'));
       setFocusVersion((n) => n + 1);
     } catch (error) {
@@ -1217,9 +1401,20 @@ export function Projects({
       setOperation(null);
     }
   }
-  async function saveNewProject(next: Project) {
+  async function saveNewProject(next: Project, canCommit?: () => boolean) {
+    if (
+      canCommit &&
+      (propertyDraft ||
+        pendingArtwork ||
+        dialogOpen ||
+        session.current !== loadVersion ||
+        canvasRef.current?.hasPendingInput() ||
+        !canCommit())
+    )
+      return false;
     return preserveAndRun(async () => {
-      const nextToken = await repository.save(next, null);
+      if (canCommit && !canCommit()) throw new ProjectError('conflict');
+      const nextToken = await repository.save(next, null, canCommit);
       enter(next);
       setToken(nextToken);
       setSaved(next);
@@ -1227,7 +1422,7 @@ export function Projects({
     });
   }
   async function preserveAndRun(
-    action: (latest: string | null) => Promise<void>,
+    action: (latest: string | null) => Promise<void | (() => void)>,
   ): Promise<boolean> {
     if (
       busy ||
@@ -1250,11 +1445,16 @@ export function Projects({
         setToken(latest);
         setSaved(current);
       }
-      await action(latest);
+      const publish = await action(latest);
       // A stale list must not invite a second write after a successful action.
       await refresh().catch(report);
+      // Publish an undoable workbook change in the same turn that releases
+      // the navigation lock, so the first Undo after a drop cannot be lost.
+      publish?.();
       return true;
     } catch (error) {
+      if (error instanceof ProjectError && error.code === 'conflict')
+        await refresh().catch(() => undefined);
       report(error);
       return false;
     } finally {
@@ -1267,62 +1467,6 @@ export function Projects({
     (id: string) => repository.open(id),
     [repository],
   );
-  const loadDestination = useCallback(
-    async (id: string) => {
-      if (project?.manifest.projectId === id && token)
-        return { project, token, recovered: false };
-      return repository.open(id);
-    },
-    [project, token, repository],
-  );
-  function transfer(
-    command: ProjectTransfer,
-    target: OpenProject,
-    name: string,
-    origin?: OpenProject,
-  ) {
-    return preserveAndRun(async (latest) => {
-      const current = projectRef.current;
-      if (!current || !latest) throw new ProjectError('missing');
-      const toCurrent =
-        target.project.manifest.projectId === current.manifest.projectId;
-      if (
-        target.recovered ||
-        origin?.recovered ||
-        (toCurrent && target.token !== token)
-      )
-        throw new ProjectError('conflict');
-      const {
-        source,
-        destination,
-        pageId: movedPage,
-      } = transferToProject(
-        origin?.project ?? current,
-        toCurrent ? current : target.project,
-        command,
-        {
-          page: t('tabs.newPageName', { number: 1 }),
-          document: t('tabs.newDocumentName', { number: 1 }),
-        },
-        () => crypto.randomUUID(),
-        new Date().toISOString(),
-      );
-      const next = await repository.saveTransfer(
-        source,
-        origin?.token ?? latest,
-        destination,
-        toCurrent ? latest : target.token,
-      );
-      enter(destination);
-      setPageId(movedPage);
-      setSaved(destination);
-      setToken(next);
-      setNavigatorOpen(false);
-      setNotice(
-        t('tree.transferDone', { name, project: destination.manifest.title }),
-      );
-    });
-  }
   function followTarget(
     target: Exclude<LinkTarget, { type: 'url' } | { type: 'page' }>,
   ) {
@@ -1434,6 +1578,179 @@ export function Projects({
       setNavigatorOpen(false);
     });
   }
+  function closeDeletedProject(id: string) {
+    if (projectRef.current?.manifest.projectId !== id) return;
+    history.clear();
+    session.current++;
+    setLoadVersion(session.current);
+    setFocusTarget(null);
+    setProject(null);
+    setSaved(null);
+    setToken(null);
+    setPageId(null);
+    setPendingNavigation(false);
+    setExpanded(false);
+    setNavigatorOpen(false);
+    setView('dashboard');
+  }
+
+  const [libraryClipboard, setLibraryClipboard] = useState<LibraryRow[]>([]);
+  const loadBatchSnapshot = useCallback(
+    async (id: string) => {
+      const current = projectRef.current;
+      if (current?.manifest.projectId === id)
+        return { project: current, token };
+      const loaded = await repository.open(id);
+      if (loaded.recovered || loaded.project.manifest.projectId !== id)
+        throw new ProjectError('conflict');
+      return loaded;
+    },
+    [repository, token],
+  );
+  async function addChild(
+    row: LibraryRow,
+    command: Extract<WorkbookCommand, { type: 'newPage' | 'newDocument' }>,
+  ) {
+    if (row.projectId === projectRef.current?.manifest.projectId) {
+      if (!workbook(command)) return false;
+      setView('workspace');
+      setNavigatorOpen(false);
+      return true;
+    }
+    if (propertyDraft || pendingArtwork) return false;
+    return preserveAndRun(async () => {
+      const loaded = await loadBatchSnapshot(row.projectId);
+      validateSelection([row], [loaded]);
+      if (
+        !loaded.token ||
+        row.projectId === projectRef.current?.manifest.projectId
+      )
+        throw new ProjectError('conflict');
+      const next = applyWorkbook(
+        loaded.project,
+        command,
+        () => crypto.randomUUID(),
+        new Date().toISOString(),
+      );
+      const savedToken = await repository.save(next, loaded.token);
+      enter(next);
+      setNavigatorOpen(false);
+      setSaved(next);
+      setToken(savedToken);
+    });
+  }
+  function batchReport(done: string[], failed: string[]) {
+    const summary = t('tree.batchResult', {
+      done: done.length,
+      failed: failed.length,
+    });
+    setNotice(failed.length ? summary + ' ' + failed.join(', ') : summary);
+  }
+  const emptyTrash: EmptyTrashActions = {
+    prepare: () =>
+      repository.prepareEmptyTrash(
+        trash.map((item) => item.id),
+        projectRef.current?.manifest.projectId,
+      ),
+    remove: (confirmed) =>
+      preserveAndRun(async () => {
+        const { removed, skipped } = await repository.emptyTrash(
+          confirmed,
+          projectRef.current?.manifest.projectId,
+        );
+        batchReport(
+          removed.map((x) => x.title),
+          skipped.map((x) => x.title + ' · ' + x.id.slice(-8)),
+        );
+      }),
+  };
+  const libraryActions: LibraryActions = {
+    locale,
+    items: project
+      ? [
+          { id: project.manifest.projectId, title: project.manifest.title },
+          ...items.filter((item) => item.id !== project.manifest.projectId),
+        ]
+      : items,
+    clipboard: libraryClipboard,
+    active: project?.manifest.projectId,
+    locked: propertyDraft || navigationBusy,
+    busy,
+    error,
+    setClipboard: setLibraryClipboard,
+    onDialog: setChoosingTarget,
+    load: loadBatchSnapshot,
+    apply: (intent) => {
+      if (propertyDraft || pendingArtwork) return Promise.resolve(false);
+      return preserveAndRun(async (latest) => {
+        const current = projectRef.current;
+        const request =
+          'drop' in intent
+            ? await resolveDrop(intent, loadBatchSnapshot)
+            : intent;
+        for (const item of [
+          ...request.sources,
+          ...(request.target ? [request.target] : []),
+        ]) {
+          if (
+            item.project.manifest.projectId === current?.manifest.projectId &&
+            (item.project !== current || item.token !== token)
+          )
+            throw new ProjectError('conflict');
+        }
+        if (request.operation === 'delete')
+          for (const row of request.rows)
+            revokeBeforeReplacement(row.projectId);
+        let publish: (() => void) | undefined;
+        await applyLibraryBatch(
+          request,
+          repository,
+          current?.manifest.projectId,
+          latest,
+          {
+            page: t('tabs.newPageName', { number: 1 }),
+            document: t('tabs.newDocumentName', { number: 1 }),
+          },
+          {
+            deleted: closeDeletedProject,
+            partial: batchReport,
+            committed(next, savedToken, reset) {
+              if (reset) {
+                enter(next);
+                setNavigatorOpen(false);
+                if (request.operation === 'move' && request.rows.length === 1)
+                  setNotice(
+                    t('tree.transferDone', {
+                      name: request.rows[0].title,
+                      project: next.manifest.title,
+                    }),
+                  );
+              } else setProject(next);
+              setToken(savedToken);
+              setSaved(next);
+            },
+            workbook(command) {
+              if (!current) throw new ProjectError('missing');
+              publish = () => {
+                const next = history.workbook(
+                  current,
+                  command,
+                  () => crypto.randomUUID(),
+                  new Date().toISOString(),
+                );
+                setProject(next);
+                setFocusTarget(null);
+                setPageId(activePageId(next));
+                setPendingNavigation(false);
+              };
+            },
+          },
+        );
+        return publish;
+      });
+    },
+  };
+
   async function prepareProjectPurge(id: string) {
     if (
       busy ||
@@ -1463,40 +1780,19 @@ export function Projects({
       }
       const opened = await repository.open(id, false, action === 'restore');
       if (action === 'duplicate') {
-        // Identities inside a project are project-scoped. A new project UUID copies its complete archive without guessing opaque references.
-        const copy = {
-          ...opened.project,
-          manifest: {
-            ...opened.project.manifest,
-            projectId: crypto.randomUUID(),
-            title: t('tabs.copyName', { name: opened.project.manifest.title }),
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-        };
+        const now = new Date().toISOString();
+        const copy = renameProject(
+          copyTemplateProject(opened.project, () => crypto.randomUUID(), now),
+          t('tabs.copyName', { name: opened.project.manifest.title }),
+          now,
+        );
         const next = await repository.save(copy, null);
         enter(copy);
         setSaved(copy);
         setToken(next);
       } else {
         await repository.setDeleted(id, opened.token, action === 'delete');
-        if (
-          action === 'delete' &&
-          projectRef.current?.manifest.projectId === id
-        ) {
-          history.clear();
-          session.current += 1;
-          setLoadVersion(session.current);
-          setFocusTarget(null);
-          setProject(null);
-          setSaved(null);
-          setToken(null);
-          setPageId(null);
-          setPendingNavigation(false);
-          setExpanded(false);
-          setNavigatorOpen(false);
-          setView('dashboard');
-        }
+        if (action === 'delete') closeDeletedProject(id);
       }
     });
   }
@@ -1875,7 +2171,12 @@ export function Projects({
   }
   async function saveDiagramFile(
     file: Awaited<ReturnType<typeof createDiagramExport>>,
-    format: DiagramExportSelection['format'] | 'pdf' | 'html' | DiagramOutput,
+    format:
+      | DiagramExportSelection['format']
+      | 'pdf'
+      | 'html'
+      | 'pagejson'
+      | DiagramOutput,
     suggestedName: string,
   ) {
     if (native) {
@@ -1883,7 +2184,8 @@ export function Projects({
         format === 'mmd' ||
         format === 'md' ||
         format === 'dot' ||
-        format === 'json';
+        format === 'json' ||
+        format === 'pagejson';
       const messageGroup =
         format === 'pdf' || format === 'html'
           ? (`${format}Export` as const)
@@ -1893,10 +2195,15 @@ export function Projects({
         bytes: Array.from(file.bytes),
         suggestedName,
         labels: {
-          title: graph ? t('export.graph.title') : t(`${messageGroup}.saveAs`),
+          title:
+            format === 'pagejson'
+              ? t('source.exportJson')
+              : graph
+                ? t('export.graph.title')
+                : t(`${messageGroup}.saveAs`),
           filter: t(
             graph
-              ? `export.graph.${format}`
+              ? `export.graph.${format === 'pagejson' ? 'json' : format}`
               : format === 'pdf' || format === 'html'
                 ? `${format}Export.fileType`
                 : `diagramExport.format.${format}`,
@@ -2108,6 +2415,7 @@ export function Projects({
     </InfoDisclosure>
   );
   function storageChanged() {
+    setLibraryClipboard([]);
     ai?.conversation.pending?.stop();
     ai?.update((old) => ({ ...old, access: undefined }));
     setGraphDialog(null);
@@ -2156,6 +2464,8 @@ export function Projects({
   );
   const navigation = (
     <ProjectTree
+      libraryActions={libraryActions}
+      emptyTrash={emptyTrash}
       project={project}
       saved={saved}
       pageId={pageId}
@@ -2174,10 +2484,10 @@ export function Projects({
       onCommand={workbook}
       onProjectAction={projectAction}
       onPreparePurge={prepareProjectPurge}
-      onTransferDialog={setChoosingTarget}
+      onAddChild={addChild}
+      order={projectOrder}
       loadBranch={loadTransferTarget}
-      loadTarget={loadDestination}
-      onTransfer={transfer}
+      branchVersion={branchVersion}
       onHistory={travel}
     />
   );
@@ -2215,6 +2525,23 @@ export function Projects({
           href: `https://koxora.app/${locale === 'de' ? 'de' : 'en'}/privacy-policy/`,
         },
       ];
+  const toolbarItems: OfficeMenuItem[] = workspacePageId
+    ? viewBars
+        .filter(
+          (key) =>
+            layout[key] !== 'hidden' &&
+            (key !== 'pages' ||
+              layout.tabs ||
+              layout.rename ||
+              layout.add ||
+              (layout.document && (project?.documents.length ?? 0) > 1)),
+        )
+        .map((key) => ({
+          label: t(barLabels[key]),
+          checked: displayed[key] !== 'hidden',
+          action: () => savedLayout.toggleBar(key),
+        }))
+    : [];
   const menus: {
     label: string;
     disabled?: boolean;
@@ -2392,25 +2719,40 @@ export function Projects({
           action: () => setSettingsCategory('workspace'),
           shortcut: 'Ctrl+,',
         },
-        {
-          label: t('tree.heading'),
-          assistant: 'navigator',
-          checked: navigatorVisible,
-          action: toggleNavigator,
-        },
-        {
-          label: t('format.objects'),
-          assistant: 'objects',
-          checked: commandState.objectsVisible,
-          action: () => canvasRef.current?.toggleObjects(),
-          disabled: !workspacePageId,
-        },
-        {
-          label: t('office.inspector'),
-          checked: !!workspacePageId && commandState.propertiesVisible,
-          action: () => canvasRef.current?.toggleProperties(),
-          disabled: !workspacePageId,
-        },
+        ...(layout.navigator !== 'hidden'
+          ? [
+              {
+                label: t('office.navigation'),
+                assistant: 'navigator',
+                checked: navigatorVisible,
+                action: toggleNavigator,
+              },
+            ]
+          : []),
+        ...(layout.objects !== 'hidden'
+          ? [
+              {
+                label: t('format.objects'),
+                assistant: 'objects',
+                checked: commandState.objectsVisible,
+                action: () => canvasRef.current?.toggleObjects(),
+                disabled: !workspacePageId,
+              },
+            ]
+          : []),
+        ...(hasInspector
+          ? [
+              {
+                label: t('office.inspector'),
+                checked: !!workspacePageId && commandState.propertiesVisible,
+                action: () => canvasRef.current?.toggleProperties(),
+                disabled: !workspacePageId,
+              },
+            ]
+          : []),
+        ...(toolbarItems.length
+          ? [{ label: t('panels.toolbars'), children: toolbarItems }]
+          : []),
         { label: '', separator: true },
         {
           label: t('canvas.zoomIn'),
@@ -2638,6 +2980,102 @@ export function Projects({
       ],
     },
   ];
+  async function saveAssistantPlans(
+    plans: AssistantPlan[],
+    access: import('./ai-project-scope').ProjectAccess,
+    canCommit: () => boolean,
+    reviewed = false,
+  ): Promise<import('./navigation-context').AssistantSave> {
+    if (
+      access.mode !== 'all' ||
+      access !== ai?.conversation.access ||
+      !plans.length ||
+      propertyDraft ||
+      pendingArtwork ||
+      dialogOpen ||
+      session.current !== loadVersion ||
+      canvasRef.current?.hasPendingInput() ||
+      !canCommit() ||
+      plans.some(
+        ({ before, after, deletion }) =>
+          !access.ids.includes(before.manifest.projectId) ||
+          before.manifest.projectId !== after.manifest.projectId ||
+          (deletion && !reviewed),
+      )
+    )
+      return 'ai.conflict';
+    const active = plans.find(
+      (plan) => plan.before.manifest.projectId === project?.manifest.projectId,
+    );
+    if (active && project !== active.before) return 'ai.conflict';
+    const trash = plans.find((plan) =>
+      plan.changes.some((c) => c.op === 'deleteProject'),
+    );
+    if (
+      trash &&
+      (!reviewed || plans.length !== 1 || trash.changes.length !== 1)
+    )
+      return 'ai.conflict';
+    let partial = false;
+    let noChanges = false;
+    const savedAll = await preserveAndRun(async (latest) => {
+      const current = projectRef.current;
+      const valid = () =>
+        canCommit() &&
+        session.current === loadVersion &&
+        current === projectRef.current &&
+        (!active || active.before === current);
+      if (!valid()) throw new ProjectError('conflict');
+      const expected = (plan: AssistantPlan) => {
+        const revision =
+          plan === active ? latest : assistantRevisions.get(plan.before);
+        if (!revision) throw new ProjectError('conflict');
+        return revision;
+      };
+      if (trash) {
+        const id = trash.before.manifest.projectId;
+        await repository.setDeleted(id, expected(trash), true);
+        revokeBeforeReplacement(id);
+        closeDeletedProject(id);
+        return;
+      }
+      const staged = active && history.prepareWorkspace(active);
+      if (active && plans.length === 1 && staged?.project === active.before) {
+        noChanges = true;
+        return;
+      }
+      const entries = plans.map((plan) => ({
+        project: plan === active && staged ? staged.project : plan.after,
+        expected: expected(plan),
+      }));
+      try {
+        const tokens = await repository.saveBatch(entries, valid);
+        if (staged && active)
+          return () => {
+            staged.commit();
+            setToken(tokens[plans.indexOf(active)]);
+            setSaved(staged.project);
+            setProject(staged.project);
+            setPageId(activePageId(staged.project));
+            setPendingNavigation(false);
+            setFocusTarget(null);
+            setSourceVersion((n) => n + 1);
+          };
+      } catch (error) {
+        if (error instanceof PartialBatchError) {
+          partial = true;
+          await refresh().catch(() => undefined);
+        }
+        throw error;
+      }
+    });
+    if (plans.some((plan) => plan !== active))
+      setBranchVersion((version) => version + 1);
+    if (!savedAll) return partial ? 'ai.partialSave' : 'ai.conflict';
+    if (noChanges) return 'ai.noChanges';
+    if (trash) return 'ai.trashed';
+    return active && plans.length === 1 ? 'ai.applied' : 'ai.savedProjects';
+  }
   const projectNavigation: import('react').ContextType<
     typeof NavigationContext
   > = {
@@ -2645,9 +3083,10 @@ export function Projects({
     busy: busy && operation !== 'saving',
     loadProject: async (id) => {
       const current = projectRef.current;
-      return current?.manifest.projectId === id
-        ? current
-        : (await repository.open(id)).project;
+      if (current?.manifest.projectId === id) return current;
+      const opened = await repository.open(id);
+      assistantRevisions.set(opened.project, opened.token);
+      return opened.project;
     },
     assistant: {
       settings: () => setSettingsCategory('ai'),
@@ -2677,6 +3116,7 @@ export function Projects({
       ],
       current: workspacePageId ? project : null,
       create: saveNewProject,
+      savePlans: saveAssistantPlans,
       apply: (plan) => {
         if (
           navigationLock.current ||
@@ -2728,8 +3168,10 @@ export function Projects({
   };
   const library = (
     <StartPage
+      libraryActions={libraryActions}
       project={project}
-      items={items}
+      items={orderedProjects(items, projectOrder.ids)}
+      order={projectOrder}
       busy={busy}
       operation={operation}
       locale={locale}
@@ -2758,14 +3200,14 @@ export function Projects({
     <div
       data-navigator={layout.navigator}
       data-inspector={layout.properties}
-      data-header={layout.header}
-      data-quick={layout.quick}
+      data-header={displayed.header}
+      data-quick={displayed.quick}
       data-menu={layout.menu}
-      data-tools={layout.tools}
-      data-title={layout.title}
+      data-tools={displayed.tools}
+      data-title={displayed.title}
       data-objects={layout.objects}
-      data-pages={layout.pages}
-      data-zoom={layout.zoom}
+      data-pages={displayed.pages}
+      data-zoom={displayed.zoom}
       className={`application-body office-application ${view !== 'workspace' || !project ? 'office-dashboard' : ''} ${navigatorVisible ? '' : 'navigator-hidden'}`}
       onDragOver={(event) => {
         if (!native && event.dataTransfer.types.includes('Files'))
@@ -2783,7 +3225,7 @@ export function Projects({
         setDropped((current) => [...current, ...files]);
       }}
     >
-      {view === 'workspace' && project && layout.quick === 'hidden' && (
+      {view === 'workspace' && project && displayed.quick === 'hidden' && (
         <button
           type="button"
           className="layout-access office-tool-button"
@@ -2907,13 +3349,17 @@ export function Projects({
             if (canvasRef.current?.prepare()) setExpanded(true);
           }}
         />
-        {ai?.active && view === 'dashboard' && (
+        {ai?.active && view !== 'marketplace' && (
           <button
             className="office-tool-button"
             aria-label={t('source.chat')}
             title={t('source.chat')}
-            aria-pressed={chatOpen}
+            aria-pressed={view === 'dashboard' ? chatOpen : undefined}
             onClick={() => {
+              if (view === 'workspace') {
+                canvasRef.current?.openPane('chat');
+                return;
+              }
               if (layout.chat === 'hidden')
                 workspace.apply({ ...layout, chat: 'right' });
               setChatVisible(!chatOpen);
@@ -3102,7 +3548,7 @@ export function Projects({
       )}
       <aside
         className="project-sidebar"
-        aria-label={t('tree.heading')}
+        aria-label={t('office.navigation')}
         hidden={!navigatorVisible}
       >
         <PanelDivider
@@ -3330,59 +3776,49 @@ export function Projects({
         {view === 'marketplace' ? (
           <MarketplaceBrowser
             locale={locale}
+            templates={localTemplates}
             titleRef={titleRef}
             busy={busy || propertyDraft || localTemplatesLoading}
             flatpak={updateStatus?.mode === 'flatpak'}
             onActivate={onLocale}
+            onRemoveLanguage={(tag, name) =>
+              setConfirmation({
+                title: 'marketplace.languages',
+                message: 'marketplace.removeLanguage',
+                values: { name },
+                confirmLabel: 'packs.remove',
+                action: () => removeLanguage(tag),
+              })
+            }
             onGet={(item) => void importLibraryItem(item)}
-            onImport={(file, clear) => void importLibraryItem(file, clear)}
+            onImport={(file, clear, languageOnly) =>
+              void importLibraryItem(file, clear, languageOnly)
+            }
             dark={palette.dark}
+            themes={installedThemes(palette.saved)}
+            onRemoveTheme={confirmRemoveTheme}
+            onActivateTheme={(theme) =>
+              palette.onApply(installTheme(palette.saved, theme.original))
+            }
             appearance={
               palette.saved.palette === 'marketplace'
-                ? palette.saved.marketplacePalette
+                ? selectedTheme(palette.saved)?.original
                 : undefined
             }
             onLocal={() => void loadLocalTemplates()}
-            local={(query, clear) => (
-              <>
-                {templateListFailed && (
-                  <div className="notification error" role="alert">
-                    <span>{t('templates.storageError')}</span>
-                    <button
-                      className="button"
-                      onClick={() => void loadLocalTemplates()}
-                    >
-                      {t('templates.retry')}
-                    </button>
-                  </div>
-                )}
-                <LocalTemplates
-                  query={query}
-                  clear={clear}
-                  locale={locale}
-                  busy={busy || propertyDraft}
-                  localTemplates={localTemplates}
-                  localTemplatesLoading={localTemplatesLoading}
-                  localTemplatesUnavailable={templateListFailed}
-                  onUseLocal={(id) =>
-                    replace(() => void createLocalTemplate(id))
-                  }
-                  onExport={(item) =>
-                    setConfirmation({
-                      title: 'marketplace.export',
-                      message: 'marketplace.shareConfirm',
-                      values: { title: item.title },
-                      confirmLabel: 'marketplace.export',
-                      action: () => void exportTemplate(item.id),
-                    })
-                  }
-                  onRemoveLocal={confirmRemoveTemplate}
-                />
-              </>
-            )}
-            onBack={() => {
-              setView('dashboard');
-              setFocusVersion((n) => n + 1);
+            templatesLoading={localTemplatesLoading}
+            templatesUnavailable={templateListFailed}
+            templateActions={{
+              onUseLocal: (id) => replace(() => void createLocalTemplate(id)),
+              onExport: (item) =>
+                setConfirmation({
+                  title: 'marketplace.export',
+                  message: 'marketplace.shareConfirm',
+                  values: { title: item.title },
+                  confirmLabel: 'marketplace.export',
+                  action: () => void exportTemplate(item.id),
+                }),
+              onRemoveLocal: confirmRemoveTemplate,
             }}
           />
         ) : view === 'dashboard' || !project ? (
@@ -3459,6 +3895,8 @@ export function Projects({
                         onSourceDraft={setPendingSource}
                         sourceVersion={sourceVersion}
                         onDiagramChange={changeDiagram}
+                        onImportPage={importJsonPage}
+                        onExportPage={exportJsonPage}
                         onPageCode={changePageCode}
                         onLiveCode={setLiveCodeSession}
                         sessionId={loadVersion}
@@ -3512,7 +3950,7 @@ export function Projects({
                     </NavigationContext.Provider>
                   </LayoutContext.Provider>
                   <WorkbookTabs
-                    layout={layout}
+                    layout={displayed}
                     documents={project.documents}
                     document={activeDocument}
                     pageId={activePage.id}
@@ -3539,7 +3977,7 @@ export function Projects({
                   {expanded && navigatorOpen && (
                     <Dialog
                       className="office-navigator-dialog"
-                      title={t('tree.heading')}
+                      title={t('office.navigation')}
                       onCancel={() => setNavigatorOpen(false)}
                     >
                       {navigation}

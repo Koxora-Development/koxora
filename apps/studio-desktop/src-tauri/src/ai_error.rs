@@ -53,7 +53,14 @@ fn diagnostic(text: &str, key: Option<&str>) -> Option<String> {
 fn reasoning_rejected(param: Option<&str>, text: &str) -> bool {
     if matches!(
         param,
-        Some("reasoning_effort" | "reasoning" | "thinking" | "thinking.type" | "think")
+        Some(
+            "reasoning_effort"
+                | "reasoning"
+                | "reasoning.effort"
+                | "thinking"
+                | "thinking.type"
+                | "think"
+        )
     ) {
         return true;
     }
@@ -115,7 +122,24 @@ pub fn provider_error(
         .or_else(|| fallback["message"].as_str())
         .or_else(|| fallback["detail"].as_str())
         .unwrap_or_default();
-    let code = match (status, kind) {
+    // A generation can fail inside HTTP 200 after streaming has started.
+    // Preserve the actual HTTP status rather than inventing a transport error.
+    let api_code = error["code"]
+        .as_u64()
+        .and_then(|n| u16::try_from(n).ok())
+        .or_else(|| field("code").and_then(|v| v.parse::<u16>().ok()));
+    let code = match (
+        if status == 200 {
+            api_code.unwrap_or(status)
+        } else {
+            status
+        },
+        kind,
+    ) {
+        (408 | 504, _) | (_, Some("timeout" | "request_timeout" | "provider_timeout")) => {
+            "providerTimeout"
+        }
+        (503 | 529, _) | (_, Some("overloaded_error" | "service_unavailable")) => "unavailable",
         (429, _) => "limit",
         (404, _) => "notFound",
         (_, Some("invalid_api_key" | "authentication_error" | "permission_error")) => {
@@ -123,6 +147,14 @@ pub fn provider_error(
         }
         (_, Some("rate_limit_error" | "rate_limit_exceeded")) => "limit",
         (_, Some("model_not_found")) => "notFound",
+        (
+            _,
+            Some(
+                "context_length_exceeded"
+                | "context_window_exceeded"
+                | "model_context_window_exceeded",
+            ),
+        ) => return failure("contextLimit", None),
         (200 | 400 | 422, _) if reasoning_off && reasoning_rejected(field("param"), text) => {
             "reasoning"
         }
@@ -161,7 +193,44 @@ mod tests {
     }
 
     #[test]
+    fn distinguishes_provider_limits_from_local_timeouts_including_sse_errors() {
+        check(504, json!({}), "providerTimeout", None);
+        check(200, json!({"error":{"code":408}}), "providerTimeout", None);
+        check(
+            200,
+            json!({"choices":[{"error":{"code":"503"}}]}),
+            "unavailable",
+            None,
+        );
+        check(200, json!({"error":{"code":429}}), "limit", None);
+        check(
+            529,
+            json!({"error":{"message":"Busy"}}),
+            "unavailable",
+            Some("Busy"),
+        );
+    }
+
+    #[test]
     fn extract_only_the_recognized_json_diagnostic() {
+        check(
+            400,
+            json!({"error":{"code":"context_length_exceeded","message":"Too much input"}}),
+            "contextLimit",
+            None,
+        );
+        check(
+            200,
+            json!({"choices":[{"error":{"code":"context_window_exceeded"}}]}),
+            "contextLimit",
+            None,
+        );
+        check(
+            400,
+            json!({"error":{"param":"reasoning.effort"}}),
+            "reasoning",
+            None,
+        );
         check(
             429,
             json!({"error":{"message":"Rate limit reached","trace":"private"}}),

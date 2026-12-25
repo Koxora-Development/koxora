@@ -73,3 +73,30 @@ describe('chat history selection', () => {
     );
   });
 });
+
+it('reserves the tool schema only for capable models, including the free router', () => {
+  const routed: Profile = {
+    ...profile,
+    provider: 'compatible',
+    origin: 'https://openrouter.ai/api/v1',
+    model: 'openrouter/free',
+    autoHistory: true,
+    contextWindow: available + 72,
+  };
+  const textOnly = {
+    ...routed,
+    modelFeatures: { [routed.model]: { tools: false } },
+  };
+  expect(recentTurns(textOnly, turns, content)).toEqual(turns.slice(-2));
+  expect(recentTurns(routed, turns, content)).toEqual([]);
+  expect(
+    recentTurns(
+      { ...routed, contextWindow: available + 72 + 1536 },
+      turns,
+      content,
+    ),
+  ).toEqual(turns.slice(-2));
+  expect(
+    recentTurns({ ...routed, origin: 'https://example.org' }, turns, content),
+  ).toEqual(turns.slice(-2));
+});

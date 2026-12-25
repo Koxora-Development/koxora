@@ -16,6 +16,7 @@ import {
   StudioHistory,
   copyTemplateProject,
   readTextRegions,
+  resolveAppearance,
 } from './index';
 
 const uuid = () => crypto.randomUUID();
@@ -39,6 +40,101 @@ const all = (project: Project) => ({
 const propose = (p: Project, actions: unknown) =>
   assistantPlans(assistantScope([all(p)]), actions, uuid, now)[0];
 describe('scoped workspace assistant', () => {
+  it('stages the active project rename with its page edits without consuming Undo on a failed save', () => {
+    const project = make();
+    const history = new StudioHistory();
+    const rename = { op: 'renameProject', page: 'p1', title: 'Revised' };
+    expect(
+      propose(project, [{ ...rename, title: project.manifest.title }]),
+    ).toBeUndefined();
+    const staged = history.prepareWorkspace(
+      propose(project, [
+        rename,
+        { op: 'label', page: 'p1', id: 'n1', text: 'Approved' },
+      ]),
+    );
+    expect(history.status().undo).toBe(0);
+    expect(staged.project.manifest.title).toBe('Revised');
+    expect(diagramSource(sheet(staged.project))?.text).toContain('Approved');
+    staged.commit();
+    expect(history.status().undo).toBe(1);
+    const undone = history.travel(staged.project, '', '', 'undo', now);
+    expect(undone.manifest.title).toBe(project.manifest.title);
+    expect(undone.documents).toEqual(project.documents);
+    expect(history.travel(undone, '', '', 'redo', now).manifest.title).toBe(
+      'Revised',
+    );
+    const manual = {
+      ...staged.project,
+      manifest: { ...staged.project.manifest, title: 'Manual' },
+    };
+    expect(history.travel(manual, '', '', 'undo', now).manifest.title).toBe(
+      'Manual',
+    );
+  });
+  it('retains a title-only undo entry and rejects oversized edits before committing', () => {
+    const project = make();
+    const plan = propose(project, [
+      { op: 'renameProject', page: 'p1', title: 'New' },
+    ]);
+    expect(() => new StudioHistory(100, 1).prepareWorkspace(plan)).toThrow();
+    const history = new StudioHistory();
+    const staged = history.prepareWorkspace(plan);
+    staged.commit();
+    expect(
+      history.travel(staged.project, '', '', 'undo', now).manifest.title,
+    ).toBe(project.manifest.title);
+  });
+  it('keeps deletion plans review-only and protects unshared and last pages', () => {
+    const project = applyWorkbook(
+      make(),
+      { type: 'newDocument', title: 'Second' },
+      uuid,
+      now,
+    );
+    const scope = assistantScope([all(project)]);
+    const deletion = { op: 'deleteProject', page: 'p1' };
+    expect(() => assistantPlans(scope, [deletion], uuid, now)).toThrow();
+    const [trash] = assistantPlans(scope, [deletion], uuid, now, true);
+    expect(trash.deletion).toBe(true);
+    expect(trash.after).toBe(project);
+    expect(() => new StudioHistory().prepareWorkspace(trash)).toThrow();
+    const remove = { op: 'deleteDocument', page: 'p2' };
+    expect(() =>
+      assistantPlans(scope, [deletion, remove], uuid, now, true),
+    ).toThrow();
+    const one = assistantScope([{ project, pages: [sheet(project).id] }]);
+    expect(() => assistantPlans(one, [deletion], uuid, now, true)).toThrow();
+    expect(() => assistantPlans(one, [remove], uuid, now, true)).toThrow();
+    expect(() =>
+      assistantPlans(one, [{ op: 'deletePage', page: 'p1' }], uuid, now, true),
+    ).toThrow();
+    const [plan] = assistantPlans(scope, [remove], uuid, now, true);
+    expect(plan.deletion).toBe(true);
+    const history = new StudioHistory();
+    const staged = history.prepareWorkspace(plan);
+    expect(staged.project.documents).toHaveLength(1);
+    staged.commit();
+    expect(
+      history.travel(staged.project, '', '', 'undo', now).documents,
+    ).toEqual(project.documents);
+    const [shape] = assistantPlans(
+      scope,
+      [{ op: 'deleteShape', page: 'p1', id: 'n1' }],
+      uuid,
+      now,
+      true,
+    );
+    expect(shape.deletion).toBe(true);
+    expect(sheet(shape.after).nodes).toHaveLength(1);
+    expect(sheet(shape.after).connections).toHaveLength(0);
+    for (const text of ['', ' ', '\u200b']) {
+      expect(
+        propose(project, [{ op: 'label', page: 'p1', id: 'n1', text }])
+          .deletion,
+      ).toBe(true);
+    }
+  });
   it('minimizes the outgoing snapshot and rekeys aliases per request', () => {
     const p = make(),
       page = sheet(p);
@@ -258,13 +354,21 @@ it('only identifies a whole reply as a standalone action proposal', () => {
   for (const reply of [raw, block, '  ' + block + '\n']) {
     expect(parseActionProposal(reply)).toEqual({ actions, standalone: true });
   }
-  for (const reply of ['Example:\n' + block, block + '\nFor review only.']) {
+  for (const reply of [
+    'Example:\n' + block,
+    block + '\nFor review only.',
+    [fence + 'json', raw, '  ' + fence].join('\n'),
+  ]) {
     expect(parseActionProposal(reply)).toEqual({ actions, standalone: false });
   }
   const multiple = [' ```json', '{}', ' ```', 'Example only:', block].join(
     '\n',
   );
   expect(() => parseActionProposal(multiple)).toThrow();
+  expect(() => parseActionProposal(fence + 'json\n' + raw)).toThrow();
+  expect(() =>
+    parseActionProposal(raw.replace('"op":', '"op":"tool","op":')),
+  ).toThrow();
 });
 it('limits outgoing text and geometry to the native renderer and rejects ineffective fill changes', () => {
   const p = make(),
@@ -291,6 +395,80 @@ it('limits outgoing text and geometry to the native renderer and rejects ineffec
   expect(() => propose(make(), proposal)).toThrow();
 });
 describe('generated workbooks', () => {
+  const network = (text: string) => ({
+    op: 'createProject',
+    title: 'Heimnetzwerk',
+    documents: [
+      {
+        title: 'Netzwerk',
+        pages: [{ title: 'Topologie', format: 'mmd', text }],
+      },
+    ],
+  });
+  it('only recovers a complete unclosed JSON fence for one reviewable project', () => {
+    const actions = [network('flowchart LR\nR[Router] --> W[WLAN]')];
+    const raw = JSON.stringify({ actions });
+    const opener = '  ```json\r\n';
+    const reply = 'Servus!\r\n' + opener + raw;
+    for (const text of [opener + raw, reply, reply + '\r\n  ```']) {
+      expect(parseActionProposal(text)).toEqual({ actions, standalone: false });
+    }
+    for (const text of [
+      reply.slice(0, -1),
+      reply + '\n' + raw,
+      reply + '\nMore text',
+      opener + JSON.stringify({ actions: [...actions, ...actions] }),
+      opener + JSON.stringify({ actions: [{ op: 'tool', name: 'fit' }] }),
+    ])
+      expect(() => parseActionProposal(text)).toThrow();
+  });
+  it('imports node paint by source ID and keeps a portable, editable flowchart', async () => {
+    const graph = 'flowchart LR\nR[Router] --> D[Client]\nR --> W[Client]';
+    const action = network(
+      [
+        graph,
+        'style W fill:#ccf',
+        'style R fill:#f96,stroke:#333,stroke-width:2px',
+        'style D fill: #bbbbbb, stroke-width: 4px',
+      ].join('\n'),
+    );
+    const p = assistantProject(action, uuid, now);
+    const page = sheet(await importProject(await exportProject(p)));
+    expect(page.nodes.map((node) => resolveAppearance(node))).toMatchObject([
+      { fill: '#ff9966', stroke: '#333333', strokeWidth: 2, textColor: 'auto' },
+      { fill: '#bbbbbb', strokeWidth: 4 },
+      { fill: '#ccccff' },
+    ]);
+    expect(page.connections).toHaveLength(2);
+    expect(diagramSource(page)).toEqual({ format: 'mmd', text: graph });
+    expect(() =>
+      compileDiagram(
+        { format: 'mmd', text: action.documents[0].pages[0].text },
+        true,
+        'Test',
+        uuid,
+        now,
+      ),
+    ).toThrow();
+  });
+  it.each([
+    'style R fill:url(external)',
+    'style R fill:#fff, stroke-width:33px',
+    'style R fill:#ffff',
+    'style R fill:#fff,fill:#ccc',
+    'style R fill:#fff\nstyle R stroke:#ccc',
+    'style Missing fill:#000',
+    'style R fill:#fff,opacity:0',
+    'click R "https://example.com"',
+  ])(
+    'rejects unsupported, ambiguous and unknown node style directives (%s)',
+    (directive) => {
+      const action = network(
+        'flowchart LR\nR[Router] --> W[WLAN]\n' + directive,
+      );
+      expect(() => assistantProject(action, uuid, now)).toThrow();
+    },
+  );
   const page = {
     title: 'Requirements',
     format: 'md',

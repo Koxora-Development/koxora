@@ -1,27 +1,7 @@
-.ai-model-list summary {
-  display: list-item;
-  cursor: pointer;
-  color: var(--accent);
-  font-weight: 600;
-}
-.ai-model-list summary span {
-  display: inline-block;
-  margin-inline-start: 0.25em;
-  border-radius: 1em;
-  background: var(--accent-soft);
-  min-width: 1.75em;
-  padding: 0.15em 0.4em;
-  text-align: center;
-}
 .ai-model-panel {
-  background: var(--canvas);
-  border: 1px solid var(--line);
-  padding: 1em;
-  border-radius: 0.6em;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.7em;
-  margin-block-start: 0.45em;
+  gap: 0.6em;
 }
 .ai-model-tools,
 .ai-model-add,
@@ -50,7 +30,7 @@
   color: var(--muted);
   border: 0;
   border-bottom: 2px solid transparent;
-  padding: 0.45em 0.2em;
+  padding: 0.25em 0.2em;
   font: inherit;
   font-weight: 600;
   min-width: 0;
@@ -61,7 +41,10 @@
   border-color: currentColor;
 }
 .ai-model-options {
-  max-height: 12em;
+  max-height: 9em;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 0.36em;
   overflow: auto;
   padding: 0 0.4em;
   scrollbar-width: thin;
@@ -69,7 +52,7 @@
 .ai-profile .ai-model-options label.ai-model-row {
   display: flex;
   align-items: center;
-  padding: 0.6em;
+  padding: 0.4em;
   gap: 0.7em;
   border-radius: 0.35em;
   overflow-wrap: anywhere;

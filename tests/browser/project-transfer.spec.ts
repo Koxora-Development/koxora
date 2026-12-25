@@ -5,12 +5,34 @@ import {
   exportProject,
   type Project,
 } from '../../packages/project/src/index';
-import { applyWorkbook } from '../../packages/editor-core/src/index';
+import { applyEdit, applyWorkbook } from '../../packages/editor-core/src/index';
 const now = '2026-12-10T00:00:00.000Z';
 const makeProject = (name: string) => createProject(name, randomUUID, now);
 const item = (page: Page, id: string) => page.locator(`[data-tree-id="${id}"]`);
 const nameField = (page: Page) =>
   page.getByRole('textbox', { name: 'Project name', exact: true });
+const rowsOf = (page: Page, project: Project, kind: 'page' | 'document') =>
+  page.locator(
+    `.tree-row[data-project-id="${project.manifest.projectId}"][data-kind="${kind}"] .tree-item`,
+  );
+async function reopen(page: Page, title: string) {
+  await page.reload();
+  await page
+    .locator('.project-card')
+    .filter({ hasText: title })
+    .getByRole('button', { name: 'Open project', exact: true })
+    .click();
+  await expect(nameField(page)).toHaveValue(title);
+}
+async function expandArchive(page: Page, destination: Project) {
+  const project = item(page, destination.manifest.projectId);
+  await project.press('ArrowLeft');
+  await project.press('ArrowRight');
+  await expect(project).toHaveAttribute('aria-expanded', 'true');
+  await expect(rowsOf(page, destination, 'document')).toHaveCount(
+    destination.documents.length,
+  );
+}
 async function open(page: Page, project: Project) {
   await page
     .getByRole('button', { name: 'Import .koxora', exact: true })
@@ -58,7 +80,7 @@ test('moves a single page into a chosen document offline, retains a draft and re
   await row.press('Shift+F10');
   await page
     .getByRole('menuitem', { name: 'Move to another project…' })
-    .click();
+    .press('Enter');
   await expect(dialog).toContainText('blank page');
   await expect(dialog.getByLabel('Destination project')).toHaveValue(
     destination.manifest.projectId,
@@ -66,7 +88,10 @@ test('moves a single page into a chosen document offline, retains a draft and re
   await dialog
     .getByLabel('Destination document')
     .selectOption(destination.documents[0].id);
-  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await dialog.getByLabel('Position').selectOption('0');
+  const submit = dialog.getByRole('button', { name: 'Move', exact: true });
+  await expect(submit).toBeEnabled();
+  await submit.press('Enter');
   await expect(nameField(page)).toHaveValue('Archive');
   await expect(row).toHaveAttribute('aria-selected', 'true');
   await expect(item(page, destination.documents[0].id)).toHaveAttribute(
@@ -79,16 +104,15 @@ test('moves a single page into a chosen document offline, retains a draft and re
   await expect(page.getByRole('treeitem', { selected: true })).toContainText(
     'Page 1',
   );
-  await page.reload();
-  await page
-    .locator('.project-card')
-    .filter({ hasText: 'Archive' })
-    .getByRole('button', { name: 'Open project', exact: true })
-    .click();
+  await reopen(page, 'Archive');
   await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(rowsOf(page, destination, 'page').first()).toHaveAttribute(
+    'data-page-id',
+    original.id,
+  );
   await expect(row).toContainText('Launch');
 });
-test('dropping a document needs confirmation, supports cancel and keeps all pages', async ({
+test('the keyboard move can be cancelled and a direct document drop keeps all pages', async ({
   page,
 }) => {
   const { source, destination } = await setup(page);
@@ -110,9 +134,8 @@ test('dropping a document needs confirmation, supports cancel and keeps all page
   await expect(doc).toBeFocused();
   // Start the native drag at the row and enter the destination directly.
   await doc.dragTo(drop);
-  await expect(dialog).toContainText('blank document');
-  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(nameField(page)).toHaveValue('Archive');
+  await expect(dialog).toHaveCount(0);
   await expect(doc).toBeVisible();
   await expect(item(page, source.documents[0].pages[0].id)).toContainText(
     'Launch',
@@ -127,15 +150,15 @@ test('dropping a document needs confirmation, supports cancel and keeps all page
     'Page 1',
   );
 });
-test('a concurrent destination edit cancels both writes', async ({
+test('dropping on a stale destination preview cancels both writes', async ({
   page,
   context,
 }) => {
   const { source, destination } = await setup(page);
   const row = item(page, source.documents[0].pages[0].id);
-  await row.dragTo(item(page, destination.manifest.projectId));
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Destination document')).toBeVisible();
+  await expandArchive(page, destination);
+  const target = rowsOf(page, destination, 'document').last();
+  await expect(target).toHaveText('Reference');
   const other = await context.newPage();
   await other.goto('/');
   await other
@@ -148,9 +171,12 @@ test('a concurrent destination edit cancels both writes', async ({
   await expect(other.locator('.save-status')).toHaveText(
     'Saved on this device',
   );
-  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('changed elsewhere');
-  await dialog.press('Escape');
+  await other.close();
+  await row.dragTo(target);
+  await expect(page.getByRole('alert')).toContainText('changed elsewhere');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toHaveCount(0);
+  await expect(nameField(page)).toHaveValue('Work');
   await expect(row).toBeVisible();
   await row.press('Shift+F10');
   const menu = page.getByRole('menu', { name: 'Page actions: Launch' });
@@ -162,19 +188,17 @@ test('a concurrent destination edit cancels both writes', async ({
     dialog.getByLabel('Destination project').locator('option:checked'),
   ).toHaveText('Renamed archive');
   await dialog.press('Escape');
-  await page.reload();
-  await expect(
-    page.locator('.project-card').filter({ hasText: 'Renamed archive' }),
-  ).toBeVisible();
-  await page
-    .locator('.project-card')
-    .filter({ hasText: 'Work' })
-    .getByRole('button', { name: 'Open project', exact: true })
-    .click();
+  await reopen(page, 'Renamed archive');
+  const reference = destination.documents[1];
+  await item(page, reference.id).press('ArrowRight');
+  await expect(item(page, reference.pages[0].id)).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await item(page, source.manifest.projectId).click();
+  await expect(nameField(page)).toHaveValue('Work');
   await expect(row).toBeVisible();
 });
 
-test('expands without activating and drops at the chosen gap, including from the inactive tree', async ({
+test('an offline drop from a preview inserts before the chosen page without a dialog', async ({
   page,
   context,
 }) => {
@@ -185,8 +209,7 @@ test('expands without activating and drops at the chosen gap, including from the
   const preview = (id: string) =>
     item(page, destination.manifest.projectId + ':' + id);
   // The previously imported project can still be expanded.
-  await project.press('ArrowLeft');
-  await project.press('ArrowRight');
+  await expandArchive(page, destination);
   await expect(project).toBeFocused();
   await expect(project).toHaveAttribute('aria-expanded', 'true');
   await preview(doc.id).press('ArrowRight');
@@ -198,51 +221,31 @@ test('expands without activating and drops at the chosen gap, including from the
   );
   await expect(nameField(page)).toHaveValue('Work');
   const from = item(page, source.documents[0].pages[0].id);
-  await from.dragTo(target, { targetPosition: { x: 40, y: 3 } });
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Destination document')).toHaveValue(doc.id);
-  await expect(dialog.getByLabel('Position')).toHaveValue('0');
-  await dialog.press('Escape');
-  await expect(from).toBeVisible();
   await target.dragTo(from, { targetPosition: { x: 40, y: 3 } });
-  await expect(dialog.getByLabel('Position')).toHaveValue('0');
-  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(nameField(page)).toHaveValue('Work');
   await expect(item(page, doc.pages[0].id)).toHaveAttribute(
     'aria-selected',
     'true',
   );
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(nameField(page)).toHaveValue('Work');
   await expect(preview(doc.pages[0].id)).toHaveCount(0);
-  await expect(
-    page.locator(
-      '[data-project-id="' +
-        destination.manifest.projectId +
-        '"][data-kind="page"]',
-    ),
-  ).toContainText('Page 1');
+  await expect(rowsOf(page, destination, 'page')).toContainText('Page 1');
   await expect(
     page.locator('.tree-row[data-current="true"][data-kind="page"]'),
   ).toHaveCount(1);
-  await page.reload();
-  await page
-    .locator('.project-card')
-    .filter({ hasText: 'Work' })
-    .getByRole('button', { name: 'Open project', exact: true })
-    .click();
-  await expect(
-    page.locator('.tree-row[data-kind="page"] .tree-item').first(),
-  ).toHaveAttribute('data-tree-id', doc.pages[0].id);
+  await reopen(page, 'Work');
+  await expect(rowsOf(page, source, 'page').first()).toHaveAttribute(
+    'data-tree-id',
+    doc.pages[0].id,
+  );
 });
 
-test('a centre drop takes the sibling position in either direction and edges select gaps', async ({
-  page,
-}) => {
+async function openOrderedPages(page: Page, titles: string[]) {
   await page.setViewportSize({ width: 1500, height: 1100 });
   await page.goto('/');
   let project = makeProject('Order');
   const documentId = project.documents[0].id;
-  for (const title of ['Second', 'Third'])
+  for (const title of titles)
     project = applyWorkbook(
       project,
       { type: 'newPage', documentId, title },
@@ -250,7 +253,14 @@ test('a centre drop takes the sibling position in either direction and edges sel
       now,
     );
   await open(page, project);
-  const rows = page.locator('.tree-row[data-kind="page"] .tree-item');
+  return project;
+}
+
+test('a centre drop takes the sibling position in either direction and edges select gaps', async ({
+  page,
+}) => {
+  const project = await openOrderedPages(page, ['Second', 'Third']);
+  const rows = rowsOf(page, project, 'page');
   const names = rows.locator('.tree-name');
   const [first, second, third] = project.documents[0].pages.map((p) => p.title);
   await rows.nth(0).dragTo(rows.nth(1));
@@ -270,9 +280,7 @@ test('drops a whole document before a specific sibling and reopens the saved ord
   page,
 }) => {
   const { source, destination } = await setup(page);
-  const project = item(page, destination.manifest.projectId);
-  await project.press('ArrowLeft');
-  await project.press('ArrowRight');
+  await expandArchive(page, destination);
   const sibling = destination.documents[1];
   const before = item(page, destination.manifest.projectId + ':' + sibling.id);
   await expect(before).toBeVisible();
@@ -280,27 +288,235 @@ test('drops a whole document before a specific sibling and reopens the saved ord
   await item(page, source.documents[0].id).dragTo(before, {
     targetPosition: { x: 38, y: 3 },
   });
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Position')).toHaveValue('1');
-  await expect(dialog.locator('option:checked').last()).toContainText(
-    'Before Reference',
-  );
-  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(nameField(page)).toHaveValue('Archive');
-  const documents = page.locator(
-    '.tree-row[data-kind="document"][data-project-id="' +
-      destination.manifest.projectId +
-      '"] .tree-item',
-  );
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const documents = rowsOf(page, destination, 'document');
   const order = [destination.documents[0].title, 'Planning', 'Reference'];
   await expect(documents).toHaveText(order);
-  await page.reload();
-  await page
-    .locator('.project-card')
-    .filter({ hasText: 'Archive' })
-    .getByRole('button', { name: 'Open project', exact: true })
-    .click();
+  await reopen(page, 'Archive');
   await expect(documents).toHaveText(order);
+});
+
+test('dropping on a page in another project inserts directly into that document', async ({
+  page,
+}) => {
+  const { source, destination } = await setup(page);
+  await expandArchive(page, destination);
+  const doc = destination.documents[1];
+  const preview = (id: string) =>
+    item(page, destination.manifest.projectId + ':' + id);
+  await preview(doc.id).press('ArrowRight');
+  const anchor = preview(doc.pages[0].id);
+  await expect(anchor).toBeVisible();
+  const moved = item(page, source.documents[0].pages[0].id);
+  const box = await anchor.boundingBox();
+  await moved.dragTo(anchor, { targetPosition: { x: 40, y: box!.height - 3 } });
+  await expect(nameField(page)).toHaveValue('Archive');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(moved).toHaveAttribute('aria-selected', 'true');
+  const pages = rowsOf(page, destination, 'page').locator('.tree-name');
+  await expect(pages).toHaveText([doc.pages[0].title, 'Launch']);
+  await reopen(page, 'Archive');
+  await expect(pages).toHaveText([doc.pages[0].title, 'Launch']);
+});
+
+test('dragging a project changes the saved tree order without opening a different project', async ({
+  page,
+}) => {
+  await setup(page);
+  const projects = page.locator('.tree-row[data-kind="project"] .tree-item');
+  const names = projects.locator('.tree-name');
+  await expect(projects).toHaveCount(2);
+  // Import timestamps can tie. Reverse the actual visible order.
+  const reversed = (await names.allTextContents()).reverse();
+  await projects.last().dragTo(projects.first(), {
+    targetPosition: { x: 40, y: 3 },
+  });
+  await expect(names).toHaveText(reversed);
+  await expect(nameField(page)).toHaveValue('Work');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await reopen(page, 'Work');
+  await expect(names).toHaveText(reversed);
+});
+
+test('reorders documents in an inactive project without taking over the editor', async ({
+  page,
+}) => {
+  const { source, destination } = await setup(page);
+  await expandArchive(page, destination);
+  const documents = rowsOf(page, destination, 'document');
+  const names = documents.locator('.tree-name');
+  const reversed = destination.documents.map((doc) => doc.title).reverse();
+  await documents.first().dragTo(documents.last());
+  await expect(names).toHaveText(reversed);
+  await expect(nameField(page)).toHaveValue('Work');
+  await expect(item(page, source.documents[0].pages[0].id)).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await reopen(page, 'Archive');
+  await expect(names).toHaveText(reversed);
+});
+
+test('dragging selected siblings preserves tree order, adjusts the gap and undoes in one step', async ({
+  page,
+}) => {
+  const project = await openOrderedPages(page, [
+    'Second',
+    'Third',
+    'Fourth',
+    'Fifth',
+  ]);
+  const [first, second, third, fourth, fifth] = project.documents[0].pages;
+  const names = rowsOf(page, project, 'page').locator('.tree-name');
+  // Select in reverse order. Both selected rows precede the target gap.
+  await item(page, third.id).click({ modifiers: ['Control'] });
+  await item(page, first.id).click({ modifiers: ['Control'] });
+  await expect(page.locator('.studio-navigator .batch-actions')).toContainText(
+    '2 selected',
+  );
+  await item(page, first.id).dragTo(item(page, fifth.id), {
+    targetPosition: { x: 40, y: 3 },
+  });
+  await expect(names).toHaveText([
+    second.title,
+    fourth.title,
+    first.title,
+    third.title,
+    fifth.title,
+  ]);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await item(page, first.id).press('Control+z');
+  await expect(names).toHaveText(
+    project.documents[0].pages.map((p) => p.title),
+  );
+});
+
+for (const state of ['active', 'inactive'] as const) {
+  test(`the ${state} project's context menu creates a named document after confirmation`, async ({
+    page,
+  }) => {
+    const { source, destination } = await setup(page);
+    const project = state === 'active' ? source : destination;
+    await item(page, project.manifest.projectId).click({ button: 'right' });
+    await page
+      .getByRole('menuitem', { name: 'New document', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'New document' });
+    await dialog.getByLabel('Name', { exact: true }).fill('Site survey');
+    const docs = rowsOf(page, project, 'document');
+    const created = docs.filter({ hasText: 'Site survey' });
+    await expect(created).toHaveCount(0);
+    await dialog
+      .getByRole('button', { name: 'New document', exact: true })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    await expect(nameField(page)).toHaveValue(project.manifest.title);
+    await expect(created).toHaveAttribute('aria-expanded', 'true');
+    await expect(docs).toHaveCount(project.documents.length + 1);
+    const activePage = rowsOf(page, project, 'page').and(
+      page.getByRole('treeitem', { selected: true }),
+    );
+    await expect(activePage).toBeVisible();
+    const pageId = await activePage.getAttribute('data-page-id');
+    await expect(page.locator('.save-status')).toHaveText(
+      'Saved on this device',
+    );
+    await reopen(page, project.manifest.title);
+    await expect(created).toHaveAttribute('aria-expanded', 'true');
+    await expect(activePage).toHaveAttribute('data-page-id', pageId!);
+  });
+
+  test(`the ${state} document menu immediately opens a new page in the chosen document`, async ({
+    page,
+  }) => {
+    const { source, destination } = await setup(page);
+    const project = state === 'active' ? source : destination;
+    const doc = project.documents[0];
+    if (state === 'inactive') await expandArchive(page, destination);
+    // Archive last opened its second document. The menu targets the first.
+    const row = rowsOf(page, project, 'document').first();
+    await expect(row.locator('.tree-name')).toHaveText(doc.title);
+    await row.press('Shift+F10');
+    await page.getByRole('menuitem', { name: 'New page', exact: true }).click();
+    await expect(nameField(page)).toHaveValue(project.manifest.title);
+    const selected = page
+      .getByRole('treeitem', { selected: true })
+      .locator('.tree-name');
+    await expect(selected).toHaveText('Page 2');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(item(page, doc.pages[0].id)).toBeVisible();
+    await expect(page.locator('.save-status')).toHaveText(
+      'Saved on this device',
+    );
+    await reopen(page, project.manifest.title);
+    await expect(
+      rowsOf(page, project, 'page').locator('.tree-name'),
+    ).toHaveText([doc.pages[0].title, 'Page 2']);
+    await expect(selected).toHaveText('Page 2');
+  });
+}
+
+test('moving the only page to a sibling document leaves a blank page and undoes as one edit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1500, height: 1100 });
+  await page.goto('/');
+  let project = applyWorkbook(
+    makeProject('Notebook'),
+    { type: 'newDocument', title: 'Field notes' },
+    randomUUID,
+    now,
+  );
+  const [target, source] = project.documents;
+  const original = source.pages[0];
+  const shapeId = randomUUID();
+  project = applyEdit(
+    project,
+    source.id,
+    original.id,
+    {
+      type: 'insert',
+      kind: 'rectangle',
+      id: shapeId,
+      position: { x: 0, y: 0 },
+      layerId: original.layers[0].id,
+      text: 'Keep me',
+    },
+    now,
+  );
+  await open(page, project);
+  const shape = page.locator(`.interactive-canvas [data-node-id="${shapeId}"]`);
+  await expect(shape).toBeVisible();
+  const moved = item(page, original.id);
+  const targetRow = item(page, target.id);
+  await targetRow.press('ArrowRight');
+  await moved.dragTo(targetRow);
+  const pages = rowsOf(page, project, 'page');
+  await expect(pages.locator('.tree-name')).toHaveText([
+    target.pages[0].title,
+    original.title,
+    'Page 1',
+  ]);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(pages.nth(1)).toHaveAttribute('data-page-id', original.id);
+  const replacement = pages.last();
+  await expect(replacement).not.toHaveAttribute('data-page-id', original.id);
+  await replacement.click();
+  await expect(replacement).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
+    0,
+  );
+  await replacement.press('Control+z');
+  await expect(pages.locator('.tree-name')).toHaveText([
+    target.pages[0].title,
+    original.title,
+  ]);
+  await targetRow.press('ArrowLeft');
+  await expect(moved).toBeVisible();
+  await moved.click();
+  await expect(shape).toBeVisible();
 });
 
 test('disclosing another project and document preserves an unfinished keyboard stroke', async ({

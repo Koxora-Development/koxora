@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod ai;
 mod ai_error;
+mod ai_features;
 mod ai_requests;
+mod ai_stream;
+mod ai_tools;
 mod desktop_update;
 mod dialog_directory;
 mod export;
@@ -74,21 +77,21 @@ async fn ai_test(
     key: Option<String>,
     reasoning_off: bool,
     request_id: Option<String>,
-) -> Result<(), ai_error::AiError> {
+) -> Result<Option<ai_features::Features>, ai_error::AiError> {
     let directory = ai_directory(&app)?;
     app.state::<ai_requests::Requests>()
         .run(
             request_id,
             move || ai::prepare_test(&directory, provider, origin, model, key, reasoning_off),
-            ai::send,
+            ai::probe,
         )
         .await
-        .map(|_| ())
 }
 #[tauri::command]
 async fn ai_chat(
     app: tauri::AppHandle,
     request: ai::Request,
+    progress: tauri::ipc::Channel<String>,
     request_id: Option<String>,
 ) -> Result<ai::Reply, ai_error::AiError> {
     let directory = ai_directory(&app)?;
@@ -96,7 +99,11 @@ async fn ai_chat(
         .run(
             request_id,
             move || ai::prepare(&directory, request),
-            ai::send,
+            |prepared| {
+                ai::stream(prepared, move |delta| {
+                    let _ = progress.send(delta);
+                })
+            },
         )
         .await
 }

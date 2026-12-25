@@ -86,7 +86,17 @@ it('limits diagnostics to expected provider errors', () => {
   expect(text('notFound')).toContain('Local model not found');
   for (const code of ['auth', 'network', 'timeout', '__proto__'])
     expect(text(code)).not.toContain('Local model not found');
-  for (const code of ['truncated', 'refused', 'emptyReply']) {
+  for (const code of [
+    'truncated',
+    'refused',
+    'emptyReply',
+    'reasoningLimit',
+    'contextLimit',
+    'incomplete',
+    'streamFormat',
+    'unsupportedTool',
+    'sharePage',
+  ]) {
     expect(aiError(code)).toBe('ai.' + code);
     expect(text(code)).not.toContain('Local model not found');
   }

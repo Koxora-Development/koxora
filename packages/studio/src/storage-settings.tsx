@@ -107,7 +107,7 @@ export function StorageSettings({
       {opened && (
         <PropertySurface
           panel={embedded}
-          title={t('storage.settings')}
+          title={t(embedded ? 'office.settings.storage' : 'storage.settings')}
           onCancel={() => {
             if (!busy && !initial) setOpened(false);
           }}

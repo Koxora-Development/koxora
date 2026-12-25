@@ -1,8 +1,8 @@
 # Studio design presets and customization
 
-**Step 1 shipped in v0.2.0 with [PR #124](https://github.com/Koxora-Development/koxora/pull/124).** PR #127 adds a local personal palette and three more presets. Multiple saved designs, portable palettes and expanded templates remain future work. This plan complements [element transforms and current interface changes](../development/element-transforms.md).
+**Step 1 shipped in v0.2.0 with [PR #124](https://github.com/Koxora-Development/koxora/pull/124).** PR #127 added a local personal palette and three more presets. Studio v0.4.0 introduced Marketplace installation and adjustable panel layouts. The v0.4.1 work adds per-mode color overrides and corner radii for both personal and installed palettes. Additional local slots and direct personal design export remain future work. This plan complements [element transforms and current interface changes](../development/element-transforms.md).
 
-Relevant [catalog](../product/feature-catalog.md) requirements are CORE-001/002/003/004/013/014/015/016 for local, accessible, multilingual UI preferences, and EDIT-008/012 for reusable document styles and local templates. The catalog remains unchanged. Public template browsing and marketplace distribution remain later PLAT-007/010 work.
+Relevant [catalog](../product/feature-catalog.md) requirements are CORE-001/002/003/004/013/014/015/016 for local, accessible, multilingual UI preferences, and EDIT-008/012 for reusable document styles and local templates. The catalog remains unchanged. Public template browsing and Marketplace distribution cover part of PLAT-007/010.
 
 ## Schedule
 
@@ -23,7 +23,7 @@ Relevant [catalog](../product/feature-catalog.md) requirements are CORE-001/002/
 
 UI themes style Studio controls; document templates style or populate diagram content. Applying a UI theme must not recolor a diagram or change its exported appearance. Choosing System default remains an explicit preference and must not override an explicit language or theme. Any system-derived palette behavior needs a documented fallback and user-visible preview.
 
-The project library uses its available width consistently whether Help and shortcuts is open or closed. The separate template overview has category filters, local templates and a preview area that reflows on small windows. Returning to the library retains its navigation state. The overview works offline. Optional public catalogs belong to later platform work.
+The project library uses its available width consistently whether Help and shortcuts is open or closed. Marketplace uses the same category filters in Discover and Installed. Saved templates, language packs and appearances are available offline in Installed. Returning to the library retains its navigation state.
 
 An enhanced-accessibility preference can provide larger targets, stronger focus and reduced motion independently of a visual preset. Customization must preserve those choices and must not make keyboard access, readable contrast or reachable controls depend on enabling that preference. Include a higher-contrast preset in the design exploration, and validate it in both system color schemes and forced-colors environments before offering it as accessible.
 

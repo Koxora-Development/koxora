@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Koxora Studio [v0.3.1](https://github.com/Koxora-Development/koxora/releases/tag/v0.3.1)** ships Windows x64 EXE and MSI installers and a universal macOS DMG as **unsigned previews**. The maintainer has tested Studio in a Windows 11 virtual machine. The macOS preview is untested and the DMG is unnotarized. Files marked `_test_` are for manual testing only and receive no automatic updates. Keep operating system protections enabled and back up your projects before testing.
+**[Koxora Studio](https://github.com/Koxora-Development/koxora/releases/latest)** ships Windows x64 EXE and MSI installers and a universal macOS DMG as **unsigned previews**. The maintainer has tested Studio in a Windows 11 virtual machine. The macOS preview is untested and the DMG is unnotarized. Files marked `_test_` are for manual testing only and receive no automatic updates. Keep operating system protections enabled and back up your projects before testing.
 
 The [SignPath Foundation](https://signpath.org/) declined the application. Windows downloads will remain unsigned for now. We may reapply as the project gains wider recognition. The Windows signing process below is a proposal for a future integration.
 
@@ -17,10 +17,10 @@ Download from [Koxora](https://koxora.app/en/download/) or [GitHub Releases](htt
 
 The manifest's `flatpakInput` identifies the tested **unsigned input**, so its hash differs from the distributed bundle. A separate signed receipt binds the finished bundle and repository to the approved manifest.
 
-For example, in PowerShell, check the v0.3.1 EXE **without running it**. Use the MSI filename instead to check that package.
+To check the downloaded EXE **without running it**, open PowerShell in your download folder. Substitute your release version for 0.4.0 below. Use the MSI filename to check that package.
 
 ```powershell
-$file = '.\Koxora_0.3.1_test_x64.exe'
+$file = '.\Koxora_0.4.0_test_x64.exe'
 Get-FileHash -LiteralPath $file -Algorithm SHA256
 Get-AuthenticodeSignature -LiteralPath $file |
   Format-List Status, SignerCertificate, TimeStamperCertificate

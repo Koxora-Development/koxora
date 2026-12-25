@@ -1,6 +1,32 @@
 # Studio changes
 
-## v0.4.0 (unreleased)
+## v0.4.1 (unreleased)
+
+- **Navigation.** Drop a document or page on the insertion line to move it between projects. Reorder projects directly. Right-click a project to create a document or a document to create a page.
+- **Marketplace.** Find templates, language packs and appearances under Discover and Installed. Remove a saved item from its card. Studio recognizes previously downloaded templates and keeps older copies when you choose an update.
+- **Editor colors.** Adjust six editor colors independently for each light and dark palette, including installed designs.
+- **AI network diagrams.** Studio places device names below the symbols and wraps longer names. On new network pages, it checks the space occupied by devices and labels, groups connected equipment and compares layouts to reduce cable crossings. Clear layouts stay in place.
+- **Color changes in chat.** Ask for new device fills, outlines and cable colors on a shared page. Studio can review the colors separately when a model repeats the active network as a new project. One Undo restores the previous colors on the active page.
+
+- **OpenRouter replies.** Chat now keeps completed answers and tool calls when OpenRouter sends a separate token count with an empty message. An unreadable stream leaves the draft in place and shows a specific error.
+- **Live desktop chat.** Read replies as they arrive. See the model reported by a router, time to first output and total request time. Connection failures, local timeouts and provider deadlines have distinct messages.
+- **Model support.** Load model capabilities in AI settings. Supported models can propose edits through native function calls. Studio waits for a complete reply before applying any action.
+- **Project context.** With full access, Studio sends an overview of granted pages and details for the active page and items you name. Inspect the snapshot before sending or explicitly select entire projects.
+
+- **AI replies.** Chat distinguishes a reply limit, a full context window and an unconfirmed reply. Edit the last interrupted request without retyping it. Unsupported calls leave the draft intact.
+- **AI actions.** Models that return XML-style text calls can now use all 21 Studio actions, including project creation, diagrams, connectors and cross-project edits. XML and JSON follow the same project access, conflict and deletion rules. Studio validates the entire batch before applying any changes.
+- **Desktop settings.** Switch between replies, chat models and privacy without expanding sections or losing edits. The Project storage heading matches the category name. View omits panels hidden in Workspace. View → Toolbars temporarily hides or restores six bars without changing saved positions.
+- **Native AI projects.** Chat now requests editable Koxora JSON for new projects, with positioned shapes, styles and connectors. Review proposed documents and pages by default. Complete proposals with introductory text and supported Mermaid node colors can also be reviewed. Truncated replies never create a project.
+- **All local projects.** Grant access from **+ → Project access** to let a trusted model create, rename and edit multiple original projects directly. Expanded branches show saved changes without switching projects. Review deletions and repaired replies before applying them. A conflicting save stops the batch. Undo applies to the active project. See [project access and recovery](docs/development/studio-workspace.md).
+- **Appearance.** Fine-tune nine interface colors per light and dark mode and set a corner radius. Change the installed Marketplace design independently of your personal palette. A preview shows contrast adjustments. Existing themes still work.
+- **Language packs.** Install, import and remove custom languages under Marketplace → Languages, including offline files. General settings still select the interface language.
+- **Linux desktop editor.** Use Ctrl+Z to undo typing and Ctrl+Shift+Z or Ctrl+Y to redo it in the source field. The caret and highlighted line now share the same font metrics.
+- **AI chat.** Enabling AI respects hidden tabs. In a project, use the speech bubble on the toolbar to reveal it again. Tabs wrap in narrow inspectors. Testing a connection alone leaves AI off.
+- **Page JSON (#135).** Find the live page code under Editor → JSON. Export a single page or open a JSON file to add an independent page after confirmation. Undo removes the imported page. Keep using .koxora for whole projects.
+- **Diagram text (#135).** Edit supported Mermaid flowcharts, DOT graphs and Markdown hierarchies alongside the drawing. Changes that cannot be synchronized safely stay separate for review.
+- **Project library (#135).** Duplicate projects, documents and pages, select several entries of one kind and preview name changes. Copy or move pages and documents from one project into another. Empty Trash asks for confirmation and skips entries that changed during review.
+
+## v0.4.0 (2026-12-22)
 
 - **Languages.** Select Română or Українська under File → Settings → General. All thirteen languages work offline. Changing languages leaves project text intact. Editing shortcuts also work with a Cyrillic keyboard layout.
 - **Linux AppImage.** The package now includes the GStreamer app plugin and scanner that WebKit needs at startup.

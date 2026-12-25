@@ -1,21 +1,23 @@
-import {
-  actionLink,
-  connectionLink,
-  remapConnectionLink,
-  remapElementLink,
-} from './links';
+import { pageLinks } from './links';
 import {
   createProject,
   synchronizeIndexes,
   validateProject,
   type Project,
-  type Page,
 } from '@koxora/project';
 import { EditError } from './editing';
+import { WorkbookError } from './workbook-error';
+import {
+  applyWorkbookBatch,
+  type WorkbookBatch,
+  pageIds,
+  title,
+} from './workbook-batch';
 import { selectPage, activePageId } from './project-view';
-import { STACK_KEY, readStackOrder } from './stacking';
 
 export type WorkbookCommand =
+  | { type: 'batch'; batch: WorkbookBatch; source?: Project }
+  | { type: 'duplicateDocument'; documentId: string; title: string }
   | { type: 'newPage'; documentId: string; title: string }
   | { type: 'newDocument'; title: string }
   | { type: 'renameDocument'; documentId: string; title: string }
@@ -25,33 +27,7 @@ export type WorkbookCommand =
   | { type: 'duplicatePage'; pageId: string; title: string }
   | { type: 'deletePage'; pageId: string }
   | { type: 'movePage'; pageId: string; documentId: string; index: number };
-export class WorkbookError extends Error {
-  constructor(
-    public code:
-      'lastPage' | 'lastDocument' | 'references' | 'invalid' | 'historyLimit',
-  ) {
-    super(code);
-  }
-}
-function title(value: string) {
-  const v = value.trim();
-  if (
-    !v ||
-    v.length > 1024 ||
-    Array.from(v).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
-  )
-    throw new WorkbookError('invalid');
-  return v;
-}
-function pageIds(page: Page) {
-  return [
-    page.id,
-    ...page.layers.map((x) => x.id),
-    ...page.nodes.map((x) => x.id),
-    ...page.connections.map((x) => x.id),
-    ...page.relationships.map((x) => x.id),
-  ];
-}
+export { WorkbookError } from './workbook-error';
 /** Page operations retain stable IDs. A duplicate remaps known identities, never arbitrary opaque JSON. */
 export function applyWorkbook(
   project: Project,
@@ -59,6 +35,31 @@ export function applyWorkbook(
   makeId: () => string,
   now: string,
 ): Project {
+  if (command.type === 'batch')
+    return applyWorkbookBatch(
+      command.source ?? project,
+      command.batch,
+      makeId,
+      now,
+      project,
+    );
+  if (
+    command.type === 'duplicateDocument' ||
+    command.type === 'duplicatePage'
+  ) {
+    const doc = command.type === 'duplicateDocument';
+    const id = doc ? command.documentId : command.pageId;
+    return applyWorkbookBatch(
+      project,
+      {
+        kind: doc ? 'document' : 'page',
+        items: [{ id, title: command.title }],
+        operation: 'duplicate',
+      },
+      makeId,
+      now,
+    );
+  }
   let documents = project.documents;
   let selected: { documentId: string; pageId: string } | undefined;
   if (command.type === 'newDocument') {
@@ -92,74 +93,16 @@ export function applyWorkbook(
     documents = documents.filter((d) => d !== doc);
     documents.splice(command.index, 0, doc);
   } else if (command.type === 'deleteDocument') {
-    if (documents.length === 1) throw new WorkbookError('lastDocument');
-    const doc = documents.find((d) => d.id === command.documentId);
-    if (!doc) throw new WorkbookError('invalid');
-    const ids = new Set([
-      doc.id,
-      ...doc.pages.flatMap(pageIds),
-      ...doc.styles.map((s) => s.id),
-    ]);
-    if (
-      documents.some(
-        (d) =>
-          d !== doc &&
-          (d.domainModels.some((m) => m.references.some((id) => ids.has(id))) ||
-            d.actions.some(
-              (a) =>
-                ids.has(a.targetId) ||
-                Object.values(a.parameters).some(
-                  (v) => typeof v === 'string' && ids.has(v),
-                ),
-            ) ||
-            d.animations.some((a) => ids.has(a.targetId)) ||
-            d.pages.some((p) =>
-              p.relationships.some(
-                (r) => ids.has(r.sourceId) || ids.has(r.targetId),
-              ),
-            )),
-      )
-    )
-      throw new WorkbookError('references');
-    if (
-      documents
-        .filter((d) => d !== doc)
-        .flatMap((d) => d.pages)
-        .some((p) =>
-          p.connections.some((e) => {
-            const link = connectionLink(e);
-            return (
-              link.state === 'ready' &&
-              link.target.type === 'page' &&
-              ids.has(link.target.pageId)
-            );
-          }),
-        )
-    )
-      throw new WorkbookError('references');
-    const retainedActions = doc.actions.filter((a) => !ids.has(a.targetId));
-    if (
-      retainedActions.some((a) => !actionLink(a)) ||
-      doc.animations.some((a) => !ids.has(a.targetId))
-    )
-      throw new WorkbookError('references');
-    // Keep known links to moved source pages when deleting their former owner.
-    documents = documents
-      .filter((d) => d !== doc)
-      .map((d) => ({
-        ...d,
-        actions: [
-          ...d.actions,
-          ...retainedActions.filter((a) =>
-            d.pages.some((p) => p.nodes.some((n) => n.id === a.targetId)),
-          ),
-        ],
-      }));
-    if (doc.pages.some((p) => p.id === activePageId(project)))
-      selected = {
-        documentId: documents[0].id,
-        pageId: documents[0].pages[0].id,
-      };
+    return applyWorkbookBatch(
+      project,
+      {
+        kind: 'document',
+        operation: 'delete',
+        items: [{ id: command.documentId }],
+      },
+      makeId,
+      now,
+    );
   } else {
     const source = documents.find((d) =>
       d.pages.some((p) => p.id === command.pageId),
@@ -178,97 +121,6 @@ export function applyWorkbook(
               ),
             },
       );
-    } else if (command.type === 'duplicatePage') {
-      // Specialized semantic models cannot safely be inferred for a copied page.
-      if (
-        documents.some((d) =>
-          d.domainModels.some((m) => m.references.some((id) => ids.has(id))),
-        )
-      )
-        throw new WorkbookError('references');
-      const map = new Map(pageIds(page).map((id) => [id, makeId()]));
-      const mapped = (id: string) => map.get(id) ?? id;
-      const linkIds = Object.fromEntries(map);
-      const copy: Page = {
-        ...page,
-        extensions: {
-          ...page.extensions,
-          ...(readStackOrder(page)
-            ? {
-                [STACK_KEY]: {
-                  version: 1,
-                  ids: readStackOrder(page)!.map(mapped),
-                },
-              }
-            : {}),
-        },
-        id: mapped(page.id),
-        title: title(command.title),
-        layers: page.layers.map((l) => ({
-          ...l,
-          id: mapped(l.id),
-          ...(l.parentId ? { parentId: mapped(l.parentId) } : {}),
-        })),
-        nodes: page.nodes.map((n) => ({
-          ...remapElementLink(n, linkIds),
-          id: mapped(n.id),
-          layerId: mapped(n.layerId),
-        })),
-        connections: page.connections.map((e) => ({
-          ...remapConnectionLink(e, linkIds),
-          id: mapped(e.id),
-          layerId: mapped(e.layerId),
-          ...(e.sourceId ? { sourceId: mapped(e.sourceId) } : {}),
-          ...(e.targetId ? { targetId: mapped(e.targetId) } : {}),
-        })),
-        relationships: page.relationships.map((r) => ({
-          ...r,
-          id: mapped(r.id),
-          sourceId: mapped(r.sourceId),
-          targetId: mapped(r.targetId),
-        })),
-      };
-      const nodes = new Set(page.nodes.map((n) => n.id));
-      documents = documents.map((d) =>
-        d !== source
-          ? d
-          : {
-              ...d,
-              pages: d.pages.flatMap((p) => (p === page ? [p, copy] : [p])),
-              actions: [
-                ...d.actions,
-                ...documents
-                  .flatMap((doc) => doc.actions)
-                  .filter((a) => nodes.has(a.targetId))
-                  .map((a) => ({
-                    ...a,
-                    id: makeId(),
-                    targetId: mapped(a.targetId),
-                    parameters: {
-                      ...a.parameters,
-                      ...(typeof a.parameters.pageId === 'string'
-                        ? { pageId: mapped(a.parameters.pageId) }
-                        : {}),
-                      ...(typeof a.parameters.nodeId === 'string'
-                        ? { nodeId: mapped(a.parameters.nodeId) }
-                        : {}),
-                    },
-                  })),
-              ],
-              animations: [
-                ...d.animations,
-                ...documents
-                  .flatMap((doc) => doc.animations)
-                  .filter((a) => nodes.has(a.targetId))
-                  .map((a) => ({
-                    ...a,
-                    id: makeId(),
-                    targetId: mapped(a.targetId),
-                  })),
-              ],
-            },
-      );
-      selected = { documentId: source.id, pageId: copy.id };
     } else if (command.type === 'deletePage') {
       if (source.pages.length === 1) throw new WorkbookError('lastPage');
       // Protect declared semantic references, actions, animations and cross-page relationships.
@@ -296,22 +148,21 @@ export function applyWorkbook(
         )
       )
         throw new WorkbookError('references');
-      if (
-        documents
-          .flatMap((d) => d.pages)
-          .filter((p) => p !== page)
-          .some((p) =>
-            p.connections.some((e) => {
-              const link = connectionLink(e);
-              return (
-                link.state === 'ready' &&
-                link.target.type === 'page' &&
-                link.target.pageId === page.id
-              );
-            }),
-          )
-      )
+      if (page.layers.some((l) => l.locked))
         throw new WorkbookError('references');
+      for (const p of documents.flatMap((d) => d.pages)) {
+        if (p.id === page.id) continue;
+        for (const link of pageLinks(project, p).values()) {
+          if (link.state !== 'ready' || link.target.type === 'url') continue;
+          if (
+            link.target.type === 'project' &&
+            link.target.projectId !== project.manifest.projectId
+          )
+            continue;
+          if (link.target.pageId === page.id)
+            throw new WorkbookError('references');
+        }
+      }
       documents = documents.map((d) =>
         d !== source ? d : { ...d, pages: d.pages.filter((p) => p !== page) },
       );

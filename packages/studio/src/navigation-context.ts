@@ -2,6 +2,14 @@ import { createContext } from 'react';
 import type { Project } from '@koxora/project';
 import type { ProjectSummary } from '@koxora/persistence';
 import type { LinkTarget, AssistantPlan } from '@koxora/editor-core';
+import type { ProjectAccess } from './ai-project-scope';
+export type AssistantSave =
+  | 'ai.applied'
+  | 'ai.savedProjects'
+  | 'ai.trashed'
+  | 'ai.noChanges'
+  | 'ai.conflict'
+  | 'ai.partialSave';
 export const NavigationContext = createContext<{
   projects: ProjectSummary[];
   assistant?: {
@@ -9,7 +17,13 @@ export const NavigationContext = createContext<{
     current: Project | null;
     tools: { id: string; label: string; run: () => void; disabled: boolean }[];
     apply: (plan: AssistantPlan) => boolean;
-    create: (project: Project) => Promise<boolean>;
+    create: (project: Project, canCommit?: () => boolean) => Promise<boolean>;
+    savePlans: (
+      plans: AssistantPlan[],
+      access: ProjectAccess,
+      canCommit: () => boolean,
+      reviewed?: boolean,
+    ) => Promise<AssistantSave>;
     saveCopy: (project: Project) => Promise<boolean>;
   };
   busy: boolean;

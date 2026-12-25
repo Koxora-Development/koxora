@@ -6,6 +6,7 @@ import {
   downloadOffer,
   fetchCatalog,
   parseAppearance,
+  parseAppearanceFile,
   parseCatalog,
   previewImage,
   sameLanguage,
@@ -158,6 +159,169 @@ it('accepts only a bounded palette and rejects downloaded colors that differ fro
   })[0];
   await expect(downloadOffer(offer)).rejects.toThrow();
 });
+
+const basic = {
+  version: 1,
+  name: 'Frost',
+  accent: '#006acc',
+  surface: '#76d2fc',
+  brightness: 50,
+  contrast: 60,
+};
+const detailed = {
+  ...basic,
+  radius: 0,
+  light: { grid: '#3a5772', canvas: '#f5f8fc' },
+  dark: { canvas: '#161d35', panel: '#202738' },
+};
+function appearance(file: string, preview: object, content = preview) {
+  const data = JSON.stringify(content);
+  return {
+    file,
+    preview,
+    bytes: Buffer.byteLength(data),
+    sha256: createHash('sha256').update(data).digest('hex'),
+  };
+}
+const original = {
+  ...appearance('frost-1.appearance.json', basic),
+  kind: 'appearance',
+  publisher: 'koxora',
+  id: 'frost',
+};
+const enhanced = appearance('frost-2.appearance.json', detailed);
+const paletteOffer = (row: object) =>
+  parseCatalog({ ...snapshot, items: [row] })[0];
+
+it('keeps strict appearance JSON consistent across local files, verified downloads and catalog previews', async () => {
+  const valid = { ...detailed, name: 'Frost "2.0" {1E2}', radius: 2 };
+  const raw = JSON.stringify(valid);
+  expect(parseAppearanceFile(raw)).toEqual(valid);
+  for (const malformed of [
+    raw.replace('"radius":2', '"radius":0,"radius":2'),
+    raw.replace('"grid":', '"grid":"#ffffff", "\\u0067rid" :'),
+    ...['2.0', '2e0', '2E+0', '2.0000000000000001'].map((token) =>
+      raw.replace('"radius":2', '"radius":' + token),
+    ),
+    JSON.stringify({ ...valid, dark: {} }),
+    JSON.stringify({ ...valid, light: {} }),
+    raw.padEnd(2049),
+  ]) {
+    expect(() => parseAppearanceFile(malformed)).toThrow(
+      'Invalid Marketplace data',
+    );
+  }
+
+  const duplicate = JSON.stringify(detailed).replace(
+    '"radius":0',
+    '"radius":10,"radius":0',
+  );
+  const extension = {
+    ...enhanced,
+    bytes: Buffer.byteLength(duplicate),
+    sha256: createHash('sha256').update(duplicate).digest('hex'),
+  };
+  const row = { ...original, enhanced: extension };
+  const catalog = JSON.stringify({ ...snapshot, items: [row] });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(duplicate))
+    .mockResolvedValueOnce(
+      new Response(catalog.replace('"radius":0', '"radius":0.0')),
+    )
+    .mockResolvedValueOnce(
+      new Response(catalog.replace('"radius":0', '"radius":2,"radius":0')),
+    );
+  vi.stubGlobal('fetch', fetch);
+  await expect(downloadOffer(paletteOffer(row))).rejects.toThrow(
+    'Invalid Marketplace data',
+  );
+  for (let i = 0; i < 2; i++)
+    await expect(fetchCatalog(new AbortController().signal)).rejects.toThrow(
+      'Invalid Marketplace data',
+    );
+});
+
+it('keeps the original appearance available and only fetches the preferred verified file', async () => {
+  const legacy = paletteOffer(original);
+  const reordered = {
+    ...detailed,
+    light: { canvas: detailed.light.canvas, grid: detailed.light.grid },
+  };
+  const extension = appearance(enhanced.file, detailed, reordered);
+  const updated = paletteOffer({ ...original, enhanced: extension });
+  expect(legacy).toMatchObject({ file: original.file, preview: basic });
+  expect(updated).toMatchObject({
+    file: enhanced.file,
+    preview: detailed,
+    publisher: legacy.publisher,
+    id: legacy.id,
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify(reordered)));
+  vi.stubGlobal('fetch', fetch);
+  await expect(downloadOffer(updated)).resolves.toEqual({
+    kind: 'appearance',
+    appearance: detailed,
+  });
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(
+    'https://koxora.app/marketplace/' + enhanced.file,
+    expect.anything(),
+  );
+  fetch.mockResolvedValueOnce(new Response(JSON.stringify(basic)));
+  await expect(downloadOffer(legacy)).resolves.toEqual({
+    kind: 'appearance',
+    appearance: basic,
+  });
+});
+
+it('rejects invalid appearance upgrades and does not fall back after a failed download', async () => {
+  for (const patch of [
+    { preview: detailed },
+    { file: '../legacy.appearance.json' },
+    { enhanced: null },
+    { enhanced: { ...enhanced, publisher: 'koxora' } },
+    { enhanced: { ...enhanced, file: original.file } },
+    { enhanced: { ...enhanced, file: '../x.appearance.json' } },
+    { enhanced: { ...enhanced, sha256: 'unverified' } },
+    { enhanced: { ...enhanced, bytes: 2049 } },
+    ...[
+      { version: 2 },
+      { name: 'Changed' },
+      { surface: '#0099ab' },
+      { accent: '#ff00ee' },
+      { brightness: 49 },
+      { contrast: 1 },
+      { dark: { ink: 'url(file)' } },
+      { light: { unknown: '#123456' } },
+      { radius: 13 },
+      { css: 'background:red' },
+    ].map((changes) => ({
+      enhanced: { ...enhanced, preview: { ...detailed, ...changes } },
+    })),
+  ]) {
+    expect(() => paletteOffer({ ...original, enhanced, ...patch })).toThrow(
+      'Invalid Marketplace data',
+    );
+  }
+  const modified = { ...detailed, radius: 1 };
+  const fetch = vi
+    .fn()
+    .mockImplementation(async () => new Response(JSON.stringify(modified)));
+  vi.stubGlobal('fetch', fetch);
+  for (const upgrade of [
+    enhanced,
+    appearance(enhanced.file, detailed, modified),
+  ]) {
+    const offer = paletteOffer({ ...original, enhanced: upgrade });
+    await expect(downloadOffer(offer)).rejects.toThrow(
+      'Invalid Marketplace data',
+    );
+  }
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
 it('matches a language pack to its exact catalog locale and message count', async () => {
   const body = readFileSync('docs/examples/language-pack.fr-CA.json');
   const item = {
@@ -197,7 +361,15 @@ it('matches a language pack to its exact catalog locale and message count', asyn
   expect(await sameLanguage(offer, dictionary)).toBe(true);
   dictionary.messages['project.create'] = 'Autre projet';
   expect(await sameLanguage(offer, dictionary)).toBe(false);
-  for (const patch of [{ locale: 'nl-BE' }, { count: 4 }, { preview: 'other' }])
+  await expect(
+    get({ label: JSON.parse(body.toString('utf8')).label }),
+  ).resolves.toMatchObject({ kind: 'language' });
+  for (const patch of [
+    { label: 'Mismatch' },
+    { locale: 'nl-BE' },
+    { count: 4 },
+    { preview: 'other' },
+  ])
     await expect(get(patch)).rejects.toThrow();
 });
 

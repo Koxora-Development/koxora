@@ -1,5 +1,7 @@
 import {
   DATA_CHART_KIND,
+  DEFAULT_LIMITS,
+  parseJson,
   createProject,
   validateProject,
   synchronizeIndexes,
@@ -12,14 +14,28 @@ import {
 import { applyWorkbook } from './workbook';
 import { applyEdit, renameProject, type EditCommand } from './editing';
 import { buildScene } from './scene';
-import { selectPage } from './project-view';
-import { applyDiagramChange, compileDiagram } from './diagram-source';
+import { activePageId, selectPage } from './project-view';
+import { applyDiagramChange, syncDiagramEdit } from './diagram-source';
+import { hasToolCalls, readToolCalls } from './assistant-tool-calls';
+import { repairStyleKeys, reviewDiagram } from './assistant-recovery';
+import { projectStyles } from './assistant-palette';
+import { arrangeAssistantNetwork, isNetworkDevice } from './assistant-network';
+import { compileAssistantPage } from './assistant-page';
+import { compileAssistantJson, nativePageFields } from './assistant-native';
 import { DEFAULT_CONNECTION, readConnection } from './connections';
 import { readRichText } from './rich-text';
-import { isShapeKind, layerStates, resolveAppearance } from './shapes';
+import {
+  CONNECTION_KEY,
+  isShapeKind,
+  layerStates,
+  resolveAppearance,
+} from './shapes';
 import { readTextRegions, tableCellAnchor } from './text-regions';
 import { evaluateTable } from './table-formulas';
 import { tidyGeometries } from './interaction';
+
+export { hasToolCalls };
+export { reviewProjectColors } from './assistant-palette';
 
 export type AssistantSelection = { project: Project; pages: string[] };
 interface Target {
@@ -27,27 +43,39 @@ interface Target {
   documentId: string;
   page: Page;
   nodes: Map<string, string>;
+  connections: Map<string, string>;
   wholeDocument: boolean;
   wholeProject: boolean;
 }
 export interface AssistantScope {
   payload: string;
+  activePage?: string;
   targets: Map<string, Target>;
 }
 function check(value: unknown): asserts value {
   if (!value) throw new Error('Invalid workspace proposal');
 }
 const limit = 256 * 1024;
+export const ASSISTANT_PAGE_LIMIT = 64;
+const maxActions = 32;
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 // One local lookup per request. Never send the lookup, real IDs, files, raw
 // extensions, source comments, links, formula expressions or data bindings.
 export function assistantScope(
   selection: AssistantSelection[],
+  active?: Project | null,
+  detailTitles?: ReadonlySet<string>,
 ): AssistantScope {
+  let activePage: string | undefined;
   const targets = new Map<string, Target>();
   const pages: unknown[] = [];
   let size = 0;
+  const append = (item: unknown) => {
+    size += bytes(JSON.stringify(item));
+    check(size <= limit);
+    pages.push(item);
+  };
   const seen = new Set<string>();
   for (const { project, pages: ids } of selection) {
     const selected = new Set(ids);
@@ -57,6 +85,7 @@ export function assistantScope(
     seen.add(project.manifest.projectId);
     if (!ids.length) continue;
     check(seen.size <= 16);
+    const styles = projectStyles(project);
     const wholeProject = project.documents.every((d) =>
       d.pages.every((p) => selected.has(p.id)),
     );
@@ -64,12 +93,45 @@ export function assistantScope(
       const wholeDocument = doc.pages.every((p) => selected.has(p.id));
       for (const page of doc.pages) {
         if (!selected.delete(page.id)) continue;
-        check(pages.length < 64);
+        check(pages.length < ASSISTANT_PAGE_LIMIT);
         const key = 'p' + (pages.length + 1);
-        const scene = buildScene(page);
-        const edges = new Set(scene.connections.map((edge) => edge.id));
-        const nodes = new Map<string, string>(),
-          aliases = new Map<string, string>();
+        if (project === active && page.id === activePageId(project))
+          activePage = key;
+        const header = {
+          page: key,
+          ...(key === activePage && { active: true }),
+          project: project.manifest.title,
+          document: doc.title,
+          title: page.title,
+          wholeDocument,
+          wholeProject,
+        };
+        const nodes = new Map<string, string>();
+        const connectionIds = new Map<string, string>();
+        targets.set(key, {
+          project,
+          documentId: doc.id,
+          page,
+          nodes,
+          connections: connectionIds,
+          wholeDocument,
+          wholeProject,
+        });
+        // Keep the address of every granted page. An overview intentionally
+        // has no element aliases, so guessed or stale targets cannot be edited.
+        if (
+          detailTitles &&
+          key !== activePage &&
+          !detailTitles.has(header.project) &&
+          !detailTitles.has(header.document) &&
+          !detailTitles.has(header.title)
+        ) {
+          append({ ...header, overview: true });
+          continue;
+        }
+        const scene = buildScene(page, styles);
+        const edges = new Map(scene.connections.map((edge) => [edge.id, edge]));
+        const aliases = new Map<string, string>();
         const shapes = scene.nodes.flatMap((n) => {
           if (
             !isShapeKind(n.kind) &&
@@ -106,44 +168,44 @@ export function assistantScope(
               height,
               rotation,
               editable: n.editable,
+              fill: n.style.fill,
+              stroke: n.style.stroke,
             },
           ];
         });
+        let count = 0;
         const connections = page.connections.flatMap((c) => {
           const from = aliases.get(c.sourceId ?? ''),
             to = aliases.get(c.targetId ?? '');
-          if (!from || !to || !edges.has(c.id)) return [];
+          const edge = edges.get(c.id);
+          if (!from || !to || !edge) return [];
+          const id = 'c' + ++count;
+          // A locked endpoint also protects the connection, even if its own
+          // layer allows edits. Only writable aliases enter the local lookup.
+          if (edge.editable) connectionIds.set(id, c.id);
           const { label, arrow, startArrow, routing } = readConnection(c);
-          return [{ from, to, label, arrow, startArrow, routing }];
+          return [
+            {
+              id,
+              from,
+              to,
+              label,
+              arrow,
+              startArrow,
+              routing,
+              stroke: edge.style.stroke,
+              editable: edge.editable,
+            },
+          ];
         });
-        const item = {
-          page: key,
-          project: project.manifest.title,
-          document: doc.title,
-          title: page.title,
-          wholeDocument,
-          wholeProject,
-          shapes,
-          connections,
-        };
-        size += bytes(JSON.stringify(item));
-        check(size <= limit);
-        pages.push(item);
-        targets.set(key, {
-          project,
-          documentId: doc.id,
-          page,
-          nodes,
-          wholeDocument,
-          wholeProject,
-        });
+        append({ ...header, shapes, connections });
       }
     }
     check(!selected.size);
   }
   const payload = JSON.stringify({ pages });
   check(pages.length && bytes(payload) <= limit);
-  return { payload, targets };
+  return { payload, targets, activePage };
 }
 
 const fields = {
@@ -153,6 +215,10 @@ const fields = {
   newDocument: ['title'],
   newPage: ['title'],
   duplicatePage: ['title'],
+  deleteProject: [],
+  deleteDocument: [],
+  deletePage: [],
+  deleteShape: ['id'],
   diagram: ['title', 'format', 'text'],
   shape: ['id', 'kind', 'x', 'y', 'text'],
   connect: ['from', 'to', 'label'],
@@ -167,6 +233,7 @@ export type AssistantOperation = keyof typeof fields;
 export interface AssistantPlan {
   before: Project;
   after: Project;
+  deletion?: boolean;
   changes: {
     op: AssistantOperation;
     // Resolve local namesakes in the review UI. Provider messages use p1, p2, etc.
@@ -191,6 +258,11 @@ function word(s: unknown) {
   );
   return s;
 }
+function title(value: unknown) {
+  const text = word(value).trim();
+  check(text.length > 0 && text.length <= 256 && !/\p{Cc}/u.test(text));
+  return text;
+}
 function coordinate(n: unknown) {
   check(typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1000000);
   return n;
@@ -213,30 +285,146 @@ function rewrite(previous: RichText, text: string) {
       for (const run of p.runs) run.style = { ...runs[0].style };
   return result;
 }
-export function parseActionProposal(answer: string) {
+
+function readActionJson(value: string) {
+  const data = new TextEncoder().encode(value);
+  check(data.length <= limit);
+  return parseJson(data, '$', DEFAULT_LIMITS, undefined, {
+    rejectRoundedNumbers: true,
+  });
+}
+
+function workspaceFields(action: Row, allowInferredPage = false) {
+  const op = word(action.op) as AssistantOperation;
+  check(Object.hasOwn(fields, op));
+  const native = op === 'diagram' && action.format === 'json';
+  let args: readonly string[] = native ? nativePageFields : fields[op];
+  if (op === 'color') {
+    if (word(action.id).startsWith('c')) args = ['id', 'stroke'];
+    else if (Object.hasOwn(action, 'stroke'))
+      args = [...fields.color, 'stroke'];
+  }
+  const hasPage = Object.hasOwn(action, 'page');
+  check(
+    (hasPage || (allowInferredPage && (op === 'newPage' || native))) &&
+      Object.keys(action).length === args.length + (hasPage ? 2 : 1) &&
+      args.every((k) => Object.hasOwn(action, k)),
+  );
+  return { op, args };
+}
+
+export function parseActionProposal(answer: string, scope?: AssistantScope) {
   // Use the very same match for extraction and consent. A JSON example in a
   // longer reply must never qualify for automatic application.
   const reply = answer.trim();
-  check((reply.match(/^[ \t]*`{3}/gm)?.length ?? 0) <= 2);
-  const fenced = /^`{3}json[ \t]*\r?\n([\s\S]*?)\r?\n`{3}[ \t]*$/im.exec(reply);
-  const text = fenced?.[1] ?? (reply.startsWith('{') ? reply : null);
+  if (hasToolCalls(reply)) {
+    check(bytes(answer) <= limit);
+    const actions = readToolCalls(reply, readActionJson, maxActions);
+    check(actions.length && bytes(JSON.stringify(actions)) <= limit);
+    for (const action of actions) {
+      if (action.op === 'createProject' || action.op === 'tool') {
+        check(actions.length === 1);
+        if (action.op === 'tool')
+          check(
+            Object.keys(action).length === 2 && typeof action.name === 'string',
+          );
+        else
+          check(
+            Object.keys(action).length === 3 && Array.isArray(action.documents),
+          );
+      } else {
+        workspaceFields(action, true);
+      }
+      if (action.op === 'newPage' && !Object.hasOwn(action, 'page'))
+        title(action.title);
+    }
+    return proposalFor(actions, scope, true, false);
+  }
+  const fences = reply.match(/^[ \t]*`{3}/gm)?.length ?? 0;
+  check(fences <= 2);
+  const fenced =
+    /^[ \t]*`{3}json[ \t]*\r?\n([\s\S]*?)\r?\n([ \t]*)`{3}[ \t]*$/im.exec(
+      reply,
+    );
+  // Some providers omit the closing Markdown fence. Require the complete
+  // JSON value through the end of the reply and allow only project review.
+  const open = fences === 1 && /^[ \t]*`{3}json[ \t]*\r?\n/im.exec(reply);
+  const text = open
+    ? reply.slice(open.index + open[0].length)
+    : (fenced?.[1] ?? (reply.startsWith('{') ? reply : null));
   if (!text) return null;
-  check(bytes(text) <= limit);
-  const parsed: unknown = JSON.parse(text);
+  let repaired = false;
+  let extraPair = false;
+  let parsed: unknown;
+  try {
+    parsed = readActionJson(text);
+  } catch {
+    check(!open && scope?.activePage && bytes(text) <= limit);
+    const fixed = repairStyleKeys(text).trimEnd();
+    // Only one redundant closing array/object pair is recoverable. Still
+    // require a complete, strictly valid document with no trailing prose.
+    try {
+      parsed = readActionJson(fixed);
+    } catch {
+      check(fixed.endsWith(']}]}]}'));
+      parsed = readActionJson(fixed.slice(0, -2));
+      extraPair = fixed === text.trimEnd();
+    }
+    repaired = true;
+  }
   object(parsed);
   check(
     Object.keys(parsed).length === 1 &&
       Array.isArray(parsed.actions) &&
       parsed.actions.length > 0 &&
-      parsed.actions.length <= 32,
+      parsed.actions.length <= maxActions,
   );
-  return {
-    actions: parsed.actions.map((action: unknown) => {
-      object(action);
-      return action;
-    }),
-    standalone: !fenced || fenced[0] === reply,
-  };
+  const actions = parsed.actions.map((action: unknown) => {
+    object(action);
+    return action;
+  });
+  if (open) check(actions.length === 1 && actions[0].op === 'createProject');
+  if (extraPair && actions.length === 1 && actions[0].op === 'createProject') {
+    // This recovery is never permission to create a project. Require an
+    // exact match against the shared active network after native validation.
+    check(
+      scope?.activePage &&
+        scope.targets.get(scope.activePage)?.project.manifest.title ===
+          actions[0].title,
+    );
+    return { actions, standalone: false, colorsOnly: true };
+  }
+  // Indented closing fences were never eligible for automatic application.
+  const standalone = !open && (!fenced || (fenced[0] === reply && !fenced[2]));
+  return proposalFor(actions, scope, standalone, repaired);
+}
+
+// Both wire formats must pass the same target inference and review rules.
+function proposalFor(
+  actions: Row[],
+  scope: AssistantScope | undefined,
+  standalone: boolean,
+  repaired: boolean,
+) {
+  if (scope?.activePage) {
+    // A blank page with no target can be offered for the shared active
+    // document. Inferred targets always need review, even with full access.
+    const first = actions[0];
+    if (
+      !repaired &&
+      actions.length === 1 &&
+      first.op === 'newPage' &&
+      Object.hasOwn(first, 'title') &&
+      Object.keys(first).length === 2
+    )
+      return {
+        actions: [{ ...first, page: scope.activePage }],
+        standalone: false,
+      };
+    const diagram = reviewDiagram(actions, scope.activePage, repaired);
+    if (diagram) return { actions: [diagram], standalone: false };
+  }
+  return { actions, standalone };
 }
 
 // Compile the whole response into validated immutable projects before enabling
@@ -246,21 +434,23 @@ export function assistantPlans(
   actions: unknown,
   makeId: () => string,
   now: string,
+  allowDeletionReview = false,
 ): AssistantPlan[] {
-  check(Array.isArray(actions) && actions.length > 0 && actions.length <= 32);
+  check(
+    Array.isArray(actions) &&
+      actions.length > 0 &&
+      actions.length <= maxActions,
+  );
+  check(bytes(JSON.stringify(actions)) <= limit);
   const plans = new Map<Project, AssistantPlan>();
   const aliases = new Map<string, Map<string, string>>();
+  let generatedNodes = 0;
   for (const action of actions) {
     object(action);
     const key = word(action.page),
       target = scope.targets.get(key);
-    const op = word(action.op) as AssistantOperation;
-    check(target && Object.hasOwn(fields, op));
-    const args = fields[op];
-    check(
-      Object.keys(action).length === args.length + 2 &&
-        args.every((k) => Object.hasOwn(action, k)),
-    );
+    check(target);
+    const { op, args } = workspaceFields(action);
     const { project, documentId } = target;
     const plan: AssistantPlan = plans.get(project) ?? {
       before: project,
@@ -270,6 +460,7 @@ export function assistantPlans(
     const current = plan.after,
       doc = current.documents.find((d) => d.id === documentId)!;
     const page = doc.pages.find((p) => p.id === target.page.id)!;
+    check(page);
     const ids = aliases.get(key) ?? new Map(target.nodes);
     aliases.set(key, ids);
     function node(id: unknown) {
@@ -284,20 +475,51 @@ export function assistantPlans(
       return value.id;
     }
     function edit(command: EditCommand) {
-      return applyEdit(current, documentId, page.id, command, now);
+      return syncDiagramEdit(
+        current,
+        applyEdit(current, documentId, page.id, command, now),
+        documentId,
+        page.id,
+      );
     }
     function alignment(id: string) {
-      const styles = [
-        ...current.themes.flatMap((t) => t.styles),
-        ...current.documents.flatMap((d) => d.styles),
-      ];
       return resolveAppearance(
         page.nodes.find((n) => n.id === id)!,
-        styles,
+        projectStyles(current),
       ).align;
     }
     let position: AssistantPlan['changes'][number]['position'];
+    let preview = action;
     switch (op) {
+      case 'deleteProject':
+        // Trash is a separate, reversible storage action. Never mix it
+        // with ordinary edits or encode it as an empty replacement.
+        check(
+          allowDeletionReview && target.wholeProject && actions.length === 1,
+        );
+        plan.deletion = true;
+        break;
+      case 'deleteDocument':
+      case 'deletePage':
+        check(
+          allowDeletionReview &&
+            (op !== 'deleteDocument' || target.wholeDocument),
+        );
+        plan.after = applyWorkbook(
+          current,
+          op === 'deleteDocument'
+            ? { type: op, documentId }
+            : { type: op, pageId: page.id },
+          makeId,
+          now,
+        );
+        plan.deletion = true;
+        break;
+      case 'deleteShape':
+        check(allowDeletionReview);
+        plan.after = edit({ type: 'delete', ids: [node(action.id)] });
+        plan.deletion = true;
+        break;
       case 'renameProject':
         check(target.wholeProject);
         plan.after = renameProject(current, word(action.title), now);
@@ -317,6 +539,62 @@ export function assistantPlans(
         break;
       case 'diagram': {
         const { format, text } = action;
+        if (format === 'json') {
+          const generated = compileAssistantJson(
+            action,
+            title(action.title),
+            makeId,
+            now,
+          );
+          // Keep the provider's page-local aliases, but show the actual
+          // coordinates and device captions that the reviewer would save.
+          preview = {
+            ...action,
+            shapes: (action.shapes as Row[]).map((shape, i) => {
+              const node = generated.page.nodes[i];
+              const { x, y } = node.geometry;
+              return {
+                ...shape,
+                x,
+                y,
+                ...(isNetworkDevice(node.kind) && {
+                  style: {
+                    ...(shape.style as Row),
+                    labelPosition: 'below',
+                    align: 'center',
+                  },
+                }),
+              };
+            }),
+          };
+          generatedNodes += generated.page.nodes.length;
+          check(generatedNodes <= 1000);
+          // Append a fully validated, isolated page only. No provider alias
+          // can address an existing layer, shape or connection.
+          const next = selectPage(
+            synchronizeIndexes({
+              ...current,
+              manifest: {
+                ...current.manifest,
+                requiredFeatures: [
+                  ...new Set([
+                    ...current.manifest.requiredFeatures,
+                    ...generated.requiredFeatures,
+                  ]),
+                ],
+              },
+              documents: current.documents.map((d) =>
+                d === doc ? { ...d, pages: [...d.pages, generated.page] } : d,
+              ),
+            }),
+            documentId,
+            generated.page.id,
+          );
+          check(activePageId(next) === generated.page.id);
+          validateProject(next);
+          plan.after = next;
+          break;
+        }
         check(
           (format === 'dot' || format === 'md' || format === 'mmd') &&
             typeof text === 'string',
@@ -354,6 +632,19 @@ export function assistantPlans(
           text: word(action.text),
           snap: false,
         });
+        if (isNetworkDevice(kind)) {
+          plan.after = applyEdit(
+            plan.after,
+            documentId,
+            page.id,
+            {
+              type: 'format',
+              ids: [next],
+              patch: { labelPosition: 'below', align: 'center' },
+            },
+            now,
+          );
+        }
         ids.set(id, next);
         break;
       }
@@ -421,14 +712,34 @@ export function assistantPlans(
         });
         break;
       case 'color': {
-        const item = page.nodes.find((n) => n.id === node(action.id))!;
-        check(!['text', 'line', 'arrow', 'freehand'].includes(item.kind));
-        const fill = word(action.fill);
-        check(/^#[a-fA-F0-9]{6}$/.test(fill));
+        const color = (value: unknown) => {
+          const hex = word(value);
+          check(/^#[a-fA-F0-9]{6}$/.test(hex));
+          return hex;
+        };
+        const edge = target.connections.get(word(action.id));
+        if (edge) {
+          plan.after = edit({
+            type: 'format',
+            ids: [edge],
+            patch: { stroke: color(action.stroke) },
+          });
+          break;
+        }
+        const id = node(action.id);
+        const item = page.nodes.find((n) => n.id === id);
+        check(
+          item && !['text', 'line', 'arrow', 'freehand'].includes(item.kind),
+        );
         plan.after = edit({
           type: 'format',
-          ids: [node(action.id)],
-          patch: { fill },
+          ids: [id],
+          patch: {
+            fill: color(action.fill),
+            ...(Object.hasOwn(action, 'stroke') && {
+              stroke: color(action.stroke),
+            }),
+          },
         });
         break;
       }
@@ -455,9 +766,36 @@ export function assistantPlans(
         break;
       }
     }
-    const involved = [action.id, action.from, action.to].flatMap((alias) => {
-      const item = page.nodes.find((n) => n.id === ids.get(String(alias)));
-      if (!item || typeof alias !== 'string') return [];
+    if (plan.after === current && op !== 'deleteProject') continue;
+    if (
+      (op === 'label' || op === 'cell') &&
+      /^[\s\p{Default_Ignorable_Code_Point}\p{Cc}]*$/u.test(word(action.text))
+    )
+      plan.deletion = true;
+    const involved = [action.id, action.from, action.to].flatMap<{
+      id: string;
+      text: string;
+    }>((alias) => {
+      if (typeof alias !== 'string') return [];
+      const edgeId = target.connections.get(alias);
+      if (edgeId) {
+        const edge = page.connections.find((c) => c.id === edgeId);
+        check(edge);
+        return [
+          {
+            id: alias,
+            kind: 'connection',
+            text: readConnection(edge).label,
+            stroke: resolveAppearance(
+              edge,
+              projectStyles(current),
+              CONNECTION_KEY,
+            ).stroke,
+          },
+        ];
+      }
+      const item = page.nodes.find((n) => n.id === ids.get(alias));
+      if (!item) return [];
       const { x, y } = item.geometry;
       const regions = readTextRegions(item);
       const old =
@@ -466,7 +804,10 @@ export function assistantPlans(
             ? regions.cells[Number(action.row) - 1][Number(action.column) - 1]
             : regions.cells[0][0]
           : String(item.content.text ?? '').slice(0, 4096);
-      return [{ id: alias, kind: item.kind, x, y, text: old }];
+      const before = { id: alias, kind: item.kind, x, y, text: old };
+      if (op !== 'color') return [before];
+      const { fill, stroke } = resolveAppearance(item, projectStyles(current));
+      return [{ ...before, fill, stroke }];
     });
     plan.changes.push({
       op,
@@ -481,13 +822,65 @@ export function assistantPlans(
           op,
           page: key,
           ...(involved.length ? { before: involved } : {}),
-          ...Object.fromEntries(args.map((k) => [k, action[k]])),
+          ...Object.fromEntries(args.map((k) => [k, preview[k]])),
         },
         null,
         2,
       ),
     });
     plans.set(project, plan);
+  }
+  // A model can also build a network as separate shape/connect actions.
+  // Reflow only a previously empty page and respect explicit positioning edits.
+  for (const [key, ids] of aliases) {
+    const target = scope.targets.get(key)!;
+    const plan = plans.get(target.project);
+    if (
+      !plan ||
+      target.page.nodes.length ||
+      target.page.connections.length ||
+      !ids.size
+    )
+      continue;
+    const changes = plan.changes.filter((c) => c.pageId === target.page.id);
+    if (
+      !changes.every(
+        (c) => c.op === 'shape' || c.op === 'connect' || c.op === 'color',
+      )
+    )
+      continue;
+    const page = plan.after.documents
+      .find((d) => d.id === target.documentId)
+      ?.pages.find((p) => p.id === target.page.id);
+    if (!page || !page.nodes.some((n) => isNetworkDevice(n.kind))) continue;
+    const arranged = arrangeAssistantNetwork(page);
+    const moved = arranged.nodes.filter(
+      (n, i) => n.geometry !== page.nodes[i].geometry,
+    );
+    if (!moved.length) continue;
+    const geometries = Object.fromEntries(moved.map((n) => [n.id, n.geometry]));
+    plan.after = applyEdit(
+      plan.after,
+      target.documentId,
+      page.id,
+      { type: 'transform', geometries },
+      now,
+    );
+    for (const change of changes) {
+      if (change.op !== 'shape') continue;
+      const details = JSON.parse(change.details);
+      const geometry = geometries[ids.get(details.id)!];
+      if (geometry)
+        change.details = JSON.stringify(
+          {
+            ...details,
+            x: geometry.x + geometry.width / 2,
+            y: geometry.y + geometry.height / 2,
+          },
+          null,
+          2,
+        );
+    }
   }
   return [...plans.values()];
 }
@@ -517,9 +910,17 @@ function changeSummary(
     case 'move':
       return name(action.id) + ' · Δx ' + action.dx + ', Δy ' + action.dy;
     case 'color':
-      return name(action.id) + ' → ' + action.fill;
+      return (
+        name(action.id) +
+        ' → ' +
+        [action.fill, action.stroke].filter(Boolean).join(' / ')
+      );
+    case 'deleteShape':
     case 'stack':
       return name(action.id);
+    case 'deleteDocument':
+    case 'deleteProject':
+    case 'deletePage':
     case 'tidy':
       return '';
     default:
@@ -534,20 +935,10 @@ export function assistantProject(
   makeId: () => string,
   now: string,
 ): Project {
-  function title(value: unknown) {
-    const text = word(value).trim();
-    check(
-      text.length > 0 &&
-        text.length <= 256 &&
-        Array.from(text).every(
-          (ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127,
-        ),
-    );
-    return text;
-  }
   object(proposal);
   check(
-    Object.keys(proposal).length === 3 &&
+    bytes(JSON.stringify(proposal)) <= limit &&
+      Object.keys(proposal).length === 3 &&
       proposal.op === 'createProject' &&
       Array.isArray(proposal.documents) &&
       proposal.documents.length > 0 &&
@@ -556,8 +947,7 @@ export function assistantProject(
   const project = createProject(title(proposal.title), makeId, now);
   const required = new Set(project.manifest.requiredFeatures);
   let count = 0,
-    nodes = 0,
-    total = 0;
+    nodes = 0;
   project.documents = proposal.documents.map((doc: unknown) => {
     object(doc);
     check(
@@ -569,17 +959,30 @@ export function assistantProject(
     document.pages = doc.pages.map((item: unknown) => {
       object(item);
       const { format, text } = item;
+      check(++count <= 32);
+      if (format === 'json') {
+        check(
+          Object.keys(item).length === nativePageFields.length &&
+            nativePageFields.every((name) => Object.hasOwn(item, name)),
+        );
+        const generated = compileAssistantJson(
+          item,
+          title(item.title),
+          makeId,
+          now,
+        );
+        nodes += generated.page.nodes.length;
+        check(nodes <= 1000);
+        for (const feature of generated.requiredFeatures) required.add(feature);
+        return generated.page;
+      }
       check(
-        ++count <= 32 &&
-          Object.keys(item).length === 3 &&
+        Object.keys(item).length === 3 &&
           typeof text === 'string' &&
           (format === 'dot' || format === 'md' || format === 'mmd'),
       );
-      total += bytes(text);
-      check(total <= limit);
-      const generated = compileDiagram(
+      const generated = compileAssistantPage(
         { format, text },
-        true,
         title(item.title),
         makeId,
         now,

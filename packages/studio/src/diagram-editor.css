@@ -19,6 +19,7 @@
   min-width: 0;
   display: flex;
   align-self: stretch;
+  flex-wrap: wrap;
   overflow: auto;
   scrollbar-width: thin;
 }
@@ -30,8 +31,10 @@
   font-weight: 600;
   font-size: calc(12px * var(--ui-scale, 1));
   padding: 0.55em 0.78em;
-  white-space: nowrap;
-  flex: 1 0 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  flex: 1 1 auto;
 }
 .inspector-tabs > button:enabled:hover {
   background: var(--surface-muted);
@@ -290,8 +293,8 @@
   position: relative;
   border: 1px solid var(--line);
   border-radius: var(--control-radius);
-  color: var(--ink);
-  background: var(--canvas);
+  color: var(--design-editorText, var(--ink));
+  background: var(--design-editorBackground, var(--canvas));
 }
 .source-code:focus-within {
   border-color: var(--accent);
@@ -299,10 +302,14 @@
 }
 .source-code,
 .source-lines > textarea {
-  font:
-    normal 400 calc(13px * var(--ui-scale, 1))/1.68 ui-monospace,
-    'Liberation Mono',
-    monospace;
+  /* WebKitGTK can resolve ui-monospace to a proportional system face.
+     Keep the textarea, line numbers and syntax overlay on the same grid. */
+  font-family: 'JetBrains Mono', 'Liberation Mono', monospace;
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 400;
+  font-style: normal;
+  line-height: calc(22px * var(--ui-scale, 1));
+  line-height: round(nearest, calc(22px * var(--ui-scale, 1)), 1px);
   letter-spacing: normal;
   font-variant-ligatures: none;
   tab-size: 2;
@@ -347,11 +354,18 @@
 .source-lines > textarea {
   padding-inline: 0.8em;
   color: transparent;
-  caret-color: var(--ink);
+  caret-color: var(--design-editorCaret, var(--ink));
   -webkit-text-fill-color: transparent;
   overflow: auto;
   scrollbar-width: thin;
   direction: ltr;
+}
+/* The embedded Linux WebKit draws a line-height caret above the ink.
+   Compensate for the measured offset without changing scroll height. */
+.source-lines > textarea[data-linux-desktop] {
+  --caret-offset: round(nearest, 0.2em, 1px);
+  padding-block: calc(0.8em + var(--caret-offset))
+    calc(0.8em - var(--caret-offset));
 }
 .source-lines > textarea::selection {
   background: color-mix(in srgb, var(--accent) 26%, transparent);
@@ -376,14 +390,14 @@
   background: var(--error-bg);
 }
 .source-keyword {
-  color: var(--accent);
+  color: var(--design-editorKeyword, var(--accent));
 }
 .source-symbol {
-  color: var(--cyan);
+  color: var(--design-editorSymbol, var(--cyan));
 }
 .source-mirror i {
   font-style: normal;
-  color: var(--muted);
+  color: var(--design-editorComment, var(--muted));
 }
 .source-feedback {
   background: var(--error-bg);
@@ -451,8 +465,8 @@
   display: none;
 }
 .studio-shell[data-accessibility='true'] .source-lines > textarea {
-  color: var(--ink);
-  -webkit-text-fill-color: var(--ink);
+  color: var(--design-editorText, var(--ink));
+  -webkit-text-fill-color: var(--design-editorText, var(--ink));
 }
 .studio-shell[data-ui-narrow='true'] .office-canvas-layout.source-open {
   display: flex;
@@ -510,10 +524,22 @@
   color: var(--cyan);
 }
 .source-literal {
-  color: var(--ink);
+  color: var(--design-editorText, var(--ink));
 }
 .page-code .source-toolbar .office-tool-button {
   flex: none;
   width: 2.4em;
   height: 2.4em;
+}
+.page-import {
+  display: grid;
+  gap: 0.6em;
+  padding: 0.8em;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  border-radius: var(--control-radius);
+}
+.page-import p {
+  margin: 0;
 }

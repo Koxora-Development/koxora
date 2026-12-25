@@ -33,8 +33,8 @@ export function WorkbenchControls({
     >
       <button
         className="office-tool-button"
-        aria-label={t('tree.heading')}
-        title={t('tree.heading')}
+        aria-label={t('office.navigation')}
+        title={t('office.navigation')}
         aria-pressed={navigator}
         onClick={onNavigator}
       >

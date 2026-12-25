@@ -164,9 +164,7 @@ test('large GUI settings remain operable in a narrow window and can return to co
   await diagram(page);
   await page.getByRole('button', { name: /^Local projects/ }).click();
   await page.setViewportSize({ width: 800, height: 700 });
-  await page
-    .getByRole('button', { name: 'Project navigator', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
   const preferences = await settings(page);
   const scale = preferences.getByRole('combobox', {
     name: 'Interface scale',
@@ -260,9 +258,15 @@ test('storage change belongs to its path row and information controls have no na
       changeBox.y + changeBox.height / 2 - pathBox.y - pathBox.height / 2,
     ),
   ).toBeLessThan(3);
-  const info = preferences
-    .getByRole('region', { name: 'Settings · Storage', exact: true })
-    .locator('.info-disclosure > summary');
+  const storage = preferences.getByRole('region', {
+    name: 'Project storage',
+    exact: true,
+  });
+  await expect(storage).toHaveCount(1);
+  await expect(
+    preferences.getByRole('heading', { name: 'Project storage', exact: true }),
+  ).toHaveCount(1);
+  const info = storage.locator('.info-disclosure > summary');
   await expect(info.locator('[data-icon="info"]')).toHaveCount(1);
   expect(
     await info.evaluate((element) => getComputedStyle(element).listStyleType),
@@ -288,6 +292,18 @@ test('storage change belongs to its path row and information controls have no na
   await germanSettings
     .getByRole('button', { name: 'Projektspeicher', exact: true })
     .click();
+  await expect(
+    germanSettings.getByRole('region', {
+      name: 'Projektspeicher',
+      exact: true,
+    }),
+  ).toHaveCount(1);
+  await expect(
+    germanSettings.getByRole('heading', {
+      name: 'Projektspeicher',
+      exact: true,
+    }),
+  ).toHaveCount(1);
   await expect(
     germanSettings.getByText('Freier Speicher: 353,2 GiB', { exact: true }),
   ).toBeVisible();

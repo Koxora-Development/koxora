@@ -370,6 +370,126 @@ test('a personal palette can be edited, saved, reused and canceled independently
   });
 });
 
+test('custom workspace colors follow the active theme and survive cancellation and restart', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const dialog = await settings(page);
+  const details = dialog.getByText('Fine-tune colors', { exact: true });
+  const light = dialog.getByRole('button', { name: 'Light', exact: true });
+  const dark = dialog.getByRole('button', { name: 'Dark', exact: true });
+  const workspace = dialog.getByRole('textbox', {
+    name: 'Hex value for Workspace',
+    exact: true,
+  });
+  const canvas = () =>
+    page
+      .locator('body')
+      .evaluate((body) =>
+        getComputedStyle(body)
+          .getPropertyValue('--design-canvas')
+          .trim()
+          .toLowerCase(),
+      );
+  const apply = dialog.getByRole('button', { name: 'Apply palette' });
+  await dialog.getByRole('radio', { name: /^Custom/ }).check();
+  await details.click();
+  await expect(light).toHaveAttribute('aria-pressed', 'true');
+  await workspace.fill('#eef4fa');
+  await workspace.blur();
+  await expect.poll(canvas).toBe('#eef4fa');
+  await dark.click();
+  await expect(light).toHaveAttribute('aria-pressed', 'false');
+  const defaultDark = await workspace.inputValue();
+  await workspace.fill('#111523');
+  await workspace.blur();
+  // The editing mode is independent of the application's color scheme.
+  await expect.poll(canvas).toBe('#eef4fa');
+  expect(await stored(page)).toBeNull();
+  await apply.click();
+  const saved = await stored(page);
+  expect(saved).toMatchObject({
+    palette: 'custom',
+    theme: 'system',
+    customPalette: {
+      light: { canvas: '#eef4fa' },
+      dark: { canvas: '#111523' },
+    },
+  });
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.reload();
+  await expect.poll(canvas).toBe('#111523');
+  await settings(page);
+  await details.click();
+  await expect(dark).toHaveAttribute('aria-pressed', 'true');
+  await expect(workspace).toHaveValue('#111523');
+  await dialog.getByRole('button', { name: 'Reset Workspace' }).click();
+  await expect(workspace).toHaveValue(defaultDark);
+  await expect.poll(canvas).not.toBe('#111523');
+  await dialog.getByRole('button', { name: 'Cancel preview' }).click();
+  await expect.poll(canvas).toBe('#111523');
+  expect(await stored(page)).toEqual(saved);
+
+  await page.keyboard.press('Escape');
+  await settings(page);
+  await details.click();
+  await dialog
+    .getByRole('button', { name: 'Reset colors for this mode' })
+    .click();
+  await expect(workspace).toHaveValue(defaultDark);
+  await apply.click();
+  const { customPalette } = await stored(page);
+  expect(customPalette.dark?.canvas).toBeUndefined();
+  expect(customPalette.light.canvas).toBe('#eef4fa');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(canvas).toBe('#eef4fa');
+});
+
+test('fine-tuning and scaled corner controls stay reachable at 200% on a narrow screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings…', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog
+    .getByRole('combobox', { name: 'Interface scale' })
+    .selectOption('200');
+  await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await dialog.getByRole('radio', { name: /^Custom/ }).check();
+  await dialog.getByText('Fine-tune colors', { exact: true }).click();
+  await expect(
+    dialog.getByRole('textbox', { name: /^Hex value for / }),
+  ).toHaveCount(9);
+  const grid = dialog.getByRole('textbox', { name: 'Hex value for Grid' });
+  const radius = dialog.getByRole('slider', { name: 'Corner radius' });
+  const apply = dialog.getByRole('button', { name: 'Apply palette' });
+  const appearance = dialog.getByRole('combobox', { name: 'Appearance' });
+  for (const control of [grid, radius, apply]) {
+    await control.scrollIntoViewIfNeeded();
+    await expect(control).toBeInViewport({ ratio: 0.99 });
+  }
+  await radius.press('Home');
+  await expect(appearance).toHaveCSS('border-top-left-radius', '0px');
+  await radius.press('End');
+  await expect(radius).toHaveValue('12');
+  await expect(appearance).toHaveCSS('border-top-left-radius', '24px');
+  const overflow = await dialog
+    .locator(
+      '.interface-palettes, .office-settings-content, .interface-palettes details',
+    )
+    .evaluateAll((elements) =>
+      elements
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.className || el.tagName),
+    );
+  expect(overflow).toEqual([]);
+  await apply.click();
+  expect((await stored(page)).customPalette.radius).toBe(12);
+});
+
 test('the appearance dropdown follows its palette and keeps keyboard selection', async ({
   page,
   browserName,
@@ -437,4 +557,112 @@ test('palette previews change the workspace and grid without editing document de
   expect(await read()).toEqual(classic);
   await page.keyboard.press('Escape');
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+});
+
+test('installed themes accept local overrides without replacing the personal palette', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  const personal = {
+    version: 1,
+    name: 'Evening',
+    accent: '#aa88aa',
+    surface: '#4d5098',
+    brightness: 42,
+    contrast: 60,
+  };
+  const market = {
+    ...personal,
+    name: 'Fjord',
+    dark: { canvas: '#122636' },
+    radius: 5,
+  };
+  await page.evaluate(
+    ({ personal, market }) =>
+      localStorage.setItem(
+        'koxora.preferences.v1',
+        JSON.stringify({
+          palette: 'marketplace',
+          customPalette: personal,
+          marketplacePalette: market,
+        }),
+      ),
+    { personal, market },
+  );
+  await page.reload();
+  const dialog = await settings(page);
+  await dialog.getByText('Fine-tune colors', { exact: true }).click();
+  const input = dialog.getByRole('textbox', {
+    name: 'Hex value for Workspace',
+  });
+  const apply = dialog.getByRole('button', { name: 'Apply palette' });
+  await input.fill('not a color');
+  await expect(apply).toBeDisabled();
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await input.fill('081b24');
+  await expect(page.locator('body')).toHaveCSS('--design-canvas', '#081b24');
+  await dialog.getByRole('slider', { name: 'Corner radius' }).press('End');
+  await apply.click();
+  await expect(
+    dialog.getByRole('radio', { name: 'Fjord', exact: true }),
+  ).toBeChecked();
+  const saved = await stored(page);
+  expect(saved.customPalette).toEqual(personal);
+  expect(saved.marketplacePalette).toEqual({
+    ...market,
+    dark: { canvas: '#081b24' },
+    radius: 12,
+  });
+  await page.reload();
+  await expect(page.locator('body')).toHaveCSS('--design-canvas', '#081b24');
+  await expect(page.locator('body')).toHaveCSS('--design-radius', '12px');
+});
+
+test('a standard palette keeps its editor overrides through restart and restores its own defaults', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const dialog = await settings(page);
+  await dialog.getByRole('radio', { name: 'Lagoon' }).check();
+  const canvas = () =>
+    page
+      .locator('body')
+      .evaluate((el) => getComputedStyle(el).getPropertyValue('--canvas'));
+  const original = await canvas();
+  await dialog.getByText('Fine-tune colors', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Editor', exact: true }).click();
+  await dialog
+    .getByRole('textbox', { name: 'Hex value for Editor background' })
+    .fill('#fff6ed');
+  await dialog
+    .getByRole('textbox', { name: 'Hex value for Text cursor' })
+    .fill('#762403');
+  await dialog.getByRole('button', { name: 'Apply palette' }).click();
+  expect(await canvas()).toEqual(original);
+  await page.reload();
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  const tab = page.getByRole('tab', { name: 'Editor', exact: true });
+  if (!(await tab.isVisible()))
+    await page
+      .locator('.office-quickbar')
+      .getByRole('button', { name: 'Inspector', exact: true })
+      .click();
+  await tab.click();
+  const code = page.locator('.source-code:visible');
+  await expect(code).toHaveCSS('background-color', 'rgb(255, 246, 237)');
+  await expect(code.locator('textarea')).toHaveCSS(
+    'caret-color',
+    'rgb(118, 36, 3)',
+  );
+  await settings(page);
+  await dialog
+    .getByRole('button', { name: 'Restore original palette' })
+    .click();
+  await dialog.getByRole('button', { name: 'Apply palette' }).click();
+  await expect(dialog.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(code).not.toHaveCSS('background-color', 'rgb(255, 246, 237)');
+  expect((await stored(page)).presetEdits).toBeUndefined();
 });

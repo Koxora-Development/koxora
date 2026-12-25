@@ -3,20 +3,33 @@ import type { ProjectAccess } from './ai-project-scope';
 import type { Project } from '@koxora/project';
 import type { AssistantPlan } from '@koxora/editor-core';
 import { translate, type MessageKey } from '@koxora/i18n';
+export type ModelFeatures = {
+  tools?: boolean;
+  streaming?: boolean;
+  reasoning?: boolean;
+  images?: boolean;
+};
+export type Timing = { first?: number; total: number };
 export type Reply = {
+  nativeCall?: boolean;
+  model?: string;
   text: string;
-  truncated?: boolean;
+  interruption?: 'truncated' | 'reasoningLimit' | 'contextLimit' | 'incomplete';
   usage: { input: number; output: number; reasoning: number | null } | null;
   summary: string | null;
 };
 // Local transcript only. Never keep file payloads in the conversation.
 export type SentFile = { name: string; icon: 'file' | 'picture' };
-export type Turn = Pick<Reply, 'usage' | 'summary' | 'truncated'> & {
+export type Turn = Pick<Reply, 'usage' | 'summary' | 'interruption'> & {
   id: string;
+  model?: string;
+  timing?: Timing;
   prompt: string;
   sentFiles?: SentFile[];
   answer: string;
   plans?: AssistantPlan[];
+  reviewAccess?: ProjectAccess;
+  reviewRequired?: boolean;
   project?: Project;
   result?: MessageKey;
   title?: string;
@@ -39,10 +52,13 @@ export type Conversation = {
   pending?: {
     text: string;
     started: number;
+    preview?: string;
     sentFiles?: SentFile[];
     stop: () => void;
   };
   stopped?: boolean;
+  errorTiming?: Timing;
+  errorPreview?: string;
   withoutHistory?: boolean;
   error: AiFeedback | null;
 };
@@ -80,6 +96,7 @@ export type Profile = {
   model: string;
   models?: string[];
   modelWindows?: Record<string, number>;
+  modelFeatures?: Record<string, ModelFeatures>;
   manualWindows?: string[];
   historyLimit?: number;
   autoHistory?: boolean;
@@ -149,15 +166,32 @@ export function aiError(value: unknown): AiFeedback {
     detail:
       typeof message === 'string' &&
       message.length <= 640 &&
-      ['provider', 'reasoning', 'limit', 'notFound'].includes(String(code))
+      [
+        'provider',
+        'reasoning',
+        'limit',
+        'notFound',
+        'providerTimeout',
+        'unavailable',
+      ].includes(String(code))
         ? message
         : undefined,
   };
 }
 function errorKey(value: unknown): MessageKey {
   switch (value) {
+    case 'connectTimeout':
+    case 'providerTimeout':
+    case 'streamFormat':
+    case 'unavailable':
+    case 'noImages':
     case 'truncated':
-      return 'ai.truncated';
+    case 'reasoningLimit':
+    case 'contextLimit':
+    case 'incomplete':
+    case 'unsupportedTool':
+    case 'sharePage':
+      return `ai.${value}`;
     case 'refused':
       return 'ai.refused';
     case 'emptyReply':

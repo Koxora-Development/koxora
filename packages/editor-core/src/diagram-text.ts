@@ -194,7 +194,7 @@ function readHeadings(lines: string[]): Graph {
     links: Link[] = [],
     stack: number[] = [];
   for (const [i, raw] of lines.entries()) {
-    if (!raw.trim()) continue;
+    if (!raw.trim() || /^\s*<!--(?:(?!--).)*-->\s*$/.test(raw)) continue;
     const match = /^(#{1,6})[ \t]+(.+)$/.exec(raw.trimEnd());
     if (!match || !heading(match[2])) invalid(i + 1);
     const depth = match[1].length - 1;
@@ -663,19 +663,33 @@ function dotQuote(s: string) {
 function dotText(
   labels: string[],
   edges: ReturnType<typeof visibleGraph>['edges'],
+  names = labels.map((_, i) => 'n' + i),
+  kinds: string[] = [],
+  horizontal = false,
 ) {
   bounded(labels.every((s) => s.length <= 4096));
   if (edges.some((e) => e.from === e.to)) unsupported();
   return [
     'digraph Koxora {',
     '  node [shape=box];',
-    ...labels.map((s, i) => '  n' + i + ' [label=' + dotQuote(s) + '];'),
+    ...(horizontal ? ['  rankdir=LR;'] : []),
+    ...labels.map(
+      (s, i) =>
+        '  ' +
+        names[i] +
+        ' [label=' +
+        dotQuote(s) +
+        (kinds[i] === 'diamond' || kinds[i] === 'ellipse'
+          ? ', shape=' + kinds[i]
+          : '') +
+        '];',
+    ),
     ...edges.map(
       ({ from, to, label, source, target, style }) =>
-        '  n' +
-        from +
-        ' -> n' +
-        to +
+        '  ' +
+        names[from] +
+        ' -> ' +
+        names[to] +
         ' [label=' +
         dotQuote(label) +
         ', dir=both, arrowtail=' +
@@ -723,6 +737,52 @@ function visibleGraph(page: Page) {
   bounded(edges.length <= edgeLimit);
   return { nodes, edges };
 }
+// Page-local source IDs are distinct from native project IDs. This projection
+// is used only for the inspector. Public structural export still re-keys IDs.
+export function editableGraphText(
+  page: Page,
+  format: DiagramInput,
+  names: string[],
+  horizontal: boolean,
+) {
+  if (format === 'md') return exportDiagramText(page, format);
+  const { nodes, edges } = visibleGraph(page);
+  if (
+    nodes.length !== page.nodes.length ||
+    edges.length !== page.connections.length
+  )
+    unsupported();
+  const labels = nodes.map((n) => String(n.content.text ?? ''));
+  if (format === 'dot')
+    return dotText(
+      labels,
+      edges,
+      names,
+      nodes.map((n) => n.kind),
+      horizontal,
+    );
+  const lines = [horizontal ? 'flowchart LR' : 'flowchart TD'];
+  nodes.forEach((node, i) => {
+    const pair =
+      node.kind === 'diamond'
+        ? '{}'
+        : node.kind === 'rounded-rectangle'
+          ? '()'
+          : '[]';
+    lines.push('  ' + names[i] + pair[0] + labels[i] + pair[1]);
+  });
+  for (const edge of edges) {
+    const symbol = relation(edge.source, edge.target, edge.style);
+    if (!['--', '-->', '..>'].includes(symbol)) unsupported();
+    const arrow = symbol === '--' ? '---' : symbol === '..>' ? '-.->' : '-->';
+    const label = edge.label ? '|' + edge.label + '|' : '';
+    lines.push(
+      '  ' + names[edge.from] + ' ' + arrow + label + ' ' + names[edge.to],
+    );
+  }
+  return lines.join('\n') + '\n';
+}
+
 /** Export only explicitly requested, visible graph structure. Re-key the graph
  * locally; never serialize project IDs, links, datasets, assets or extensions. */
 export function exportDiagramText(page: Page, format: DiagramOutput): string {

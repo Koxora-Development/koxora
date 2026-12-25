@@ -33,7 +33,7 @@ async function seed(page: Page, titles: string[], locale = 'en') {
   }
   if (!(await page.locator('.project-sidebar').isVisible()))
     await page
-      .getByRole('button', { name: m['tree.heading'], exact: true })
+      .getByRole('button', { name: m['office.navigation'], exact: true })
       .click();
   await page
     .locator('.project-sidebar .nav-item')

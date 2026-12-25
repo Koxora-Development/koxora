@@ -6,6 +6,8 @@ import {
   type RefObject,
 } from 'react';
 import { translate } from '@koxora/i18n';
+import { native } from './native-core';
+import { editingShortcut } from './shortcuts';
 
 const keywords =
   /(\b(?:classDiagram|stateDiagram-v2|flowchart|digraph|graph|erDiagram|direction|class|gantt|section|title|dateFormat|after|milestone|PK|FK|UK|LR|TD|TB)\b|"[^"\n]*"|(?:[<|.>*-]{2,}|[{}#]))/g;
@@ -73,6 +75,9 @@ export function DiagramSourceField({
   locked: boolean;
   onChange: (text: string) => void;
 }) {
+  const linuxDesktop = Boolean(
+    native && navigator.platform.startsWith('Linux'),
+  );
   const lines = useMemo(() => text.split('\n'), [text]);
   const [focused, setFocused] = useState(false);
   const gutter = useRef<HTMLDivElement>(null);
@@ -156,6 +161,7 @@ export function DiagramSourceField({
           ))}
         </div>
         <textarea
+          data-linux-desktop={linuxDesktop || undefined}
           wrap="off"
           ref={field}
           aria-label={translate(
@@ -179,6 +185,23 @@ export function DiagramSourceField({
           autoCapitalize="off"
           value={text}
           readOnly={locked}
+          onKeyDown={(event) => {
+            // WebKitGTK exposes the field's native undo stack but omits
+            // the Ctrl+Z binding in the embedded Linux window. Keep this
+            // local to the text field, including incomplete source drafts.
+            if (
+              locked ||
+              !linuxDesktop ||
+              event.defaultPrevented ||
+              !event.ctrlKey
+            )
+              return;
+            const action = editingShortcut(event.nativeEvent);
+            if (action !== 'undo' && action !== 'redo') return;
+            event.preventDefault();
+            if (document.queryCommandEnabled(action))
+              document.execCommand(action);
+          }}
           onSelect={(event) =>
             setActive(
               text.slice(0, event.currentTarget.selectionStart).split('\n')

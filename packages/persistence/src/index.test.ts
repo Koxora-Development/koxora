@@ -12,6 +12,7 @@ import {
   IndexedDbStore,
   NativeStore,
   ProjectRepository,
+  PartialBatchError,
   PartialTransferError,
   type SnapshotStore,
 } from './index';
@@ -38,6 +39,14 @@ class MemoryStore implements SnapshotStore {
     this.data.delete(id);
   }
 }
+it('rechecks permission after serializing a new project', async () => {
+  const { store, repo, project } = setup();
+  let granted = true;
+  const save = repo.save(project, null, () => granted);
+  granted = false;
+  await expect(save).rejects.toMatchObject({ code: 'conflict' });
+  expect(store.data.size).toBe(0);
+});
 function setup() {
   const store = new MemoryStore();
   return {
@@ -440,6 +449,159 @@ it('prepares coherent trashed details and token for confirmation and rejects act
   );
 });
 
+async function batch(size = 3) {
+  const { store, repo } = setup();
+  const entries = [];
+  for (let i = 0; i < size; i++) {
+    const { project } = setup();
+    const original = await repo.save(project, null);
+    project.manifest.title = 'Before ' + i;
+    const expected = await repo.save(project, original);
+    project.manifest.title = 'After ' + i;
+    entries.push({ project, expected });
+  }
+  return { store, repo, entries, before: new Map(store.data) };
+}
+
+it('saves up to sixteen existing projects and returns revisions in input order', async () => {
+  const { repo, entries } = await batch(16);
+  entries[0].project.manifest.title = 'Before 0';
+  const tokens = await repo.saveBatch(entries);
+  expect(tokens).toHaveLength(16);
+  expect(tokens[0]).toBe(entries[0].expected);
+  await expect(
+    repo.saveBatch([...entries, { project: setup().project, expected: '' }]),
+  ).rejects.toMatchObject({ code: 'invalid' });
+  for (const [i, { project }] of entries.entries()) {
+    const id = project.manifest.projectId;
+    const current = await repo.open(id);
+    expect(current.token).toBe(tokens[i]);
+    expect(current.project.manifest.title).toBe(project.manifest.title);
+    expect((await repo.open(id, true)).project.manifest.title).toBe(
+      i ? 'Before ' + i : 'First',
+    );
+  }
+});
+
+it('rejects invalid batches and stale or trashed targets before the first write', async () => {
+  const { repo, store, entries } = await batch();
+  const last = entries[2];
+  const deleted = await repo.setDeleted(
+    last.project.manifest.projectId,
+    last.expected,
+    true,
+  );
+  let writes = 0;
+  store.write = async () => {
+    writes++;
+  };
+  const unsafe = setup().project;
+  unsafe.manifest.projectId = '../outside';
+  for (const invalid of [
+    [],
+    [entries[0], entries[0]],
+    [entries[0], { project: unsafe, expected: entries[1].expected }],
+  ])
+    await expect(repo.saveBatch(invalid)).rejects.toMatchObject({
+      code: 'invalid',
+    });
+  await expect(repo.saveBatch(entries)).rejects.toMatchObject({
+    code: 'conflict',
+  });
+  last.expected = deleted;
+  await expect(repo.saveBatch(entries)).rejects.toMatchObject({
+    code: 'conflict',
+  });
+  entries[1].project.manifest.title = '';
+  await expect(repo.saveBatch(entries)).rejects.toMatchObject({
+    code: 'invalid',
+  });
+  expect(writes).toBe(0);
+});
+
+it('checks permissions before, between and after native writes', async () => {
+  const { store, repo, entries, before } = await batch();
+  const write = store.write.bind(store);
+  for (const limit of [0, 1, entries.length]) {
+    let writes = 0;
+    store.write = async (id, expected, next) => {
+      writes++;
+      await write(id, expected, next);
+    };
+    await expect(
+      repo.saveBatch(entries, () => writes < limit),
+    ).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    expect(writes).toBe(2 * limit);
+    expect(store.data).toEqual(before);
+  }
+});
+
+it.each(['before', 'after'])(
+  'restores exact revisions on a native failure %s file replacement',
+  async (when) => {
+    const { store, repo, entries, before } = await batch();
+    const write = store.write.bind(store);
+    store.write = async (id, expected, next) => {
+      if (expected === entries[2].expected) {
+        if (when === 'after') await write(id, expected, next);
+        throw new ProjectError('storage');
+      }
+      await write(id, expected, next);
+    };
+    await expect(repo.saveBatch(entries)).rejects.toMatchObject({
+      code: 'storage',
+    });
+    expect(store.data).toEqual(before);
+  },
+);
+
+it('leaves a competing commit untouched even when it matches the intended value', async () => {
+  const { store, repo, entries, before } = await batch();
+  const write = store.write.bind(store);
+  store.write = async (id, expected, next) => {
+    if (expected === entries[1].expected) {
+      await write(id, expected, next);
+      before.set(id, next);
+    }
+    await write(id, expected, next);
+  };
+  await expect(repo.saveBatch(entries)).rejects.toMatchObject({
+    code: 'conflict',
+  });
+  expect(store.data).toEqual(before);
+});
+
+it('reports partial rollback while preserving newer writes and restoring other records', async () => {
+  const { store, repo, entries, before } = await batch();
+  const write = store.write.bind(store);
+  store.write = async (id, expected, next) => {
+    if (expected === entries[2].expected) {
+      const { project, token } = await repo.open(
+        entries[1].project.manifest.projectId,
+      );
+      project.manifest.title = 'Newer edit in another window';
+      before.set(project.manifest.projectId, await repo.save(project, token));
+      throw new ProjectError('storage');
+    }
+    await write(id, expected, next);
+  };
+  await expect(repo.saveBatch(entries)).rejects.toThrow(PartialBatchError);
+  expect(store.data).toEqual(before);
+});
+
+it('reports an unreadable outcome instead of promising the entire write failed', async () => {
+  const { store, repo, entries } = await batch();
+  store.write = async () => {
+    store.read = async () => {
+      throw new ProjectError('storage');
+    };
+    throw new ProjectError('storage');
+  };
+  await expect(repo.saveBatch(entries)).rejects.toThrow(PartialBatchError);
+});
+
 it('checks both tokens before removing from the source and retains recovery snapshots', async () => {
   const { store, repo, project } = setup();
   const destination = setup().project;
@@ -536,3 +698,51 @@ it.each(['source', 'destination'])(
     ).toBe('First');
   },
 );
+
+it('empty trash only removes the confirmed deletions and can retry a partial failure', async () => {
+  const { repo, store } = setup();
+  async function add(name: string) {
+    const project = createProject(
+      name,
+      () => crypto.randomUUID(),
+      '2026-10-20T00:00:00.000Z',
+    );
+    const id = project.manifest.projectId;
+    const token = await repo.setDeleted(
+      id,
+      await repo.save(project, null),
+      true,
+    );
+    return { id, token };
+  }
+  const a = await add('Trash'),
+    b = await add('Restored'),
+    c = await add('Deleted again'),
+    d = await add('Active'),
+    e = await add('Locked file');
+  const confirmed = await repo.prepareEmptyTrash(await store.keys());
+  const newItem = await add('New');
+  await repo.setDeleted(b.id, b.token, false);
+  await repo.setDeleted(
+    c.id,
+    await repo.setDeleted(c.id, c.token, false),
+    true,
+  );
+  const remove = store.remove.bind(store);
+  store.remove = async (id, token) => {
+    if (id === e.id) throw new ProjectError('storage');
+    return remove(id, token);
+  };
+  const { removed, skipped } = await repo.emptyTrash(confirmed, d.id);
+  expect(removed.map((x) => x.id)).toEqual([a.id]);
+  expect(skipped.map((x) => x.id)).toEqual([b.id, c.id, d.id, e.id]);
+  expect(await store.keys()).toEqual([b.id, c.id, d.id, e.id, newItem.id]);
+  store.remove = remove;
+  expect(
+    (await repo.emptyTrash(skipped, d.id)).removed.map((x) => x.id),
+  ).toEqual([e.id]);
+  expect(await store.keys()).toEqual([b.id, c.id, d.id, newItem.id]);
+  expect(
+    (await repo.prepareEmptyTrash(await store.keys(), d.id)).map((x) => x.id),
+  ).toEqual([c.id, newItem.id]);
+});

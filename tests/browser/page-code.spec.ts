@@ -220,3 +220,89 @@ test('typing through invalid JSON retains the draft and keeps valid edits in one
   await expect(field).toHaveValue(original);
   await expect(canvas(page).locator('[data-node-id]')).toHaveCount(1);
 });
+
+test('source undo and redo keep the caret in the field and the last valid drawing intact', async ({
+  page,
+}) => {
+  await rectangle(page);
+  await editor(page).click();
+  const input = code(page);
+  const original = await input.inputValue();
+  await input.focus();
+  await input.press('Control+Home');
+  await page.keyboard.insertText('invalid');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await input.press('Control+z');
+  await expect(input).toHaveValue(original);
+  await expect(input).toHaveAttribute('aria-invalid', 'false');
+  await input.press('Control+Shift+z');
+  await expect(input).toHaveValue('invalid' + original);
+  await expect(input).toBeFocused();
+  await expect(canvas(page).locator('[data-node-id]')).toHaveCount(1);
+  await input.press('Control+z');
+  for (const scale of [1, 1.25, 2]) {
+    const metrics = await input.evaluate((element, scale) => {
+      const field = element as HTMLTextAreaElement;
+      const root = field.closest<HTMLElement>('.source-code')!;
+      root.style.setProperty('--ui-scale', String(scale));
+      return [
+        field,
+        root.querySelector('.source-gutter > div > div')!,
+        root.querySelector('.source-mirror > div')!,
+      ].map((item) => {
+        const { fontFamily, lineHeight, fontSize } = getComputedStyle(item);
+        return { fontFamily, lineHeight, fontSize };
+      });
+    }, scale);
+    expect(metrics[0].fontFamily).toContain('JetBrains Mono');
+    expect(metrics[1]).toEqual(metrics[0]);
+    expect(metrics[2]).toEqual(metrics[0]);
+    expect(parseFloat(metrics[0].lineHeight)).toBeGreaterThan(
+      parseFloat(metrics[0].fontSize),
+    );
+  }
+});
+
+test('page JSON export and confirmed import create an independent, undoable page offline', async ({
+  page,
+}) => {
+  await rectangle(page);
+  await editor(page).click();
+  const field = code(page);
+  const model = await read(page);
+  model.shapes[0].text = 'Grüße 東京';
+  await field.fill(JSON.stringify(model));
+  await expect(field).toHaveAttribute('aria-invalid', 'false');
+  await page.context().setOffline(true);
+  const download = page.waitForEvent('download');
+  await button(page, 'Export JSON').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/\.json$/);
+  const input = page.locator('.page-code input[type=file]');
+  const tabs = page.locator('.workbook-sheet-tabs [role=tab]');
+  const original = await read(page);
+  await input.setInputFiles(await file.path());
+  const confirm = page.getByRole('group', { name: 'Open JSON' });
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(tabs).toHaveCount(1);
+  await input.setInputFiles({
+    name: 'invalid.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  await confirm.getByRole('button', { name: 'Add page' }).click();
+  await expect(page.locator('.source-editor [role=alert]')).toBeVisible();
+  expect(await read(page)).toEqual(original);
+  await input.setInputFiles(await file.path());
+  await confirm.getByRole('button', { name: 'Add page' }).click();
+  await expect(tabs).toHaveCount(2);
+  const copy = await read(page);
+  expect(copy.shapes[0].id).not.toEqual(original.shapes[0].id);
+  expect(copy.shapes[0].text).toBe('Grüße 東京');
+  await button(page, 'Undo').click();
+  await expect(tabs).toHaveCount(1);
+  expect(await read(page)).toEqual(original);
+  await button(page, 'Redo').click();
+  await expect(tabs).toHaveCount(2);
+  expect(await read(page)).toEqual(copy);
+});

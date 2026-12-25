@@ -1,3 +1,9 @@
+import {
+  readInstalledThemes,
+  readPresetEdits,
+  type PresetEdits,
+  type InstalledTheme,
+} from './palette-library';
 import { readPersonalPalette, type PersonalPalette } from './interface-colors';
 import { locales, preferredLocale } from '@koxora/i18n';
 export const interfacePalettes = [
@@ -32,6 +38,9 @@ export interface PaletteChoice {
   palette: InterfacePalette;
   customPalette?: PersonalPalette;
   marketplacePalette?: PersonalPalette;
+  marketplaceSource?: PersonalPalette;
+  installedThemes?: InstalledTheme[];
+  presetEdits?: PresetEdits;
 }
 export interface Preferences extends PaletteChoice {
   locale: string;
@@ -53,7 +62,10 @@ export function readPreferences(
     if (typeof value === 'object' && value !== null) {
       const data = value as Record<string, unknown>;
       const customPalette = readPersonalPalette(data.customPalette);
+      const marketplaceSource = readPersonalPalette(data.marketplaceSource);
       const marketplacePalette = readPersonalPalette(data.marketplacePalette);
+      const installedThemes = readInstalledThemes(data.installedThemes);
+      const presetEdits = readPresetEdits(data.presetEdits, interfacePalettes);
       const palette =
         data.palette === 'marketplace' && marketplacePalette
           ? 'marketplace'
@@ -70,6 +82,9 @@ export function readPreferences(
         palette: palette === 'custom' && !customPalette ? 'classic' : palette,
         ...(customPalette && { customPalette }),
         ...(marketplacePalette && { marketplacePalette }),
+        ...(marketplaceSource && { marketplaceSource }),
+        ...(installedThemes && { installedThemes }),
+        ...(presetEdits && { presetEdits }),
         guiScale: resolveGuiScale(data.guiScale),
         accessibility: data.accessibility === true,
         checkForUpdatesOnStartup: data.checkForUpdatesOnStartup === true,
