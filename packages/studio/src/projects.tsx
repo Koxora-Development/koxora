@@ -76,6 +76,7 @@ import {
   DiagramExportDialog,
   type DiagramExportSelection,
 } from './diagram-export-dialog';
+import { DrawioDialog } from './drawio-dialog';
 import { DiagramTextDialog } from './diagram-text-dialog';
 import { PdfExportDialog } from './pdf-export-dialog';
 import { HtmlExportDialog } from './html-export-dialog';
@@ -316,7 +317,7 @@ export function Projects({
   const [chatVisible, setChatVisible] = useState(false);
   const [chatHost, setChatHost] = usePaneHost();
   const [graphDialog, setGraphDialog] = useState<
-    PageExportSource | 'import' | null
+    PageExportSource | 'import' | 'drawio' | null
   >(null);
   const [htmlTarget, setHtmlTarget] = useState<PageExportSource | null>(null);
   const savedLayout = useWorkspaceLayout();
@@ -1400,6 +1401,48 @@ export function Projects({
     } finally {
       setOperation(null);
     }
+  }
+  async function appendDrawio(
+    source: Project,
+    expected: Project,
+    documentId: string,
+  ) {
+    if (
+      !project ||
+      projectRef.current !== expected ||
+      session.current !== loadVersion ||
+      activeDocument?.id !== documentId ||
+      propertyDraft ||
+      pendingArtwork
+    ) {
+      report(new ProjectError('conflict'));
+      return false;
+    }
+    return preserveAndRun(async (latest) => {
+      const current = projectRef.current;
+      if (
+        !current ||
+        current.manifest.projectId !== expected.manifest.projectId ||
+        !latest
+      )
+        throw new ProjectError('conflict');
+      const staged = history.preparePageImport(current, documentId, source);
+      const revision = await repository.save(
+        staged.project,
+        latest,
+        () => session.current === loadVersion && projectRef.current === current,
+      );
+      return () => {
+        staged.commit();
+        setToken(revision);
+        setSaved(staged.project);
+        setProject(staged.project);
+        setPageId(activePageId(staged.project));
+        setPendingNavigation(false);
+        setFocusTarget(null);
+        setSourceVersion((n) => n + 1);
+      };
+    });
   }
   async function saveNewProject(next: Project, canCommit?: () => boolean) {
     if (
@@ -2575,6 +2618,11 @@ export function Projects({
         {
           label: t('project.import'),
           action: openImport,
+          disabled: busy || propertyDraft,
+        },
+        {
+          label: t('drawio.title'),
+          action: () => setGraphDialog('drawio'),
           disabled: busy || propertyDraft,
         },
         {
@@ -4011,6 +4059,21 @@ export function Projects({
           onClose={() => setPrintTarget(null)}
         />
       )}
+      {graphDialog === 'drawio' && (
+        <DrawioDialog
+          saveError={error}
+          destination={
+            project && view === 'workspace' && activeDocument
+              ? { project, document: activeDocument }
+              : undefined
+          }
+          onAppend={appendDrawio}
+          locale={locale}
+          busy={busy || propertyDraft}
+          onClose={() => setGraphDialog(null)}
+          onImport={saveNewProject}
+        />
+      )}
       {graphDialog === 'import' && (
         <DiagramTextDialog
           locale={locale}
@@ -4022,6 +4085,7 @@ export function Projects({
       )}
       {graphDialog &&
         graphDialog !== 'import' &&
+        graphDialog !== 'drawio' &&
         graphDialog.loadVersion === loadVersion &&
         graphDialog.page.id === workspacePageId && (
           <DiagramTextDialog

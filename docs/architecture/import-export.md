@@ -9,7 +9,7 @@
 | CSV/TSV/clipboard | Tables and inferred types | Encoding, data types, special characters, formula injection |
 | XLS/XLSX/ODS | Worksheets/ranges as datasets | Size, formulas, styles, parser license |
 | JSON/REST/SQL | Data bindings and snapshots | No credentials in projects, authorization, SQL restrictions |
-| draw.io/diagrams.net | Existing flows | Mapping and fidelity |
+| [draw.io/diagrams.net](../development/drawio.md) | Editable import preview | Bounded local XML and image metadata, conversion report, native round trip |
 | Mermaid/PlantUML | Text diagram descriptions | Parser isolation, unsupported features |
 | Markdown outline | Hierarchical content to mind maps | Encoding, structure, safe text handling |
 | Native project | Editable round trip | ZIP, hashes, schema, and versions |
