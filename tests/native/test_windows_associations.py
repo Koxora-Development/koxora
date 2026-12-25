@@ -46,7 +46,7 @@ class WindowsAssociations(unittest.TestCase):
 
         manifest = json.loads((ROOT / "package.json").read_text())
         self.assertEqual(
-            manifest["devDependencies"]["@tauri-apps/cli"], "2.12.6",
+            manifest["devDependencies"]["@tauri-apps/cli"], "2.13.1",
             "Re-review Tauri's NSIS hook and WiX template contracts on CLI upgrade",
         )
 
@@ -95,6 +95,12 @@ class WindowsAssociations(unittest.TestCase):
         condition = wix.find(".//wix:Condition", WIX_NS)
         self.assertEqual(condition.text, "Installed OR NOT KOXORA_NSIS_INSTALLED")
         self.assertEqual(condition.get("Message"), "!(loc.KoxoraUninstallNsis)")
+        # Only the unnamed per-user value is the NSIS directory. WiX also
+        # searches named InstallDir values in both HKCU and HKLM.
+        nsis_dir = wix.find(".//wix:Property[@Id='KOXORA_NSIS_INSTALLDIR']/wix:RegistrySearch", WIX_NS)
+        self.assertEqual(nsis_dir.get("Root"), "HKCU")
+        self.assertEqual(nsis_dir.get("Key"), r"Software\koxora\Koxora")
+        self.assertIsNone(nsis_dir.get("Name"))
         use_program_files = wix.find(".//wix:SetProperty[@Id='INSTALLDIR']", WIX_NS)
         self.assertEqual(use_program_files.get("After"), "AppSearch")
         self.assertEqual(use_program_files.get("Value"), "[ProgramFiles64Folder]Koxora")
@@ -115,10 +121,11 @@ Name "Koxora association contract"
 OutFile "OUTPUT"
 InstallDir "$LOCALAPPDATA\Koxora Test"
 RequestExecutionLevel user
-!define MAINBINARYNAME "koxora-desktop"
 !macro UPDATEFILEASSOC
 !macroend
+; The installer includes the hooks before it defines MAINBINARYNAME.
 !include "HOOK_PATH"
+!define MAINBINARYNAME "koxora-desktop"
 Section "Install"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   !insertmacro NSIS_HOOK_POSTINSTALL
