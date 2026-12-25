@@ -855,6 +855,7 @@
   "network.layoutHelp": "Bekijk de geselecteerde apparaten of de hele pagina. Vergrendelde of vastgezette apparaten en handmatige bochten blijven staan.",
   "network.layoutUnavailable": "Kies bewerkbare netwerkapparaten zonder handmatige bochten. Gebruik maximaal 192 vormen en 384 kabels per pagina.",
   "network.orthogonal": "Haakse kabelroutes proberen",
+  "network.frames": "Op pagina’s met containers of zwembanen is automatisch ordenen uitgeschakeld om groepen te behouden.",
   "arrange.automatic": "Automatische indeling",
   "arrange.automaticHelp": "Hiërarchieën volgen een boomstructuur. Stroomdiagrammen kunnen ook samenvoegingen en lussen bevatten.",
   "arrange.hierarchy.top-down": "Hiërarchie van boven naar beneden",

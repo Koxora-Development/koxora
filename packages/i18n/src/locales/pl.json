@@ -857,6 +857,7 @@
   "network.layoutHelp": "Podgląd wybranych urządzeń lub całej strony. Zablokowane i przypięte urządzenia oraz ręczne załamania pozostają na miejscu.",
   "network.layoutUnavailable": "Wybierz edytowalne urządzenia sieciowe bez ręcznych załamań. Limit to 192 kształty i 384 kable na stronę.",
   "network.orthogonal": "Wypróbuj trasy pod kątem prostym",
+  "network.frames": "Na stronach z kontenerami lub torami układ automatyczny jest wyłączony, aby zachować grupy.",
   "arrange.automatic": "Układ automatyczny",
   "arrange.automaticHelp": "Hierarchie mają strukturę drzewa. Schematy blokowe mogą też zawierać połączenia gałęzi i pętle.",
   "arrange.hierarchy.top-down": "Hierarchia od góry do dołu",

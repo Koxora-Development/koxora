@@ -855,6 +855,7 @@
   "network.layoutHelp": "Vista previa de los dispositivos seleccionados o de toda la página. Los equipos bloqueados o fijados y los codos manuales no se mueven.",
   "network.layoutUnavailable": "Elige dispositivos de red editables sin codos manuales. Máximo de 192 formas y 384 cables por página.",
   "network.orthogonal": "Probar rutas en ángulo recto",
+  "network.frames": "La distribución se desactiva en páginas con contenedores o carriles para conservar los grupos.",
   "arrange.automatic": "Distribución automática",
   "arrange.automaticHelp": "Las jerarquías tienen estructura de árbol. Los diagramas de flujo también admiten uniones y bucles.",
   "arrange.hierarchy.top-down": "Jerarquía de arriba abajo",

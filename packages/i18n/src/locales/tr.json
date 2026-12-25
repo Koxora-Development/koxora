@@ -855,6 +855,7 @@
   "network.layoutHelp": "Seçili cihazları veya tüm sayfayı önizleyin. Kilitli veya sabitlenmiş cihazlar ve elle eklenen kıvrımlar yerinde kalır.",
   "network.layoutUnavailable": "Elle eklenen kıvrımları olmayan düzenlenebilir ağ cihazlarını seçin. Sayfa başına en fazla 192 şekil ve 384 kablo kullanın.",
   "network.orthogonal": "Dik açılı kablo yollarını dene",
+  "network.frames": "Grupları korumak için kapsayıcı veya kulvar içeren sayfalarda otomatik düzenleme kapalıdır.",
   "arrange.automatic": "Otomatik yerleşim",
   "arrange.automaticHelp": "Hiyerarşiler ağaç yapısını izler. Akış şemalarında birleşme noktaları ve döngüler de olabilir.",
   "arrange.hierarchy.top-down": "Yukarıdan aşağıya hiyerarşi",

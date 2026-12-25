@@ -855,6 +855,7 @@
   "network.layoutHelp": "Vorschau der ausgewählten Geräte oder der ganzen Seite. Gesperrte oder fixierte Geräte und manuelle Knicke bleiben an Ort und Stelle.",
   "network.layoutUnavailable": "Wähle bearbeitbare Netzwerkgeräte ohne manuelle Kabelknicke. Verwende höchstens 192 Formen und 384 Kabel pro Seite.",
   "network.orthogonal": "Rechtwinklige Kabelverläufe ausprobieren",
+  "network.frames": "Auf Seiten mit Containern oder Swimlanes bleibt die Anordnung unverändert, damit Geräte in ihren Gruppen bleiben.",
   "arrange.automatic": "Automatische Anordnung",
   "arrange.automaticHelp": "Hierarchien folgen einem Baum. Ablaufdiagramme können auch Zusammenführungen und Schleifen enthalten.",
   "arrange.hierarchy.top-down": "Hierarchie von oben nach unten",

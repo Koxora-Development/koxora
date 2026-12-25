@@ -855,6 +855,7 @@
   "network.layoutHelp": "Anteprima dei dispositivi selezionati o dell’intera pagina. I dispositivi bloccati o fissati e le pieghe manuali restano fermi.",
   "network.layoutUnavailable": "Scegli dispositivi di rete modificabili senza pieghe manuali. Massimo 192 forme e 384 cavi per pagina.",
   "network.orthogonal": "Prova percorsi ad angolo retto",
+  "network.frames": "La disposizione automatica è disattivata nelle pagine con contenitori o corsie per conservare i gruppi.",
   "arrange.automatic": "Disposizione automatica",
   "arrange.automaticHelp": "Le gerarchie seguono una struttura ad albero. I diagrammi di flusso possono contenere anche confluenze e cicli.",
   "arrange.hierarchy.top-down": "Gerarchia dall’alto in basso",

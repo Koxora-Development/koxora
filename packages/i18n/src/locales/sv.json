@@ -855,6 +855,7 @@
   "network.layoutHelp": "Förhandsvisa valda enheter eller hela sidan. Låsta eller fästa enheter och manuella böjar ligger kvar.",
   "network.layoutUnavailable": "Välj redigerbara nätverksenheter utan manuella böjar. Högst 192 former och 384 kablar per sida.",
   "network.orthogonal": "Prova rätvinkliga kabelvägar",
+  "network.frames": "Automatisk ordning är avstängd på sidor med behållare eller simbanor för att bevara grupperna.",
   "arrange.automatic": "Automatisk layout",
   "arrange.automaticHelp": "Hierarkier följer en trädstruktur. Flödesscheman kan också ha sammanflöden och slingor.",
   "arrange.hierarchy.top-down": "Hierarki uppifrån och ned",

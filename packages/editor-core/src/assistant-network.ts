@@ -218,7 +218,12 @@ function clearance(rank: Device[], centers: Map<Device, number>) {
   return Math.ceil(distance);
 }
 
-function place(page: Page, components: Device[][][], adaptive: boolean) {
+function place(
+  page: Page,
+  components: Device[][][],
+  adaptive: boolean,
+  gap: number,
+) {
   const positions = new Map<string, Point>();
   let top = 0;
   for (const ranks of components) {
@@ -244,7 +249,7 @@ function place(page: Page, components: Device[][][], adaptive: boolean) {
         );
         y += box.height + 40 + spread;
       }
-      const minimum = (width + previousWidth) / 2 + 96;
+      const minimum = (width + previousWidth) / 2 + gap;
       x +=
         i === 0
           ? width / 2
@@ -314,7 +319,7 @@ export function arrangeAssistantNetwork(page: Page) {
   return best;
 }
 
-export function* networkCandidates(scene: Scene, labeled: Page) {
+export function* networkCandidates(scene: Scene, labeled: Page, gap = 96) {
   const components = columns(scene, labeled);
   for (const [step, adaptive] of [
     [0, false],
@@ -323,6 +328,6 @@ export function* networkCandidates(scene: Scene, labeled: Page) {
     [1, true],
   ] as const) {
     if (step) for (const ranks of components) sweep(ranks, step);
-    yield place(labeled, components, adaptive);
+    yield place(labeled, components, adaptive, gap);
   }
 }

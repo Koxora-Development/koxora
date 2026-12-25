@@ -4,7 +4,8 @@ import {
   networkCandidates,
   networkDefects,
 } from './assistant-network';
-import { buildScene, unionBounds, type Scene } from './scene';
+import { intersects } from './viewport';
+import { buildScene, unionBounds, wrapLabelLines, type Scene } from './scene';
 import {
   CONNECTION_KEY,
   ELEMENT_KEY,
@@ -22,7 +23,11 @@ export interface NetworkArrangement {
 function below(node: Node) {
   const element = jsonObject(node.extensions[ELEMENT_KEY]);
   const style = jsonObject(element.style);
-  if (!supportsLabelPosition(node.kind) || style.labelPosition === 'below')
+  if (
+    !supportsLabelPosition(node.kind) ||
+    (element.style !== undefined && style !== element.style) ||
+    style.labelPosition !== undefined
+  )
     return node;
   return {
     ...node,
@@ -36,8 +41,43 @@ function below(node: Node) {
     },
   };
 }
+// Account for space taken by cable text, including wrapped labels and
+// non-centred text. Reserve the entire rich text box for styled captions.
+function cableLabels(scene: Scene) {
+  return scene.connections.flatMap(({ label, labelPoint, style, richText }) => {
+    if (!label && !richText) return [];
+    const size = style.fontSize;
+    const lines = wrapLabelLines(label, 240, size);
+    const w = richText
+      ? 240
+      : Math.min(
+          240,
+          Math.max(...lines.map((line) => Array.from(line).length)) *
+            size *
+            0.82,
+        );
+    const height = richText ? 512 : lines.length * size * 1.25 + 8;
+    return [
+      {
+        x:
+          labelPoint.x -
+          (style.align === 'left' ? 0 : style.align === 'right' ? w : w / 2) -
+          5,
+        y: labelPoint.y - (richText ? 24 : height / 2),
+        width: w + 10,
+        height,
+      },
+    ];
+  });
+}
 function score(scene: Scene, page: Page) {
   const [overlaps, combined, crossings] = networkDefects(scene, page);
+  const boxes = scene.nodes.map((n) => n.visualBounds ?? n.bounds);
+  let conflicts = 0;
+  for (const label of cableLabels(scene)) {
+    for (const box of boxes) if (intersects(label, box)) conflicts++;
+    boxes.push(label);
+  }
   let length = 0;
   for (const { points } of scene.connections) {
     for (let i = 1; i < points.length; i++) {
@@ -48,7 +88,7 @@ function score(scene: Scene, page: Page) {
     }
   }
   return {
-    overlaps,
+    overlaps: overlaps + conflicts,
     obstructions: combined - crossings,
     crossings,
     length: Math.round(length),
@@ -71,6 +111,11 @@ function wins(current: Score, candidate: Score) {
   );
 }
 
+export function hasNetworkFrames(page: Page) {
+  return page.nodes.some((n) =>
+    ['container', 'swimlane-horizontal', 'swimlane-vertical'].includes(n.kind),
+  );
+}
 export function previewNetwork(
   project: Project,
   page: Page,
@@ -78,6 +123,7 @@ export function previewNetwork(
 ) {
   // Segment comparisons are quadratic. Bound work before constructing a scene.
   if (
+    hasNetworkFrames(page) ||
     page.nodes.length > 192 ||
     page.connections.length > 384 ||
     page.connections.reduce(
@@ -140,7 +186,9 @@ export function previewNetwork(
           e.sourceId !== e.targetId &&
           links.has(e.id) &&
           !e.waypoints.length &&
-          readConnection(e).routing === 'straight',
+          readConnection(e).routing === 'straight' &&
+          (jsonObject(e.extensions[CONNECTION_KEY]).routing ?? 'straight') ===
+            'straight',
       )
       .map((e) => e.id),
   );
@@ -172,8 +220,7 @@ export function previewNetwork(
       moving.has(n.id) && isNetworkDevice(n.kind) ? below(n) : n,
     ),
   };
-  if (labeled.nodes.some((n, i) => n !== page.nodes[i]))
-    consider(labeled, true);
+  if (labeled.nodes.some((n, i) => n !== page.nodes[i])) consider(labeled);
   function reroute(candidate: Page, prefer = false) {
     if (!orthogonal || !routes.size) return;
     const connections = candidate.connections.map((e) =>
@@ -203,7 +250,12 @@ export function previewNetwork(
       ),
     };
     const original = unionBounds(candidates.map((n) => n.geometry))!;
-    for (const trial of networkCandidates(render(subset), subset)) {
+    const diagram = render(subset);
+    const gap = Math.max(
+      96,
+      ...cableLabels(diagram).map((box) => box.width + 48),
+    );
+    for (const trial of networkCandidates(diagram, subset, gap)) {
       const bounds = unionBounds(trial.nodes.map((n) => n.geometry))!;
       const dx = original.x - bounds.x,
         dy = original.y - bounds.y;

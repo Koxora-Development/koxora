@@ -97,3 +97,65 @@ test('keep anchors, parallel edges, reversed links, cycles and labels on a clean
   expect(cycle.after.overlaps).toBeLessThanOrEqual(cycle.before.overlaps);
   expect(cycle.page.connections.length).toBe(3);
 });
+
+test('respect unknown styles, explicit labels and the original building frames', async () => {
+  const project = campusNetwork(),
+    page = networkPage(project);
+  const styles = [
+    ['future'],
+    'custom',
+    { labelPosition: 'outside' },
+    { labelPosition: 'above' },
+  ];
+  const key = 'org.koxora.element';
+  styles.forEach((style, i) => {
+    page.nodes[i].extensions[key] = { version: 1, style };
+  });
+  const command = {
+    type: 'networkLayout' as const,
+    base: page,
+    ids: [],
+    orthogonal: false,
+  };
+  const next = applyEdit(
+    project,
+    project.documents[0].id,
+    page.id,
+    command,
+    networkTime,
+  );
+  const saved = networkPage(await importProject(await exportProject(next)));
+  styles.forEach((style, i) =>
+    expect(saved.nodes[i].extensions[key]).toEqual({ version: 1, style }),
+  );
+  for (const x of [-10, 450])
+    page.nodes.push({
+      ...page.nodes[0],
+      id: crypto.randomUUID(),
+      kind: 'container',
+      geometry: {
+        ...page.nodes[0].geometry,
+        x,
+        y: -20,
+        width: 160,
+        height: 510,
+      },
+    });
+  expect(previewNetwork(project, page, command)).toBeNull();
+});
+test('allow room for cable labels when separating the buildings', () => {
+  const project = campusNetwork(),
+    page = networkPage(project);
+  page.connections[0].extensions['org.koxora.connection'] = {
+    version: 1,
+    label: 'VLAN 100 · 10 Gbit/s',
+  };
+  const result = previewNetwork(project, page, { ids: [], orthogonal: false })!;
+  expect(result.scene.connections[0].label).toContain('VLAN');
+  expect(result.after.crossings).toBe(0);
+  expect(result.after.overlaps).toBe(0);
+  const [a, b] = [result.page.nodes[0], result.page.nodes[5]];
+  expect(
+    Math.abs(a.geometry.x - b.geometry.x) - a.geometry.width,
+  ).toBeGreaterThan(240);
+});

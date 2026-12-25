@@ -855,6 +855,7 @@
   "network.layoutHelp": "Visualize os dispositivos selecionados ou a página inteira. Dispositivos bloqueados ou fixados e curvas manuais permanecem no lugar.",
   "network.layoutUnavailable": "Escolha dispositivos de rede editáveis sem curvas manuais. Use no máximo 192 formas e 384 cabos por página.",
   "network.orthogonal": "Testar rotas em ângulo reto",
+  "network.frames": "A organização automática fica desativada em páginas com contêineres ou raias para preservar os grupos.",
   "arrange.automatic": "Layout automático",
   "arrange.automaticHelp": "As hierarquias seguem uma estrutura de árvore. Os fluxogramas também podem conter junções e ciclos.",
   "arrange.hierarchy.top-down": "Hierarquia de cima para baixo",

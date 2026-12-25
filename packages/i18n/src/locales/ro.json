@@ -856,6 +856,7 @@
   "network.layoutHelp": "Previzualizează dispozitivele selectate sau pagina întreagă. Dispozitivele blocate ori fixate și coturile manuale rămân pe loc.",
   "network.layoutUnavailable": "Alege dispozitive de rețea editabile fără coturi manuale. Cel mult 192 de forme și 384 de cabluri pe pagină.",
   "network.orthogonal": "Încearcă trasee în unghi drept",
+  "network.frames": "Aranjarea automată este dezactivată pe paginile cu containere sau culoare pentru a păstra grupurile.",
   "arrange.automatic": "Aranjare automată",
   "arrange.automaticHelp": "Ierarhiile au o structură arborescentă. Schemele logice pot conține și ramuri care se reunesc sau bucle.",
   "arrange.hierarchy.top-down": "Ierarhie de sus în jos",

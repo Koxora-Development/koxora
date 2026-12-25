@@ -855,6 +855,7 @@
   "network.layoutHelp": "Preview the selected devices or the whole page. Locked or pinned devices and manual bends stay in place.",
   "network.layoutUnavailable": "Choose editable network devices without manual bends. Use at most 192 shapes and 384 cables per page.",
   "network.orthogonal": "Try right-angle cable routes",
+  "network.frames": "Automatic layout is unavailable on pages with containers or swimlanes to keep devices inside their groups.",
   "arrange.automatic": "Automatic layout",
   "arrange.automaticHelp": "Hierarchies follow a tree. Flowcharts can also contain joins and loops.",
   "arrange.hierarchy.top-down": "Hierarchy from top to bottom",

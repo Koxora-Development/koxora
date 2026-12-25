@@ -855,6 +855,7 @@
   "network.layoutHelp": "Aperçu de la sélection ou de la page entière. Les appareils verrouillés ou épinglés et les coudes manuels restent en place.",
   "network.layoutUnavailable": "Sélectionnez des appareils réseau modifiables sans coudes manuels. Limite de 192 formes et 384 câbles par page.",
   "network.orthogonal": "Essayer des tracés à angle droit",
+  "network.frames": "La disposition est désactivée sur les pages avec conteneurs ou couloirs pour préserver les groupes.",
   "arrange.automatic": "Disposition automatique",
   "arrange.automaticHelp": "Les hiérarchies suivent une structure en arbre. Les logigrammes peuvent aussi comporter des jonctions et des boucles.",
   "arrange.hierarchy.top-down": "Hiérarchie de haut en bas",

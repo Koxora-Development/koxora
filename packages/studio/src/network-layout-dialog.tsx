@@ -2,7 +2,11 @@ import { useMemo, useState } from 'react';
 import { Dialog } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import type { Page, Project } from '@koxora/project';
-import { previewNetwork, type NetworkArrangement } from '@koxora/editor-core';
+import {
+  hasNetworkFrames,
+  previewNetwork,
+  type NetworkArrangement,
+} from '@koxora/editor-core';
 import { DiagramLivePreview } from './diagram-live-preview';
 import './network-layout-dialog.css';
 
@@ -81,7 +85,13 @@ export function NetworkLayoutDialog({
           )}
         </>
       ) : (
-        <p role="status">{t('network.layoutUnavailable')}</p>
+        <p role="status">
+          {t(
+            hasNetworkFrames(base)
+              ? 'network.frames'
+              : 'network.layoutUnavailable',
+          )}
+        </p>
       )}
       {failed && <p role="alert">{t('source.codeConflict')}</p>}
       <div className="dialog-actions">
