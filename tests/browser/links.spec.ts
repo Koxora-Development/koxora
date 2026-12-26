@@ -230,6 +230,7 @@ test('authors and undoes page links, retaining stable destinations after rename 
 test('opens external URLs only deliberately, without opener access or referrer', async ({
   page,
   context,
+  isMobile,
 }) => {
   const project = fixture(),
     node = project.documents[0].pages[0].nodes[0];
@@ -257,6 +258,11 @@ test('opens external URLs only deliberately, without opener access or referrer',
     .getByLabel('URL address', { exact: true })
     .fill('https://example.com/help');
   await page.locator('.interactive-canvas').focus();
+  if (isMobile) {
+    // On a phone the inspector overlays the object centered by the picker.
+    await button(page, 'Inspector').click();
+    await expect(dialog).toBeHidden();
+  }
   await page
     .locator(`[data-node-id="${node.id}"]`)
     .click({ modifiers: ['Alt'] });
