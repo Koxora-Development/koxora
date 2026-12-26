@@ -2022,5 +2022,19 @@
   "schedule.export": "Mermaid Gantt (.mmd)",
   "schedule.guide": "Tarihleri Zaman çizelgesini düzenle ile inceleyin. Kaynağı doğrudan düzenlemek ayrı bir sayfa oluşturur.",
   "schedule.exportInfo": "Görev kimliklerini, durumları, tarihleri ve bağımlılıkları inceleyin. Yorumlar ve stiller dahil edilmez.",
-  "schedule.drawing": "Yalnızca çizim. Kaynak olmadan görev kimlikleri ve bağımlılıklar kaybolur. Planlama ve Gantt dışa aktarımı kullanılamaz."
+  "schedule.drawing": "Yalnızca çizim. Kaynak olmadan görev kimlikleri ve bağımlılıklar kaybolur. Planlama ve Gantt dışa aktarımı kullanılamaz.",
+  "htmlExport.present": "Sunum modu",
+  "htmlExport.exit": "Sunumu bitir",
+  "htmlExport.reset": "Görünümü sıfırla",
+  "htmlExport.next": "Sonraki sayfa",
+  "htmlExport.previous": "Önceki sayfa",
+  "htmlExport.layers": "Katmanlar",
+  "htmlExport.filterValues": "Tabloda satırları göster",
+  "htmlExport.none": "Satır seçilmedi",
+  "htmlExport.showLayers": "Okuyucular katmanları değiştirip adlarını görebilsin",
+  "htmlExport.external": "Harici bağlantıları dahil et",
+  "htmlExport.review": "İçeriği incele ve katmanları seç",
+  "htmlExport.items": "Şekiller {shapes} · Bağlantılar {connections} · Grafikler {charts}",
+  "htmlExport.disclosure": "Gizli katmanları burada hariç tutun. Filtreler yalnızca içeriği gizler. Dahil edilen katmanlar ve gösterilen değerler dosyada kalır. Tablo filtresi grafiği değiştirmez.",
+  "htmlExport.layerLimit": "Sayfa başına en fazla 128 katman ekleyin veya katman denetimlerini kapatın."
 }

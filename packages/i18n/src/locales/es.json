@@ -2022,5 +2022,19 @@
   "schedule.export": "Gantt de Mermaid (.mmd)",
   "schedule.guide": "En Editar cronograma puedes revisar las fechas. Editar el código directamente crea otra página.",
   "schedule.exportInfo": "Revisa los ID, estados, fechas y dependencias de las tareas. Se omiten comentarios y estilos.",
-  "schedule.drawing": "Solo dibujo. Sin el código se pierden los ID y las dependencias. Se desactivan la programación y la exportación de Gantt."
+  "schedule.drawing": "Solo dibujo. Sin el código se pierden los ID y las dependencias. Se desactivan la programación y la exportación de Gantt.",
+  "htmlExport.present": "Modo presentación",
+  "htmlExport.exit": "Salir de la presentación",
+  "htmlExport.reset": "Restablecer vista",
+  "htmlExport.next": "Página siguiente",
+  "htmlExport.previous": "Página anterior",
+  "htmlExport.layers": "Capas",
+  "htmlExport.filterValues": "Mostrar filas en la tabla",
+  "htmlExport.none": "Ninguna fila seleccionada",
+  "htmlExport.showLayers": "Permitir alternar capas y ver sus nombres",
+  "htmlExport.external": "Incluir enlaces externos",
+  "htmlExport.review": "Revisar contenido y elegir capas",
+  "htmlExport.items": "Formas {shapes} · Conexiones {connections} · Gráficos {charts}",
+  "htmlExport.disclosure": "Excluye aquí las capas confidenciales. Los filtros solo ocultan contenido. Las capas incluidas y los valores representados permanecen en el archivo. Filtrar la tabla no modifica el gráfico.",
+  "htmlExport.layerLimit": "Incluye hasta 128 capas por página o desactiva los controles de capas."
 }

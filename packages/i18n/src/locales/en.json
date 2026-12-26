@@ -2022,5 +2022,19 @@
   "schedule.export": "Mermaid Gantt (.mmd)",
   "schedule.guide": "Use Edit schedule to preview date changes. Editing the source directly creates a separate page.",
   "schedule.exportInfo": "Review task IDs, status, dates and dependencies. Comments and drawing styles are omitted.",
-  "schedule.drawing": "Drawing only. Without the source, this project loses task IDs and dependencies. Scheduling and Gantt export will be unavailable."
+  "schedule.drawing": "Drawing only. Without the source, this project loses task IDs and dependencies. Scheduling and Gantt export will be unavailable.",
+  "htmlExport.present": "Presentation mode",
+  "htmlExport.exit": "Exit presentation",
+  "htmlExport.reset": "Reset view",
+  "htmlExport.next": "Next page",
+  "htmlExport.previous": "Previous page",
+  "htmlExport.layers": "Layers",
+  "htmlExport.filterValues": "Show rows in the table",
+  "htmlExport.none": "No rows selected",
+  "htmlExport.showLayers": "Let readers switch layers and see their names",
+  "htmlExport.external": "Include external links",
+  "htmlExport.review": "Review content and choose layers",
+  "htmlExport.items": "Shapes {shapes} · Connections {connections} · Charts {charts}",
+  "htmlExport.disclosure": "Exclude sensitive layers here. Viewer filters only hide content. All included layers and plotted values remain in the file. Filtering a table leaves its chart unchanged.",
+  "htmlExport.layerLimit": "Include up to 128 layers per page or turn off layer controls."
 }

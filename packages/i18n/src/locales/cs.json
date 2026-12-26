@@ -2024,5 +2024,19 @@
   "schedule.export": "Mermaid Gantt (.mmd)",
   "schedule.guide": "V nabídce Upravit harmonogram zkontrolujte termíny. Přímá úprava zdroje vytvoří novou stránku.",
   "schedule.exportInfo": "Zkontrolujte ID, stav, termíny a závislosti úkolů. Komentáře a styly se vynechají.",
-  "schedule.drawing": "Pouze výkres. Bez zdroje zmizí ID a závislosti úkolů. Plánování a export Ganttova diagramu nebudou dostupné."
+  "schedule.drawing": "Pouze výkres. Bez zdroje zmizí ID a závislosti úkolů. Plánování a export Ganttova diagramu nebudou dostupné.",
+  "htmlExport.present": "Režim prezentace",
+  "htmlExport.exit": "Ukončit prezentaci",
+  "htmlExport.reset": "Obnovit zobrazení",
+  "htmlExport.next": "Další stránka",
+  "htmlExport.previous": "Předchozí stránka",
+  "htmlExport.layers": "Vrstvy",
+  "htmlExport.filterValues": "Zobrazit řádky v tabulce",
+  "htmlExport.none": "Nejsou vybrány žádné řádky",
+  "htmlExport.showLayers": "Umožnit přepínání vrstev a zobrazení názvů",
+  "htmlExport.external": "Zahrnout externí odkazy",
+  "htmlExport.review": "Zkontrolovat obsah a vybrat vrstvy",
+  "htmlExport.items": "Tvary {shapes} · Spojení {connections} · Grafy {charts}",
+  "htmlExport.disclosure": "Zde vylučte důvěrné vrstvy. Filtry obsah pouze skryjí. Všechny zahrnuté vrstvy a zobrazené hodnoty zůstávají v souboru. Filtrování tabulky nezmění graf.",
+  "htmlExport.layerLimit": "Vyberte nejvýše 128 vrstev na stránku nebo vypněte ovládání vrstev."
 }

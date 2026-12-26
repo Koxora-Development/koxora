@@ -2022,5 +2022,19 @@
   "schedule.export": "Gantt Mermaid (.mmd)",
   "schedule.guide": "Usa Modifica calendario per verificare le date. La modifica diretta del codice crea un’altra pagina.",
   "schedule.exportInfo": "Verifica ID, stati, date e dipendenze delle attività. Commenti e stili sono esclusi.",
-  "schedule.drawing": "Solo disegno. Senza sorgente si perdono gli ID e le dipendenze. Pianificazione ed esportazione Gantt non saranno disponibili."
+  "schedule.drawing": "Solo disegno. Senza sorgente si perdono gli ID e le dipendenze. Pianificazione ed esportazione Gantt non saranno disponibili.",
+  "htmlExport.present": "Modalità presentazione",
+  "htmlExport.exit": "Esci dalla presentazione",
+  "htmlExport.reset": "Ripristina vista",
+  "htmlExport.next": "Pagina successiva",
+  "htmlExport.previous": "Pagina precedente",
+  "htmlExport.layers": "Livelli",
+  "htmlExport.filterValues": "Mostra righe nella tabella",
+  "htmlExport.none": "Nessuna riga selezionata",
+  "htmlExport.showLayers": "Mostra i nomi dei livelli e consenti di attivarli",
+  "htmlExport.external": "Includi collegamenti esterni",
+  "htmlExport.review": "Verifica contenuti e scegli livelli",
+  "htmlExport.items": "Forme {shapes} · Connessioni {connections} · Grafici {charts}",
+  "htmlExport.disclosure": "Escludi qui i livelli riservati. I filtri nascondono solo i contenuti. Livelli inclusi e valori rappresentati restano nel file. Filtrare la tabella non modifica il grafico.",
+  "htmlExport.layerLimit": "Includi al massimo 128 livelli per pagina o disattiva i comandi dei livelli."
 }

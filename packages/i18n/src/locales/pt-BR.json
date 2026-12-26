@@ -2022,5 +2022,19 @@
   "schedule.export": "Gantt do Mermaid (.mmd)",
   "schedule.guide": "Use Editar cronograma para conferir as datas. Editar o código diretamente cria uma página separada.",
   "schedule.exportInfo": "Confira IDs, estados, datas e dependências das tarefas. Comentários e estilos são omitidos.",
-  "schedule.drawing": "Somente desenho. Sem o código, os IDs e dependências serão perdidos. A edição do cronograma e a exportação Gantt ficarão indisponíveis."
+  "schedule.drawing": "Somente desenho. Sem o código, os IDs e dependências serão perdidos. A edição do cronograma e a exportação Gantt ficarão indisponíveis.",
+  "htmlExport.present": "Modo de apresentação",
+  "htmlExport.exit": "Sair da apresentação",
+  "htmlExport.reset": "Redefinir exibição",
+  "htmlExport.next": "Próxima página",
+  "htmlExport.previous": "Página anterior",
+  "htmlExport.layers": "Camadas",
+  "htmlExport.filterValues": "Exibir linhas na tabela",
+  "htmlExport.none": "Nenhuma linha selecionada",
+  "htmlExport.showLayers": "Permitir alternar camadas e ver seus nomes",
+  "htmlExport.external": "Incluir links externos",
+  "htmlExport.review": "Conferir conteúdo e escolher camadas",
+  "htmlExport.items": "Formas {shapes} · Conexões {connections} · Gráficos {charts}",
+  "htmlExport.disclosure": "Exclua as camadas confidenciais aqui. Os filtros só ocultam o conteúdo. Todas as camadas incluídas e os valores plotados ficam no arquivo. Filtrar a tabela não altera o gráfico.",
+  "htmlExport.layerLimit": "Inclua até 128 camadas por página ou desative os controles de camadas."
 }

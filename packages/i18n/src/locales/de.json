@@ -2022,5 +2022,19 @@
   "schedule.export": "Mermaid-Gantt (.mmd)",
   "schedule.guide": "Unter Terminplan bearbeiten siehst du die Terminänderungen vorab. Direkte Quelltextänderungen erzeugen eine separate Seite.",
   "schedule.exportInfo": "Prüfe Aufgaben-IDs, Status, Termine und Abhängigkeiten. Kommentare und Zeichenstile entfallen.",
-  "schedule.drawing": "Nur Zeichnung. Ohne Quelltext gehen Aufgaben-IDs und Abhängigkeiten verloren. Terminbearbeitung und Gantt-Export entfallen."
+  "schedule.drawing": "Nur Zeichnung. Ohne Quelltext gehen Aufgaben-IDs und Abhängigkeiten verloren. Terminbearbeitung und Gantt-Export entfallen.",
+  "htmlExport.present": "Präsentationsmodus",
+  "htmlExport.exit": "Präsentation beenden",
+  "htmlExport.reset": "Ansicht zurücksetzen",
+  "htmlExport.next": "Nächste Seite",
+  "htmlExport.previous": "Vorherige Seite",
+  "htmlExport.layers": "Ebenen",
+  "htmlExport.filterValues": "Zeilen in der Tabelle anzeigen",
+  "htmlExport.none": "Keine Zeilen ausgewählt",
+  "htmlExport.showLayers": "Ebenen mit Namen zum Umschalten anbieten",
+  "htmlExport.external": "Externe Links einbetten",
+  "htmlExport.review": "Inhalt prüfen und Ebenen auswählen",
+  "htmlExport.items": "Formen {shapes} · Verbindungen {connections} · Diagramme {charts}",
+  "htmlExport.disclosure": "Schließe vertrauliche Ebenen hier aus. Anzeigefilter blenden Inhalte nur aus. Alle enthaltenen Ebenen und dargestellten Werte bleiben in der Datei. Tabellenfilter ändern das Diagramm nicht.",
+  "htmlExport.layerLimit": "Wähle höchstens 128 Ebenen pro Seite oder deaktiviere die Ebenensteuerung."
 }

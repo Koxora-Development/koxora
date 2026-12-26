@@ -2022,5 +2022,19 @@
   "schedule.export": "Mermaid Gantt (.mmd)",
   "schedule.guide": "Bekijk de datums via Planning bewerken. Directe bronwijzigingen maken een aparte pagina.",
   "schedule.exportInfo": "Controleer taak-ID’s, status, datums en afhankelijkheden. Opmerkingen en stijlen worden weggelaten.",
-  "schedule.drawing": "Alleen tekening. Zonder bron vervallen taak-ID’s en afhankelijkheden. Planning en Gantt-export zijn dan niet beschikbaar."
+  "schedule.drawing": "Alleen tekening. Zonder bron vervallen taak-ID’s en afhankelijkheden. Planning en Gantt-export zijn dan niet beschikbaar.",
+  "htmlExport.present": "Presentatiemodus",
+  "htmlExport.exit": "Presentatie beëindigen",
+  "htmlExport.reset": "Weergave herstellen",
+  "htmlExport.next": "Volgende pagina",
+  "htmlExport.previous": "Vorige pagina",
+  "htmlExport.layers": "Lagen",
+  "htmlExport.filterValues": "Rijen in de tabel tonen",
+  "htmlExport.none": "Geen rijen geselecteerd",
+  "htmlExport.showLayers": "Lezers lagen laten wisselen en de namen tonen",
+  "htmlExport.external": "Externe links opnemen",
+  "htmlExport.review": "Inhoud controleren en lagen kiezen",
+  "htmlExport.items": "Vormen {shapes} · Verbindingen {connections} · Grafieken {charts}",
+  "htmlExport.disclosure": "Sluit vertrouwelijke lagen hier uit. Filters verbergen alleen inhoud. Alle opgenomen lagen en getoonde waarden blijven in het bestand. Een tabelfilter verandert de grafiek niet.",
+  "htmlExport.layerLimit": "Kies maximaal 128 lagen per pagina of schakel de laagbediening uit."
 }

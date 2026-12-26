@@ -2022,5 +2022,19 @@
   "schedule.export": "Gantt Mermaid (.mmd)",
   "schedule.guide": "Modifier le planning permet de vérifier les dates. Modifier le code source directement crée une page distincte.",
   "schedule.exportInfo": "Vérifiez les identifiants, états, dates et dépendances des tâches. Les commentaires et les styles sont omis.",
-  "schedule.drawing": "Dessin seul. Sans la source, les identifiants et dépendances sont perdus. La planification et l’export Gantt sont désactivés."
+  "schedule.drawing": "Dessin seul. Sans la source, les identifiants et dépendances sont perdus. La planification et l’export Gantt sont désactivés.",
+  "htmlExport.present": "Mode présentation",
+  "htmlExport.exit": "Quitter la présentation",
+  "htmlExport.reset": "Réinitialiser la vue",
+  "htmlExport.next": "Page suivante",
+  "htmlExport.previous": "Page précédente",
+  "htmlExport.layers": "Calques",
+  "htmlExport.filterValues": "Lignes du tableau à afficher",
+  "htmlExport.none": "Aucune ligne sélectionnée",
+  "htmlExport.showLayers": "Afficher le nom des calques et permettre de les masquer",
+  "htmlExport.external": "Inclure les liens externes",
+  "htmlExport.review": "Vérifier le contenu et choisir les calques",
+  "htmlExport.items": "Formes {shapes} · Connexions {connections} · Graphiques {charts}",
+  "htmlExport.disclosure": "Excluez ici les calques confidentiels. Les filtres masquent les données. Tous les calques inclus et les valeurs tracées restent dans le fichier. Filtrer un tableau ne modifie pas son graphique.",
+  "htmlExport.layerLimit": "Sélectionnez au plus 128 calques par page ou désactivez leur contrôle."
 }

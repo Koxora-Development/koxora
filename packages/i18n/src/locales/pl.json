@@ -2024,5 +2024,19 @@
   "schedule.export": "Gantt Mermaid (.mmd)",
   "schedule.guide": "Wybierz Edytuj harmonogram, aby sprawdzić daty. Bezpośrednia edycja kodu tworzy osobną stronę.",
   "schedule.exportInfo": "Sprawdź identyfikatory, stan, daty i zależności zadań. Komentarze i style są pomijane.",
-  "schedule.drawing": "Tylko rysunek. Bez źródła znikną identyfikatory oraz zależności zadań. Planowanie i eksport Gantta będą niedostępne."
+  "schedule.drawing": "Tylko rysunek. Bez źródła znikną identyfikatory oraz zależności zadań. Planowanie i eksport Gantta będą niedostępne.",
+  "htmlExport.present": "Tryb prezentacji",
+  "htmlExport.exit": "Zakończ prezentację",
+  "htmlExport.reset": "Resetuj widok",
+  "htmlExport.next": "Następna strona",
+  "htmlExport.previous": "Poprzednia strona",
+  "htmlExport.layers": "Warstwy",
+  "htmlExport.filterValues": "Pokaż wiersze w tabeli",
+  "htmlExport.none": "Nie wybrano wierszy",
+  "htmlExport.showLayers": "Pozwól przełączać warstwy i wyświetlać ich nazwy",
+  "htmlExport.external": "Dołącz odnośniki zewnętrzne",
+  "htmlExport.review": "Sprawdź zawartość i wybierz warstwy",
+  "htmlExport.items": "Kształty {shapes} · Połączenia {connections} · Wykresy {charts}",
+  "htmlExport.disclosure": "Wyklucz tutaj poufne warstwy. Filtry tylko ukrywają zawartość. Wszystkie dołączone warstwy i przedstawione wartości pozostają w pliku. Filtr tabeli nie zmienia wykresu.",
+  "htmlExport.layerLimit": "Uwzględnij maksymalnie 128 warstw na stronę lub wyłącz sterowanie warstwami."
 }

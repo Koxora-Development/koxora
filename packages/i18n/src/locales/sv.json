@@ -2022,5 +2022,19 @@
   "schedule.export": "Mermaid Gantt (.mmd)",
   "schedule.guide": "Granska datumen via Redigera tidsplan. Direkta ändringar av källtexten skapar en separat sida.",
   "schedule.exportInfo": "Granska uppgifternas ID, status, datum och beroenden. Kommentarer och stilar utelämnas.",
-  "schedule.drawing": "Endast ritning. Utan källa försvinner uppgifternas ID och beroenden. Planering och Gantt-export blir otillgängliga."
+  "schedule.drawing": "Endast ritning. Utan källa försvinner uppgifternas ID och beroenden. Planering och Gantt-export blir otillgängliga.",
+  "htmlExport.present": "Presentationsläge",
+  "htmlExport.exit": "Avsluta presentationen",
+  "htmlExport.reset": "Återställ vy",
+  "htmlExport.next": "Nästa sida",
+  "htmlExport.previous": "Föregående sida",
+  "htmlExport.layers": "Lager",
+  "htmlExport.filterValues": "Visa rader i tabellen",
+  "htmlExport.none": "Inga rader valda",
+  "htmlExport.showLayers": "Låt läsare växla lager och se deras namn",
+  "htmlExport.external": "Inkludera externa länkar",
+  "htmlExport.review": "Granska innehåll och välj lager",
+  "htmlExport.items": "Former {shapes} · Kopplingar {connections} · Diagram {charts}",
+  "htmlExport.disclosure": "Uteslut känsliga lager här. Filter döljer bara innehåll. Alla inkluderade lager och visade värden finns kvar i filen. Tabellfilter påverkar inte diagrammet.",
+  "htmlExport.layerLimit": "Välj högst 128 lager per sida eller inaktivera lagerkontrollerna."
 }

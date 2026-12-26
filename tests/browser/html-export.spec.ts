@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -266,8 +267,8 @@ test('exports inline SVG with offline links and zoom in a self-contained HTML vi
 
   await openDownloadedFile(documentFile);
   await expect(viewer.locator('section')).toHaveCount(2);
-  await expect(overview.locator(`a[href="#${blankSection}"]`)).toHaveCount(1);
-  await expect(overview.locator(`a[href="#${detailSection}"]`)).toHaveCount(0);
+  await expect(drawing.locator(`a[href="#${blankSection}"]`)).toHaveCount(1);
+  await expect(drawing.locator(`a[href="#${detailSection}"]`)).toHaveCount(0);
 
   await openDownloadedFile(projectFile);
   await expect(viewer).toHaveTitle(projectTitle);
@@ -679,6 +680,175 @@ test('HTML styles change only the viewer, including personal and installed palet
       expect(await pref()).toBe(saved);
     }
     expect(colors.size).toBe(3);
+  } finally {
+    await viewer.close();
+  }
+});
+test('presentation and layer controls in one local file omit excluded links and invisible objects', async ({
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(75000);
+  const { project, firstSection, blankSection, detailSection, elementAnchor } =
+    fixture();
+  const sheet = project.documents[0].pages[0];
+  sheet.layers[0].title = 'Campus';
+  const other = id(),
+    omitted = id(),
+    secret = id();
+  for (const [key, title, visible] of [
+    [other, 'Annex <a> & 🎨', true],
+    [omitted, 'Internal only', true],
+    [secret, 'Never included', false],
+  ] as const)
+    sheet.layers.push({ ...sheet.layers[0], id: key, title, visible });
+  sheet.nodes[0].layerId = omitted;
+  sheet.nodes[1].layerId = other;
+  sheet.nodes[3].layerId = secret;
+  const next = applyEdit(
+    project,
+    project.documents[0].id,
+    sheet.id,
+    {
+      type: 'connect',
+      id: id(),
+      layerId: sheet.layers[0].id,
+      sourceId: sheet.nodes[1].id,
+      targetId: sheet.nodes[2].id,
+      options: { ...DEFAULT_CONNECTION, label: 'Link Annex' },
+    },
+    now,
+  );
+  const selected = applyEdit(
+    next,
+    project.documents[0].id,
+    sheet.id,
+    { type: 'format', ids: [sheet.nodes[4].id], patch: { opacity: 0 } },
+    now,
+  );
+  await page.goto('/');
+  await page
+    .getByRole('button', { name: 'Import .koxora', exact: true })
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByLabel('Import .koxora', { exact: true })
+    .setInputFiles({
+      name: 'training.koxora',
+      mimeType: 'application/zip',
+      buffer: Buffer.from(await exportProject(selected)),
+    });
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  const dialog = await openHtmlDialog(page);
+  await dialog.getByRole('combobox', { name: 'Pages' }).selectOption('project');
+  await dialog.getByRole('checkbox', { name: /linked list/ }).check();
+  await dialog.getByRole('checkbox', { name: /switch layers/ }).check();
+  await dialog.locator('.html-review summary').press('Enter');
+  await expect(dialog.locator('.html-review')).not.toContainText(
+    'Never included',
+  );
+  await dialog.getByRole('checkbox', { name: 'Internal only' }).press('Space');
+  await expect(dialog.locator('.html-review')).not.toContainText(referenceUrl);
+  if (process.env.KOXORA_CAPTURE)
+    await page.screenshot({ path: info.outputPath('html-preview.png') });
+  const file = await downloadHtml(page, dialog, info, 'presentation.html');
+  const raw = readFileSync(file, 'utf8');
+  for (const hidden of [
+    'Never included',
+    'Open blank sheet',
+    'Open other project',
+    referenceUrl,
+    'Internal only',
+    omitted,
+    secret,
+    'Visible &lt;plan&gt;',
+    '<script',
+    '<a> & 🎨',
+  ])
+    expect(raw.includes(hidden), hidden).toBe(false);
+  const viewer = await browser.newPage({
+    javaScriptEnabled: false,
+    viewport: { width: 1180, height: 850 },
+  });
+  try {
+    const external: string[] = [];
+    const fromDisk = !process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+    const local = fromDisk
+      ? pathToFileURL(file).href
+      : 'http://127.0.0.1:4174/presentation.html';
+    // Managed Chromium disables file navigation. Fulfil only this document from disk.
+    await viewer.route('**/*', (route) => {
+      const url = route.request().url();
+      if (url === local && fromDisk) return route.continue();
+      if (url === local)
+        return route.fulfill({
+          path: file,
+          contentType: 'text/html; charset=utf-8',
+        });
+      external.push(url);
+      return route.abort();
+    });
+    await viewer.goto(local);
+    await expect(viewer.locator('section:visible')).toHaveCount(3);
+    const overview = viewer.locator('#' + firstSection),
+      annex = overview.getByRole('checkbox', { name: /Annex/ });
+    await overview.locator('.connection-index summary').press('Enter');
+    const row = overview.locator('tbody tr');
+    await expect(row).toHaveCount(1);
+    await annex.press('Space');
+    await expect(row).toBeHidden();
+    await expect(
+      overview.locator('svg a[href="#' + detailSection + '"]'),
+    ).toBeHidden();
+    await expect(
+      overview.locator('svg a[href="#' + elementAnchor + '"]'),
+    ).toBeVisible();
+    const target = viewer.locator('#' + detailSection).getByRole('checkbox');
+    await target.press('Space');
+    await expect(
+      overview.locator('svg a[href="#' + elementAnchor + '"]'),
+    ).toBeHidden();
+    await viewer.getByRole('button', { name: 'Reset view' }).press('Enter');
+    await expect(row).toBeVisible();
+    await viewer
+      .getByRole('checkbox', { name: 'Presentation mode' })
+      .press('Space');
+    await expect(viewer.locator('section:visible')).toHaveCount(1);
+    if (process.env.KOXORA_CAPTURE)
+      await viewer.screenshot({ path: info.outputPath('html-viewer.png') });
+    await overview.getByRole('link', { name: 'Next page' }).press('Enter');
+    await expect(viewer.locator('#' + blankSection)).toBeVisible();
+    await viewer
+      .locator('#' + blankSection)
+      .getByRole('link', { name: 'Previous page' })
+      .press('Enter');
+    await overview
+      .locator('svg a[href="#' + elementAnchor + '"]')
+      .press('Enter');
+    await expect(viewer.locator('#' + elementAnchor)).toBeVisible();
+    await expect(overview).toBeHidden();
+    await viewer.getByRole('link', { name: 'Back to contents' }).press('Enter');
+    await expect(viewer.locator('section:visible')).toHaveCount(0);
+    await viewer
+      .getByRole('navigation')
+      .getByRole('link', { name: overviewTitle })
+      .press('Enter');
+    await expect(overview).toBeVisible();
+    await viewer
+      .getByRole('checkbox', { name: 'Exit presentation' })
+      .press('Space');
+    await expect(viewer.locator('section:visible')).toHaveCount(3);
+    await viewer.setViewportSize({ width: 390, height: 844 });
+    // The vertical scrollbar can take up part of the layout viewport.
+    const widths = await viewer.evaluate(() => ({
+      viewport: window.innerWidth,
+      visible: document.documentElement.clientWidth,
+      content: document.documentElement.scrollWidth,
+    }));
+    expect(widths.viewport).toBe(390);
+    expect(widths.visible).toBeGreaterThan(0);
+    expect(widths.content).toBeLessThanOrEqual(widths.visible);
+    expect(external).toEqual([]);
   } finally {
     await viewer.close();
   }

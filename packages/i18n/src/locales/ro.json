@@ -2023,5 +2023,19 @@
   "schedule.export": "Gantt Mermaid (.mmd)",
   "schedule.guide": "Verifică datele cu Editează planificarea. Editarea directă a sursei creează o pagină separată.",
   "schedule.exportInfo": "Verifică ID-urile, starea, datele și dependențele sarcinilor. Comentariile și stilurile se omit.",
-  "schedule.drawing": "Doar desen. Fără sursă se pierd ID-urile și dependențele. Planificarea și exportul Gantt nu vor fi disponibile."
+  "schedule.drawing": "Doar desen. Fără sursă se pierd ID-urile și dependențele. Planificarea și exportul Gantt nu vor fi disponibile.",
+  "htmlExport.present": "Mod prezentare",
+  "htmlExport.exit": "Încheie prezentarea",
+  "htmlExport.reset": "Resetează vizualizarea",
+  "htmlExport.next": "Pagina următoare",
+  "htmlExport.previous": "Pagina anterioară",
+  "htmlExport.layers": "Straturi",
+  "htmlExport.filterValues": "Afișează rânduri în tabel",
+  "htmlExport.none": "Niciun rând selectat",
+  "htmlExport.showLayers": "Permite cititorilor să comute straturile și să vadă numele",
+  "htmlExport.external": "Include legături externe",
+  "htmlExport.review": "Verifică datele și alege straturile",
+  "htmlExport.items": "Forme {shapes} · Conexiuni {connections} · Grafice {charts}",
+  "htmlExport.disclosure": "Exclude aici straturile confidențiale. Filtrele doar ascund conținutul. Straturile incluse și valorile afișate rămân în fișier. Filtrarea tabelului nu modifică graficul.",
+  "htmlExport.layerLimit": "Include cel mult 128 de straturi pe pagină sau dezactivează comenzile pentru straturi."
 }
