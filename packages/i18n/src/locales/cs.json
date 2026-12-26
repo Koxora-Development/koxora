@@ -2038,5 +2038,10 @@
   "htmlExport.review": "Zkontrolovat obsah a vybrat vrstvy",
   "htmlExport.items": "Tvary {shapes} · Spojení {connections} · Grafy {charts}",
   "htmlExport.disclosure": "Zde vylučte důvěrné vrstvy. Filtry obsah pouze skryjí. Všechny zahrnuté vrstvy a zobrazené hodnoty zůstávají v souboru. Filtrování tabulky nezmění graf.",
-  "htmlExport.layerLimit": "Vyberte nejvýše 128 vrstev na stránku nebo vypněte ovládání vrstev."
+  "htmlExport.layerLimit": "Vyberte nejvýše 128 vrstev na stránku nebo vypněte ovládání vrstev.",
+  "marketplace.revision": "Verze {revision}",
+  "marketplace.previous": "Obnovit předchozí verzi",
+  "marketplace.swapPack": "Použít verzi {revision} balíčku {name}? Aktivní jazyk zůstane vybraný. V seznamu nainstalovaných položek se můžete vrátit zpět.",
+  "marketplace.keepPalette": "Uložit další verzi {name}? Aktivní paleta a úpravy zůstanou zachovány.",
+  "marketplace.source": "Zdroj na GitHubu"
 }

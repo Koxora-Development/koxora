@@ -2036,5 +2036,10 @@
   "htmlExport.review": "Verifica contenuti e scegli livelli",
   "htmlExport.items": "Forme {shapes} · Connessioni {connections} · Grafici {charts}",
   "htmlExport.disclosure": "Escludi qui i livelli riservati. I filtri nascondono solo i contenuti. Livelli inclusi e valori rappresentati restano nel file. Filtrare la tabella non modifica il grafico.",
-  "htmlExport.layerLimit": "Includi al massimo 128 livelli per pagina o disattiva i comandi dei livelli."
+  "htmlExport.layerLimit": "Includi al massimo 128 livelli per pagina o disattiva i comandi dei livelli.",
+  "marketplace.revision": "Revisione {revision}",
+  "marketplace.previous": "Ripristina versione precedente",
+  "marketplace.swapPack": "Usare la revisione {revision} di {name}? La lingua attiva resterà selezionata. Puoi tornare indietro negli elementi installati.",
+  "marketplace.keepPalette": "Salvare un’altra versione di {name}? La tavolozza attiva e le modifiche saranno conservate.",
+  "marketplace.source": "Fonte su GitHub"
 }

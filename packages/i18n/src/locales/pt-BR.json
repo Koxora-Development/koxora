@@ -2036,5 +2036,10 @@
   "htmlExport.review": "Conferir conteúdo e escolher camadas",
   "htmlExport.items": "Formas {shapes} · Conexões {connections} · Gráficos {charts}",
   "htmlExport.disclosure": "Exclua as camadas confidenciais aqui. Os filtros só ocultam o conteúdo. Todas as camadas incluídas e os valores plotados ficam no arquivo. Filtrar a tabela não altera o gráfico.",
-  "htmlExport.layerLimit": "Inclua até 128 camadas por página ou desative os controles de camadas."
+  "htmlExport.layerLimit": "Inclua até 128 camadas por página ou desative os controles de camadas.",
+  "marketplace.revision": "Revisão {revision}",
+  "marketplace.previous": "Restaurar versão anterior",
+  "marketplace.swapPack": "Usar a revisão {revision} de {name}? O idioma ativo continuará selecionado. Você pode voltar na seção de itens instalados.",
+  "marketplace.keepPalette": "Salvar outra versão de {name}? A paleta ativa e suas alterações serão mantidas.",
+  "marketplace.source": "Fonte no GitHub"
 }

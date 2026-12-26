@@ -2036,5 +2036,10 @@
   "htmlExport.review": "Granska innehåll och välj lager",
   "htmlExport.items": "Former {shapes} · Kopplingar {connections} · Diagram {charts}",
   "htmlExport.disclosure": "Uteslut känsliga lager här. Filter döljer bara innehåll. Alla inkluderade lager och visade värden finns kvar i filen. Tabellfilter påverkar inte diagrammet.",
-  "htmlExport.layerLimit": "Välj högst 128 lager per sida eller inaktivera lagerkontrollerna."
+  "htmlExport.layerLimit": "Välj högst 128 lager per sida eller inaktivera lagerkontrollerna.",
+  "marketplace.revision": "Version {revision}",
+  "marketplace.previous": "Återställ föregående version",
+  "marketplace.swapPack": "Använd version {revision} av {name}? Det aktiva språket förblir valt. Du kan byta tillbaka bland installerade objekt.",
+  "marketplace.keepPalette": "Spara en till version av {name}? Din aktiva palett och dina ändringar behålls.",
+  "marketplace.source": "Källa på GitHub"
 }

@@ -2036,5 +2036,10 @@
   "htmlExport.review": "Inhalt prüfen und Ebenen auswählen",
   "htmlExport.items": "Formen {shapes} · Verbindungen {connections} · Diagramme {charts}",
   "htmlExport.disclosure": "Schließe vertrauliche Ebenen hier aus. Anzeigefilter blenden Inhalte nur aus. Alle enthaltenen Ebenen und dargestellten Werte bleiben in der Datei. Tabellenfilter ändern das Diagramm nicht.",
-  "htmlExport.layerLimit": "Wähle höchstens 128 Ebenen pro Seite oder deaktiviere die Ebenensteuerung."
+  "htmlExport.layerLimit": "Wähle höchstens 128 Ebenen pro Seite oder deaktiviere die Ebenensteuerung.",
+  "marketplace.revision": "Version {revision}",
+  "marketplace.previous": "Vorige Version wiederherstellen",
+  "marketplace.swapPack": "Version {revision} von {name} verwenden? Die aktive Sprache bleibt ausgewählt. Unter „Installiert“ kannst du zurückwechseln.",
+  "marketplace.keepPalette": "Weitere Version von {name} speichern? Deine aktive Farbpalette und deine Änderungen bleiben erhalten.",
+  "marketplace.source": "Quelle auf GitHub"
 }

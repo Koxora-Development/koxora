@@ -2036,5 +2036,10 @@
   "htmlExport.review": "Review content and choose layers",
   "htmlExport.items": "Shapes {shapes} · Connections {connections} · Charts {charts}",
   "htmlExport.disclosure": "Exclude sensitive layers here. Viewer filters only hide content. All included layers and plotted values remain in the file. Filtering a table leaves its chart unchanged.",
-  "htmlExport.layerLimit": "Include up to 128 layers per page or turn off layer controls."
+  "htmlExport.layerLimit": "Include up to 128 layers per page or turn off layer controls.",
+  "marketplace.revision": "Revision {revision}",
+  "marketplace.previous": "Restore previous version",
+  "marketplace.swapPack": "Use revision {revision} of {name}? Your active language stays selected. You can switch back under Installed.",
+  "marketplace.keepPalette": "Save another version of {name}? Your active palette and edits will be kept.",
+  "marketplace.source": "Source on GitHub"
 }

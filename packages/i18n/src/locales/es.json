@@ -2036,5 +2036,10 @@
   "htmlExport.review": "Revisar contenido y elegir capas",
   "htmlExport.items": "Formas {shapes} · Conexiones {connections} · Gráficos {charts}",
   "htmlExport.disclosure": "Excluye aquí las capas confidenciales. Los filtros solo ocultan contenido. Las capas incluidas y los valores representados permanecen en el archivo. Filtrar la tabla no modifica el gráfico.",
-  "htmlExport.layerLimit": "Incluye hasta 128 capas por página o desactiva los controles de capas."
+  "htmlExport.layerLimit": "Incluye hasta 128 capas por página o desactiva los controles de capas.",
+  "marketplace.revision": "Revisión {revision}",
+  "marketplace.previous": "Restaurar la versión anterior",
+  "marketplace.swapPack": "¿Usar la revisión {revision} de {name}? El idioma activo seguirá seleccionado. Puedes volver a la versión anterior en la sección de elementos instalados.",
+  "marketplace.keepPalette": "¿Guardar otra versión de {name}? Se mantendrán la paleta activa y tus cambios.",
+  "marketplace.source": "Fuente en GitHub"
 }

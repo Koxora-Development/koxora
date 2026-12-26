@@ -2038,5 +2038,10 @@
   "htmlExport.review": "Sprawdź zawartość i wybierz warstwy",
   "htmlExport.items": "Kształty {shapes} · Połączenia {connections} · Wykresy {charts}",
   "htmlExport.disclosure": "Wyklucz tutaj poufne warstwy. Filtry tylko ukrywają zawartość. Wszystkie dołączone warstwy i przedstawione wartości pozostają w pliku. Filtr tabeli nie zmienia wykresu.",
-  "htmlExport.layerLimit": "Uwzględnij maksymalnie 128 warstw na stronę lub wyłącz sterowanie warstwami."
+  "htmlExport.layerLimit": "Uwzględnij maksymalnie 128 warstw na stronę lub wyłącz sterowanie warstwami.",
+  "marketplace.revision": "Wersja {revision}",
+  "marketplace.previous": "Przywróć poprzednią wersję",
+  "marketplace.swapPack": "Użyć wersji {revision} pakietu {name}? Aktywny język pozostanie wybrany. Możesz wrócić do poprzedniej wersji na liście zainstalowanych elementów.",
+  "marketplace.keepPalette": "Zapisać kolejną wersję {name}? Aktywna paleta i zmiany zostaną zachowane.",
+  "marketplace.source": "Źródło w serwisie GitHub"
 }

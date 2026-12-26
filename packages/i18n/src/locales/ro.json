@@ -2037,5 +2037,10 @@
   "htmlExport.review": "Verifică datele și alege straturile",
   "htmlExport.items": "Forme {shapes} · Conexiuni {connections} · Grafice {charts}",
   "htmlExport.disclosure": "Exclude aici straturile confidențiale. Filtrele doar ascund conținutul. Straturile incluse și valorile afișate rămân în fișier. Filtrarea tabelului nu modifică graficul.",
-  "htmlExport.layerLimit": "Include cel mult 128 de straturi pe pagină sau dezactivează comenzile pentru straturi."
+  "htmlExport.layerLimit": "Include cel mult 128 de straturi pe pagină sau dezactivează comenzile pentru straturi.",
+  "marketplace.revision": "Versiunea {revision}",
+  "marketplace.previous": "Restabilește versiunea anterioară",
+  "marketplace.swapPack": "Folosești versiunea {revision} pentru {name}? Limba activă rămâne selectată. Poți reveni la versiunea anterioară în lista de elemente instalate.",
+  "marketplace.keepPalette": "Salvezi o altă versiune pentru {name}? Paleta activă și modificările tale se păstrează.",
+  "marketplace.source": "Sursă pe GitHub"
 }

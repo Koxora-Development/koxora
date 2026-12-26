@@ -51,6 +51,11 @@ async function serveFrost(page: Page) {
   };
   const requests: string[] = [];
   await page.route('https://koxora.app/marketplace/**', (route) => {
+    if (route.request().url().endsWith('/studio-0.5.json'))
+      return route.fulfill({
+        status: 404,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     const file = new URL(route.request().url()).pathname.split('/').pop()!;
     requests.push(file);
     if (file !== 'studio-0.4.json' && file !== 'frost-2.appearance.json')

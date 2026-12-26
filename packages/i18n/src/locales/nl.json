@@ -2036,5 +2036,10 @@
   "htmlExport.review": "Inhoud controleren en lagen kiezen",
   "htmlExport.items": "Vormen {shapes} · Verbindingen {connections} · Grafieken {charts}",
   "htmlExport.disclosure": "Sluit vertrouwelijke lagen hier uit. Filters verbergen alleen inhoud. Alle opgenomen lagen en getoonde waarden blijven in het bestand. Een tabelfilter verandert de grafiek niet.",
-  "htmlExport.layerLimit": "Kies maximaal 128 lagen per pagina of schakel de laagbediening uit."
+  "htmlExport.layerLimit": "Kies maximaal 128 lagen per pagina of schakel de laagbediening uit.",
+  "marketplace.revision": "Versie {revision}",
+  "marketplace.previous": "Vorige versie herstellen",
+  "marketplace.swapPack": "Versie {revision} van {name} gebruiken? De actieve taal blijft geselecteerd. Je kunt terugschakelen bij de geïnstalleerde items.",
+  "marketplace.keepPalette": "Nog een versie van {name} opslaan? Je actieve palet en wijzigingen blijven behouden.",
+  "marketplace.source": "Bron op GitHub"
 }

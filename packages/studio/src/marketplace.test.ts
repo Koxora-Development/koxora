@@ -21,15 +21,18 @@ it('opens an updated catalog without sending credentials, paths or referrers', a
     id: 'extra',
     title: 'New project template',
   };
-  const fetch = vi.fn().mockResolvedValue(
-    new Response(
-      JSON.stringify({
-        schema: 1,
-        publishers: snapshot.publishers,
-        items: [item],
-      }),
-    ),
-  );
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          schema: 1,
+          publishers: snapshot.publishers,
+          items: [item],
+        }),
+      ),
+    );
   vi.stubGlobal('fetch', fetch);
   const data = await fetchCatalog(new AbortController().signal);
   expect(data).toEqual({
@@ -397,5 +400,97 @@ it('reserves the official mark for Koxora and accepts only catalog-assigned iden
         items: [item],
       })[0].publisher.status,
     ).toBe(status);
+  }
+});
+
+const revision = {
+  revision: 1,
+  minimumStudio: '0.5.0',
+  changes: 'Added a switch',
+  license: 'NOASSERTION',
+  credits: 'Koxora',
+};
+function nextCatalog(count: number) {
+  return {
+    schema: 2,
+    sourceRevision: 'f'.repeat(40),
+    publishers: snapshot.publishers,
+    items: Array.from({ length: count }, (_, index) => ({
+      ...snapshot.items[0],
+      id: 'campus-' + index,
+      release: revision,
+    })),
+  };
+}
+
+it('opens larger feeds with a fixed source, item count and independent decoded byte limits', async () => {
+  for (const n of [181, 192, 193, 194, 384, 385]) {
+    const json = JSON.stringify(nextCatalog(n));
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(new Response(json.padEnd(512 * 1024, ' ')));
+    vi.stubGlobal('fetch', fetch);
+    const result = fetchCatalog(new AbortController().signal);
+    if (n === 385) await expect(result).rejects.toThrow();
+    else {
+      const { items } = await result;
+      expect(items).toHaveLength(n);
+      expect(items[n - 1].release).toEqual({
+        ...revision,
+        sourceRevision: 'f'.repeat(40),
+      });
+    }
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toBe(
+      'https://koxora.app/marketplace/studio-0.5.json',
+    );
+  }
+  for (const size of [96 * 1024, 96 * 1024 + 1]) {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 410 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(snapshot).padEnd(size, ' ')),
+      );
+    vi.stubGlobal('fetch', fetch);
+    const result = fetchCatalog(new AbortController().signal);
+    if (size === 96 * 1024) await expect(result).resolves.toBeDefined();
+    else await expect(result).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  }
+});
+it('rejects invalid or incomplete feeds without downgrading the request', async () => {
+  const feed = nextCatalog(1);
+  const row = feed.items[0];
+  for (const response of [
+    new Response(JSON.stringify(feed).padEnd(512 * 1024 + 1, ' ')),
+    new Response('', { status: 500 }),
+    new Response(JSON.stringify(feed), { status: 206 }),
+    ...[
+      { ...feed, sourceRevision: 'main' },
+      { ...feed, items: [row, row] },
+      {
+        ...feed,
+        items: [{ ...row, file: 'https://example.org/a.template.koxora' }],
+      },
+      ...[
+        { revision: 0 },
+        { revision: 1.5 },
+        { revision: 1000000 },
+        { changes: '\u202edownload' },
+        { license: 'https://example.net' },
+        { minimumStudio: '0.6.0' },
+        { credits: 'a'.repeat(241) },
+        { sourceRevision: 'head' },
+      ].map((patch) => ({
+        ...feed,
+        items: [{ ...row, release: { ...revision, ...patch } }],
+      })),
+    ].map((data) => new Response(JSON.stringify(data))),
+  ]) {
+    const fetch = vi.fn().mockResolvedValue(response);
+    vi.stubGlobal('fetch', fetch);
+    await expect(fetchCatalog(new AbortController().signal)).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
   }
 });

@@ -2036,5 +2036,10 @@
   "htmlExport.review": "Vérifier le contenu et choisir les calques",
   "htmlExport.items": "Formes {shapes} · Connexions {connections} · Graphiques {charts}",
   "htmlExport.disclosure": "Excluez ici les calques confidentiels. Les filtres masquent les données. Tous les calques inclus et les valeurs tracées restent dans le fichier. Filtrer un tableau ne modifie pas son graphique.",
-  "htmlExport.layerLimit": "Sélectionnez au plus 128 calques par page ou désactivez leur contrôle."
+  "htmlExport.layerLimit": "Sélectionnez au plus 128 calques par page ou désactivez leur contrôle.",
+  "marketplace.revision": "Révision {revision}",
+  "marketplace.previous": "Rétablir la version précédente",
+  "marketplace.swapPack": "Utiliser la révision {revision} de {name} ? La langue active reste sélectionnée. Vous pouvez revenir en arrière dans les éléments installés.",
+  "marketplace.keepPalette": "Enregistrer une autre version de {name} ? Votre palette active et vos modifications seront conservées.",
+  "marketplace.source": "Source sur GitHub"
 }

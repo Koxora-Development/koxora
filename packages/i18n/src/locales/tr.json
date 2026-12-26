@@ -2036,5 +2036,10 @@
   "htmlExport.review": "İçeriği incele ve katmanları seç",
   "htmlExport.items": "Şekiller {shapes} · Bağlantılar {connections} · Grafikler {charts}",
   "htmlExport.disclosure": "Gizli katmanları burada hariç tutun. Filtreler yalnızca içeriği gizler. Dahil edilen katmanlar ve gösterilen değerler dosyada kalır. Tablo filtresi grafiği değiştirmez.",
-  "htmlExport.layerLimit": "Sayfa başına en fazla 128 katman ekleyin veya katman denetimlerini kapatın."
+  "htmlExport.layerLimit": "Sayfa başına en fazla 128 katman ekleyin veya katman denetimlerini kapatın.",
+  "marketplace.revision": "Sürüm {revision}",
+  "marketplace.previous": "Önceki sürümü geri yükle",
+  "marketplace.swapPack": "{name} için {revision} sürümü kullanılsın mı? Etkin dil seçili kalır. Yüklü öğelerden önceki sürüme dönebilirsiniz.",
+  "marketplace.keepPalette": "{name} için başka bir sürüm kaydedilsin mi? Etkin paletiniz ve değişiklikleriniz korunur.",
+  "marketplace.source": "GitHub’daki kaynak"
 }

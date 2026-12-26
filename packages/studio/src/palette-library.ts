@@ -1,3 +1,4 @@
+import { readReceipt, type Receipt } from './marketplace-revisions';
 import {
   readPersonalPalette,
   presetDefaults,
@@ -8,6 +9,7 @@ import type { InterfacePalette, PaletteChoice } from './preferences';
 export type Preset = Exclude<InterfacePalette, 'marketplace' | 'custom'>;
 export type PresetEdits = Partial<Record<Preset, PersonalPalette>>;
 export type InstalledTheme = {
+  source?: Receipt;
   original: PersonalPalette;
   current: PersonalPalette;
 };
@@ -41,7 +43,12 @@ export function readInstalledThemes(input: unknown) {
     const key = JSON.stringify(original);
     if (seen.has(key)) continue;
     seen.add(key);
-    themes.push({ original, current });
+    const source = readReceipt(item.source);
+    themes.push({
+      original,
+      current,
+      ...(source?.key.endsWith('/und') && { source }),
+    });
   }
   return themes.length ? themes : undefined;
 }
@@ -84,6 +91,7 @@ export function themeName(list: InstalledTheme[], theme: InstalledTheme) {
 export function installTheme(
   saved: PaletteChoice,
   original: PersonalPalette,
+  source?: Receipt,
 ): PaletteChoice {
   const list = installedThemes(saved);
   const known = list.find((item) => samePalette(item.original, original));
@@ -92,7 +100,9 @@ export function installTheme(
     palette: 'marketplace',
     marketplacePalette: current,
     marketplaceSource: original,
-    installedThemes: known ? list : [...list, { original, current }],
+    installedThemes: known
+      ? list
+      : [...list, { original, current, ...(source && { source }) }],
   };
 }
 

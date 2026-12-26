@@ -27,6 +27,7 @@ import {
   savePickedProject,
 } from './browser-save';
 import { StartPage } from './start-page';
+import { receipt, newer, type Receipt } from './marketplace-revisions';
 import { MarketplaceBrowser } from './marketplace-browser';
 import {
   languagePacks,
@@ -45,6 +46,7 @@ import {
 import { type PersonalPalette } from './interface-colors';
 import {
   downloadOffer,
+  languageIdentity,
   parseAppearanceFile,
   projectTemplateSource,
   type Offer,
@@ -108,7 +110,12 @@ import {
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { packByteLimit, translate, type MessageKey } from '@koxora/i18n';
+import {
+  locales,
+  packByteLimit,
+  translate,
+  type MessageKey,
+} from '@koxora/i18n';
 import { Dialog, Icon } from '@koxora/ui';
 import { ProjectNameField } from './project-title';
 import {
@@ -1217,54 +1224,130 @@ export function Projects({
       setOperation(null);
     }
   }
-  function removeLanguage(tag: string) {
+  async function writeLanguages(commit: () => void | Promise<void>) {
     if (busy || navigationLock.current) return;
     setTemplateError(null);
+    setOperation('saving');
     try {
-      languagePacks.remove(tag);
-      if (tag === locale) onLocale('system');
-      setNotice(t('packs.removed') + ' · ' + tag);
+      if (navigator.locks)
+        await navigator.locks.request('koxora.languages', commit);
+      else await commit();
     } catch (error) {
       setNotice(null);
       setTemplateError(
         error instanceof PackError ? `packs.${error.reason}` : 'packs.invalid',
       );
+    } finally {
+      setOperation(null);
     }
   }
-  function confirmLanguage(text: string, showAdded?: () => void) {
+  function removeLanguage(tag: string) {
+    void writeLanguages(() => {
+      languagePacks.remove(tag);
+      if (tag === locale) onLocale('system');
+      setNotice(t('packs.removed') + ' · ' + tag);
+    });
+  }
+  function changePack(
+    tag: string,
+    text: string,
+    expected: Receipt,
+    target: Receipt,
+  ) {
+    void writeLanguages(async () => {
+      const active = locales[tag];
+      const next = parseLanguagePack(text);
+      if (
+        !active ||
+        (await languageIdentity(active)).sha256 !== expected.sha256 ||
+        (await languageIdentity(next)).sha256 !== target.sha256 ||
+        locales[tag] !== active
+      )
+        throw new PackError('changed');
+      languagePacks.replace(tag, text, expected, target);
+      if (tag === locale) onLocale(localePreference);
+      setNotice(
+        t('marketplace.revision', {
+          revision: String(target.revision || '—'),
+        }) +
+          ' · ' +
+          tag,
+      );
+    });
+  }
+  function confirmPackChange(
+    tag: string,
+    text: string,
+    expected: Receipt,
+    target: Receipt,
+    restore = false,
+  ) {
     const pack = parseLanguagePack(text);
+    setConfirmation({
+      title: 'marketplace.languages',
+      message: 'marketplace.swapPack',
+      values: { name: pack.label, revision: String(target.revision || '—') },
+      confirmLabel: restore ? 'marketplace.previous' : 'marketplace.install',
+      action: () => void changePack(tag, text, expected, target),
+    });
+  }
+  function confirmLanguage(
+    text: string,
+    showAdded?: () => void,
+    source?: Offer,
+  ) {
+    const pack = parseLanguagePack(text);
+    const current = languagePacks.revision(pack.locale)?.current;
+    if (
+      current &&
+      locales[pack.locale] &&
+      source?.kind === 'language' &&
+      newer(source, current)
+    )
+      return confirmPackChange(pack.locale, text, current, receipt(source));
     setConfirmation({
       title: 'marketplace.languages',
       message: 'marketplace.useLanguage',
       values: { name: pack.label, locale: pack.locale },
       confirmLabel: 'marketplace.install',
-      action: () => {
-        try {
-          const tag = languagePacks.install(text);
+      action: () =>
+        void writeLanguages(() => {
+          const tag = languagePacks.install(text, source && receipt(source));
           onLocale(tag);
           showAdded?.();
           setNotice(translate(tag, 'packs.added'));
-        } catch (error) {
-          setTemplateError(
-            error instanceof PackError
-              ? `packs.${error.reason}`
-              : 'packs.invalid',
-          );
-        }
-      },
+        }),
     });
   }
   function confirmAppearance(
     appearance: PersonalPalette,
     showAdded?: () => void,
+    source?: Offer,
   ) {
+    const update =
+      source?.kind === 'appearance' &&
+      installedThemes(palette.saved).some(
+        (t) => t.source && newer(source, t.source),
+      );
     setConfirmation({
       title: 'marketplace.appearances',
-      message: 'marketplace.useAppearance',
+      message: update ? 'marketplace.keepPalette' : 'marketplace.useAppearance',
       values: { name: appearance.name },
-      confirmLabel: 'marketplace.apply',
+      confirmLabel: update ? 'marketplace.install' : 'marketplace.apply',
       action: () => {
-        palette.onApply(installTheme(palette.saved, appearance));
+        const next = installTheme(
+          palette.saved,
+          appearance,
+          source && receipt(source),
+        );
+        palette.onApply(
+          update
+            ? {
+                palette: palette.saved.palette,
+                installedThemes: next.installedThemes,
+              }
+            : next,
+        );
         showAdded?.();
       },
     });
@@ -1301,9 +1384,10 @@ export function Projects({
       }
       if ('kind' in source) {
         const file = await downloadOffer(source);
-        if (file.kind === 'language') return confirmLanguage(file.text);
+        if (file.kind === 'language')
+          return confirmLanguage(file.text, undefined, source);
         if (file.kind === 'appearance')
-          return confirmAppearance(file.appearance);
+          return confirmAppearance(file.appearance, undefined, source);
         bytes = file.bytes;
       } else if (languageOnly) {
         return confirmLanguage(await readLanguageFile(source), () =>
@@ -4088,6 +4172,22 @@ export function Projects({
                 action: () => removeLanguage(tag),
               })
             }
+            onRestore={(tag) => {
+              const saved = languagePacks.revision(tag);
+              if (saved?.previous) {
+                try {
+                  confirmPackChange(
+                    tag,
+                    saved.previous.raw,
+                    saved.current,
+                    saved.previous.source,
+                    true,
+                  );
+                } catch {
+                  setTemplateError('packs.invalid');
+                }
+              }
+            }}
             onGet={(item) => void importLibraryItem(item)}
             onImport={(file, clear, languageOnly) =>
               void importLibraryItem(file, clear, languageOnly)
