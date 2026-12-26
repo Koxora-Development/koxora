@@ -1,0 +1,8 @@
+digraph Lab {
+  rankdir=LR;
+  ui [label="Booking form", shape=component];
+  booking [label="Booking service", shape=component];
+  calendar [label="Lab calendar", shape=component];
+  ui -> booking [label="submit", style=dashed, arrowhead=vee];
+  booking -> calendar [label="reserve", style=dashed, arrowhead=vee];
+}

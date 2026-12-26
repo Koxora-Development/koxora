@@ -269,3 +269,34 @@ it('retains identities across generated class edits and protects previous profil
     ),
   ).toThrow();
 });
+
+it('protects named participants and activation identities in live sequences', () => {
+  const text = 'sequenceDiagram\nA->>B: Ping';
+  const p = compileDiagram({ format: 'mmd', text }, true, 'Calls', uuid, now);
+  const h = new StudioHistory();
+  expect(() =>
+    h.diagram(p, edit(p, 'mmd', 'sequenceDiagram\nB->>A: Ping'), uuid, now),
+  ).toThrow();
+  expect(() =>
+    h.diagram(
+      p,
+      edit(
+        p,
+        'mmd',
+        'sequenceDiagram\nparticipant A\nparticipant B\nB->>A: Ping',
+      ),
+      uuid,
+      now,
+    ),
+  ).toThrow();
+  const next = h.diagram(
+    p,
+    edit(p, 'mmd', text.replace('Ping', 'Check')),
+    uuid,
+    now,
+  );
+  expect(first(next).nodes.map((n) => n.id)).toEqual(
+    first(p).nodes.map((n) => n.id),
+  );
+  expect(first(next).connections[2].id).toBe(first(p).connections[2].id);
+});

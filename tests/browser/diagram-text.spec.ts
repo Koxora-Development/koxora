@@ -154,3 +154,65 @@ test('Mermaid ER previews native tables with keys and exports connector multipli
     restored.getByRole('button', { name: 'New project' }),
   ).toBeDisabled();
 });
+
+test('sequence messages are native and a rejected self-call leaves the diagram intact', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  const dialog = await openImport(page);
+  await context.setOffline(true);
+  await dialog
+    .getByLabel('Local file')
+    .setInputFiles('docs/examples/lab-reservation.mmd');
+  await expect(
+    dialog.locator('svg.diagram-text-preview [data-node-id]'),
+  ).toHaveCount(13);
+  await expect(dialog.locator('[data-connection-id]')).toHaveCount(15);
+  await dialog.getByRole('button', { name: 'New project' }).click();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  const text = await save(page, 'mmd');
+  expect(text).toContain('P1-)P2: Reserve room 12');
+  expect(text).toContain('P1-->>P0: Confirm reservation');
+  await openImport(page);
+  await dialog.locator('textarea').fill('sequenceDiagram\nA->>A: self');
+  await expect(
+    dialog.getByRole('button', { name: 'New project' }),
+  ).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page
+    .getByRole('dialog', { name: 'Unsaved editor draft' })
+    .getByRole('button', { name: 'Discard draft' })
+    .click();
+  await expect(dialog).toBeHidden();
+  // The canvas culls offscreen activations on narrow devices.
+  expect(await save(page, 'mmd')).toBe(text);
+});
+
+for (const name of ['activity', 'components', 'use-cases']) {
+  test(
+    'DOT preserves native UML roles offline for ' + name,
+    async ({ page, context }) => {
+      await page.goto('/');
+      const dialog = await openImport(page);
+      await context.setOffline(true);
+      await dialog
+        .getByLabel('Local file')
+        .setInputFiles('docs/examples/lab-' + name + '.dot');
+      await dialog.getByRole('button', { name: 'New project' }).click();
+      await expect(page.locator('.save-status')).toHaveText(
+        'Saved on this device',
+      );
+      const text = await save(page, 'dot');
+      expect(text).toContain(
+        'uml=' +
+          {
+            activity: 'action',
+            components: 'component',
+            'use-cases': 'usecase',
+          }[name],
+      );
+      expect(text).not.toContain('http');
+    },
+  );
+}

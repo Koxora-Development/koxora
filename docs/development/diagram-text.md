@@ -2,6 +2,8 @@
 
 Studio v0.4.1 supports two-way page editing and local interchange for parts of CORE-008, DIAG-001, DIAG-005, DIAG-008, DIAG-010, DIAG-011, DIAG-013, DIAG-026 and IO-010. The [catalog](../product/feature-catalog.md) describes the longer-term scope.
 
+For the next release, try the [lab reservation sequence, activities, components and use cases](uml-sequences.md).
+
 ## Edit live
 
 Open a project and select **Editor → JSON**. If the inspector is hidden, choose **View → Inspector** first. The JSON describes the active page, including drawings you made by hand. You can keep drawing on the canvas while the editor is open.

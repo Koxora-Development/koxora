@@ -79,6 +79,8 @@ impl Format {
                             DiagramFormat::Mmd => {
                                 text.starts_with("classDiagram\n  class ")
                                     || text.starts_with("erDiagram\n  ")
+                                    || text.starts_with("sequenceDiagram\n  participant P0 as ")
+                                    || text.starts_with("sequenceDiagram\n  actor P0 as ")
                             }
                             DiagramFormat::Md => text.starts_with("# "),
                             DiagramFormat::Dot => {
@@ -663,6 +665,16 @@ mod tests {
             (DiagramFormat::Md, "md", "# Root\n"),
             (DiagramFormat::Mmd, "mmd", "classDiagram\n  class Account\n"),
             (DiagramFormat::Mmd, "mmd", "erDiagram\n  USER\n"),
+            (
+                DiagramFormat::Mmd,
+                "mmd",
+                "sequenceDiagram\n  actor P0 as Teacher\n  participant P1 as Lab\n  P0->>P1: Book\n",
+            ),
+            (
+                DiagramFormat::Mmd,
+                "mmd",
+                "sequenceDiagram\n  participant P0 as Lab\n  participant P1 as Calendar\n  P0-)P1: Book\n",
+            ),
             (DiagramFormat::Dot, "dot", "digraph Koxora {\n n1;\n}\n"),
             (
                 DiagramFormat::Json,
