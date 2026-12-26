@@ -174,6 +174,7 @@ import {
   type LocalTemplateSummary,
   type ProjectSummary,
   PartialTransferError,
+  PendingTransferDraftError,
   PartialBatchError,
   type BatchReceipt,
 } from '@koxora/persistence';
@@ -937,6 +938,11 @@ export function Projects({
       timeStyle: 'short',
     }).format(new Date(value));
   function report(error: unknown) {
+    if (error instanceof PendingTransferDraftError) {
+      setError('tree.transferDraft');
+      setErrorPath(null);
+      return;
+    }
     if (error instanceof PartialBatchError) {
       setError('ai.partialSave');
       setErrorPath(null);

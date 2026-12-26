@@ -1610,6 +1610,7 @@
   "tree.transferBlankPage": "Er blijft een lege pagina achter in het oorspronkelijke document.",
   "tree.transferBlankDocument": "Er blijft een leeg document achter in het oorspronkelijke project.",
   "tree.transferBlocked": "Door deze verplaatsing zouden verwijzingen verloren gaan of bestaande gegevens worden overschreven. Controleer de gekoppelde items of kies een ander project.",
+  "tree.transferDraft": "Een pagina heeft een lokaal concept in de editor. Herstel of verwijder het in het bronproject voordat je de pagina verplaatst.",
   "tree.transferPartial": "Studio kon de verplaatsing niet bevestigen. Controleer beide projecten en de vorige opgeslagen versies voordat je het opnieuw probeert.",
   "tree.transferDone": "‘{name}’ is verplaatst naar ‘{project}’.",
   "text.family.abril-fatface": "Abril Fatface",

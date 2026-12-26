@@ -1610,6 +1610,7 @@
   "tree.transferBlankPage": "Im ursprünglichen Dokument bleibt eine leere Seite zurück.",
   "tree.transferBlankDocument": "Im ursprünglichen Projekt bleibt ein leeres Dokument zurück.",
   "tree.transferBlocked": "Beim Verschieben würden Verweise ungültig oder Inhalte überschrieben. Prüfe die Verknüpfungen oder wähle ein anderes Projekt.",
+  "tree.transferDraft": "Für eine Seite gibt es einen lokalen Editorentwurf. Stelle ihn im Quellprojekt wieder her oder verwirf ihn, bevor du die Seite verschiebst.",
   "tree.transferPartial": "Studio konnte das Verschieben nicht bestätigen. Prüfe vor einem erneuten Versuch beide Projekte und ihre vorherigen Speicherstände.",
   "tree.transferDone": "„{name}“ nach „{project}“ verschoben.",
   "text.family.abril-fatface": "Abril Fatface",

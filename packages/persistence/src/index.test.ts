@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   createProject,
   ProjectError,
@@ -16,6 +16,7 @@ import {
   ProjectRepository,
   PartialBatchError,
   PartialTransferError,
+  PendingTransferDraftError,
   type SnapshotStore,
 } from './index';
 import { readZip, writeZip } from '../../project/src/zip';
@@ -614,10 +615,10 @@ it('checks both tokens before removing from the source and retains recovery snap
   project.manifest.title = 'Remaining';
   destination.manifest.title = 'Received';
   await expect(
-    repo.saveTransfer(project, before + ' ', destination, target),
+    repo.saveTransfer(project, before + ' ', destination, target, []),
   ).rejects.toMatchObject({ code: 'conflict' });
   await expect(
-    repo.saveTransfer(project, before, destination, target + ' '),
+    repo.saveTransfer(project, before, destination, target + ' ', []),
   ).rejects.toMatchObject({ code: 'conflict' });
   expect(await store.read(from)).toBe(before);
   expect(await store.read(to)).toBe(target);
@@ -626,6 +627,7 @@ it('checks both tokens before removing from the source and retains recovery snap
     before,
     destination,
     target,
+    [],
   );
   expect((await repo.open(to)).token).toBe(committed);
   expect((await repo.open(from)).project.manifest.title).toBe('Remaining');
@@ -654,6 +656,7 @@ it('uses one native transfer, including both revisions and previous saves', asyn
     before,
     destination,
     target,
+    [],
   );
   expect(calls).toEqual([
     {
@@ -684,10 +687,14 @@ it.each(['partial', 'lost reply', 'storage', 'conflict'])(
       calls++;
       throw failure;
     });
-    const result = store.writePair(update, {
-      ...update,
-      id: crypto.randomUUID(),
-    });
+    const result = store.writePair(
+      update,
+      {
+        ...update,
+        id: crypto.randomUUID(),
+      },
+      [],
+    );
     if (failure === 'storage' || failure === 'conflict')
       await expect(result).rejects.toMatchObject({ code: failure });
     else await expect(result).rejects.toThrow(PartialTransferError);
@@ -708,7 +715,7 @@ it('reports a partial copy when a single-file store cannot commit the second rev
     await write(id, expected, value);
   };
   await expect(
-    repo.saveTransfer(project, before, destination, target),
+    repo.saveTransfer(project, before, destination, target, []),
   ).rejects.toThrow(PartialTransferError);
   expect((await repo.open(project.manifest.projectId)).token).toBe(before);
   expect(
@@ -724,12 +731,12 @@ it('does not write either record if validation fails or destination storage is f
   project.manifest.title = 'Remaining';
   destination.manifest.title = '';
   await expect(
-    repo.saveTransfer(project, before, destination, target),
+    repo.saveTransfer(project, before, destination, target, []),
   ).rejects.toBeInstanceOf(ProjectError);
   destination.manifest.title = 'Received';
   store.fail = true;
   await expect(
-    repo.saveTransfer(project, before, destination, target),
+    repo.saveTransfer(project, before, destination, target, []),
   ).rejects.toMatchObject({ code: 'storage' });
   expect(await store.read(project.manifest.projectId)).toBe(before);
   expect(await store.read(destination.manifest.projectId)).toBe(target);
@@ -751,7 +758,7 @@ it.each(['source', 'destination'])(
         throw new ProjectError('storage');
     };
     await expect(
-      repo.saveTransfer(project, before, destination, target),
+      repo.saveTransfer(project, before, destination, target, []),
     ).rejects.toThrow(PartialTransferError);
     expect(
       (await repo.open(destination.manifest.projectId)).project.manifest.title,
@@ -1033,4 +1040,26 @@ it('exposes an interrupted recovery, resumes remaining files and forgets purged 
   expect(JSON.stringify([...data])).not.toContain(ids[1]);
   journal.purge(ids);
   expect(data.size).toBe(0);
+});
+
+it('stops a desktop move before native writes when the local profile contains a draft', async () => {
+  const update = { id: crypto.randomUUID(), expected: 'old', value: 'new' };
+  const page = crypto.randomUUID();
+  const check = vi
+    .spyOn(IndexedDbStore.prototype, 'prepareTransferDrafts')
+    .mockRejectedValue(new PendingTransferDraftError());
+  let invoked = false;
+  try {
+    const store = new NativeStore(async () => {
+      invoked = true;
+      throw new Error('unexpected write');
+    });
+    await expect(
+      store.writePair(update, { ...update, id: crypto.randomUUID() }, [page]),
+    ).rejects.toThrow(PendingTransferDraftError);
+    expect(check).toHaveBeenCalledWith(update.id, [page]);
+    expect(invoked).toBe(false);
+  } finally {
+    check.mockRestore();
+  }
 });

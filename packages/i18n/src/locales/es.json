@@ -1610,6 +1610,7 @@
   "tree.transferBlankPage": "Quedará una página en blanco en el documento original.",
   "tree.transferBlankDocument": "Quedará un documento en blanco en el proyecto original.",
   "tree.transferBlocked": "Mover este contenido invalidaría referencias o sobrescribiría contenido existente. Revisa los elementos vinculados o elige otro proyecto.",
+  "tree.transferDraft": "Una página tiene un borrador local en el editor. Recupéralo o descártalo en el proyecto de origen antes de mover la página.",
   "tree.transferPartial": "Studio no pudo confirmar el traslado. Revisa ambos proyectos y sus versiones guardadas anteriores antes de volver a intentarlo.",
   "tree.transferDone": "Se movió «{name}» a «{project}».",
   "text.family.abril-fatface": "Abril Fatface",

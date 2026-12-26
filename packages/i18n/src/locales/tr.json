@@ -1610,6 +1610,7 @@
   "tree.transferBlankPage": "Kaynak belgede boş bir sayfa kalacak.",
   "tree.transferBlankDocument": "Kaynak projede boş bir belge kalacak.",
   "tree.transferBlocked": "Bu taşıma işlemi başvuruları geçersiz kılacak veya mevcut içeriğin üzerine yazacak. Bağlı öğeleri kontrol edin ya da başka bir proje seçin.",
+  "tree.transferDraft": "Bir sayfanın düzenleyicide yerel bir taslağı var. Sayfayı taşımadan önce kaynak projede taslağı geri yükleyin veya silin.",
   "tree.transferPartial": "Studio taşıma işlemini doğrulayamadı. Yeniden denemeden önce her iki projeyi ve önceki kayıtlarını kontrol edin.",
   "tree.transferDone": "“{name}” öğesi “{project}” projesine taşındı.",
   "text.family.abril-fatface": "Abril Fatface",

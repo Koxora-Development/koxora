@@ -1610,6 +1610,7 @@
   "tree.transferBlankPage": "Nel documento originale rimarrà una pagina vuota.",
   "tree.transferBlankDocument": "Nel progetto originale rimarrà un documento vuoto.",
   "tree.transferBlocked": "Lo spostamento renderebbe non validi alcuni riferimenti o sovrascriverebbe contenuti esistenti. Controlla gli elementi collegati o scegli un altro progetto.",
+  "tree.transferDraft": "Una pagina ha una bozza locale nell’editor. Recuperala o scartala nel progetto di origine prima di spostare la pagina.",
   "tree.transferPartial": "Studio non ha potuto confermare lo spostamento. Controlla entrambi i progetti e i salvataggi precedenti prima di riprovare.",
   "tree.transferDone": "Spostamento di «{name}» in «{project}» completato.",
   "text.family.abril-fatface": "Abril Fatface",

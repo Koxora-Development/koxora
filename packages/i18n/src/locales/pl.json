@@ -1612,6 +1612,7 @@
   "tree.transferBlankPage": "W dokumencie źródłowym pozostanie pusta strona.",
   "tree.transferBlankDocument": "W projekcie źródłowym pozostanie pusty dokument.",
   "tree.transferBlocked": "Przeniesienie spowodowałoby zerwanie odwołań lub nadpisanie istniejącej zawartości. Sprawdź powiązane elementy lub wybierz inny projekt.",
+  "tree.transferDraft": "Jedna ze stron ma lokalną wersję roboczą w edytorze. Przed przeniesieniem strony przywróć lub odrzuć tę wersję w projekcie źródłowym.",
   "tree.transferPartial": "Studio nie mogło potwierdzić przeniesienia. Przed ponowną próbą sprawdź oba projekty i ich poprzednie zapisane wersje.",
   "tree.transferDone": "Przeniesiono „{name}” do projektu „{project}”.",
   "text.family.abril-fatface": "Abril Fatface",

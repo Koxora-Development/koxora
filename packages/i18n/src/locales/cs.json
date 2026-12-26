@@ -1612,6 +1612,7 @@
   "tree.transferBlankPage": "V původním dokumentu zůstane prázdná stránka.",
   "tree.transferBlankDocument": "V původním projektu zůstane prázdný dokument.",
   "tree.transferBlocked": "Tento přesun by porušil odkazy nebo přepsal stávající obsah. Zkontrolujte propojené položky nebo vyberte jiný projekt.",
+  "tree.transferDraft": "U jedné stránky existuje místní koncept v editoru. Před přesunutím stránky ho ve zdrojovém projektu obnovte nebo zahoďte.",
   "tree.transferPartial": "Přesun se nepodařilo potvrdit. Před dalším pokusem zkontrolujte oba projekty a jejich předchozí uložené verze.",
   "tree.transferDone": "Položka „{name}“ byla přesunuta do projektu „{project}“.",
   "text.family.abril-fatface": "Abril Fatface",

@@ -1611,6 +1611,7 @@
   "tree.transferBlankPage": "În documentul inițial va rămâne o pagină goală.",
   "tree.transferBlankDocument": "În proiectul inițial va rămâne un document gol.",
   "tree.transferBlocked": "Mutarea ar invalida referințe sau ar suprascrie conținut existent. Verifică elementele asociate sau alege alt proiect.",
+  "tree.transferDraft": "O pagină are o schiță locală în editor. Recupereaz-o sau renunță la ea în proiectul sursă înainte de a muta pagina.",
   "tree.transferPartial": "Studio nu a putut confirma mutarea. Verifică ambele proiecte și salvările lor anterioare înainte de a încerca din nou.",
   "tree.transferDone": "„{name}” a fost mutat în „{project}”.",
   "text.family.abril-fatface": "Abril Fatface",

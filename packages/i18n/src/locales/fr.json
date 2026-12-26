@@ -1610,6 +1610,7 @@
   "tree.transferBlankPage": "Une page vierge restera dans le document d’origine.",
   "tree.transferBlankDocument": "Un document vierge restera dans le projet d’origine.",
   "tree.transferBlocked": "Ce déplacement romprait des références ou écraserait du contenu existant. Vérifiez les éléments liés ou choisissez un autre projet.",
+  "tree.transferDraft": "Une page possède un brouillon local dans l’éditeur. Récupérez-le ou supprimez-le dans le projet source avant de déplacer la page.",
   "tree.transferPartial": "Studio n’a pas pu confirmer le déplacement. Vérifiez les deux projets et leurs sauvegardes précédentes avant de réessayer.",
   "tree.transferDone": "Déplacement de « {name} » vers « {project} » terminé.",
   "text.family.abril-fatface": "Abril Fatface",

@@ -1610,6 +1610,7 @@
   "tree.transferBlankPage": "En tom sida blir kvar i det ursprungliga dokumentet.",
   "tree.transferBlankDocument": "Ett tomt dokument blir kvar i det ursprungliga projektet.",
   "tree.transferBlocked": "Flytten skulle bryta referenser eller skriva över befintligt innehåll. Kontrollera länkade objekt eller välj ett annat projekt.",
+  "tree.transferDraft": "En sida har ett lokalt utkast i redigeraren. Återställ eller förkasta det i källprojektet innan du flyttar sidan.",
   "tree.transferPartial": "Studio kunde inte bekräfta flytten. Kontrollera båda projekten och deras föregående sparade versioner innan du försöker igen.",
   "tree.transferDone": "”{name}” har flyttats till ”{project}”.",
   "text.family.abril-fatface": "Abril Fatface",

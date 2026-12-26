@@ -14,6 +14,7 @@ export interface SnapshotUpdate {
   value: string;
 }
 export class PartialTransferError extends Error {}
+export class PendingTransferDraftError extends Error {}
 /** At least one file may differ from its pre-batch revision. Reload before retrying. */
 export class PartialBatchError extends Error {}
 export interface SnapshotStore {
@@ -26,6 +27,7 @@ export interface SnapshotStore {
   writePair?(
     source: SnapshotUpdate,
     destination: SnapshotUpdate,
+    movingPages: readonly string[],
   ): Promise<void>;
   keys(): Promise<string[]>;
   read(id: string): Promise<string | null>;
@@ -301,6 +303,7 @@ export class ProjectRepository {
     sourceToken: string,
     destination: Project,
     destinationToken: string,
+    movingPages: readonly string[],
   ): Promise<string> {
     const from = source.manifest.projectId;
     const to = destination.manifest.projectId;
@@ -312,6 +315,7 @@ export class ProjectRepository {
       await this.store.writePair(
         { id: from, expected: sourceToken, value: remaining },
         { id: to, expected: destinationToken, value: received },
+        movingPages,
       );
     } else {
       // A file replacement can succeed before directory sync reports an
@@ -461,13 +465,13 @@ class IndexedDbRecords {
     action: (
       store: IDBObjectStore,
       result: (value: T) => void,
-      conflict: () => void,
+      conflict: (reason?: Error) => void,
     ) => void,
   ): Promise<T> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
       let value: T;
-      let conflict = false;
+      let failure: Error | undefined;
       let tx: IDBTransaction;
       try {
         tx = db.transaction(this.storeName, mode);
@@ -477,15 +481,15 @@ class IndexedDbRecords {
         };
         tx.onabort = tx.onerror = () => {
           db.close();
-          reject(new ProjectError(conflict ? 'conflict' : 'storage'));
+          reject(failure ?? new ProjectError('storage'));
         };
         action(
           tx.objectStore(this.storeName),
           (next) => {
             value = next;
           },
-          () => {
-            conflict = true;
+          (reason) => {
+            failure = reason ?? new ProjectError('conflict');
             tx.abort();
           },
         );
@@ -557,8 +561,30 @@ function draftRange(project: string, page?: string) {
   return IDBKeyRange.bound(prefix, [...prefix, []], false, true);
 }
 
+// Drafts belong to the source project. Moving a page with a pending draft
+// would leave the text behind and make it unreachable in the destination.
+function prepareMovingPages(
+  store: IDBObjectStore,
+  project: string,
+  pages: readonly string[],
+  abort: (reason: Error) => void,
+) {
+  const now = Date.now();
+  for (const page of pages) {
+    const request = store.getKey(draftRange(project, page));
+    request.onsuccess = () => {
+      if (request.result !== undefined) abort(new PendingTransferDraftError());
+    };
+    // Windows that opened this page before the move must not create new
+    // drafts under its old project. An aborted transaction rolls this back.
+    store.put(now, ['draft-move-v1', project, page]);
+  }
+}
+
 function clearDrafts(store: IDBObjectStore, project: string) {
   store.delete(draftRange(project));
+  const moves = ['draft-move-v1', project];
+  store.delete(IDBKeyRange.bound(moves, [...moves, []], false, true));
   // Retain only the purge time to reject late input from an older tab.
   store.put(Date.now(), ['draft-purge-v1', project]);
 }
@@ -619,9 +645,11 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
     return this.transaction<DraftRecord | null>(
       'readwrite',
       (store, done, conflict) => {
+        const moved = store.get(['draft-move-v1', project, page]);
         const deleted = store.get(['draft-purge-v1', project]);
         deleted.onsuccess = () => {
-          if (deleted.result >= opened) return conflict();
+          if (moved.result >= opened || deleted.result >= opened)
+            return conflict();
           if (!expected) return write();
           const key = ['draft-v1', project, page, expected.id];
           const request = store.get(key);
@@ -647,17 +675,35 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
     });
   }
 
-  writePair(source: SnapshotUpdate, destination: SnapshotUpdate) {
-    return this.writeBatch([destination, source]);
+  prepareTransferDrafts(project: string, pages: readonly string[]) {
+    return this.transaction<void>('readwrite', (store, _done, abort) => {
+      prepareMovingPages(store, project, pages, abort);
+    });
+  }
+
+  writePair(
+    source: SnapshotUpdate,
+    destination: SnapshotUpdate,
+    movingPages: readonly string[],
+  ) {
+    return this.writeBatch([destination, source], undefined, {
+      project: source.id,
+      pages: movingPages,
+    });
   }
 
   writeBatch(
     updates: readonly SnapshotUpdate[],
     canCommit: () => boolean = () => true,
+    transfer?: { project: string; pages: readonly string[] },
   ) {
     if (!validBatch(updates))
       return Promise.reject(new ProjectError('invalid'));
     return this.transaction<void>('readwrite', (store, done, conflict) => {
+      // IndexedDB processes these requests before the two revision reads
+      // and writes, without allowing another tab to insert a draft between them.
+      if (transfer)
+        prepareMovingPages(store, transfer.project, transfer.pages, conflict);
       let remaining = updates.length;
       for (const { id, expected } of updates) {
         const request = store.get(id);
@@ -1001,7 +1047,11 @@ export class NativeStore implements SnapshotStore {
   write(id: string, expected: string | null, value: string) {
     return this.call<void>('project_write', { id, expected, value });
   }
-  async writePair(source: SnapshotUpdate, destination: SnapshotUpdate) {
+  async writePair(
+    source: SnapshotUpdate,
+    destination: SnapshotUpdate,
+    movingPages: readonly string[],
+  ) {
     // Fingerprint the entire prior envelope, including its recovery data.
     // Sending all four envelopes can exceed the WebView's IPC string limit.
     const compact = async ({ id, expected, value }: SnapshotUpdate) => ({
@@ -1013,6 +1063,11 @@ export class NativeStore implements SnapshotStore {
       source: await compact(source),
       destination: await compact(destination),
     };
+    // Desktop drafts live in the current webview profile, outside the two
+    // native project files. Invalidate older draft writers before dispatch.
+    // A failed native move can require reopening the source project.
+    if (movingPages.length)
+      await new IndexedDbStore().prepareTransferDrafts(source.id, movingPages);
     try {
       await this.invoke<void>('project_transfer', args);
     } catch (error) {
