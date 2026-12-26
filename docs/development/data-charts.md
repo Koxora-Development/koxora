@@ -57,3 +57,19 @@ Both projections read the first 100 source rows. The chart reports omitted rows 
 - Create a radar chart with three fields. Change the axis order, add and remove an axis, and compare at least two profiles. Try a dataset with missing, negative and zero values and more than six complete rows. Check the preview, reopen the saved project and export the page as SVG.
 - Move and resize a chart, change its configuration and check Undo and Redo. Reopen the exported `.koxora` project offline and verify its chart and data. Try removing the bound dataset and check that Studio protects the reference.
 - Repeat creation and configuration with the keyboard in English and German.
+
+## Preview a distribution with a box plot
+
+This development preview extends DIAG-019 and DATA-016. Save a separate copy before using it. Studio v0.4.1 cannot open a project after it has acquired the new chart feature, even if you later undo insertion or change the chart type.
+
+1. Save the [lab response times](../examples/lab-latency.md) as a local Markdown file using the raw file on GitHub. Under **Data → Project data** import the file and inspect the two columns. Hall D has no reading.
+2. Choose **Insert → Chart** and select **Box plot**. Choose **Latency (ms)** as the numeric sample. Expand **Chart values** to read the figures at full precision. Eight observations give a minimum of 4, a first quartile of 6.75, a median of 10, a third quartile of 13.5 and a maximum of 22 milliseconds.
+3. Insert the chart. Change Hall I from 13 to 5 in the dataset. The median becomes 8. Undo and check that the original values return. Refresh from a local copy with the same headers and compatible types, then save and reopen offline.
+
+Studio reads the first 100 source rows, skips missing observations and sorts a copy of the remaining numbers. It uses inclusive linear interpolation at zero-based rank `(n − 1) × p` for each quartile. The box spans Q1 to Q3, the interior mark shows the median and the whiskers reach the minimum and maximum. This convention includes all observed extremes. A single or constant sample has a zero-width box. An empty sample shows a message. The optional HTML table includes just the five figures and count. Source data remains in the project.
+
+### Import a Markdown table
+
+Use one standalone pipe table in a UTF-8 `.md` or `.markdown` file. An optional level-one heading and one blank line can precede the table. Only the table is imported. Include outer pipes on every table line, unique nonempty column names, an alignment row with at least three hyphens per column and at least one data row. Put a backslash before a literal pipe or another backslash. Remove prose, code fences and blank lines inside the table. Every row must have the same number of cells.
+
+The reader trims ordinary spaces around cells, treats empty cells as missing and applies the usual tabular type detection. Keep identifiers as text. It never follows links or renders inline markup. The imported table becomes a TSV snapshot without its filename or a live link. Refresh checks column names in order. Other Markdown workflows for diagram outlines are separate. The limits are 2 MiB, 5,000 rows including the heading, 128 columns, 100,000 cells and 16,384 code units per cell. The alignment row is excluded from row and cell counts.

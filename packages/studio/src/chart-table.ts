@@ -32,6 +32,16 @@ function chartRows(chart: DataChart, locale: string): string[][] {
       ]),
     ];
   }
+  if (chart.box) {
+    const box = chart.box;
+    return [
+      [translate(locale, 'chart.type.box'), categoryLabel],
+      ...(['min', 'q1', 'median', 'q3', 'max', 'count'] as const).map((key) => [
+        translate(locale, `chart.box.${key}`),
+        number(box[key]),
+      ]),
+    ];
+  }
   if (histogram)
     return [
       [categoryLabel, translate(locale, 'chart.frequency')],

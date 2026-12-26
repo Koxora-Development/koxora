@@ -717,6 +717,140 @@ function appendPieChart(
   }
 }
 
+function appendBoxPlot(
+  content: SVGElement,
+  box: NonNullable<DataChart['box']>,
+  label: string,
+  color: string,
+  area: Bounds,
+  size: number,
+  appearance: Appearance,
+  locale: string,
+  text: ChartText,
+  svg: SvgFactory,
+) {
+  if (area.height < size * 6) return;
+  const scale = numericScale(box.min, box.max, 0.07);
+  const x = (n: number) => area.x + area.width * scale.ratio(n);
+  const number = numberFormatters(locale);
+  const keys = ['min', 'q1', 'median', 'q3', 'max'] as const;
+  const labels = numericTickLabels(
+    keys.map((k) => box[k]),
+    number,
+  );
+  const width = area.width / keys.length;
+  const stacked = labels.some(
+    (value) => value.length * size * 0.72 > width - 2,
+  );
+  if (stacked) size = Math.min(size, area.height / 11);
+  const y = area.y + area.height * (stacked ? 0.28 : 0.37);
+  const h = area.height * (stacked ? 0.11 : 0.14);
+  const left = x(box.min),
+    right = x(box.max);
+  const stroke = appearance.textColor;
+  content.append(
+    svg('path', {
+      d:
+        'M' +
+        left +
+        ' ' +
+        (y - h / 2) +
+        'v' +
+        h +
+        ' M' +
+        left +
+        ' ' +
+        y +
+        'H' +
+        x(box.q1) +
+        ' M' +
+        x(box.q3) +
+        ' ' +
+        y +
+        'H' +
+        right +
+        ' M' +
+        right +
+        ' ' +
+        (y - h / 2) +
+        'v' +
+        h,
+      fill: 'none',
+      stroke,
+      'stroke-width': 1.5,
+      'data-chart-whiskers': '',
+    }),
+    svg('rect', {
+      x: x(box.q1),
+      y: y - h,
+      width: Math.max(0, x(box.q3) - x(box.q1)),
+      height: 2 * h,
+      fill: color,
+      'fill-opacity': 0.24,
+      stroke,
+      'stroke-width': 1.5,
+      'data-chart-box': '',
+    }),
+    svg('line', {
+      x1: x(box.median),
+      y1: y - h,
+      x2: x(box.median),
+      y2: y + h,
+      stroke,
+      'stroke-width': 3,
+      'data-chart-median': '',
+    }),
+  );
+  const count =
+    translate(locale, 'chart.box.count') + ' ' + number.count.format(box.count);
+  const middle = area.x + area.width / 2;
+  const heading = { 'font-size': size, y: area.y + size / 2 };
+  text(fittedLabel(label, area.width * 0.54, size), {
+    ...heading,
+    x: area.x,
+    'text-anchor': 'start',
+  });
+  text(count, {
+    ...heading,
+    x: area.x + area.width,
+    'text-anchor': 'end',
+    'data-chart-sample-count': '',
+  });
+  if (stacked) {
+    const rowHeight = (area.height * 0.53) / keys.length;
+    keys.forEach((key, i) => {
+      const attrs = {
+        y: area.y + area.height * 0.46 + (i + 0.5) * rowHeight,
+        'font-size': size,
+      };
+      text(translate(locale, `chart.box.${key}`), {
+        ...attrs,
+        x: middle - area.width * 0.4,
+        'text-anchor': 'start',
+      });
+      text(labels[i], {
+        ...attrs,
+        x: middle + area.width * 0.4,
+        'text-anchor': 'end',
+        'data-chart-stat': key,
+      });
+    });
+    return;
+  }
+  keys.forEach((key, i) => {
+    const attrs = { x: area.x + (i + 0.5) * width, 'font-size': size };
+    text(fittedLabel(translate(locale, `chart.box.${key}`), width - 2, size), {
+      ...attrs,
+      y: area.y + area.height - size * 2,
+    });
+    text(labels[i], {
+      ...attrs,
+      y: area.y + area.height - size / 2,
+      'data-chart-stat': key,
+    });
+  });
+}
+
 export function appendDataChart(
   group: SVGElement,
   chart: DataChart,
@@ -731,7 +865,10 @@ export function appendDataChart(
   const number = numberFormatters(locale);
   const formatCount = (value: number) => number.count.format(value);
   const numeric =
-    type === 'scatter' || type === 'histogram' || type === 'bubble';
+    type === 'scatter' ||
+    type === 'histogram' ||
+    type === 'bubble' ||
+    type === 'box';
   const axisValueLabel =
     type === 'histogram' ? translate(locale, 'chart.frequency') : valueLabel;
   const bubble = chart.bubble;
@@ -740,6 +877,20 @@ export function appendDataChart(
   let noValues = '';
   let summary = '';
   switch (type) {
+    case 'box': {
+      if (chart.box) {
+        const box = chart.box;
+        summary = (['min', 'q1', 'median', 'q3', 'max', 'count'] as const)
+          .map(
+            (key) =>
+              translate(locale, `chart.box.${key}`) +
+              ' ' +
+              axisNumber(number, box[key], true),
+          )
+          .join(', ');
+      } else noValues = translate(locale, 'data.chartNoValues');
+      break;
+    }
     case 'scatter': {
       const pairs = chart.scatter?.length ?? 0;
       if (pairs)
@@ -931,7 +1082,7 @@ export function appendDataChart(
     return;
   }
 
-  if (type === 'radar') {
+  if (type === 'radar' || type === 'box') {
     const bottom = height - padding - labelSize * footer.length * 1.65;
     if (labelSize < 5 || bottom - top < 12) return;
     previewText(padding);
@@ -942,6 +1093,19 @@ export function appendDataChart(
         'font-size': labelSize,
         'data-chart-no-values': '',
       });
+    } else if (chart.box) {
+      appendBoxPlot(
+        content,
+        chart.box,
+        categoryLabel,
+        CHART_PALETTES[palette][0],
+        { x: padding, y: top, width: right - padding, height: bottom - top },
+        labelSize,
+        appearance,
+        locale,
+        text,
+        svg,
+      );
     } else
       appendRadarChart(
         content,
