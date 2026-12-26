@@ -437,6 +437,38 @@ test('the draft preview cannot discard text changed in another window', async ({
   await expect(canvas(page).locator('[data-node-id]')).toHaveCount(0);
 });
 
+test('a held Discard cannot remove a new draft that replaces the preview during zoom', async ({
+  page,
+  context,
+}) => {
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await editor(page).click();
+  await code(page).fill('{"first":');
+  await savedDraft(page, '{"first":');
+  const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
+  await other.goto('/');
+  await button(other, 'Open project').click();
+  await editor(other).click();
+  const preview = draftPanel(other).getByRole('textbox');
+  await expect(preview).toHaveValue('{"first":');
+  await button(other, 'Discard draft').hover();
+  await other.mouse.down();
+  const replacement = '{"changed":';
+  await code(page).fill(replacement);
+  await savedDraft(page, replacement);
+  await canvas(other).dispatchEvent('wheel', { deltaY: -100, ctrlKey: true });
+  await expect(preview).toHaveValue(replacement);
+  await other.mouse.up();
+  await expect(other.locator('.save-status')).toHaveText(
+    'Saved on this device',
+  );
+  await savedDraft(other, replacement);
+  await reopenOffline(other);
+  await expect(preview).toHaveValue(replacement);
+  await other.close();
+});
+
 test('draft recovery retains local aliases for new shapes and connectors', async ({
   page,
 }) => {
@@ -703,12 +735,19 @@ for (const missing of ['removed', 'damaged']) {
     if (missing === 'damaged')
       await expect(panel).toContainText('Skipped unreadable drafts');
     else await expect(panel.getByRole('status')).toHaveCount(0);
+    const newer = button(page, 'Newer draft');
+    await newer.focus();
     const camera = await canvas(page).getAttribute('data-camera');
     await canvas(page).dispatchEvent('wheel', { deltaY: -100, ctrlKey: true });
     await expect(canvas(page)).not.toHaveAttribute('data-camera', camera!);
+    await expect(page.locator('.save-status')).toHaveText(
+      'Saved on this device',
+    );
+    await expect(newer).toBeFocused();
+    await expect(button(page, 'Resume draft')).toBeEnabled();
     await expect(preview).toHaveValue(selected);
     await expect(older).toBeDisabled();
-    await button(page, 'Newer draft').click();
+    await newer.press('Enter');
     await expect(preview).toHaveValue(newest);
     await older.click();
     await expect(preview).toHaveValue(selected);

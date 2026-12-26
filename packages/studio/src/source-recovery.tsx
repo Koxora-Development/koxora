@@ -45,6 +45,21 @@ function fingerprint(page: Page) {
   );
 }
 
+// Keep the buttons mounted across a viewport commit, including between
+// pointer down and up. Any other change must pass the full digest check.
+function sameDraftBase(before: Page, after: Page) {
+  if (before === after) return true;
+  const keys = Object.keys(before);
+  return (
+    keys.length === Object.keys(after).length &&
+    keys.every(
+      (key) =>
+        key === 'viewport' ||
+        (Object.hasOwn(after, key) && before[key] === after[key]),
+    )
+  );
+}
+
 function validAliases(page: Page, aliases: [string, string][]) {
   const ids = new Set(
     [...page.nodes, ...page.connections].map((item) => item.id),
@@ -221,9 +236,11 @@ export function useSourceRecovery(
     const projectId = project;
     const current = page;
     const from = cursor.current;
+    const obsolete = () =>
+      cancelled || active.current || cursor.current !== from;
     async function read() {
       const result = await store.readDraft(projectId, current.id, decode, from);
-      if (cancelled || active.current) return;
+      if (obsolete()) return;
       if (!result) {
         cursor.current = undefined;
         return setOffer(null);
@@ -232,7 +249,7 @@ export function useSourceRecovery(
       const matches =
         draft.base === (await fingerprint(current)) &&
         (draft.aliases === undefined || validAliases(current, draft.aliases));
-      if (cancelled || active.current) return;
+      if (obsolete()) return;
       // A viewport change must not jump back to the newest copy.
       cursor.current = result.cursor;
       setOffer({
@@ -247,7 +264,7 @@ export function useSourceRecovery(
     }
     void read()
       .catch(() => {
-        if (cancelled || active.current) return;
+        if (obsolete()) return;
         if (from) cursor.current = { ...from, direction: 'current' };
         setError('source.recoveryFailed');
       })
@@ -315,7 +332,8 @@ export function useSourceRecovery(
     }
   }
 
-  const item = !dirty && offer?.page === page ? offer : null;
+  const item =
+    !dirty && offer && page && sameDraftBase(offer.page, page) ? offer : null;
   const busy = locked || discarding || browsing;
   function browseButton(current: Offer, direction: 'newer' | 'older') {
     const newer = direction === 'newer';
@@ -399,7 +417,8 @@ export function useSourceRecovery(
             value={item.draft.text}
             aria-label={t('source.restore')}
           />
-          <div className="source-actions">
+          {/* A press on one preview must never act on its replacement. */}
+          <div className="source-actions" key={`actions:${item.record.id}`}>
             {item.matches && (
               <button
                 className="button primary"
