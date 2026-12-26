@@ -114,13 +114,10 @@ export function DiagramSourceField({
       input.removeEventListener('scroll', sync);
     };
   }, [field]);
+  // On blur the page encoder restores two-space indentation. Only direct
+  // entries of the page arrays are selectable, never a nested port ID.
   const target = useMemo(
-    () =>
-      revealId
-        ? lines.findIndex(
-            (value) => value.trim() === '"id": "' + revealId + '",',
-          )
-        : -1,
+    () => (revealId ? lines.indexOf('      "id": "' + revealId + '",') : -1),
     [lines, revealId],
   );
   useLayoutEffect(() => {

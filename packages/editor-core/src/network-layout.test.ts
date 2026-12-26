@@ -1,7 +1,13 @@
 import { test, expect } from 'vitest';
-import { exportProject, importProject } from '@koxora/project';
+import {
+  createProject,
+  exportProject,
+  importProject,
+  networkDevice,
+} from '@koxora/project';
 import {
   applyEdit,
+  applyPageCode,
   buildScene,
   previewNetwork,
   StudioHistory,
@@ -13,6 +19,48 @@ import {
   networkPage,
   networkTime,
 } from '../../../tests/fixtures/network';
+
+test('ordinary shapes with device profiles participate in layout while unmarked and pinned shapes stay put', () => {
+  const id = () => crypto.randomUUID();
+  const project = createProject('Imported', id, networkTime);
+  const base = pageCode(networkPage(project));
+  const input = JSON.parse(base.text);
+  input.shapes = ['lan', 'wan', 'label', 'cabinet'].map((name, i) => ({
+    id: name,
+    layer: input.layers[0].id,
+    kind: 'rectangle',
+    text: name,
+    x: i < 2 ? 0 : i * 400,
+    y: 0,
+    width: 120,
+    height: 80,
+    rotation: 0,
+    network:
+      name === 'label'
+        ? undefined
+        : {
+            version: 1,
+            ports: [{ id: 'p1', name: 'Port 1' }],
+            pinned: name === 'cabinet',
+          },
+  }));
+  const { next } = applyPageCode(
+    project,
+    project.documents[0].id,
+    base,
+    JSON.stringify(input),
+    id,
+    networkTime,
+  );
+  const page = networkPage(next);
+  const layout = previewNetwork(next, page, { ids: [], orthogonal: true });
+  expect(layout?.count).toBe(2);
+  expect(layout?.after.overlaps).toBe(0);
+  expect(layout?.page.nodes.slice(2)).toEqual(page.nodes.slice(2));
+  expect(layout?.page.nodes.map(networkDevice)).toEqual(
+    page.nodes.map(networkDevice),
+  );
+});
 
 test('reduce actual campus crossings deterministically, cancel by discarding the preview, commit once and reopen', async () => {
   const p = campusNetwork(),

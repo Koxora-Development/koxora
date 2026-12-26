@@ -448,3 +448,42 @@ test('a failed append keeps the candidate, reports storage failure and leaves Un
     page.getByRole('button', { name: 'Undo', exact: true }),
   ).toBeDisabled();
 });
+
+test('Show in JSON distinguishes a device-local port from a shape alias on an imported page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await page.goto('/');
+  await open(page);
+  await load(page, mixed);
+  await confirm(page).click();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  const picker = page.getByLabel('Diagram element', { exact: true });
+  if (!(await picker.isVisible()))
+    await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('tab', { name: 'Editor', exact: true }).click();
+  const code = page.getByRole('textbox', { name: 'Page code' });
+  const model = JSON.parse(await code.inputValue());
+  const first = model.shapes[0];
+  first.network = { version: 1, ports: [{ id: 'lab', name: 'SFP 1' }] };
+  model.shapes.push({
+    id: 'lab',
+    kind: 'rectangle',
+    layer: first.layer,
+    text: 'Laboratory',
+    x: 800,
+    y: 180,
+    width: 120,
+    height: 90,
+    rotation: 0,
+  });
+  await code.fill(JSON.stringify(model));
+  await expect(code).toHaveAttribute('aria-invalid', 'false');
+  const search = page.getByRole('searchbox', { name: 'Search objects' });
+  await search.fill('Laboratory');
+  await search.press('Enter');
+  await page.getByRole('button', { name: 'Show in JSON' }).press('Enter');
+  const active = page.locator('.source-mirror .source-active');
+  await expect(active).toContainText('"id": "lab"');
+  await expect(active.locator('+ div')).toContainText('"layer"');
+});

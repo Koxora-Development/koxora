@@ -55,6 +55,8 @@ A cable leaving this device can specify the following fields.
 
 ## Arrange an existing drawing
 
+Layout includes ordinary shapes with a network device profile, including shapes imported from draw.io. Port IDs are local to each device. If a port ID matches a shape alias, **Show in JSON** selects the shape.
+
 Select devices or clear the selection to consider the whole page. Choose **Format → Arrange network**. Compare overlap, crossing, obstructed segment and cable length estimates. Preview optional right-angle paths. Apply once or press Escape. The command keeps authored bends, floating ends, protected devices, explicit anchor choices and explicit label positions. It skips moving the devices of protected or manually bent links. The position pin only affects automatic network layout.
 
 The search compares four deterministic arrangements and the original. It measures straight sections, samples each cubic curve in 24 segments and estimates text bounds. It accepts a reduction in a defect count or shorter cable length on a drawing with unresolved defects without increasing the other counts. Explicitly requested orthogonal routing can also break a tie. A proposed conversion that would duplicate another path stays unchanged. Devices on pages with containers or swimlanes cannot currently be rearranged. The preview is bounded to 192 shapes, 384 cables and a 1200-segment estimate. It does not guarantee a globally optimal route, fit into a floor plan or resolve every overlap.

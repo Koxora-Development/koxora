@@ -144,6 +144,10 @@ export function hasNetworkFrames(page: Page) {
     ['container', 'swimlane-horizontal', 'swimlane-vertical'].includes(n.kind),
   );
 }
+// A device imported as an ordinary shape can acquire a network profile later.
+function isDevice(node: Node) {
+  return isNetworkDevice(node.kind) || networkDevice(node) !== undefined;
+}
 export function previewNetwork(
   project: Project,
   page: Page,
@@ -200,7 +204,7 @@ export function previewNetwork(
           !networkDevice(n)?.pinned &&
           n.metadata.pinned !== true &&
           n.geometry.pinned !== true &&
-          (isNetworkDevice(n.kind) ||
+          (isDevice(n) ||
             ['cloud', 'cloud-network', 'database', 'junction'].includes(
               n.kind,
             )),
@@ -208,7 +212,7 @@ export function previewNetwork(
       .map((n) => n.id),
   );
   const candidates = page.nodes.filter((n) => moving.has(n.id));
-  if (!candidates.some((n) => isNetworkDevice(n.kind))) return null;
+  if (!candidates.some(isDevice)) return null;
   const routes = new Set(
     page.connections
       .filter(
