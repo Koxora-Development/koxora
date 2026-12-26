@@ -57,6 +57,7 @@ export function DiagramSourceField({
   invalid = false,
   onBlur,
   revealId,
+  revealRequest,
   onComposing,
   field,
   invalidLine,
@@ -69,6 +70,7 @@ export function DiagramSourceField({
   invalid?: boolean;
   onBlur?: () => void;
   revealId?: string;
+  revealRequest?: number;
   onComposing?: (active: boolean, value: string) => void;
   field: RefObject<HTMLTextAreaElement | null>;
   invalidLine?: number;
@@ -126,7 +128,7 @@ export function DiagramSourceField({
     if (target < 0 || document.activeElement === input) return;
     const height = parseFloat(getComputedStyle(input).lineHeight);
     input.scrollTo(0, Math.max(0, target - 2) * height);
-  }, [field, target, revealId]);
+  }, [field, target, revealId, revealRequest]);
   const highlighted = focused || target < 0 ? active : target + 1;
   const selected = lines.slice(visible.start, visible.end);
   const offset = { paddingTop: 'calc(0.8em + ' + visible.start + 'lh)' };

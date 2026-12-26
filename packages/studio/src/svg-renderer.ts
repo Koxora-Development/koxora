@@ -1,3 +1,4 @@
+import { alignmentGuides } from './alignment-guides';
 import { connectionMarkerGeometry } from './connection-marker';
 import { appendDataChart } from './data-chart-svg';
 import {
@@ -81,6 +82,7 @@ export class SvgRenderer {
     } | null = null,
     linkTitles: ReadonlyMap<string, string> = new Map(),
     highlighted: string | null = null,
+    moving?: readonly string[],
   ): boolean {
     const { camera, grid } = state;
     const step = gridStep(grid.spacing, camera.zoom) * camera.zoom;
@@ -128,14 +130,31 @@ export class SvgRenderer {
         .get(key)!
         .classList.toggle('connection-target', targetIds.has(model.id));
     };
+    const selection = new Set(selected);
+    // Keep the viewport budget even on very dense pages. Reserve space
+    // for the active selection first, then sort the result by paint order.
+    function projected<T extends { id: string }>(items: T[]) {
+      if (items.length <= MAX_VISIBLE) return items;
+      if (!selection.size && !highlighted) return items.slice(0, MAX_VISIBLE);
+      const priority: T[] = [],
+        others: T[] = [];
+      for (const row of items) {
+        if (selection.has(row.id) || row.id === highlighted) priority.push(row);
+        else if (others.length < MAX_VISIBLE) others.push(row);
+        if (priority.length === MAX_VISIBLE) break;
+      }
+      return priority.concat(others.slice(0, MAX_VISIBLE - priority.length));
+    }
+    const nodes = projected(visible.nodes);
+    const connections = projected(visible.connections);
     const entries = [
-      ...visible.connections.slice(0, MAX_VISIBLE).map((edge) => ({
+      ...connections.map((edge) => ({
         key: `edge:${edge.id}`,
         model: edge,
         order: edge.paintOrder,
         create: () => renderEdge(edge),
       })),
-      ...visible.nodes.slice(0, MAX_VISIBLE).map((node) => ({
+      ...nodes.map((node) => ({
         key: `node:${node.id}`,
         model: node,
         order: node.paintOrder,
@@ -207,10 +226,7 @@ export class SvgRenderer {
           ),
         );
     }
-    const selection = new Set(selected);
-    for (const n of visible.nodes
-      .slice(0, MAX_VISIBLE)
-      .filter((n) => selection.has(n.id))) {
+    for (const n of nodes.filter((n) => selection.has(n.id))) {
       const g = n.geometry;
       if (isDrawing(n.kind)) {
         const [a, b] = lineEndpoints(g);
@@ -282,9 +298,7 @@ export class SvgRenderer {
           );
       }
     }
-    for (const e of visible.connections
-      .slice(0, MAX_VISIBLE)
-      .filter((e) => selection.has(e.id))) {
+    for (const e of connections.filter((e) => selection.has(e.id))) {
       this.overlay.append(
         svg('path', {
           d: e.path,
@@ -337,6 +351,20 @@ export class SvgRenderer {
             }),
           );
       }
+    }
+    if (moving?.length) {
+      for (const line of alignmentGuides(nodes, new Set(moving), camera.zoom))
+        this.overlay.append(
+          svg('line', {
+            ...line,
+            class: 'alignment-guide',
+            stroke: 'var(--accent)',
+            'stroke-dasharray': '5 3',
+            'stroke-width': 1.5,
+            'vector-effect': 'non-scaling-stroke',
+            'pointer-events': 'none',
+          }),
+        );
     }
     if (marquee)
       this.overlay.append(
