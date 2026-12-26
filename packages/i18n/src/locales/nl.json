@@ -1992,5 +1992,12 @@
   "ai.steps": "Voltooide stappen",
   "ai.runSteps": "Resterende stappen uitvoeren",
   "ai.stepCost": "Elke stap stuurt één mogelijk betaald verzoek met de huidige projecttoegang. De chatgeschiedenis blijft lokaal. Bij controle of fouten pauzeert de uitvoering.",
-  "ai.nextStep": "Doorgaan na controle"
+  "ai.nextStep": "Doorgaan na controle",
+  "objects.search": "Objecten zoeken",
+  "objects.layers": "Alle zichtbare lagen",
+  "objects.locked": "Vergrendeld",
+  "objects.fit": "Selectie in beeld",
+  "objects.json": "Tonen in JSON",
+  "objects.map": "Minikaart",
+  "objects.mapHelp": "Klik om het beeld te verplaatsen. Pijlen om te schuiven, Enter om te centreren, Escape om te sluiten."
 }

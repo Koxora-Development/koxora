@@ -1,0 +1,56 @@
+.studio-shell .objects-panel {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  overflow-x: auto;
+}
+.studio-shell .objects-panel :is(input, select) {
+  min-height: 2.4em;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  min-width: 0;
+  padding: 0.25em 0.6em;
+  border: 1px solid var(--line);
+  border-radius: 0.4em;
+}
+.studio-shell .objects-panel > input,
+.studio-shell .objects-panel > select {
+  flex: 1 0 10em;
+  width: 10em;
+}
+.studio-shell .objects-panel label.element-picker {
+  flex: 2 0 13em;
+  min-width: 0;
+  width: 13em;
+}
+.studio-shell .objects-panel .element-picker select {
+  width: 100%;
+}
+.studio-shell .objects-panel .button {
+  flex: none;
+  white-space: nowrap;
+}
+.drawing-minimap {
+  position: absolute;
+  inset-inline-end: 8px;
+  inset-block-end: 8px;
+  width: min(38%, calc(206px * var(--ui-scale, 1)));
+  height: min(38%, calc(132px * var(--ui-scale, 1)));
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px #0002;
+  cursor: crosshair;
+  overflow: hidden;
+}
+.drawing-minimap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.drawing-minimap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

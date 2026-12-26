@@ -58,6 +58,7 @@ type Props = { locale: string; busy: boolean } & (
       onNativeCode: (value: boolean) => void;
       showPageCode: boolean;
       selected: string | null;
+      revealRequest?: number;
       onPageCode: PageCodeCommit;
       onImportPage: (base: PageCode, text: string) => void;
       onExportPage: (base: PageCode) => Promise<boolean>;
@@ -716,6 +717,7 @@ export function DiagramEditor(props: Props) {
                   onImportPage={props.onImportPage}
                   onExportPage={props.onExportPage}
                   selected={props.selected}
+                  revealRequest={props.revealRequest}
                   locked={locked}
                   format={formatPicker}
                   onCommit={props.onPageCode}

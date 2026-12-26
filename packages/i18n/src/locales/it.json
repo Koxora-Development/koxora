@@ -1992,5 +1992,12 @@
   "ai.steps": "Passaggi completati",
   "ai.runSteps": "Esegui i passaggi rimanenti",
   "ai.stepCost": "Ogni passaggio invia una richiesta potenzialmente a pagamento con gli accessi correnti. La cronologia resta locale. Errori o revisioni sospendono l’esecuzione.",
-  "ai.nextStep": "Continua dopo la verifica"
+  "ai.nextStep": "Continua dopo la verifica",
+  "objects.search": "Cerca oggetti",
+  "objects.layers": "Tutti i livelli visibili",
+  "objects.locked": "Bloccato",
+  "objects.fit": "Inquadra selezione",
+  "objects.json": "Mostra in JSON",
+  "objects.map": "Minimappa",
+  "objects.mapHelp": "Fai clic per spostare la vista. Frecce per navigare, Invio per centrare, Esc per chiudere."
 }

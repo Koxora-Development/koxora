@@ -1994,5 +1994,12 @@
   "ai.steps": "Ukończone kroki",
   "ai.runSteps": "Wykonaj pozostałe kroki",
   "ai.stepCost": "Każdy krok wysyła potencjalnie płatne żądanie z bieżącym dostępem do projektów. Historia zostaje lokalnie. Błędy i przegląd wstrzymują pracę.",
-  "ai.nextStep": "Kontynuuj po sprawdzeniu"
+  "ai.nextStep": "Kontynuuj po sprawdzeniu",
+  "objects.search": "Szukaj obiektów",
+  "objects.layers": "Wszystkie widoczne warstwy",
+  "objects.locked": "Zablokowany",
+  "objects.fit": "Pokaż zaznaczenie",
+  "objects.json": "Pokaż w JSON",
+  "objects.map": "Minimapa",
+  "objects.mapHelp": "Kliknij, aby przesunąć widok. Strzałki przesuwają, Enter centruje, Escape zamyka mapę."
 }

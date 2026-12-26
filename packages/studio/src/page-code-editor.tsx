@@ -28,6 +28,7 @@ export function PageCodeEditor({
   locale,
   format,
   selected,
+  revealRequest,
   locked,
   project,
   onImportPage,
@@ -49,6 +50,7 @@ export function PageCodeEditor({
   locale: string;
   format: ReactNode;
   selected: string | null;
+  revealRequest?: number;
   locked: boolean;
   project: Project;
   onImportPage: (base: PageCode, text: string) => void;
@@ -302,6 +304,7 @@ export function PageCodeEditor({
           locked={locked || base.readOnly}
           invalid={!!error && error !== 'composing'}
           invalidLine={error instanceof PageCodeError ? error.line : undefined}
+          revealRequest={revealRequest}
           revealId={!error && selected ? base.names.get(selected) : undefined}
           onChange={edit}
           onComposing={(active, value) => {

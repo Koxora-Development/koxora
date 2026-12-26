@@ -1994,5 +1994,12 @@
   "ai.steps": "Dokončené kroky",
   "ai.runSteps": "Spustit zbývající kroky",
   "ai.stepCost": "Každý krok odešle možná placený požadavek s aktuálním přístupem k projektům. Historie zůstává místní. Kontrola či chyby běh pozastaví.",
-  "ai.nextStep": "Pokračovat po kontrole"
+  "ai.nextStep": "Pokračovat po kontrole",
+  "objects.search": "Hledat objekty",
+  "objects.layers": "Všechny viditelné vrstvy",
+  "objects.locked": "Zamčeno",
+  "objects.fit": "Přiblížit výběr",
+  "objects.json": "Zobrazit v JSON",
+  "objects.map": "Minimapa",
+  "objects.mapHelp": "Kliknutím přesunete pohled. Šipky posouvají, Enter vystředí, Escape zavře mapu."
 }

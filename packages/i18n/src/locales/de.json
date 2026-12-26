@@ -1992,5 +1992,12 @@
   "ai.steps": "Erledigte Schritte",
   "ai.runSteps": "Verbleibende Schritte ausführen",
   "ai.stepCost": "Jeder Schritt sendet eine möglicherweise kostenpflichtige Anfrage mit aktuellem Projektzugriff. Der Chatverlauf bleibt lokal. Prüfungen und Fehler pausieren den Ablauf.",
-  "ai.nextStep": "Nach Prüfung fortsetzen"
+  "ai.nextStep": "Nach Prüfung fortsetzen",
+  "objects.search": "Objekte suchen",
+  "objects.layers": "Alle sichtbaren Ebenen",
+  "objects.locked": "Gesperrt",
+  "objects.fit": "Auswahl einpassen",
+  "objects.json": "In JSON zeigen",
+  "objects.map": "Minikarte",
+  "objects.mapHelp": "Klick verschiebt die Ansicht. Pfeiltasten zum Verschieben, Eingabe zum Zentrieren, Escape zum Schließen."
 }

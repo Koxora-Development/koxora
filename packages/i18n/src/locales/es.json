@@ -1992,5 +1992,12 @@
   "ai.steps": "Pasos completados",
   "ai.runSteps": "Ejecutar pasos restantes",
   "ai.stepCost": "Cada paso envía una solicitud con el acceso actual a proyectos. Puede tener coste. El historial es local. Los errores y las revisiones pausan el proceso.",
-  "ai.nextStep": "Continuar tras revisar"
+  "ai.nextStep": "Continuar tras revisar",
+  "objects.search": "Buscar objetos",
+  "objects.layers": "Todas las capas visibles",
+  "objects.locked": "Bloqueado",
+  "objects.fit": "Ajustar selección",
+  "objects.json": "Ver en JSON",
+  "objects.map": "Minimapa",
+  "objects.mapHelp": "Haz clic para mover la vista. Flechas para desplazar, Intro para centrar y Esc para cerrar."
 }

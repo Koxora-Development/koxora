@@ -1992,5 +1992,12 @@
   "ai.steps": "Étapes terminées",
   "ai.runSteps": "Exécuter les étapes restantes",
   "ai.stepCost": "Chaque étape envoie une requête potentiellement payante avec l’accès actuel aux projets. L’historique reste local. Une vérification ou une erreur suspend l’exécution.",
-  "ai.nextStep": "Continuer après vérification"
+  "ai.nextStep": "Continuer après vérification",
+  "objects.search": "Rechercher des objets",
+  "objects.layers": "Tous les calques visibles",
+  "objects.locked": "Verrouillé",
+  "objects.fit": "Cadrer la sélection",
+  "objects.json": "Voir dans le JSON",
+  "objects.map": "Mini-carte",
+  "objects.mapHelp": "Cliquez pour déplacer la vue. Flèches pour naviguer, Entrée pour centrer, Échap pour fermer."
 }

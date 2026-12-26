@@ -1992,5 +1992,12 @@
   "ai.steps": "Completed steps",
   "ai.runSteps": "Run remaining steps",
   "ai.stepCost": "Each step sends one request with current project access. Charges may apply. Chat history stays local. Review or errors pause the run.",
-  "ai.nextStep": "Continue after review"
+  "ai.nextStep": "Continue after review",
+  "objects.search": "Search objects",
+  "objects.layers": "All visible layers",
+  "objects.locked": "Locked",
+  "objects.fit": "Fit selection",
+  "objects.json": "Show in JSON",
+  "objects.map": "Minimap",
+  "objects.mapHelp": "Click to move the view. Arrow keys pan, Enter centers, Escape hides the map."
 }

@@ -1992,5 +1992,12 @@
   "ai.steps": "Slutförda steg",
   "ai.runSteps": "Kör återstående steg",
   "ai.stepCost": "Varje steg skickar en begäran med aktuell projektåtkomst. Avgifter kan tillkomma. Historiken förblir lokal. Granskning eller fel pausar körningen.",
-  "ai.nextStep": "Fortsätt efter granskning"
+  "ai.nextStep": "Fortsätt efter granskning",
+  "objects.search": "Sök objekt",
+  "objects.layers": "Alla synliga lager",
+  "objects.locked": "Låst",
+  "objects.fit": "Anpassa till markering",
+  "objects.json": "Visa i JSON",
+  "objects.map": "Minikarta",
+  "objects.mapHelp": "Klicka för att flytta vyn. Piltangenterna panorerar, Enter centrerar och Escape stänger kartan."
 }

@@ -1992,5 +1992,12 @@
   "ai.steps": "Etapas concluídas",
   "ai.runSteps": "Executar etapas restantes",
   "ai.stepCost": "Cada etapa envia uma solicitação com acesso atual aos projetos. Pode haver custos. O histórico fica local. Erros e revisões pausam a execução.",
-  "ai.nextStep": "Continuar após revisão"
+  "ai.nextStep": "Continuar após revisão",
+  "objects.search": "Buscar objetos",
+  "objects.layers": "Todas as camadas visíveis",
+  "objects.locked": "Bloqueado",
+  "objects.fit": "Enquadrar seleção",
+  "objects.json": "Ver no JSON",
+  "objects.map": "Minimapa",
+  "objects.mapHelp": "Clique para mover a vista. Use as setas para navegar, Enter para centralizar e Esc para fechar."
 }

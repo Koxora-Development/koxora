@@ -1992,5 +1992,12 @@
   "ai.steps": "Tamamlanan adımlar",
   "ai.runSteps": "Kalan adımları çalıştır",
   "ai.stepCost": "Her adım geçerli proje erişimiyle ücretli olabilecek bir istek gönderir. Geçmiş yerel kalır. İnceleme veya hata olursa işlem duraklar.",
-  "ai.nextStep": "İncelemeden sonra sürdür"
+  "ai.nextStep": "İncelemeden sonra sürdür",
+  "objects.search": "Nesne ara",
+  "objects.layers": "Tüm görünür katmanlar",
+  "objects.locked": "Kilitli",
+  "objects.fit": "Seçimi sığdır",
+  "objects.json": "JSON içinde göster",
+  "objects.map": "Mini harita",
+  "objects.mapHelp": "Görünümü taşımak için tıklayın. Ok tuşları kaydırır, Enter ortalar, Escape haritayı kapatır."
 }

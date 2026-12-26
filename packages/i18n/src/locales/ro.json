@@ -1993,5 +1993,12 @@
   "ai.steps": "Pași finalizați",
   "ai.runSteps": "Execută pașii rămași",
   "ai.stepCost": "Fiecare pas trimite o cerere posibil contra cost cu accesul actual la proiecte. Istoricul rămâne local. Verificările și erorile suspendă execuția.",
-  "ai.nextStep": "Continuă după verificare"
+  "ai.nextStep": "Continuă după verificare",
+  "objects.search": "Caută obiecte",
+  "objects.layers": "Toate straturile vizibile",
+  "objects.locked": "Blocat",
+  "objects.fit": "Încadrează selecția",
+  "objects.json": "Arată în JSON",
+  "objects.map": "Minihartă",
+  "objects.mapHelp": "Clic pentru a muta vizualizarea. Săgețile deplasează, Enter centrează, Escape închide harta."
 }
