@@ -23,6 +23,7 @@ export const NavigationContext = createContext<{
       access: ProjectAccess,
       canCommit: () => boolean,
       reviewed?: boolean,
+      progress?: (done: number, total: number) => void,
     ) => Promise<AssistantSave>;
     saveCopy: (project: Project) => Promise<boolean>;
   };

@@ -10,6 +10,7 @@ import {
 } from '@koxora/project';
 import {
   IndexedDbStore,
+  BatchRecovery,
   NativeStore,
   ProjectRepository,
   PartialBatchError,
@@ -745,4 +746,142 @@ it('empty trash only removes the confirmed deletions and can retry a partial fai
   expect(
     (await repo.prepareEmptyTrash(await store.keys(), d.id)).map((x) => x.id),
   ).toEqual([c.id, newItem.id]);
+});
+
+function localReceipts() {
+  const data = new Map<string, string>();
+  const storage = {
+    get length() {
+      return data.size;
+    },
+    key: (i: number) => [...data.keys()][i] ?? null,
+    setItem: (key: string, text: string) => {
+      data.set(key, text);
+    },
+    getItem: (key: string) => data.get(key) ?? null,
+    removeItem: (key: string) => {
+      data.delete(key);
+    },
+  };
+  return { data, storage };
+}
+it('recovers matching multi-file changes across restart without retaining content and protects later edits', async () => {
+  const { store, repo, entries, before } = await batch(4);
+  const { storage, data } = localReceipts();
+  const receipt = await BatchRecovery.forDirectory(storage, 'library');
+  const write = store.write.bind(store);
+  let interrupted: Map<string, string> | undefined;
+  const seen: number[] = [];
+  store.write = async (id, expected, value) => {
+    expect(receipt.list()[0]?.completed).toBe(false);
+    await write(id, expected, value);
+    if (seen.length === 3) interrupted = new Map(store.data);
+  };
+  await repo.saveBatch(
+    entries,
+    () => true,
+    receipt,
+    (done, total) => {
+      expect(total).toBe(4);
+      seen.push(done);
+    },
+  );
+  store.write = write;
+  expect(seen).toEqual([0, 1, 2, 3]);
+  const [{ id }] = receipt.list();
+  expect(receipt.list()[0].completed).toBe(true);
+  expect(JSON.stringify([...data])).not.toMatch(
+    /Before|After|library|current|previous/,
+  );
+  const fresh = await BatchRecovery.forDirectory(storage, 'library');
+  expect((await BatchRecovery.forDirectory(storage, 'other')).list()).toEqual(
+    [],
+  );
+  // Recreate a power loss between the third and fourth write.
+  for (const [key, value] of data)
+    data.set(key, JSON.stringify({ ...JSON.parse(value), completed: false }));
+  for (const [key, value] of interrupted!) store.data.set(key, value);
+  const later = entries[1].project;
+  later.manifest.title = 'Manual correction';
+  const userToken = await repo.save(
+    later,
+    store.data.get(later.manifest.projectId)!,
+  );
+  const statuses = await fresh.inspect(repo, id);
+  expect(statuses.map((r) => r.state)).toEqual([
+    'available',
+    'changed',
+    'available',
+    'unchanged',
+  ]);
+  const approved = statuses
+    .filter((r) => r.state === 'available')
+    .map((r) => r.id);
+  const restored = await fresh.restore(repo, id, approved, () => true);
+  expect(restored.map((r) => r.project.manifest.title)).toEqual([
+    'Before 0',
+    'Before 2',
+  ]);
+  expect(store.data.get(later.manifest.projectId)).toBe(userToken);
+  expect(store.data.get(statuses[3].id)).toBe(before.get(statuses[3].id));
+  expect((await repo.open(statuses[0].id, true)).project.manifest.title).toBe(
+    'After 0',
+  );
+  expect((await fresh.inspect(repo, id)).map((r) => r.state)).toEqual([
+    'unchanged',
+    'changed',
+    'unchanged',
+    'unchanged',
+  ]);
+  await expect(
+    fresh.restore(repo, id, approved, () => true),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  fresh.forget(id);
+  expect(fresh.list()).toEqual([]);
+});
+it('rechecks all reviewed revisions before recovery and never replays over a newer file', async () => {
+  const { repo, entries, store } = await batch();
+  const journal = await BatchRecovery.forDirectory(
+    localReceipts().storage,
+    'a',
+  );
+  const tokens = await repo.saveBatch(entries, () => true, journal);
+  const [{ id }] = journal.list(),
+    reviewed = (await journal.inspect(repo, id)).map((i) => i.id);
+  entries[2].project.manifest.title = 'Newer';
+  await repo.save(entries[2].project, tokens[2]);
+  const current = new Map(store.data);
+  await expect(
+    journal.restore(repo, id, reviewed, () => true),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  expect(store.data).toEqual(current);
+  await expect(
+    journal.restore(repo, id, reviewed.slice(0, 2), () => false),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  expect(store.data).toEqual(current);
+});
+it('stops cleanly on cancellation or unavailable recovery metadata before another file changes', async () => {
+  const { repo, store, entries, before } = await batch();
+  const { storage } = localReceipts();
+  const journal = await BatchRecovery.forDirectory(storage, 'a');
+  let active = true;
+  await expect(
+    repo.saveBatch(
+      entries,
+      () => active,
+      journal,
+      (i) => {
+        if (i === 1) active = false;
+      },
+    ),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  expect(store.data).toEqual(before);
+  expect(journal.list()).toEqual([]);
+  storage.setItem = () => {
+    throw new Error('quota');
+  };
+  await expect(repo.saveBatch(entries, () => true, journal)).rejects.toThrow(
+    'quota',
+  );
+  expect(store.data).toEqual(before);
 });

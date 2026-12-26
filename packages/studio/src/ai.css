@@ -555,3 +555,18 @@
 .ai-stats bdi {
   overflow-wrap: anywhere;
 }
+
+.ai-recovery select {
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  padding: 0.5em;
+}
+.ai-recovery li {
+  margin-block: 0.45em;
+  overflow-wrap: anywhere;
+}
+.ai-recovery .dialog-actions {
+  flex-wrap: wrap;
+}

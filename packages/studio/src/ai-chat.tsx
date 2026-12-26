@@ -368,6 +368,11 @@ export function AiChat({
     let first: number | undefined;
     const timing = () => ({ first, total: performance.now() - started });
     let received = '';
+    let stoppedLocally = false;
+    const stop = () => {
+      stoppedLocally = true;
+      operation.stop();
+    };
     // A channel belongs to exactly one invocation. Only the final Rust reply
     // can enter history or the action validator, even after a stop or switch.
     const progress =
@@ -382,7 +387,7 @@ export function AiChat({
             ? ''
             : received;
         update((old) =>
-          old.pending?.stop === operation.stop
+          old.pending?.stop === stop && !old.pending.saving
             ? { ...old, pending: { ...old.pending, preview } }
             : old,
         );
@@ -405,7 +410,7 @@ export function AiChat({
       waiting: true,
       errorPreview: undefined,
       errorTiming: undefined,
-      pending: { text: prompt, started, sentFiles, stop: operation.stop },
+      pending: { text: prompt, started, sentFiles, stop },
       stopped: false,
       // If sending fails, removed attachments must not free room for extra
       // history on retry. Successful replies reset this draft-only choice.
@@ -570,6 +575,7 @@ export function AiChat({
         }
       const assistant = live.current?.assistant;
       const unchanged = () =>
+        !stoppedLocally &&
         live.current?.access === access &&
         live.current?.assistant?.current === navigation?.assistant?.current;
       const deletion = turn.plans?.some((plan) => plan.deletion);
@@ -594,12 +600,26 @@ export function AiChat({
             turn.result = 'ai.opened';
           } else turn.result = 'ai.conflict';
         } else if (turn.plans) {
-          update((old) => ({ ...old, pending: undefined }));
           turn.result = await assistant.savePlans(
             turn.plans,
             access,
             unchanged,
+            false,
+            (done, total) =>
+              update((old) =>
+                old.pending?.stop === stop
+                  ? {
+                      ...old,
+                      pending: {
+                        ...old.pending,
+                        saving: { current: done + 1, total },
+                      },
+                    }
+                  : old,
+              ),
           );
+          if (stoppedLocally && turn.result === 'ai.conflict')
+            throw 'cancelled';
           if (
             turn.result === 'ai.savedProjects' ||
             turn.result === 'ai.noChanges' ||
@@ -983,11 +1003,17 @@ export function AiChat({
                 {pending.preview}
               </p>
             )}
-            <Progress
-              locale={locale}
-              started={pending.started}
-              preview={pending.preview}
-            />
+            {pending.saving ? (
+              <p role="status">
+                {translate(locale, 'ai.savingBatch', pending.saving)}
+              </p>
+            ) : (
+              <Progress
+                locale={locale}
+                started={pending.started}
+                preview={pending.preview}
+              />
+            )}
           </div>
         )}
       </div>

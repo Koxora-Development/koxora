@@ -3639,3 +3639,54 @@ test('on a broken stream the preview remains readable but cannot be applied or s
     await page.evaluate(() => window.chatFixture.requests[1].history),
   ).toEqual([]);
 });
+
+test('recover a reviewed desktop batch locally and preserve any later project edit', async ({
+  page,
+}, info) => {
+  const { active, other, root, original } = await twoProjectSession(
+    page,
+    'all',
+  );
+  await send(
+    page,
+    actions(
+      { op: 'renamePage', page: active.page, title: 'Edited campus' },
+      { op: 'renamePage', page: other.page, title: 'Other edit' },
+    ),
+  );
+  await expect(root.locator('.ai-turn').last()).toContainText(
+    'Saved changes in',
+  );
+  const id = original[0];
+  const later = await page.evaluate(
+    (key) => window.chatFixture.records.get(key)!,
+    id,
+  );
+  const record = JSON.parse(later),
+    project = await parseProject(record.current);
+  project.manifest.title = 'Manual revision';
+  const token = JSON.stringify({
+    ...record,
+    previous: record.current,
+    current: await serializeProject(project),
+  });
+  await page.evaluate(
+    ({ key, value }) => {
+      window.chatFixture.records.set(key, value);
+    },
+    { key: id, value: token },
+  );
+  await activateOfficeMenu(page, 'File', 'Recover AI changes');
+  const dialog = page.getByRole('dialog', { name: 'Recover AI changes' });
+  await expect(dialog.getByText(/Manual revision/)).toBeVisible();
+  await expect(dialog).toContainText('Changed or unavailable');
+  if (process.env.KOXORA_CAPTURE)
+    await page.screenshot({ path: info.outputPath('ai-recovery.png') });
+  await button(dialog, 'Recover previous save (1)').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(tab(page, 'Goals')).toBeVisible();
+  expect(
+    await page.evaluate((key) => window.chatFixture.records.get(key), id),
+  ).toBe(token);
+  await expect(button(root, 'Revoke project access')).toHaveCount(0);
+});

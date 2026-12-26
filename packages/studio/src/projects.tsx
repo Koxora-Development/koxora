@@ -1,3 +1,8 @@
+import {
+  AiRecoveryDialog,
+  desktopRecovery,
+  useBatchReceipts,
+} from './ai-recovery';
 import { useAi } from './ai-context';
 import { AiChat } from './ai-chat';
 import { LibraryDock } from './inspector-tabs';
@@ -236,6 +241,9 @@ export function Projects({
         native ? new NativeStore(native.invoke) : new IndexedDbStore(),
       ),
   );
+  const recovery = useBatchReceipts();
+  const [recoverBatch, setRecoverBatch] = useState(false);
+  const [hideRecovery, setHideRecovery] = useState(false);
   const [templateRepository] = useState(() => new LocalTemplateRepository());
   const [localTemplates, setLocalTemplates] = useState<LocalTemplateSummary[]>(
     [],
@@ -2415,6 +2423,9 @@ export function Projects({
     </InfoDisclosure>
   );
   function storageChanged() {
+    recovery.reload();
+    setRecoverBatch(false);
+    setHideRecovery(false);
     setLibraryClipboard([]);
     ai?.conversation.pending?.stop();
     ai?.update((old) => ({ ...old, access: undefined }));
@@ -2562,6 +2573,15 @@ export function Projects({
           action: showMarketplace,
           disabled: busy || propertyDraft,
         },
+        ...(native && recovery.receipts.length
+          ? [
+              {
+                label: t('ai.recovery'),
+                action: () => setRecoverBatch(true),
+                disabled: busy || propertyDraft || !!ai?.conversation.waiting,
+              },
+            ]
+          : []),
         {
           label: t('office.recent'),
           children: items.slice(0, 12).map((item) => ({
@@ -2980,11 +3000,45 @@ export function Projects({
       ],
     },
   ];
+  async function restoreBatch(id: string, ids: string[]) {
+    if (
+      ai?.conversation.waiting ||
+      propertyDraft ||
+      pendingArtwork ||
+      canvasRef.current?.hasPendingInput()
+    )
+      return false;
+    return preserveAndRun(async () => {
+      const journal = await desktopRecovery();
+      const restored = await journal.restore(
+        repository,
+        id,
+        ids,
+        () => session.current === loadVersion,
+      );
+      const active = restored.find(
+        (r) =>
+          r.project.manifest.projectId ===
+          projectRef.current?.manifest.projectId,
+      );
+      return () => {
+        for (const target of ids) revokeBeforeReplacement(target);
+        if (active) {
+          enter(active.project);
+          setToken(active.token);
+          setSaved(active.project);
+        }
+        setBranchVersion((v) => v + 1);
+        setNotice(t('ai.recovered', { count: restored.length }));
+      };
+    });
+  }
   async function saveAssistantPlans(
     plans: AssistantPlan[],
     access: import('./ai-project-scope').ProjectAccess,
     canCommit: () => boolean,
     reviewed = false,
+    progress?: (done: number, total: number) => void,
   ): Promise<import('./navigation-context').AssistantSave> {
     if (
       access.mode !== 'all' ||
@@ -3049,7 +3103,14 @@ export function Projects({
         expected: expected(plan),
       }));
       try {
-        const tokens = await repository.saveBatch(entries, valid);
+        const journal =
+          native && entries.length > 1 ? await desktopRecovery() : undefined;
+        const tokens = await repository.saveBatch(
+          entries,
+          valid,
+          journal,
+          progress,
+        );
         if (staged && active)
           return () => {
             staged.commit();
@@ -3069,6 +3130,7 @@ export function Projects({
         throw error;
       }
     });
+    if (plans.length > 1) recovery.reload();
     if (plans.some((plan) => plan !== active))
       setBranchVersion((version) => version + 1);
     if (!savedAll) return partial ? 'ai.partialSave' : 'ai.conflict';
@@ -3744,6 +3806,42 @@ export function Projects({
             </div>
           </Dialog>
         )}
+        {recoverBatch && (
+          <AiRecoveryDialog
+            locale={locale}
+            receipts={recovery.receipts}
+            repository={repository}
+            restore={restoreBatch}
+            close={() => setRecoverBatch(false)}
+            reload={recovery.reload}
+          />
+        )}
+        {!hideRecovery &&
+          !recoverBatch &&
+          !busy &&
+          !ai?.conversation.waiting &&
+          !visibleError &&
+          recovery.receipts.some((r) => !r.completed) && (
+            <div className="notification error" role="status">
+              <span>{t('ai.uncertain')}</span>
+              <button
+                type="button"
+                className="button"
+                disabled={propertyDraft}
+                onClick={() => setRecoverBatch(true)}
+              >
+                {t('ai.recovery')}
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t('feedback.dismiss')}
+                onClick={() => setHideRecovery(true)}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+          )}
         {!importing && errorMessage}
         <div className="announcements" aria-live="polite" aria-atomic="true">
           {operation ? t(`operation.${operation}`) : notice}

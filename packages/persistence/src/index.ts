@@ -1,3 +1,5 @@
+import type { BatchRecovery } from './batch-recovery';
+export * from './batch-recovery';
 import {
   isId,
   parseProject,
@@ -6,7 +8,7 @@ import {
   sha256,
   type Project,
 } from '@koxora/project';
-interface SnapshotUpdate {
+export interface SnapshotUpdate {
   id: string;
   expected: string;
   value: string;
@@ -195,6 +197,8 @@ export class ProjectRepository {
   async saveBatch(
     entries: readonly { project: Project; expected: string }[],
     canCommit: () => boolean = () => true,
+    recovery?: BatchRecovery,
+    progress?: (done: number, total: number) => void,
   ): Promise<string[]> {
     const targets = entries.map(({ project, expected }) => ({
       id: project.manifest.projectId,
@@ -210,19 +214,24 @@ export class ProjectRepository {
     }
     if (!canCommit()) throw new ProjectError('conflict');
     if (this.store.writeBatch) await this.store.writeBatch(updates, canCommit);
-    else await this.writeFiles(updates, canCommit);
+    else await this.writeFiles(updates, canCommit, recovery, progress);
     return updates.map(({ value }) => value);
   }
   private async writeFiles(
     updates: readonly SnapshotUpdate[],
     canCommit: () => boolean,
+    recovery?: BatchRecovery,
+    progress?: (done: number, total: number) => void,
   ): Promise<void> {
     for (const { id, expected } of updates)
       await this.checkRevision(id, expected);
+    const finish = await recovery?.prepare(updates);
+    let completed = 0;
     const written: SnapshotUpdate[] = [];
     try {
       for (const update of updates) {
         const { id, expected, value } = update;
+        progress?.(completed++, updates.length);
         if (!canCommit()) throw new ProjectError('conflict');
         if (value === expected) continue;
         try {
@@ -241,6 +250,7 @@ export class ProjectRepository {
       }
       for (const { id, value } of updates) await this.checkRevision(id, value);
       if (!canCommit()) throw new ProjectError('conflict');
+      finish?.('saved');
     } catch (error) {
       // Restore exact envelopes, including previous saves. A later write by
       // another window must survive even if it prevents a complete rollback.
@@ -253,6 +263,7 @@ export class ProjectRepository {
         }
       }
       if (partial) throw new PartialBatchError();
+      if (!(error instanceof PartialBatchError)) finish?.('rolledBack');
       throw error;
     }
   }
