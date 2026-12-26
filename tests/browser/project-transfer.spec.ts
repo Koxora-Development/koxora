@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import {
   createProject,
   exportProject,
+  serializeProject,
   type Project,
 } from '../../packages/project/src/index';
 import { applyEdit, applyWorkbook } from '../../packages/editor-core/src/index';
@@ -626,4 +627,203 @@ test('a project move preserves pending drafts for individual pages and whole doc
   await move(doc.id);
   await expect(nameField(page)).toHaveValue('Archive');
   await expect(item(page, doc.pages[0].id)).toBeVisible();
+});
+
+type Failure = 'storage' | 'conflict' | 'partial';
+
+async function openDesktopSource(
+  page: Page,
+  source: Project,
+  failure: Failure,
+  waitForRejection?: () => Promise<void>,
+) {
+  if (waitForRejection)
+    await page.exposeFunction('waitForRejection', waitForRejection);
+  await page.setViewportSize({ width: 1500, height: 1100 });
+  const projects = [source, makeProject('Archive')];
+  const initial = await Promise.all(
+    projects.map(
+      async (project) =>
+        [
+          project.manifest.projectId,
+          JSON.stringify({
+            current: await serializeProject(project),
+            previous: null,
+          }),
+        ] as const,
+    ),
+  );
+  await page.addInitScript(
+    ({ failure, initial }) => {
+      const records = new Map<string, string>(
+        JSON.parse(sessionStorage.getItem('records') ?? 'null') ?? initial,
+      );
+      function save(id: string, value: string) {
+        records.set(id, value);
+        sessionStorage.setItem('records', JSON.stringify([...records]));
+      }
+      Object.assign(window, {
+        __TAURI__: {
+          core: {
+            invoke: async (
+              command: string,
+              args: Record<string, unknown> = {},
+            ) => {
+              if (command === 'storage_status')
+                return { directory: '/test/projects-v1', firstRun: false };
+              if (command === 'appimage_integration')
+                return { available: false };
+              if (command === 'project_open_next') return null;
+              if (command === 'project_list') return [...records.keys()];
+              const id = args.id as string;
+              if (command === 'project_read') return records.get(id) ?? null;
+              if (command === 'project_write') {
+                if ((records.get(id) ?? null) !== args.expected)
+                  throw 'conflict';
+                return save(id, args.value as string);
+              }
+              if (command === 'project_transfer') {
+                const controls = window as Window & {
+                  waitForRejection?: () => Promise<void>;
+                };
+                await controls.waitForRejection?.();
+                const source = args.source as { id: string; value: string };
+                const destination = args.destination as {
+                  id: string;
+                  value: string;
+                };
+                if (failure === 'partial')
+                  save(destination.id, destination.value);
+                if (failure === 'conflict') save(source.id, source.value);
+                throw failure;
+              }
+              throw 'storage';
+            },
+          },
+        },
+      });
+    },
+    { failure, initial },
+  );
+  await page.goto('/');
+  await page
+    .locator('.project-card')
+    .filter({ hasText: 'Work' })
+    .getByRole('button', { name: 'Open project', exact: true })
+    .click();
+  await expect(nameField(page)).toHaveValue('Work');
+}
+
+async function submitDesktopMove(page: Page, source: Project) {
+  await item(page, source.documents[0].pages[0].id).press('Shift+F10');
+  await page
+    .getByRole('menuitem', { name: 'Move to another project…' })
+    .press('Enter');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+}
+
+async function editAfterRejection(page: Page, failure: Failure) {
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('alert')).toContainText(
+    failure === 'storage'
+      ? 'Local storage or file access failed'
+      : failure === 'partial'
+        ? 'could not confirm the move'
+        : 'changed elsewhere',
+  );
+  await dialog.press('Escape');
+  await expect(nameField(page)).toHaveValue('Work');
+  await page.getByRole('tab', { name: 'Editor', exact: true }).click();
+  return page.getByRole('textbox', { name: 'Page code' });
+}
+
+test('a rejected desktop move keeps draft recovery available in the original window', async ({
+  page,
+}) => {
+  const source = makeProject('Work');
+  await openDesktopSource(page, source, 'storage');
+  await page.context().setOffline(true);
+  await submitDesktopMove(page, source);
+  const code = await editAfterRejection(page, 'storage');
+  const text = '{"title":"Continue after a read-only target"';
+  await code.fill(text);
+  await savedDraft(page, text);
+  await page.context().setOffline(false);
+  await reopen(page, 'Work');
+  await page.getByRole('tab', { name: 'Editor', exact: true }).click();
+  const panel = page.getByRole('group', { name: 'Unsaved editor draft' });
+  await expect(panel.getByRole('textbox')).toHaveValue(text);
+  await panel.getByRole('button', { name: 'Resume draft' }).click();
+  await expect(code).toHaveValue(text);
+});
+
+for (const failure of ['conflict', 'partial'] as const) {
+  test(
+    'a desktop move with ' +
+      failure +
+      ' still protects the source from stale drafts',
+    async ({ page }) => {
+      const source = makeProject('Work');
+      await openDesktopSource(page, source, failure);
+      await page.context().setOffline(true);
+      await submitDesktopMove(page, source);
+      const code = await editAfterRejection(page, failure);
+      const text = '{"title":"Keep this text available"';
+      await code.fill(text);
+      await expect(
+        page.getByText(
+          'Draft recovery is unavailable. Copy your text before leaving.',
+        ),
+      ).toBeVisible();
+      await expect(code).toHaveValue(text);
+    },
+  );
+}
+
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((ready) => {
+    resolve = ready;
+  });
+  return { promise, resolve };
+}
+
+test('two overlapping rejected desktop moves release only their own draft protection', async ({
+  page,
+  context,
+}) => {
+  const source = makeProject('Work');
+  const other = await context.newPage();
+  const firstStarted = signal();
+  const secondStarted = signal();
+  const first = signal();
+  const second = signal();
+  await openDesktopSource(page, source, 'storage', () => {
+    firstStarted.resolve();
+    return first.promise;
+  });
+  await openDesktopSource(other, source, 'storage', () => {
+    secondStarted.resolve();
+    return second.promise;
+  });
+  await context.setOffline(true);
+  await submitDesktopMove(page, source);
+  await firstStarted.promise;
+  await submitDesktopMove(other, source);
+  await secondStarted.promise;
+  first.resolve();
+  const code = await editAfterRejection(page, 'storage');
+  await code.fill('{"title":"Another move is pending"');
+  await expect(
+    page.getByText(
+      'Draft recovery is unavailable. Copy your text before leaving.',
+    ),
+  ).toBeVisible();
+  second.resolve();
+  await editAfterRejection(other, 'storage');
+  const revised = '{"title":"Both moves failed"';
+  await code.fill(revised);
+  await savedDraft(page, revised);
+  await other.close();
 });
