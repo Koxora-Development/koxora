@@ -342,6 +342,7 @@ test('append both pages to the open document with one undo, then reject a stale 
   const dialog = await open(page);
   await load(page, campus);
   const append = dialog.getByRole('button', { name: /Append all pages to / });
+  await expect(append).toBeEnabled();
   await append.press('Enter');
   await expect(dialog).toHaveCount(0);
   await expect(tabs).toHaveCount(3);

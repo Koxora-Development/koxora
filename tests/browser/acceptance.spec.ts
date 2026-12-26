@@ -524,9 +524,14 @@ test('text boxes keep a typed font size when canvas editing closes directly', as
   await expect(dialog).toHaveCount(0);
 
   await node.dblclick();
+  await expect(editor).toBeFocused();
   await expect(size).toHaveValue('28');
   await editor.press('ControlOrMeta+a');
-  await size.fill('24');
+  await expect.poll(selection).toBe('Text sample');
+  await size.click();
+  await size.press('ControlOrMeta+a');
+  await size.pressSequentially('24');
+  await expect(size).toHaveValue('24');
   await click(page, -350, 260);
   await expect(dialog).toHaveCount(0);
   await expect(label.locator('span').first()).toHaveCSS('font-size', '24px');
