@@ -1,7 +1,16 @@
+import {
+  DATA_CHART_KIND,
+  type Project,
+  type Page,
+  type Document,
+} from '@koxora/project';
+import { pageLinks, layerStates } from '@koxora/editor-core';
+import { htmlSelection, usedLayers } from './html-viewer';
 import { installedThemes, themeName } from './palette-library';
 import {
   type CSSProperties,
   useId,
+  useMemo,
   useLayoutEffect,
   useRef,
   useState,
@@ -11,6 +20,7 @@ import { Dialog } from '@koxora/ui';
 import { DiagramExportError } from './diagram-export';
 import {
   maxHtmlExportPages,
+  sourcePages,
   type HtmlExportScope,
   type HtmlExportOptions,
 } from './html-export';
@@ -28,11 +38,13 @@ const scopes = ['page', 'document', 'project'] as const;
 export function HtmlExportDialog({
   locale,
   pageCounts,
+  target,
   palettes,
   onExport,
   onClose,
 }: {
   locale: string;
+  target: { project: Project; page: Page; document: Document };
   palettes: PaletteChoice;
   pageCounts: Record<HtmlExportScope, number>;
   onExport: (
@@ -71,6 +83,9 @@ export function HtmlExportDialog({
   const { palette: selected, personal } = choice;
   const [includeValues, setIncludeValues] = useState(false);
   const [includeConnections, setIncludeConnections] = useState(false);
+  const [includeLayers, setIncludeLayers] = useState(false);
+  const [includeExternal, setIncludeExternal] = useState(true);
+  const [omitted, setOmitted] = useState<ReadonlySet<string>>(() => new Set());
   const [working, setWorking] = useState(false);
   const [feedback, setFeedback] = useState<MessageKey | null>(null);
   const submitting = useRef(false);
@@ -79,7 +94,32 @@ export function HtmlExportDialog({
   const numbers = new Intl.NumberFormat(locale);
   const count = pageCounts[scope];
   const tooManyPages = count > maxHtmlExportPages;
+  const preview = useMemo(() => {
+    if (tooManyPages) return [];
+    const { project, page, document } = target;
+    const pages = sourcePages(project, document.id, page.id, scope).pages;
+    const all = htmlSelection(project, new Set()),
+      selected = htmlSelection(project, omitted);
+    return pages.map(({ page: original, owner }) => {
+      const visible = selected.select(original);
+      const links = [...pageLinks(project, visible).values()].flatMap((link) =>
+        link.state === 'ready' && link.target.type === 'url'
+          ? [link.target.url]
+          : [],
+      );
+      return {
+        visible,
+        owner,
+        layers: usedLayers(all.select(original)),
+        states: layerStates(visible.layers),
+        links,
+      };
+    });
+  }, [scope, target, omitted, tooManyPages]);
 
+  const tooManyLayers =
+    includeLayers &&
+    preview.some(({ visible }) => usedLayers(visible).length > 128);
   useLayoutEffect(() => {
     if (working || !restoreFocus.current) return;
     restoreFocus.current = false;
@@ -87,7 +127,7 @@ export function HtmlExportDialog({
   }, [working]);
 
   async function submit() {
-    if (submitting.current || tooManyPages) return;
+    if (submitting.current || tooManyPages || tooManyLayers) return;
     submitting.current = true;
     restoreFocus.current = true;
     setWorking(true);
@@ -98,6 +138,9 @@ export function HtmlExportDialog({
           style: { palette: selected, dark, personal },
           includeValues,
           includeConnections,
+          includeLayers,
+          includeExternal,
+          omittedLayers: omitted,
         })
       )
         onClose();
@@ -239,15 +282,86 @@ export function HtmlExportDialog({
             />{' '}
             {t('htmlExport.connectionIndex')}
           </label>
+          <label className="html-export-option">
+            <input
+              type="checkbox"
+              checked={includeLayers}
+              disabled={working}
+              onChange={(event) => setIncludeLayers(event.target.checked)}
+            />
+            {t('htmlExport.showLayers')}
+          </label>
+          {preview.some((p) => p.links.length > 0) && (
+            <label className="html-export-option">
+              <input
+                type="checkbox"
+                checked={includeExternal}
+                disabled={working}
+                onChange={(event) => setIncludeExternal(event.target.checked)}
+              />
+              {t('htmlExport.external')}
+            </label>
+          )}
+          {!tooManyPages && (
+            <details className="html-review">
+              <summary>{t('htmlExport.review')}</summary>
+              {preview.map(({ visible, owner, layers, states, links }, i) => (
+                <fieldset key={visible.id} disabled={working}>
+                  <legend>
+                    {numbers.format(i + 1)} · <bdi>{owner.title}</bdi> /{' '}
+                    <bdi>{visible.title}</bdi>
+                  </legend>
+                  <p>
+                    {t('htmlExport.items', {
+                      shapes: numbers.format(visible.nodes.length),
+                      connections: numbers.format(visible.connections.length),
+                      charts: numbers.format(
+                        visible.nodes.filter((n) => n.kind === DATA_CHART_KIND)
+                          .length,
+                      ),
+                    })}
+                  </p>
+                  {layers.map((layer) => (
+                    <label className="html-export-option" key={layer.id}>
+                      <input
+                        type="checkbox"
+                        checked={!!states.get(layer.id)?.visible}
+                        disabled={
+                          !!layer.parentId &&
+                          !states.get(layer.parentId)?.visible
+                        }
+                        onChange={(event) => {
+                          const next = new Set(omitted);
+                          if (event.target.checked) next.delete(layer.id);
+                          else next.add(layer.id);
+                          setOmitted(next);
+                        }}
+                      />
+                      <bdi>{layer.title}</bdi>
+                    </label>
+                  ))}
+                  {includeExternal &&
+                    links.map((url, i) => (
+                      <div key={i}>
+                        <bdi>{url}</bdi>
+                      </div>
+                    ))}
+                </fieldset>
+              ))}
+            </details>
+          )}
+          <p className="project-data-meta">{t('htmlExport.disclosure')}</p>
           <p className="project-data-meta">{t('htmlExport.contentsNote')}</p>
         </div>
-        {(tooManyPages || feedback) && (
+        {(tooManyPages || tooManyLayers || feedback) && (
           <p className="error project-data-error" role="alert">
             {tooManyPages
               ? t('htmlExport.tooManyPages', {
                   count: numbers.format(maxHtmlExportPages),
                 })
-              : feedback && t(feedback)}
+              : tooManyLayers
+                ? t('htmlExport.layerLimit')
+                : feedback && t(feedback)}
           </p>
         )}
         {working && (
@@ -268,7 +382,7 @@ export function HtmlExportDialog({
             type="submit"
             className="button primary"
             ref={saveButton}
-            disabled={working || tooManyPages}
+            disabled={working || tooManyPages || tooManyLayers}
           >
             {t('htmlExport.confirm')}
           </button>

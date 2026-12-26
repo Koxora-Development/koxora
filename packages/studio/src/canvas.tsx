@@ -1,3 +1,10 @@
+import { NetworkPropertiesDialog } from './network-properties-dialog';
+import { NetworkLayoutDialog } from './network-layout-dialog';
+import {
+  DrawingNavigation,
+  Minimap,
+  type MinimapHandle,
+} from './drawing-navigation';
 import { Icon } from '@koxora/ui';
 import { ZoomControls, type ZoomHandler } from './zoom-controls';
 import { useAi } from './ai-context';
@@ -65,7 +72,8 @@ import {
   swimlaneContents,
   type TransformAction,
   elementLink,
-  elementDisplayText,
+  unionBounds,
+  normalizeCamera,
   pageLinks,
   buildScene,
   freehandGeometry,
@@ -143,6 +151,8 @@ import { DiagramTools, ElementDialog, type DiagramTool } from './diagram-tools';
 import type { ShapePaletteHandle } from './shape-palette';
 type Arrangement = Alignment | 'tidy' | AutomaticLayoutAction;
 export type CanvasCommand =
+  | 'networkLayout'
+  | 'networkProperties'
   | TransformAction
   | 'selectAll'
   | 'selectLaneContents'
@@ -261,7 +271,12 @@ export function Canvas({
   const [initial] = useState(() => readCanvas(page));
   const state = useRef<CanvasState>(initial);
   const [grid, setGrid] = useState(initial.grid);
+  const [revealRequest, requestReveal] = useState(0);
+  const [minimap, setMinimap] = useState(false);
+  const map = useRef<MinimapHandle>(null);
   const controls = useRef<{
+    move: (point: Point, relative: boolean) => void;
+    frame: (onlyOutside?: boolean) => void;
     hasPendingInput: () => boolean;
     target: (id: string) => boolean;
     camera: ZoomHandler;
@@ -289,6 +304,14 @@ export function Canvas({
   const [feedback, setFeedback] = useState<MessageKey | null>(null);
   const [contextMenu, setContextMenu] = useState<MenuAnchor | null>(null);
   const [, setFormatting] = useState<string[] | null>(null);
+  const [networkProperties, setNetworkProperties] = useState<{
+    base: Page;
+    id?: string;
+  } | null>(null);
+  const [networkPreview, setNetworkPreview] = useState<{
+    base: Page;
+    ids: string[];
+  } | null>(null);
   const [objectsOpen, setObjectsOpen] = useState(false);
   const [textEdit, setTextEdit] = useState<{
     id: string;
@@ -578,9 +601,26 @@ export function Canvas({
     setEditError(null);
     setContextMenu(null);
   }
-  function pick(id: string, direct = false, point?: Point) {
+  const revealObject = useRef<string | null>(null);
+  useEffect(() => {
+    // Opening the inspector changes the available drawing width.
+    const id = revealObject.current;
+    revealObject.current = null;
+    if (id && selected.length === 1 && selected[0] === id)
+      controls.current?.frame(true);
+  }, [selected]);
+  function pick(
+    id: string,
+    direct = false,
+    point?: Point,
+    fromList: false | 'search' | 'list' = false,
+  ) {
     if (!prepare()) return;
-    if (!direct) {
+    if (
+      !direct &&
+      !(fromList && liveCodeVisible && nativeCode) &&
+      !(fromList === 'search' && docks.narrow)
+    ) {
       docks.reveal('properties');
       setPane('properties');
     }
@@ -599,6 +639,7 @@ export function Canvas({
       return;
     }
     setEditError(null);
+    if (fromList) revealObject.current = id;
     select([id]);
     if (!direct) {
       closeEditing();
@@ -993,7 +1034,11 @@ export function Canvas({
     setFeedback(null);
     const ids = selection.current.filter(canEditSelected);
     try {
-      if (transformActions.includes(action as TransformAction)) {
+      if (action === 'networkProperties') {
+        setNetworkProperties({ base: page, id: selection.current[0] });
+      } else if (action === 'networkLayout') {
+        setNetworkPreview({ base: page, ids: [...selection.current] });
+      } else if (transformActions.includes(action as TransformAction)) {
         const nodes = page.nodes.filter((n) => ids.includes(n.id));
         if (nodes.length)
           onEdit({
@@ -1304,6 +1349,9 @@ export function Canvas({
         linkPreview,
         linkTitles.current,
         highlighted.current,
+        gesture?.moved && (gesture.kind === 'move' || gesture.kind === 'resize')
+          ? Object.keys(gesture.geometries)
+          : undefined,
       );
       const pointEdit = gesture?.pointEdit;
       paintDrawingOverlay(
@@ -1333,6 +1381,7 @@ export function Canvas({
         style: 'percent',
         maximumFractionDigits: 0,
       }).format(state.current.camera.zoom);
+      map.current?.update(state.current.camera, size);
       element.setAttribute('data-snapping', String(snapping));
       element.setAttribute('data-selection', JSON.stringify(selection.current));
       element.setAttribute('data-camera', JSON.stringify(state.current.camera));
@@ -1367,6 +1416,72 @@ export function Canvas({
         ),
       );
     controls.current = {
+      move(point, relative) {
+        if (gesture || pointers.size || keyboardStroke) return;
+        const { x, y, zoom } = state.current.camera;
+        change(
+          normalizeCamera(
+            relative
+              ? {
+                  x: x + (point.x * size.width) / (3 * zoom),
+                  y: y + (point.y * size.height) / (3 * zoom),
+                  zoom,
+                }
+              : { ...point, zoom },
+          ),
+        );
+        commit();
+      },
+      frame(onlyOutside = false) {
+        if (gesture || pointers.size || keyboardStroke) return;
+        const ids = new Set(selection.current);
+        const box = unionBounds(
+          [...scene.nodes, ...scene.connections]
+            .filter((n) => ids.has(n.id))
+            .map((n) => ('visualBounds' in n && n.visualBounds) || n.bounds),
+        );
+        if (!box) return;
+        size = measure();
+        const view = visibleBounds(state.current.camera, size);
+        const overlay = element
+          .querySelector('.drawing-minimap')
+          ?.getBoundingClientRect();
+        // Keep a revealed selection above the map, including a result that
+        // was in the viewport but hidden by the overlay.
+        const reserve = overlay
+          ? Math.max(0, element.getBoundingClientRect().bottom - overlay.top)
+          : 0;
+        const available = {
+          width: size.width,
+          height: Math.max(1, size.height - reserve),
+        };
+        if (
+          onlyOutside &&
+          box.x >= view.x &&
+          box.y >= view.y &&
+          box.x + box.width <= view.x + view.width &&
+          box.y + box.height <=
+            view.y + available.height / state.current.camera.zoom
+        )
+          return;
+        const framed = fitBounds(
+          box,
+          available,
+          Math.min(48, available.width / 6, available.height / 6),
+        );
+        const zoom = Math.min(
+          framed.zoom,
+          onlyOutside ? state.current.camera.zoom : 2,
+        );
+        change(
+          normalizeCamera({
+            ...framed,
+            y: framed.y + reserve / (2 * zoom),
+            zoom,
+          }),
+        );
+        commit();
+      },
       hasPendingInput: () =>
         !!gesture || !!pointers.size || !!keyboardStroke || pending,
       target(id) {
@@ -1419,7 +1534,12 @@ export function Canvas({
       return { x: event.clientX - rect.left, y: event.clientY - rect.top };
     };
     const wheel = (event: WheelEvent) => {
-      if ((event.target as Element).closest('[data-direct-table]')) return;
+      if (
+        (event.target as Element).closest(
+          '[data-direct-table], .drawing-minimap',
+        )
+      )
+        return;
       event.preventDefault();
       cancelGesture();
       const delta = wheelDelta(
@@ -1551,7 +1671,12 @@ export function Canvas({
       }
       previousHit = lastHit;
       lastHit = undefined;
-      if ((event.target as Element).closest('[data-direct-table]')) return;
+      if (
+        (event.target as Element).closest(
+          '[data-direct-table], .drawing-minimap',
+        )
+      )
+        return;
       if (event.button !== 0 && event.button !== 1) return;
       event.preventDefault();
       element.focus({ preventScroll: true });
@@ -2407,7 +2532,9 @@ export function Canvas({
       if (
         event.defaultPrevented ||
         event.isComposing ||
-        (event.target as Element).closest('[data-direct-table]')
+        (event.target as Element).closest(
+          '[data-direct-table], .drawing-minimap',
+        )
       )
         return;
       if (helpShortcut(event)) {
@@ -2658,7 +2785,7 @@ export function Canvas({
         !(
           event.target instanceof Element &&
           event.target.closest(
-            'input, textarea, select, [role=listbox], dialog, [contenteditable="true"]',
+            'input, textarea, select, .drawing-minimap, [role=listbox], dialog, [contenteditable="true"]',
           )
         )
       )
@@ -2698,7 +2825,9 @@ export function Canvas({
         event.altKey ||
         !lastHit ||
         lastHit !== previousHit ||
-        (event.target as Element).closest('[data-direct-table]')
+        (event.target as Element).closest(
+          '[data-direct-table], .drawing-minimap',
+        )
       )
         return;
       interaction.current.editText(lastHit, world(local(event)));
@@ -2771,6 +2900,9 @@ export function Canvas({
     project.assets,
     project.files,
   ]);
+  useEffect(() => {
+    if (minimap && objects) controls.current?.refresh();
+  }, [minimap, objects]);
   useEffect(() => {
     // controls.current now belongs to the new scene. A queued animation
     // frame may still see the previous scene during a dock resize.
@@ -2919,6 +3051,23 @@ export function Canvas({
         }
       }}
     >
+      {networkProperties && (
+        <NetworkPropertiesDialog
+          {...networkProperties}
+          locale={locale}
+          apply={onEdit}
+          close={() => setNetworkProperties(null)}
+        />
+      )}
+      {networkPreview && (
+        <NetworkLayoutDialog
+          {...networkPreview}
+          project={project}
+          locale={locale}
+          apply={onEdit}
+          close={() => setNetworkPreview(null)}
+        />
+      )}
       {expanded && (
         <div
           className="expanded-workbench-tools"
@@ -3239,40 +3388,24 @@ export function Canvas({
           </button>
         </div>
         {objects && (
-          <aside className="objects-panel" aria-label={t('format.objects')}>
-            <label className="element-picker">
-              {t('diagram.target')}
-              <select
-                aria-label={t('diagram.target')}
-                defaultValue=""
-                onChange={(event) => {
-                  const id = event.target.value;
-                  if (id) pick(id);
-                  event.target.value = '';
-                }}
-              >
-                <option value="">{t('diagram.choose')}</option>
-                {[
-                  ...page.nodes.map((item) => ({
-                    id: item.id,
-                    text: elementDisplayText(item) || item.kind,
-                  })),
-                  ...page.connections.map((item) => ({
-                    id: item.id,
-                    text:
-                      readConnection(item).label || t('diagram.connectionName'),
-                  })),
-                ].map((item, i) => (
-                  <option key={item.id} value={item.id}>
-                    {translate(locale, 'diagram.nodeName', {
-                      index: i + 1,
-                      text: item.text.slice(0, 80),
-                    })}
-                  </option>
-                ))}
-              </select>
-            </label>{' '}
-          </aside>
+          <DrawingNavigation
+            scene={scene}
+            page={page}
+            selected={selected}
+            locale={locale}
+            pick={(id, source) => pick(id, false, undefined, source)}
+            showCode={() => {
+              if (prepare() && switchPane('editor')) {
+                setNativeCode(true);
+                requestReveal((n) => n + 1);
+              }
+            }}
+            fit={() => {
+              if (prepare()) controls.current?.frame();
+            }}
+            minimap={minimap}
+            toggle={() => setMinimap((value) => !value)}
+          />
         )}
         {feedback && (
           <p className="diagram-guidance" role="status">
@@ -3331,7 +3464,11 @@ export function Canvas({
             }
           }}
           onContextMenu={(event) => {
-            if ((event.target as Element).closest('[data-direct-table]'))
+            if (
+              (event.target as Element).closest(
+                '[data-direct-table], .drawing-minimap',
+              )
+            )
               return;
             event.preventDefault();
             if (!prepare()) return;
@@ -3348,6 +3485,7 @@ export function Canvas({
             setContextMenu(menuAnchor(event.currentTarget, event));
           }}
           onKeyDown={(event) => {
+            if ((event.target as Element).closest('.drawing-minimap')) return;
             if (
               event.key === 'ContextMenu' ||
               (event.shiftKey && event.key === 'F10')
@@ -3397,6 +3535,21 @@ export function Canvas({
                 <p>{t('canvas.emptyDescription')}</p>
               </div>
             )}
+          {objects && minimap && (
+            <Minimap
+              ref={map}
+              scene={scene}
+              selected={selected}
+              locale={locale}
+              move={(target, relative) => {
+                if (prepare()) controls.current?.move(target, relative);
+              }}
+              close={() => {
+                setMinimap(false);
+                focusCanvas();
+              }}
+            />
+          )}
           <p
             className={`canvas-hint ${page.nodes.length ? 'with-content' : ''}`}
             id={`${patternId}-hint`}
@@ -3689,6 +3842,7 @@ export function Canvas({
           nativeCode={nativeCode}
           onNativeCode={setNativeCode}
           showPageCode={liveCodeVisible}
+          revealRequest={revealRequest}
           selected={selected.length === 1 ? selected[0] : null}
           onImportPage={onImportPage}
           onExportPage={onExportPage}
@@ -3707,7 +3861,7 @@ export function Canvas({
           onApply={(change, fit) => {
             if (propertyDraft.current || !onDiagramChange(change)) return false;
             reportSourceDraft(false);
-            if (change.live) {
+            if (change.live || change.schedule) {
               fitAfterDiagram.current = !!fit;
               return true;
             }

@@ -1,6 +1,7 @@
 import {
   bounded,
   invalid,
+  unsupported,
   dotMarkers,
   nodeLimit,
   edgeLimit,
@@ -48,7 +49,12 @@ function graphReader() {
     line: number,
     ends?: Link['ends'],
   ) {
-    if (from === to || label.length > 4096) invalid(line);
+    if (
+      from === to ||
+      label.length > 4096 ||
+      /\p{Cc}/u.test(label.replaceAll('\n', ''))
+    )
+      invalid(line);
     bounded(links.length < edgeLimit);
     links.push({ from, to, symbol, label, ...(ends ? { ends } : {}) });
   }
@@ -192,6 +198,41 @@ function dotMarker(
     if (value === name) return kind as EndpointMarker;
   return invalid(line);
 }
+// Graphviz accepts custom attributes. The fallback shape keeps the DOT
+// file useful in other readers while the uml attribute preserves the role.
+const roles = [
+  ['actor', 'box', 'uml-actor'],
+  ['usecase', 'ellipse', 'uml-use-case'],
+  ['action', 'box', 'rounded-rectangle'],
+  ['initial', 'circle', 'uml-initial'],
+  ['final', 'doublecircle', 'uml-final'],
+  ['component', 'component', 'uml-component'],
+] as const;
+function dotLabel(kind: string, title: string) {
+  if (kind === 'uml-actor') return title.length <= 16 && !/[\r\n]/.test(title);
+  if (kind === 'uml-initial' || kind === 'uml-final') return title === '';
+  return true;
+}
+export function dotRole(kind: string, label: string) {
+  if (!dotLabel(kind, label)) unsupported();
+
+  const found = roles.find((role) => role[2] === kind);
+  if (found) return ', shape=' + found[1] + ', uml=' + found[0];
+  return kind === 'ellipse' || kind === 'diamond' ? ', shape=' + kind : '';
+}
+function dotKind(attrs: Map<string, string>, line: number): ShapeKind {
+  const shape = attrs.get('shape') ?? 'box';
+  const role = attrs.get('uml');
+  if (role !== undefined) {
+    const found = roles.find((r) => r[0] === role && r[1] === shape);
+    if (!found) invalid(line);
+    return found[2];
+  }
+  if (shape === 'component') return 'uml-component';
+  if (shape === 'diamond' || shape === 'ellipse') return shape;
+  if (shape !== 'box') invalid(line);
+  return 'rectangle';
+}
 export function readDot(lines: string[]): Graph {
   const { topics, links, node, link } = graphReader();
   const tokens = statements(lines);
@@ -220,20 +261,16 @@ export function readDot(lines: string[]): Graph {
     const [, a, b, raw] = statement;
     const attrs = attributes(raw, line);
     if (!b) {
-      if ([...attrs.keys()].some((k) => k !== 'label' && k !== 'shape'))
+      if (
+        [...attrs.keys()].some(
+          (k) => k !== 'label' && k !== 'shape' && k !== 'uml',
+        )
+      )
         invalid(line);
-      const shape = attrs.get('shape') ?? 'box';
-      if (!['box', 'ellipse', 'diamond'].includes(shape)) invalid(line);
-      node(
-        a,
-        line,
-        attrs.get('label') ?? a,
-        shape === 'ellipse'
-          ? 'ellipse'
-          : shape === 'diamond'
-            ? 'diamond'
-            : 'rectangle',
-      );
+      const kind = dotKind(attrs, line);
+      const title = attrs.get('label') ?? a;
+      if (!dotLabel(kind, title)) invalid(line);
+      node(a, line, title, kind);
     } else {
       if (
         [...attrs.keys()].some(

@@ -59,6 +59,7 @@ test('offline navigator duplicates a document, renames two pages together and pa
   await expect(
     tree.getByRole('treeitem', { name: 'Plan (copy)', exact: true }),
   ).toHaveCount(0);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   const a = tree.getByRole('treeitem', { name: 'Overview', exact: true }),
     b = tree.getByRole('treeitem', { name: 'Details', exact: true });
   await a.click({ modifiers: ['Control'] });
@@ -86,6 +87,8 @@ test('offline navigator duplicates a document, renames two pages together and pa
   ).toBeVisible();
   await doc.press('Control+z');
   await expect(a).toBeVisible();
+  // Undo schedules a save. Use the restored revision for the cross-project copy.
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await a.press('Shift+ArrowDown');
   await button('Copy').click();
   await button('Paste').click();
@@ -237,4 +240,52 @@ test('batch review remains reachable with a narrow viewport and 200% interface s
   await expect(list).not.toContainText('2027');
   await toolbar.getByRole('button', { name: 'Clear selection' }).click();
   await expect(toolbar).toHaveCount(0);
+});
+
+test('batch rename opens during autosave and submits against the saved revision', async ({
+  page,
+}) => {
+  await setup(page);
+  const tree = page.getByRole('tree');
+  const overview = tree.getByRole('treeitem', {
+    name: 'Overview',
+    exact: true,
+  });
+  const details = tree.getByRole('treeitem', { name: 'Details', exact: true });
+  await overview.click({ modifiers: ['Control'] });
+  await details.click({ modifiers: ['Shift'] });
+  const rename = page
+    .locator('.studio-navigator .batch-actions')
+    .getByRole('button', { name: 'Rename', exact: true });
+  await expect(rename).toBeEnabled();
+
+  // Activate the button in the precise render where the background save
+  // used to disable it between pointer down and click.
+  const title = page.getByRole('textbox', {
+    name: 'Project name',
+    exact: true,
+  });
+  await title.fill('Library');
+  await rename.evaluate((button) => {
+    const tree = document.querySelector('[role="tree"]')!;
+    const observer = new MutationObserver(() => {
+      if (tree.getAttribute('aria-busy') !== 'true') return;
+      observer.disconnect();
+      (button as HTMLButtonElement).click();
+    });
+    observer.observe(tree, {
+      attributes: true,
+      attributeFilter: ['aria-busy'],
+    });
+  });
+  await title.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Name prefix')).toBeVisible();
+  await dialog.getByLabel('Name prefix').fill('Review ');
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    tree.getByRole('treeitem', { name: 'Review Overview', exact: true }),
+  ).toBeVisible();
+  await expect(title).toHaveValue('Library');
 });

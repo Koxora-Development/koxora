@@ -18,6 +18,11 @@ const preview = readFileSync('tests/assets/marketplace/' + offer.preview.file);
 async function serve(context: BrowserContext) {
   const state = { bytes: original, downloads: 0 };
   await context.route('https://koxora.app/marketplace/**', (route) => {
+    if (route.request().url().endsWith('/studio-0.5.json'))
+      return route.fulfill({
+        status: 404,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     const file = new URL(route.request().url()).pathname.split('/').pop();
     const headers = { 'Access-Control-Allow-Origin': '*' };
     if (file === 'studio-0.4.json')

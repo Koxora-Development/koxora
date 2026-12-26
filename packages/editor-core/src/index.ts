@@ -7,6 +7,7 @@ export * from './connections';
 export * from './editing';
 export * from './interaction';
 export * from './hierarchy-layout';
+export * from './network-layout';
 export * from './flow-layout';
 export type { DiagramLayoutResult, LayoutDirection } from './layout-geometry';
 export * from './history';
@@ -45,3 +46,13 @@ export * from './assistant';
 export * from './page-code';
 
 export { applyWorkbookBatch, type WorkbookBatch } from './workbook-batch';
+export * from './drawio';
+
+export * from './network-warnings';
+export { isNetworkDevice } from './assistant-network';
+export { duplicatesNetworkPath } from './connection-identity';
+
+export * from './sql-ddl';
+export * from './sql-schema';
+
+export { editSchedule, scheduleTasks, ScheduleError } from './diagram-gantt';

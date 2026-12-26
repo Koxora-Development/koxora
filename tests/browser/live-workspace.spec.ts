@@ -287,7 +287,7 @@ test('failed file selection and accidental escape cannot accept or silently disc
   page,
 }) => {
   await page.goto('/');
-  await activateOfficeMenu(page, 'File', 'Import diagram from text');
+  await activateOfficeMenu(page, 'File', 'Import', 'Diagram from text…');
   const dialog = page.getByRole('dialog', { name: 'Import diagram from text' });
   await editor(page).fill(graph);
   await expect(button(dialog, 'New project')).toBeEnabled();

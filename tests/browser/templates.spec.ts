@@ -500,10 +500,12 @@ test('template files round-trip offline without replacing the open project or a 
   const input = page.locator('.market-browser input[type=file]');
   const dialog = page.getByRole('dialog', { name: 'Import template' });
   const copies = page.locator('.template-local .template-card');
+  await expect(input).toBeEnabled();
   await input.setInputFiles(file);
   await expect(dialog).toContainText('Office network');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(copies).toHaveCount(0);
+  await expect(input).toBeEnabled();
   await input.setInputFiles({
     name: 'invalid.koxora',
     mimeType: 'application/zip',
@@ -512,6 +514,7 @@ test('template files round-trip offline without replacing the open project or a 
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(copies).toHaveCount(0);
   for (const count of [1, 2]) {
+    await expect(input).toBeEnabled();
     await input.setInputFiles(file);
     await dialog.getByRole('button', { name: 'Save template' }).click();
     await expect(copies).toHaveCount(count);
@@ -535,6 +538,8 @@ test('template files round-trip offline without replacing the open project or a 
   const snapshot = await importProject(new Uint8Array(bytes));
   expect(snapshot.documents).toEqual(original.documents);
   expect(snapshot.manifest.projectId).not.toBe(original.manifest.projectId);
+  // The download can complete before the Marketplace releases the export lock.
+  await expect(input).toBeEnabled();
   await input.setInputFiles({
     name: result.suggestedFilename(),
     mimeType: 'application/zip',
@@ -569,6 +574,11 @@ it('Marketplace downloads only selected public files, verifies their bytes and a
   const requests: string[] = [];
   let altered = true;
   await page.route('https://koxora.app/marketplace/**', async (route) => {
+    if (route.request().url().endsWith('/studio-0.5.json'))
+      return route.fulfill({
+        status: 404,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     const req = route.request();
     expect(req.method()).toBe('GET');
     expect(req.postData()).toBeNull();
@@ -688,6 +698,11 @@ it('Marketplace handles an unavailable feed, picks up server changes, and applie
   const downloads: string[] = [];
   let available = false;
   await page.route('https://koxora.app/marketplace/**', async (route) => {
+    if (route.request().url().endsWith('/studio-0.5.json'))
+      return route.fulfill({
+        status: 404,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     if (!available) return route.abort();
     const name = new URL(route.request().url()).pathname.split('/').pop()!;
     if (files.has(name)) downloads.push(name);
@@ -872,6 +887,11 @@ it('favorites persist across tabs, stay removable offline and never grant a down
   let available = true;
   const downloads: string[] = [];
   await context.route('https://koxora.app/marketplace/**', async (route) => {
+    if (route.request().url().endsWith('/studio-0.5.json'))
+      return route.fulfill({
+        status: 404,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     if (!available) return route.abort();
     const file = new URL(route.request().url()).pathname.split('/').pop()!;
     if (file.endsWith('.koxora')) downloads.push(file);
@@ -934,6 +954,11 @@ it('Marketplace card actions, headings and favorite label stay aligned when a ti
   data.items[1].title =
     'Server network with switches, local storage, office computers and an internet gateway';
   await page.route('https://koxora.app/marketplace/**', (route) => {
+    if (route.request().url().endsWith('/studio-0.5.json'))
+      return route.fulfill({
+        status: 404,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     const file = new URL(route.request().url()).pathname.split('/').pop()!;
     return route.fulfill({
       body:

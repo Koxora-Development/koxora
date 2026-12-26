@@ -2,6 +2,8 @@
 
 Studio v0.4.1 supports two-way page editing and local interchange for parts of CORE-008, DIAG-001, DIAG-005, DIAG-008, DIAG-010, DIAG-011, DIAG-013, DIAG-026 and IO-010. The [catalog](../product/feature-catalog.md) describes the longer-term scope.
 
+For the next release, try the [lab reservation sequence, activities, components and use cases](uml-sequences.md).
+
 ## Edit live
 
 Open a project and select **Editor → JSON**. If the inspector is hidden, choose **View → Inspector** first. The JSON describes the active page, including drawings you made by hand. You can keep drawing on the canvas while the editor is open.
@@ -12,11 +14,19 @@ Open a project and select **Editor → JSON**. If the inspector is hidden, choos
 
 Incomplete JSON and unsupported edits leave the last valid drawing intact. Correct the draft or choose **Reload page code** to discard it. If the page changed while you were editing, copy any draft text you want to keep before reloading the code. Use `.koxora` to save the complete project. The project file format stays the same.
 
+### Recover interrupted edits (development preview)
+
+When the editor has unfinished JSON, Mermaid, DOT or Markdown text, Studio tries to keep a separate copy in local browser or desktop webview storage. The library can still save the last valid drawing. After restarting, open the same project and page, select **Editor** and inspect the local draft and time. **Resume draft** puts the text back in the editor for review. **Discard draft** removes that copy. Correcting a recovered edit keeps its recovery text until the project save succeeds.
+
+If the saved page has changed, copy any text you need from the read-only preview and reconcile it manually. A change to pan or zoom alone permits resuming. Windows that edit the same recovered copy can leave multiple drafts. Review them one at a time.
+
+Drafts stay in this local profile, separate from exported projects and library backups. Clearing site or webview data removes them. Permanent project removal also requests local draft cleanup. Private browsing, exhausted storage and a shutdown before the local write completes can prevent recovery. Copy important text elsewhere before leaving if Studio reports a problem.
+
 ### Exchange a page as JSON
 
 Choose **Editor → JSON → Export JSON** to save the active page. To add a copy to a document, open a page in that document, choose **Open JSON**, select the file and confirm the addition. The copy has fresh identifiers. Undo removes it in one step. The previous page stays intact.
 
-Use UTF-8 files up to 2 MiB per page, with at most 256 layers and 1,024 shapes and connections combined. Studio checks the page before saving or adding it. Use a complete `.koxora` file for project links, embedded files, data sources and content that cannot be exchanged safely as page code. The structural JSON available under **File → Export diagram structure** describes a graph and cannot be opened as page code.
+Use UTF-8 files up to 2 MiB per page, with at most 256 layers and 1,024 shapes and connections combined. Studio checks the page before saving or adding it. Use a complete `.koxora` file for project links, embedded files, data sources and content that cannot be exchanged safely as page code. The structural JSON available under **File → Export → Diagram structure…** describes a graph and cannot be opened as page code.
 
 ### Add a shape and a connector
 
@@ -74,7 +84,7 @@ Live edits store the source in the page extension `org.koxora.diagram-source`. N
 
 ## Try it
 
-1. Choose **File → Import diagram from text**. Paste source text or select a UTF-8 file. Try the [energy campus](../examples/energy-campus.mmd) with 57 classes and 56 relationships, the [library database](../examples/library.mmd) or the [release schedule](../examples/release-plan.mmd).
+1. Choose **File → Import → Diagram from text…**. Paste source text or select a UTF-8 file. Try the [energy campus](../examples/energy-campus.mmd) with 57 classes and 56 relationships, the [library database](../examples/library.mmd) or the [release schedule](../examples/release-plan.mmd).
 2. Review the diagram preview. An unsupported line disables creation and reports its line number. Correct the source or cancel.
 3. Choose **New project**. Studio saves pending work first. If that fails, your current project stays open. Move the shapes, edit table cells or change connector ends. Save the workbook as `.koxora` to preserve the layout and formatting.
 
@@ -95,11 +105,11 @@ Order *-- LineItem
 | Mermaid erDiagram          | Named entities with typed fields, PK, FK and UK annotations and simple binary relationships. Optional layout direction LR or TB.                                                                               |
 | Mermaid flowchart or graph | TD, TB or LR layouts, simple labeled nodes and connections.                                                                                                                                                    |
 | Mermaid stateDiagram-v2    | Plain transitions with optional text and initial or final markers.                                                                                                                                             |
-| Mermaid gantt              | Calendar days in YYYY-MM-DD. A start can refer to an earlier task with `after id`. Supply a duration in days or an exclusive end date. Sections, done, active, crit and zero-day milestones are supported.     |
+| Mermaid gantt              | Calendar days in YYYY-MM-DD. A start can refer to named tasks with `after id1 id2`. Supply a duration in days or an exclusive end date. Sections, done, active, crit and zero-day milestones are supported.    |
 | Graphviz DOT               | Directed digraphs with simple identifiers, quoted labels and a limited set of layout and edge attributes.                                                                                                      |
 | Markdown                   | A hierarchy of headings, levels one to six.                                                                                                                                                                    |
 
-The file picker accepts `.mmd`, `.mermaid`, `.dot`, `.gv`, `.md` and `.markdown`. A Gantt import resolves dates once. The result consists of editable labels, bars and milestones. Moving a bar does not reschedule its successors. UML class and object tools use native tables. The other UML shapes include actors, use cases, components, states, packages, artifacts and deployment nodes. Generalization and realization are connection presets. A hollow triangle on a connector requires `triangle-markers-v1`.
+The file picker accepts `.mmd`, `.mermaid`, `.dot`, `.gv`, `.md` and `.markdown`. A Gantt import produces editable labels, bars and milestones. Keep the source to [review date changes](gantt.md) before applying them. Moving a bar directly does not reschedule its successors. UML class and object tools use native tables. The other UML shapes include actors, use cases, components, states, packages, artifacts and deployment nodes. Generalization and realization are connection presets. A hollow triangle on a connector requires `triangle-markers-v1`.
 
 ## Database diagrams
 
@@ -109,7 +119,7 @@ In `READER ||--o{ LOAN : borrows` the two ends mean exactly one reader and zero 
 
 ## Export
 
-Choose **File → Export diagram structure** and review the plain text before saving. Studio exports the visible graph of the current page. DOT and JSON include labels and relationship ends. This JSON export uses a different structure from **Editor → JSON** and is export-only. Mermaid output accepts either named class tables with three rows and one column or compatible two-column entity tables. The latter can use a merged title or an explicit Type or Datentyp heading. Keep supported relationships and cardinalities. Structural export omits styling, layout and orientation. Markdown needs a compatible hierarchy. Free endpoints, formulas and unsupported structures can prevent export. Hidden layers, file attachments, project identifiers, link actions and datasets are excluded. Check every visible label for private data.
+Choose **File → Export → Diagram structure…** and review the plain text before saving. Studio exports the visible graph of the current page. DOT and JSON include labels and relationship ends. This JSON export uses a different structure from **Editor → JSON** and is export-only. Mermaid output accepts either named class tables with three rows and one column or compatible two-column entity tables. The latter can use a merged title or an explicit Type or Datentyp heading. Keep supported relationships and cardinalities. Structural export omits styling, layout and orientation. Markdown needs a compatible hierarchy. Free endpoints, formulas and unsupported structures can prevent export. Hidden layers, file attachments, project identifiers, link actions and datasets are excluded. Check every visible label for private data.
 
 ## Limits and safety
 

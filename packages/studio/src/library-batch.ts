@@ -227,6 +227,7 @@ export async function applyLibraryBatch(
     let remaining = source.project,
       received = destination.project;
     const chosen = new Set(rows.map((r) => r.id));
+    const movingPages: string[] = [];
     const ordered = (
       kind === 'page'
         ? remaining.documents.flatMap((d) => d.pages)
@@ -240,6 +241,7 @@ export async function applyLibraryBatch(
           : (item as Project['documents'][number]).pages;
       if (pages.some((p) => p.layers.some((l) => l.locked)))
         throw new WorkbookError('references');
+      for (const page of pages) movingPages.push(page.id);
       const moved = transferToProject(
         remaining,
         received,
@@ -258,6 +260,7 @@ export async function applyLibraryBatch(
       token(source),
       received,
       token(destination),
+      movingPages,
     );
     callbacks.committed(received, saved, true);
     return;

@@ -6,6 +6,7 @@ export const DATA_CHART_FEATURE = 'data-charts-v1';
 export const DATA_CHART_TYPES_FEATURE = 'data-chart-types-v2';
 export const DATA_CHART_NUMERIC_FEATURE = 'data-chart-types-v3';
 export const DATA_CHART_MULTIVARIATE_FEATURE = 'data-chart-types-v4';
+export const DATA_CHART_BOX_FEATURE = 'data-chart-types-v5';
 export const MIN_RADAR_AXES = 3;
 export const MAX_RADAR_AXES = 6;
 
@@ -18,6 +19,7 @@ export const chartTypes = [
   'histogram',
   'bubble',
   'radar',
+  'box',
 ] as const;
 export const chartPalettes = ['studio', 'ocean', 'warm'] as const;
 export type ChartType = (typeof chartTypes)[number];
@@ -40,7 +42,12 @@ export function isChartCategoryField(field: Field, type?: ChartType): boolean {
     : field.type !== 'json';
 }
 
-export function chartProfileVersion(type: ChartType): 1 | 2 | 3 | 4 {
+export function usesSampleColumn(type?: ChartType) {
+  return type === 'histogram' || type === 'box';
+}
+
+export function chartProfileVersion(type: ChartType): 1 | 2 | 3 | 4 | 5 {
+  if (type === 'box') return 5;
   if (type === 'bubble' || type === 'radar') return 4;
   if (type === 'scatter' || type === 'histogram') return 3;
   return type === 'area' || type === 'pie' ? 2 : 1;
@@ -84,7 +91,13 @@ function hasMultivariateChartProfile(node: Node): boolean {
   );
 }
 
+function hasBoxProfile(node: Node) {
+  const profile = chartProfile(node);
+  return profile?.version === 5 && profile.type === 'box';
+}
+
 const profileFeatures = [
+  [DATA_CHART_BOX_FEATURE, hasBoxProfile],
   [DATA_CHART_TYPES_FEATURE, hasExpandedChartProfile],
   [DATA_CHART_NUMERIC_FEATURE, hasNumericChartProfile],
   [DATA_CHART_MULTIVARIATE_FEATURE, hasMultivariateChartProfile],
@@ -121,7 +134,10 @@ export function readChartBindings(node: Node): ChartBindings | null {
   if (new Set(fieldIds).size !== fieldIds.length) return null;
   const [categoryFieldId, valueFieldId, sizeFieldId] = fieldIds;
   const profile = chartProfile(node);
-  if (profile?.version === 3 && profile.type === 'histogram') {
+  if (
+    (profile?.version === 3 && profile.type === 'histogram') ||
+    hasBoxProfile(node)
+  ) {
     return fieldIds.length === 1
       ? { datasetId, valueFieldId: categoryFieldId }
       : null;
@@ -167,11 +183,12 @@ export function writeChartBindings(
     if (
       radarFieldIds !== undefined ||
       (type !== 'bubble' && sizeFieldId !== undefined) ||
-      (type === 'histogram' && categoryFieldId !== undefined)
+      (usesSampleColumn(type) && categoryFieldId !== undefined)
     )
       return null;
-    fieldIds =
-      type === 'histogram' ? [valueFieldId] : [categoryFieldId, valueFieldId];
+    fieldIds = usesSampleColumn(type)
+      ? [valueFieldId]
+      : [categoryFieldId, valueFieldId];
     if (type === 'bubble') fieldIds.push(sizeFieldId);
   }
   if (
@@ -188,7 +205,7 @@ export function chartFieldError(
   fields: readonly (Field | undefined)[],
 ): { index: number; reason: string } | null {
   for (const [index, field] of fields.entries()) {
-    if (index === 0 && type !== 'histogram' && type !== 'radar') {
+    if (index === 0 && !usesSampleColumn(type) && type !== 'radar') {
       if (!field || !isChartCategoryField(field, type))
         return { index, reason: 'chartCategoryField' };
     } else if (field?.type !== 'number') {

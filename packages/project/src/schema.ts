@@ -1,3 +1,4 @@
+import { hasNetwork, validNetworkPage, NETWORK_FEATURE } from './network';
 import {
   COLLECTIONS,
   type Project,
@@ -62,6 +63,7 @@ import {
   DATA_CHART_KEY,
   DATA_CHART_KIND,
   DATA_CHART_MULTIVARIATE_FEATURE,
+  DATA_CHART_BOX_FEATURE,
   DATA_CHART_NUMERIC_FEATURE,
   DATA_CHART_TYPES_FEATURE,
   chartFieldError,
@@ -89,6 +91,7 @@ import {
   validBrush,
 } from './freehand';
 export const FEATURES = [
+  NETWORK_FEATURE,
   PARTS_FEATURE,
   BRUSH_FEATURE,
   EXTERNAL_SYMBOLS_FEATURE,
@@ -97,6 +100,7 @@ export const FEATURES = [
   DATA_CHART_TYPES_FEATURE,
   DATA_CHART_NUMERIC_FEATURE,
   DATA_CHART_MULTIVARIATE_FEATURE,
+  DATA_CHART_BOX_FEATURE,
   SWIMLANES_FEATURE,
   CONNECTION_CURVES_FEATURE,
   CONNECTION_PORTS_FEATURE,
@@ -735,6 +739,10 @@ export function validateProject(
           number(point.y, `${wp}.y`);
         });
       });
+      if (hasNetwork(page)) {
+        check(hasFeature(NETWORK_FEATURE), at, 'feature');
+        check(validNetworkPage(page), at, 'invalid');
+      }
       each(page.relationships, `${at}.relationships`, (relation, rp) => {
         ext(relation, rp);
         register(relation.id, `${rp}.id`);

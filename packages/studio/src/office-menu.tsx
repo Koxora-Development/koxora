@@ -8,9 +8,10 @@ import {
   type ReactNode,
 } from 'react';
 import { ContextMenu } from './context-menu';
-import { menuAnchor, type MenuAnchor } from './menu-anchor';
+import { menuAnchor, menuItems, type MenuAnchor } from './menu-anchor';
 export type OfficeMenuItem = {
   assistant?: string;
+  assistantLabel?: string;
   label: string;
   action?: () => void;
   href?: `https://koxora.app/${'de' | 'en'}/${'legal-notice' | 'privacy-policy'}/`;
@@ -21,24 +22,24 @@ export type OfficeMenuItem = {
   separator?: boolean;
   preview?: (active: boolean) => void;
 };
-const menuItems = (root: HTMLElement) =>
-  [
-    ...root.querySelectorAll<HTMLElement>(
-      '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)',
-    ),
-  ].filter(
-    (el) => el.closest('[role="menu"]') === root && el.getClientRects().length,
-  );
+function useSubmenuGroup() {
+  return useState<string | null>(null);
+}
 export function Submenu({
   label,
   children,
   disabled = false,
+  group,
 }: {
   label: string;
   children: ReactNode;
   disabled?: boolean;
+  group?: ReturnType<typeof useSubmenuGroup>;
 }) {
-  const [open, setOpen] = useState(false);
+  const standalone = useSubmenuGroup();
+  const [active, setActive] = group ?? standalone;
+  const id = useId();
+  const open = !disabled && active === id;
   const [position, setPosition] = useState<{
     left: number;
     top: number;
@@ -47,7 +48,7 @@ export function Submenu({
   const trigger = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef(false);
-  const id = useId();
+  const collapseOnTap = useRef(false);
   useLayoutEffect(() => {
     if (!open) return;
     const menu = panel.current!;
@@ -90,18 +91,25 @@ export function Submenu({
       return;
     }
     focusOnOpen.current = true;
-    setOpen(true);
+    setActive(id);
   }
   function close() {
     focusOnOpen.current = false;
-    setOpen(false);
+    setActive((current) => (current === id ? null : current));
     setPosition({ left: 0, top: 0 });
   }
   return (
     <div
       className="office-submenu"
       onPointerEnter={(event) => {
-        if (event.pointerType === 'mouse' && !disabled) setOpen(true);
+        if (event.pointerType !== 'mouse' || disabled || open) return;
+        // Move focus out of the sibling panel before hiding it.
+        if (
+          active &&
+          document.getElementById(active)?.contains(document.activeElement)
+        )
+          trigger.current?.focus({ preventScroll: true });
+        setActive(id);
       }}
       onPointerLeave={() => {
         if (!panel.current?.contains(document.activeElement)) close();
@@ -115,7 +123,15 @@ export function Submenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}
-        onClick={enter}
+        onPointerDown={(event) => {
+          collapseOnTap.current = open && event.pointerType !== 'mouse';
+        }}
+        onClick={(event) => {
+          if (event.detail && collapseOnTap.current) {
+            close();
+            trigger.current?.focus();
+          } else enter();
+        }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowRight') {
             event.preventDefault();
@@ -236,11 +252,17 @@ function Entries({
   items: OfficeMenuItem[];
   close: () => void;
 }) {
+  const group = useSubmenuGroup();
   return items.map((item, index) =>
     item.separator ? (
       <div key={index} role="separator" />
     ) : item.children ? (
-      <Submenu key={index} label={item.label} disabled={item.disabled}>
+      <Submenu
+        key={index}
+        label={item.label}
+        disabled={item.disabled}
+        group={group}
+      >
         <Entries items={item.children} close={close} />
       </Submenu>
     ) : (
@@ -367,6 +389,7 @@ export function OfficeMenubar({
           keepTrigger
         >
           <Entries
+            key={opened.index}
             items={menus[opened.index].items}
             close={() => {
               opened.anchor.trigger.focus({ preventScroll: true });

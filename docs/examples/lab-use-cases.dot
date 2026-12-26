@@ -1,0 +1,8 @@
+digraph Lab {
+  rankdir=LR;
+  teacher [label="Teacher", shape=box, uml=actor];
+  book [label="Reserve a lab", shape=ellipse, uml=usecase];
+  check [label="Check availability", shape=ellipse, uml=usecase];
+  teacher -> book [dir=none];
+  book -> check [style=dashed, arrowhead=vee, label="include"];
+}

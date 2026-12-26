@@ -1,19 +1,22 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   createProject,
   ProjectError,
   parseProject,
   serializeProject,
+  sha256,
   encodeBase64,
   decodeBase64,
   DEFAULT_LIMITS,
 } from '@koxora/project';
 import {
   IndexedDbStore,
+  BatchRecovery,
   NativeStore,
   ProjectRepository,
   PartialBatchError,
   PartialTransferError,
+  PendingTransferDraftError,
   type SnapshotStore,
 } from './index';
 import { readZip, writeZip } from '../../project/src/zip';
@@ -612,10 +615,10 @@ it('checks both tokens before removing from the source and retains recovery snap
   project.manifest.title = 'Remaining';
   destination.manifest.title = 'Received';
   await expect(
-    repo.saveTransfer(project, before + ' ', destination, target),
+    repo.saveTransfer(project, before + ' ', destination, target, []),
   ).rejects.toMatchObject({ code: 'conflict' });
   await expect(
-    repo.saveTransfer(project, before, destination, target + ' '),
+    repo.saveTransfer(project, before, destination, target + ' ', []),
   ).rejects.toMatchObject({ code: 'conflict' });
   expect(await store.read(from)).toBe(before);
   expect(await store.read(to)).toBe(target);
@@ -624,12 +627,80 @@ it('checks both tokens before removing from the source and retains recovery snap
     before,
     destination,
     target,
+    [],
   );
   expect((await repo.open(to)).token).toBe(committed);
   expect((await repo.open(from)).project.manifest.title).toBe('Remaining');
   for (const key of [from, to])
     expect((await repo.open(key, true)).project.manifest.title).toBe('First');
 });
+
+it('uses one native transfer, including both revisions and previous saves', async () => {
+  const { repo, project } = setup();
+  const destination = setup().project;
+  const before = await repo.save(project, null);
+  const target = await repo.save(destination, null);
+  project.manifest.title = 'Remaining';
+  destination.manifest.title = 'Received';
+  const calls: unknown[] = [];
+  const native = new ProjectRepository(
+    new NativeStore(
+      async <T>(command: string, args?: Record<string, unknown>) => {
+        calls.push({ command, args });
+        return undefined as T;
+      },
+    ),
+  );
+  const committed = await native.saveTransfer(
+    project,
+    before,
+    destination,
+    target,
+    [],
+  );
+  expect(calls).toEqual([
+    {
+      command: 'project_transfer',
+      args: {
+        source: {
+          id: project.manifest.projectId,
+          revision: await sha256(new TextEncoder().encode(before)),
+          value: await repo.save(project, before),
+        },
+        destination: {
+          id: destination.manifest.projectId,
+          revision: await sha256(new TextEncoder().encode(target)),
+          value: committed,
+        },
+      },
+    },
+  ]);
+  expect(JSON.parse(committed).previous).toBe(JSON.parse(target).current);
+});
+
+it.each(['partial', 'lost reply', 'storage', 'conflict'])(
+  'reports native transfer failure (%s) without replaying writes',
+  async (failure) => {
+    const update = { id: crypto.randomUUID(), expected: 'old', value: 'new' };
+    let calls = 0;
+    const store = new NativeStore(async () => {
+      calls++;
+      throw failure;
+    });
+    const result = store.writePair(
+      update,
+      {
+        ...update,
+        id: crypto.randomUUID(),
+      },
+      [],
+    );
+    if (failure === 'storage' || failure === 'conflict')
+      await expect(result).rejects.toMatchObject({ code: failure });
+    else await expect(result).rejects.toThrow(PartialTransferError);
+    expect(calls).toBe(1);
+  },
+);
 
 it('reports a partial copy when a single-file store cannot commit the second revision', async () => {
   const { store, repo, project } = setup();
@@ -644,7 +715,7 @@ it('reports a partial copy when a single-file store cannot commit the second rev
     await write(id, expected, value);
   };
   await expect(
-    repo.saveTransfer(project, before, destination, target),
+    repo.saveTransfer(project, before, destination, target, []),
   ).rejects.toThrow(PartialTransferError);
   expect((await repo.open(project.manifest.projectId)).token).toBe(before);
   expect(
@@ -660,12 +731,12 @@ it('does not write either record if validation fails or destination storage is f
   project.manifest.title = 'Remaining';
   destination.manifest.title = '';
   await expect(
-    repo.saveTransfer(project, before, destination, target),
+    repo.saveTransfer(project, before, destination, target, []),
   ).rejects.toBeInstanceOf(ProjectError);
   destination.manifest.title = 'Received';
   store.fail = true;
   await expect(
-    repo.saveTransfer(project, before, destination, target),
+    repo.saveTransfer(project, before, destination, target, []),
   ).rejects.toMatchObject({ code: 'storage' });
   expect(await store.read(project.manifest.projectId)).toBe(before);
   expect(await store.read(destination.manifest.projectId)).toBe(target);
@@ -687,7 +758,7 @@ it.each(['source', 'destination'])(
         throw new ProjectError('storage');
     };
     await expect(
-      repo.saveTransfer(project, before, destination, target),
+      repo.saveTransfer(project, before, destination, target, []),
     ).rejects.toThrow(PartialTransferError);
     expect(
       (await repo.open(destination.manifest.projectId)).project.manifest.title,
@@ -745,4 +816,250 @@ it('empty trash only removes the confirmed deletions and can retry a partial fai
   expect(
     (await repo.prepareEmptyTrash(await store.keys(), d.id)).map((x) => x.id),
   ).toEqual([c.id, newItem.id]);
+});
+
+function localReceipts() {
+  const data = new Map<string, string>();
+  const storage = {
+    get length() {
+      return data.size;
+    },
+    key: (i: number) => [...data.keys()][i] ?? null,
+    setItem: (key: string, text: string) => {
+      data.set(key, text);
+    },
+    getItem: (key: string) => data.get(key) ?? null,
+    removeItem: (key: string) => {
+      data.delete(key);
+    },
+  };
+  return { data, storage };
+}
+it('recovers matching multi-file changes across restart without retaining content and protects later edits', async () => {
+  const { store, repo, entries, before } = await batch(4);
+  const { storage, data } = localReceipts();
+  const receipt = await BatchRecovery.forDirectory(storage, 'library');
+  const write = store.write.bind(store);
+  let interrupted: Map<string, string> | undefined;
+  const seen: number[] = [];
+  store.write = async (id, expected, value) => {
+    expect(receipt.list()[0]?.completed).toBe(false);
+    await write(id, expected, value);
+    if (seen.length === 3) interrupted = new Map(store.data);
+  };
+  await repo.saveBatch(
+    entries,
+    () => true,
+    receipt,
+    (done, total) => {
+      expect(total).toBe(4);
+      seen.push(done);
+    },
+  );
+  store.write = write;
+  expect(seen).toEqual([0, 1, 2, 3]);
+  const [{ id }] = receipt.list();
+  expect(receipt.list()[0].completed).toBe(true);
+  expect(JSON.stringify([...data])).not.toMatch(
+    /Before|After|library|current|previous/,
+  );
+  const fresh = await BatchRecovery.forDirectory(storage, 'library');
+  expect((await BatchRecovery.forDirectory(storage, 'other')).list()).toEqual(
+    [],
+  );
+  // Recreate a power loss between the third and fourth write.
+  for (const [key, value] of data)
+    data.set(key, JSON.stringify({ ...JSON.parse(value), completed: false }));
+  for (const [key, value] of interrupted!) store.data.set(key, value);
+  const snapshot = new Map(data);
+  const written = entries.slice(0, 3).map((e) => e.project.manifest.projectId);
+  const complete = await fresh.restore(
+    repo,
+    fresh.list()[0],
+    written,
+    () => true,
+  );
+  expect(complete.map((r) => r.project.manifest.title)).toEqual([
+    'Before 0',
+    'Before 1',
+    'Before 2',
+  ]);
+  expect(
+    (await fresh.inspect(repo, id)).every((r) => r.state === 'unchanged'),
+  ).toBe(true);
+  // Replay the interruption with one intervening save.
+  for (const [key, value] of snapshot) data.set(key, value);
+  for (const [key, value] of interrupted!) store.data.set(key, value);
+  const later = entries[1].project;
+  later.manifest.title = 'Manual correction';
+  const userToken = await repo.save(
+    later,
+    store.data.get(later.manifest.projectId)!,
+  );
+  const statuses = await fresh.inspect(repo, id);
+  expect(statuses.map((r) => r.state)).toEqual([
+    'available',
+    'changed',
+    'available',
+    'unchanged',
+  ]);
+  const approved = statuses
+    .filter((r) => r.state === 'available')
+    .map((r) => r.id);
+  const restored = await fresh.restore(
+    repo,
+    fresh.list()[0],
+    approved,
+    () => true,
+  );
+  expect(restored.map((r) => r.project.manifest.title)).toEqual([
+    'Before 0',
+    'Before 2',
+  ]);
+  expect(store.data.get(later.manifest.projectId)).toBe(userToken);
+  expect(store.data.get(statuses[3].id)).toBe(before.get(statuses[3].id));
+  expect((await repo.open(statuses[0].id, true)).project.manifest.title).toBe(
+    'After 0',
+  );
+  expect((await fresh.inspect(repo, id)).map((r) => r.state)).toEqual([
+    'unchanged',
+    'changed',
+    'unchanged',
+    'unchanged',
+  ]);
+  await expect(
+    fresh.restore(repo, fresh.list()[0], approved, () => true),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  fresh.forget(id);
+  expect(fresh.list()).toEqual([]);
+});
+it('rechecks all reviewed revisions before recovery and never replays over a newer file', async () => {
+  const { repo, entries, store } = await batch();
+  const journal = await BatchRecovery.forDirectory(
+    localReceipts().storage,
+    'a',
+  );
+  const tokens = await repo.saveBatch(entries, () => true, journal);
+  const [{ id }] = journal.list(),
+    reviewed = (await journal.inspect(repo, id)).map((i) => i.id);
+  entries[2].project.manifest.title = 'Newer';
+  await repo.save(entries[2].project, tokens[2]);
+  const current = new Map(store.data);
+  await expect(
+    journal.restore(repo, journal.list()[0], reviewed, () => true),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  expect(store.data).toEqual(current);
+  await expect(
+    journal.restore(repo, journal.list()[0], reviewed.slice(0, 2), () => false),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  expect(store.data).toEqual(current);
+});
+it('stops cleanly on cancellation or unavailable recovery metadata before another file changes', async () => {
+  const { repo, store, entries, before } = await batch();
+  const { storage } = localReceipts();
+  const journal = await BatchRecovery.forDirectory(storage, 'a');
+  let active = true;
+  await expect(
+    repo.saveBatch(
+      entries,
+      () => active,
+      journal,
+      (i) => {
+        if (i === 1) active = false;
+      },
+    ),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  expect(store.data).toEqual(before);
+  expect(journal.list()).toEqual([]);
+  storage.setItem = () => {
+    throw new Error('quota');
+  };
+  await expect(repo.saveBatch(entries, () => true, journal)).rejects.toThrow(
+    'quota',
+  );
+  expect(store.data).toEqual(before);
+});
+it('binds recovery to the exact reviewed receipt, preserving original legacy JSON and its whitespace', async () => {
+  const { readFileSync } = await import('node:fs');
+  const legacy =
+    readFileSync(
+      new URL('../../project/fixtures/legacy-json-v1.json', import.meta.url),
+      'utf8',
+    ) + '\n';
+  const original = await parseProject(legacy);
+  const { repo, store } = setup(),
+    { storage, data } = localReceipts();
+  const id = original.manifest.projectId;
+  const expected = JSON.stringify({ current: legacy, previous: null });
+  store.data.set(id, expected);
+  original.manifest.title = 'Changed';
+  const journal = await BatchRecovery.forDirectory(storage, 'a');
+  const [committed] = await repo.saveBatch(
+    [{ project: original, expected }],
+    () => true,
+    journal,
+  );
+  const [receipt] = journal.list(),
+    [[key, raw]] = data;
+  data.set(key, JSON.stringify({ ...receipt, time: receipt.time + 1 }));
+  await expect(
+    journal.restore(repo, receipt, [id], () => true),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  expect(store.data.get(id)).toBe(committed);
+  data.set(key, raw);
+  await journal.restore(repo, receipt, [id], () => true);
+  expect(JSON.parse(store.data.get(id)!).current).toBe(legacy);
+  expect((await journal.inspect(repo, receipt.id))[0].state).toBe('unchanged');
+});
+it('exposes an interrupted recovery, resumes remaining files and forgets purged IDs', async () => {
+  const { store, repo, entries } = await batch();
+  const { storage, data } = localReceipts();
+  const journal = await BatchRecovery.forDirectory(storage, 'a');
+  await repo.saveBatch(entries, () => true, journal);
+  const [receipt] = journal.list(),
+    ids = receipt.targets.map((item) => item.id);
+  const write = store.write.bind(store);
+  let count = 0;
+  store.write = async (...args) => {
+    if (++count >= 2) throw new ProjectError('storage');
+    return write(...args);
+  };
+  await expect(journal.restore(repo, receipt, ids, () => true)).rejects.toThrow(
+    PartialBatchError,
+  );
+  const [interrupted] = journal.list();
+  expect(interrupted.completed).toBe(false);
+  expect(
+    (await journal.inspect(repo, receipt.id)).map((row) => row.state),
+  ).toEqual(['unchanged', 'available', 'available']);
+  store.write = write;
+  await journal.restore(repo, interrupted, ids.slice(1), () => true);
+  expect(journal.list()[0].completed).toBe(true);
+  journal.purge(ids.slice(1));
+  expect(journal.list()[0].targets).toHaveLength(1);
+  expect(JSON.stringify([...data])).not.toContain(ids[1]);
+  journal.purge(ids);
+  expect(data.size).toBe(0);
+});
+
+it('stops a desktop move before native writes when the local profile contains a draft', async () => {
+  const update = { id: crypto.randomUUID(), expected: 'old', value: 'new' };
+  const page = crypto.randomUUID();
+  const check = vi
+    .spyOn(IndexedDbStore.prototype, 'prepareTransferDrafts')
+    .mockRejectedValue(new PendingTransferDraftError());
+  let invoked = false;
+  try {
+    const store = new NativeStore(async () => {
+      invoked = true;
+      throw new Error('unexpected write');
+    });
+    await expect(
+      store.writePair(update, { ...update, id: crypto.randomUUID() }, [page]),
+    ).rejects.toThrow(PendingTransferDraftError);
+    expect(check).toHaveBeenCalledWith(update.id, [page]);
+    expect(invoked).toBe(false);
+  } finally {
+    check.mockRestore();
+  }
 });

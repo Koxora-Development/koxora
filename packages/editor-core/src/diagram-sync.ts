@@ -19,7 +19,7 @@ import { RICH_TEXT_KEY, richTextJson } from './rich-text';
 
 // The source describes labels and topology. Native placement, extensions,
 // styles, ports and links remain owned by the page throughout a graph edit.
-function projectable(page: Page) {
+function projectable(page: Page, format: DiagramInput) {
   const layers = layerStates(page.layers);
   for (const item of [...page.nodes, ...page.connections]) {
     if (!layers.get(item.layerId)?.editable || 'richText' in codeText(item))
@@ -34,6 +34,15 @@ function projectable(page: Page) {
         'diamond',
         'ellipse',
         'text',
+        ...(format === 'dot'
+          ? [
+              'uml-component',
+              'uml-initial',
+              'uml-final',
+              'uml-actor',
+              'uml-use-case',
+            ]
+          : []),
       ].includes(node.kind) ||
       node.dataBindings.length ||
       node.assetIds.length
@@ -64,7 +73,7 @@ function projectGraph(
   format: DiagramInput,
   old?: { source: DiagramSource; page: Page; graph: Graph },
 ) {
-  projectable(page);
+  projectable(page, format);
   const known = new Map(
     old?.page.nodes.map((node, i) => [node.id, old.graph.topics[i]?.sourceId]),
   );

@@ -51,7 +51,9 @@ Unregistration retains all project data and exports. An independently installed 
 
 ## Concrete CachyOS / Firefox acceptance package
 
-Use this PR head's successful **Desktop foundation** run: `unsigned-desktop-x86_64-unknown-linux-gnu`, containing `appimage/`, `deb/`, and optional `integration/`. Verify the commit SHA; these are unsigned review builds, not a public release. Browser tests use a production `pnpm build && pnpm preview` in Firefox. Keep backup exports and use disposable data.
+For routine Linux testing, download the single `Koxora-PR<number>-<short SHA>-x86_64.AppImage` file from the PR's **Desktop foundation** run. The file name identifies the PR head. The Linux job logs both the head and GitHub's temporary test merge commit used for the build. Compare the SHA-256 digest with the job log and make the file executable with `chmod +x`. This unsigned test build is available for seven days. Keep backup exports and use disposable data.
+
+For file manager registration tests, the separate `unsigned-desktop-x86_64-unknown-linux-gnu` archive contains the same AppImage in `appimage/`, the DEB in `deb/` and the optional helper in `integration/`. Browser tests use a production `pnpm build && pnpm preview` in Firefox.
 
 1. Register the AppImage explicitly, then inspect Dolphin's Open With menu. Confirm Koxora is offered but another chosen default was not changed. Select Koxora as default only if desired.
 2. Export two different projects with multiple pages/assets. Close Koxora. Double-click the first: its actual content must open. With Koxora running and an unsaved edit, open the second using Open With: the first's edit must be saved before the second opens. Reopen the first internally and verify it.
@@ -63,6 +65,12 @@ Use this PR head's successful **Desktop foundation** run: `unsigned-desktop-x86_
 8. Remove AppImage integration and verify its menu entry disappears while projects/exports remain. Repeat package install/update/uninstall on Debian, both Windows installers and the macOS DMG on both architectures. Check warm and cold opening and preservation of the existing default app.
 
 ## Automated evidence
+
+The Linux package check in [test-appimage.sh](../../scripts/release/test-appimage.sh) runs under an isolated D-Bus session and Xvfb with temporary user directories. The test profile has already selected its project location so the first-run dialog cannot intercept the request. It opens the checked-in office network through the extracted AppImage entry point. The integration helper registers a temporary launcher for that entry point. GIO checks the detected MIME type and the registered handler before opening the same file and the server network together through the registered Desktop Entry. After removal it checks the handler list again. The second launch has a separate data directory. Both projects must reach the first instance's library.
+
+The [snapshot check](../../scripts/release/check-appimage-open.py) inspects the actual local ZIP, project ID, title, document index and page contents. The test compares every uncompressed entry in the two current-version archives. The first file must still have only one committed generation. This assertion checks the stored result. Browser IPC tests separately check acknowledgment of duplicate open requests. Removing the registration must leave both snapshots and both original project files intact. Filenames exercise Unicode, punctuation, spaces and an uppercase extension. A missing snapshot, unexpected extra generation, changed project, damaged payload or modified source fails the check.
+
+This is an automated check of file delivery and saved content. Also review the visible drawing, dialogs, file-manager defaults and uninstall behavior on actual desktops. The extracted entry point avoids a FUSE dependency in CI. The Linux test cannot establish Finder, Explorer or Flatpak portal behavior.
 
 Rust queue tests cover ordering, explicit acknowledgment, size/type/path rejection, punctuation and overflow. Python tests cover per-user reversible integration without default mutation and actual GLib `gio launch` argument fidelity. Browser IPC tests cover cold/warm opening, retained pending edits, idempotence, invalid queue cancellation, picker copy intent and browser drop conflict recovery; OS integration still needs the manual matrix above. Final command outcomes and independent review are recorded in the PR. The official IPC dependency's three informational maintenance exceptions are documented in the dependency guide; no advisory-free claim is made.
 

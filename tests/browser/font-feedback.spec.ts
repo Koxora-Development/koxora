@@ -575,15 +575,14 @@ test('raster exports keep bundled and imported glyphs without sharing private fo
     draws.length = 0;
     const pdf = format === 'pdf',
       html = format === 'html';
-    await activateOfficeMenu(
-      page,
-      'File',
-      pdf
-        ? t['pdfExport.printMenu']
-        : html
-          ? t['htmlExport.menu']
-          : t['diagramExport.menu'],
-    );
+    if (pdf) await activateOfficeMenu(page, 'File', t['pdfExport.printMenu']);
+    else
+      await activateOfficeMenu(
+        page,
+        'File',
+        t['office.menu.export'],
+        html ? t['office.menu.html'] : t['office.menu.pageImage'],
+      );
     const settings = page.getByRole('dialog');
     if (!pdf && !html)
       await settings

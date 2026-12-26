@@ -140,7 +140,8 @@ test('offline icon libraries keep distinct names, paths and project kinds', asyn
   await activateOfficeMenu(
     page,
     en['office.menu.file'],
-    en['diagramExport.menu'],
+    en['office.menu.export'],
+    en['office.menu.pageImage'],
   );
   const pending = page.waitForEvent('download');
   await page

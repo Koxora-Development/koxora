@@ -58,9 +58,10 @@ function fixture(
     content: { text: 'Orders by month' },
     metadata: {},
     assetIds: [],
-    dataBindings: (type === 'histogram' ? [value] : [category, value]).map(
-      ({ id }) => ({ datasetId: dataset.id, fieldId: id }),
-    ),
+    dataBindings: (type === 'histogram' || type === 'box'
+      ? [value]
+      : [category, value]
+    ).map(({ id }) => ({ datasetId: dataset.id, fieldId: id })),
     extensions: {
       [DATA_CHART_KEY]: {
         version: chartProfileVersion(type),
@@ -792,5 +793,59 @@ describe('chart editor commands', () => {
     expect(readChartSettings(reopened.documents[0].pages[0].nodes[0])).toEqual(
       histogramSettings,
     );
+  });
+});
+
+describe('box plot', () => {
+  const { dataset, node, value } = fixture('string', 'box');
+  const plot = (values: Json[]) => {
+    dataset.rows = values.map((sample) => ({ [value.id]: sample }));
+    return buildDataChart(node, [dataset])?.box;
+  };
+  it('uses inclusive interpolated quartiles within the first hundred source rows', () => {
+    expect(plot([9, 4, 15, null, 22, 6, 7, 11, 13])).toEqual({
+      count: 8,
+      min: 4,
+      q1: 6.75,
+      median: 10,
+      q3: 13.5,
+      max: 22,
+    });
+    expect(plot([null, '4', Infinity])).toBeUndefined();
+    expect(plot([4])).toEqual({
+      count: 1,
+      min: 4,
+      q1: 4,
+      median: 4,
+      q3: 4,
+      max: 4,
+    });
+    expect(plot([...Array(99).fill(null), 6, 9])).toMatchObject({
+      count: 1,
+      max: 6,
+    });
+  });
+  it('keeps finite order at the bounds and recalculates on edits', () => {
+    expect(plot([5e-324, 1e-323])).toMatchObject({ q1: 5e-324, q3: 1e-323 });
+    expect(plot([1, 1 + Number.EPSILON])?.q3).toBe(1 + Number.EPSILON);
+    const n = Number.MAX_SAFE_INTEGER;
+    expect(plot([-n, n - 1])?.median).toBe(-0.5);
+    expect(plot([1 - n, n])?.median).toBe(0.5);
+    expect(plot([5e-324, 1e-323])?.median).toBe(1e-323);
+    const high = Number.MAX_VALUE;
+    expect(plot([high, -high])).toMatchObject({
+      min: -high,
+      q1: -high / 2,
+      median: 0,
+      q3: high / 2,
+      max: high,
+    });
+    expect(plot([-3, -2, -1])).toMatchObject({
+      q1: -2.5,
+      median: -2,
+      q3: -1.5,
+    });
+    dataset.rows[1][value.id] = 1;
+    expect(buildDataChart(node, [dataset])?.box?.median).toBe(-1);
   });
 });

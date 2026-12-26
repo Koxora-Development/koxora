@@ -1,5 +1,10 @@
+import { applyEdit } from './editing';
 import {
   canonical,
+  NETWORK_KEY,
+  type Json,
+  type NetworkEntry,
+  type CableNetwork,
   createProject,
   DEFAULT_LIMITS,
   isId,
@@ -136,16 +141,65 @@ function translateRow(
   return item;
 }
 
+// Keep physical socket IDs device-local when page aliases are remapped.
+// Omission preserves metadata. An explicit null removes it.
+function takeNetwork(shapes: Item[], connections: Item[], current?: Page) {
+  const old = new Map(
+    [...(current?.nodes ?? []), ...(current?.connections ?? [])].map((n) => [
+      n.id,
+      n.extensions[NETWORK_KEY],
+    ]),
+  );
+  const entries: NetworkEntry[] = [];
+  for (const row of [...shapes, ...connections]) {
+    if (!Object.hasOwn(row, 'network')) continue;
+    const id = row.id as string;
+    if (canonical(row.network) !== canonical(old.get(id) ?? null))
+      entries.push({ id, value: row.network as Json });
+    delete row.network;
+  }
+  const fresh = new Set(
+    connections.slice(current?.connections.length ?? 0).map((e) => e.id),
+  );
+  const cables = new Map<string, CableNetwork>();
+  const profiles = entries.filter((entry) => {
+    if (!fresh.has(entry.id)) return true;
+    cables.set(entry.id, entry.value as CableNetwork);
+    return false;
+  });
+  return { cables, profiles };
+}
+function setNetwork(
+  project: Project,
+  documentId: string,
+  pageId: string,
+  entries: NetworkEntry[],
+  now: string,
+) {
+  if (!entries.length) return project;
+  const base = project.documents
+    .find((d) => d.id === documentId)!
+    .pages.find((p) => p.id === pageId)!;
+  return applyEdit(
+    project,
+    documentId,
+    pageId,
+    { type: 'network', entries, base },
+    now,
+  );
+}
 function renderCode(page: Page, names: ReadonlyMap<string, string>): PageCode {
   const source = {
     title: page.title,
     layers: layersOf(page, names),
-    shapes: shapeCode(page).map((row) =>
-      translateRow(row, names, false, 'shapes'),
-    ),
-    connections: connectionCode(page).map((row) =>
-      translateRow(row, names, true, 'connections'),
-    ),
+    shapes: shapeCode(page).map((row, i) => ({
+      ...translateRow(row, names, false, 'shapes'),
+      network: page.nodes[i].extensions[NETWORK_KEY],
+    })),
+    connections: connectionCode(page).map((row, i) => ({
+      ...translateRow(row, names, true, 'connections'),
+      network: page.connections[i].extensions[NETWORK_KEY],
+    })),
     pageId: page.id,
   };
   // Compact repeated points so handwriting remains navigable in the inspector.
@@ -275,8 +329,29 @@ export function applyPageCode(
     }
   }
   try {
+    const wiring = takeNetwork(shapes, connections, current);
     next = applyShapeCode(next, documentId, current.id, shapes, now);
-    next = applyConnectionCode(next, documentId, current.id, connections, now);
+    next = setNetwork(next, documentId, current.id, wiring.profiles, now);
+    next = applyConnectionCode(
+      next,
+      documentId,
+      current.id,
+      connections,
+      now,
+      wiring.cables,
+    );
+    if (wiring.profiles.length) {
+      const changed = next.documents
+        .find((d) => d.id === documentId)!
+        .pages.find((p) => p.id === current.id)!;
+      if (changed.nodes.filter((n, i) => n !== current.nodes[i]).length > 64)
+        throw new Error('shapes');
+      if (
+        changed.connections.filter((e, i) => e !== current.connections[i])
+          .length > 64
+      )
+        throw new Error('connections');
+    }
     validateProject(next);
   } catch (error) {
     const path =
@@ -416,6 +491,7 @@ export function importPageCode(
       next,
       mappedLayers.map((layer) => ({ ...layer, visible: true, locked: false })),
     );
+    const wiring = takeNetwork(newShapes, newEdges);
     for (let i = 0; i < newShapes.length; i += 64)
       next = applyShapeCode(
         next,
@@ -424,6 +500,7 @@ export function importPageCode(
         newShapes.slice(0, i + 64),
         now,
       );
+    next = setNetwork(next, documentId, pageId, wiring.profiles, now);
     for (let i = 0; i < newEdges.length; i += 64)
       next = applyConnectionCode(
         next,
@@ -431,6 +508,7 @@ export function importPageCode(
         pageId,
         newEdges.slice(0, i + 64),
         now,
+        wiring.cables,
       );
     next = withLayers(next, mappedLayers);
     const result = next.documents

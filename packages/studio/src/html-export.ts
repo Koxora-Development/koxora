@@ -8,6 +8,12 @@ import {
   type LinkTarget,
 } from '@koxora/editor-core';
 import { htmlViewerColors, type HtmlViewerStyle } from './html-viewer-colors';
+import {
+  htmlSelection,
+  layerControls,
+  chartFilters,
+  viewerControls,
+} from './html-viewer';
 import { chartTable } from './chart-table';
 import { locales, resolveLocale, translate } from '@koxora/i18n';
 import {
@@ -28,6 +34,9 @@ export type HtmlExportOptions = {
   style?: HtmlViewerStyle;
   includeValues?: boolean;
   includeConnections?: boolean;
+  includeLayers?: boolean;
+  omittedLayers?: ReadonlySet<string>;
+  includeExternal?: boolean;
 };
 export type HtmlExportScope = 'page' | 'document' | 'project';
 export const maxHtmlExportPages = 32;
@@ -95,6 +104,7 @@ type DiagramElement = {
   group: SVGGElement;
   label: string;
   stroke: boolean;
+  classes: string[];
   fragment?: string;
   target?: LinkTarget;
 };
@@ -238,6 +248,7 @@ function connectionIndex(
   groups: Map<string, SVGGElement>,
   locale: string,
   consume: (size: string) => void,
+  classes: Map<string, string[]>,
 ) {
   const document = section.ownerDocument;
   const targets = new Map<string, string>();
@@ -309,6 +320,7 @@ function connectionIndex(
       label = edge.label.trim().replace(/\s+/gu, ' ').slice(0, 120);
     if (label) labelled++;
     else row.className = 'unlabelled';
+    row.classList.add(...(classes.get(edge.id) ?? []));
     link(row, source.node.id, name(source));
     link(row, edge.id, numbers.format(++total) + (label ? ' · ' + label : ''));
     link(row, target.node.id, name(target));
@@ -392,13 +404,28 @@ function decorateDiagramElements(
         link.setAttribute('rel', 'noopener noreferrer');
       }
       consume(link.outerHTML);
-      group.before(link);
-      link.append(group);
+      const dependencies =
+        target?.type === 'element'
+          ? pages.get(target.pageId)?.elements.get(target.elementId)?.classes
+          : undefined;
+      const area = group.querySelector(
+        ':scope > .diagram-track,:scope > .diagram-area',
+      );
+      if (dependencies?.length && area) {
+        // Keep the source artwork visible when a reader hides a link target.
+        link.classList.add(...dependencies);
+        group.append(link);
+        link.append(area);
+      } else {
+        link.classList.add(...group.classList);
+        group.before(link);
+        link.append(group);
+      }
     }
   }
 }
 
-function sourcePages(
+export function sourcePages(
   project: Project,
   documentId: string,
   pageId: string,
@@ -506,6 +533,9 @@ export async function createHtmlExport(
     style,
     includeValues = false,
     includeConnections = false,
+    includeLayers = false,
+    omittedLayers = new Set<string>(),
+    includeExternal = true,
   }: HtmlExportOptions = {},
 ): Promise<{
   bytes: Uint8Array<ArrayBuffer>;
@@ -523,8 +553,14 @@ export async function createHtmlExport(
 
     const selectedIds = new Set(pages.map(({ page }) => page.id));
     const linkedElements = new Map<string, Set<string>>();
-    const entries = pages.map(({ owner, page }) => {
+    const { select, styles } = htmlSelection(project, omittedLayers);
+    const entries = pages.map(({ owner, page: original }) => {
+      const page = select(original);
       const links = pageLinks(project, page);
+      if (!includeExternal)
+        for (const [id, link] of links)
+          if (link.state === 'ready' && link.target.type === 'url')
+            links.delete(id);
       for (const link of links.values()) {
         if (
           link.state !== 'ready' ||
@@ -538,10 +574,6 @@ export async function createHtmlExport(
       }
       return { owner, page, links };
     });
-    const styles = [
-      ...project.themes.flatMap(({ styles }) => styles),
-      ...project.documents.flatMap(({ styles }) => styles),
-    ];
     const encoder = new TextEncoder();
     let remaining = maxHtmlExportBytes;
     const consume = (source: number | string) => {
@@ -590,6 +622,11 @@ export async function createHtmlExport(
           groups,
         );
         rebaseSvgReferences(svg, section.id);
+        const classes = includeLayers
+          ? layerControls(section, page, viewLocale, exported.size)
+          : new Map<string, string[]>();
+        for (const [id, group] of groups)
+          group.classList.add(...(classes.get(id) ?? []));
         consume(serializeDiagramSvg(svg).byteLength);
         section.append(
           diagramViewport(output, svg, page, plan.bounds, viewLocale),
@@ -602,6 +639,7 @@ export async function createHtmlExport(
               groups,
               viewLocale,
               consume,
+              classes,
             )
           : undefined;
         if (includeValues) {
@@ -609,6 +647,8 @@ export async function createHtmlExport(
             if (!node.chart || !groups.has(node.id)) continue;
             const table = chartTable(output, node.chart, viewLocale);
             if (!table) continue;
+            table.classList.add(...(classes.get(node.id) ?? []));
+            chartFilters(table, viewLocale);
             consume(table.outerHTML);
             section.append(table);
           }
@@ -626,6 +666,7 @@ export async function createHtmlExport(
             translate(viewLocale, 'htmlExport.viewer.untitledElement');
           entry.elements.set(item.id, {
             group,
+            classes: classes.get(item.id) ?? [],
             label,
             stroke:
               'path' in item ||
@@ -657,6 +698,7 @@ export async function createHtmlExport(
       }
     }
     decorateDiagramElements(output, exported, viewLocale, consume);
+    viewerControls(output, viewLocale, includeValues);
     const bytes = encoder.encode(
       `<!DOCTYPE html>${output.documentElement.outerHTML.replaceAll('\0', '\uFFFD')}`,
     );

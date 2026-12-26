@@ -622,3 +622,47 @@ it.each<[string, (fixture: ReturnType<typeof chartFixture>) => void]>([
     validateProject(synchronizeIndexes(withDataChartFeature(fixture.project))),
   ).toThrow(expect.objectContaining({ code: 'invalid', reason }));
 });
+
+it.each(['document', 'template'])(
+  'checks the v5 box plot feature and the numeric sample binding in a %s',
+  async (location) => {
+    const fixture = chartFixture();
+    const { project, chart, datasetId, valueFieldId, categoryFieldId } =
+      fixture;
+    if (location === 'template') moveChartToTemplate(fixture);
+    const old = withDataChartFeature(project);
+    chart.extensions[DATA_CHART_KEY] = {
+      version: 5,
+      type: 'box',
+      palette: 'studio',
+    };
+    chart.dataBindings = [{ datasetId, fieldId: valueFieldId }];
+    await expect(exportProject(synchronizeIndexes(old))).rejects.toMatchObject({
+      reason: 'feature',
+    });
+    const marked = withDataChartFeature(old);
+    const reopened = await importProject(
+      await exportProject(synchronizeIndexes(marked)),
+    );
+    expect(reopened.manifest.requiredFeatures).toContain('data-chart-types-v5');
+    const doc =
+      location === 'template'
+        ? reopened.templates[0].document
+        : reopened.documents[0];
+    expect(readChartBindings(doc.pages[0].nodes[0])).toEqual({
+      datasetId,
+      valueFieldId,
+    });
+    chart.dataBindings[0].fieldId = categoryFieldId;
+    await expect(
+      exportProject(synchronizeIndexes(marked)),
+    ).rejects.toMatchObject({ reason: 'chartValueField' });
+    chart.dataBindings.push({ datasetId, fieldId: valueFieldId });
+    await expect(
+      exportProject(synchronizeIndexes(marked)),
+    ).rejects.toMatchObject({ reason: 'chartBindings' });
+    expect(
+      writeChartBindings('box', { datasetId, valueFieldId, categoryFieldId }),
+    ).toBeNull();
+  },
+);

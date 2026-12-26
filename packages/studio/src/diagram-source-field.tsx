@@ -10,7 +10,7 @@ import { native } from './native-core';
 import { editingShortcut } from './shortcuts';
 
 const keywords =
-  /(\b(?:classDiagram|stateDiagram-v2|flowchart|digraph|graph|erDiagram|direction|class|gantt|section|title|dateFormat|after|milestone|PK|FK|UK|LR|TD|TB)\b|"[^"\n]*"|(?:[<|.>*-]{2,}|[{}#]))/g;
+  /(\b(?:sequenceDiagram|participant|actor|classDiagram|stateDiagram-v2|flowchart|digraph|graph|erDiagram|direction|class|gantt|section|title|dateFormat|after|milestone|PK|FK|UK|LR|TD|TB)\b|"[^"\n]*"|(?:[<|.>*-]{2,}|[{}#]))/g;
 const jsonToken =
   /("(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/gi;
 function syntax(line: string, json: boolean) {
@@ -57,6 +57,7 @@ export function DiagramSourceField({
   invalid = false,
   onBlur,
   revealId,
+  revealRequest,
   onComposing,
   field,
   invalidLine,
@@ -69,6 +70,7 @@ export function DiagramSourceField({
   invalid?: boolean;
   onBlur?: () => void;
   revealId?: string;
+  revealRequest?: number;
   onComposing?: (active: boolean, value: string) => void;
   field: RefObject<HTMLTextAreaElement | null>;
   invalidLine?: number;
@@ -112,13 +114,10 @@ export function DiagramSourceField({
       input.removeEventListener('scroll', sync);
     };
   }, [field]);
+  // On blur the page encoder restores two-space indentation. Only direct
+  // entries of the page arrays are selectable, never a nested port ID.
   const target = useMemo(
-    () =>
-      revealId
-        ? lines.findIndex(
-            (value) => value.trim() === '"id": "' + revealId + '",',
-          )
-        : -1,
+    () => (revealId ? lines.indexOf('      "id": "' + revealId + '",') : -1),
     [lines, revealId],
   );
   useLayoutEffect(() => {
@@ -126,7 +125,7 @@ export function DiagramSourceField({
     if (target < 0 || document.activeElement === input) return;
     const height = parseFloat(getComputedStyle(input).lineHeight);
     input.scrollTo(0, Math.max(0, target - 2) * height);
-  }, [field, target, revealId]);
+  }, [field, target, revealId, revealRequest]);
   const highlighted = focused || target < 0 ? active : target + 1;
   const selected = lines.slice(visible.start, visible.end);
   const offset = { paddingTop: 'calc(0.8em + ' + visible.start + 'lh)' };

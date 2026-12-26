@@ -1,3 +1,6 @@
+import { DraftContext, DraftSession } from './draft-session';
+import { AiRecoveryDialog } from './ai-recovery';
+import { desktopRecovery, useBatchReceipts } from './ai-receipts';
 import { useAi } from './ai-context';
 import { AiChat } from './ai-chat';
 import { LibraryDock } from './inspector-tabs';
@@ -24,6 +27,7 @@ import {
   savePickedProject,
 } from './browser-save';
 import { StartPage } from './start-page';
+import { receipt, newer, type Receipt } from './marketplace-revisions';
 import { MarketplaceBrowser } from './marketplace-browser';
 import {
   languagePacks,
@@ -42,6 +46,7 @@ import {
 import { type PersonalPalette } from './interface-colors';
 import {
   downloadOffer,
+  languageIdentity,
   parseAppearanceFile,
   projectTemplateSource,
   type Offer,
@@ -58,7 +63,7 @@ import { useDesktopUpdates, type UpdateStatus } from './desktop-updates';
 import { WebUpdateNotice } from './web-update-notice';
 import type { GuiScale, Theme } from './preferences';
 import { NativeOpen } from './native-open';
-import { NavigationContext } from './navigation-context';
+import { NavigationContext, type AssistantTool } from './navigation-context';
 import { orderedProjects, useProjectOrder } from './project-order';
 import { ProjectTree, type ProjectAction } from './project-tree';
 import {
@@ -76,6 +81,8 @@ import {
   DiagramExportDialog,
   type DiagramExportSelection,
 } from './diagram-export-dialog';
+import { DrawioDialog } from './drawio-dialog';
+import { SqlImportDialog } from './sql-import-dialog';
 import { DiagramTextDialog } from './diagram-text-dialog';
 import { PdfExportDialog } from './pdf-export-dialog';
 import { HtmlExportDialog } from './html-export-dialog';
@@ -98,11 +105,17 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { packByteLimit, translate, type MessageKey } from '@koxora/i18n';
+import {
+  locales,
+  packByteLimit,
+  translate,
+  type MessageKey,
+} from '@koxora/i18n';
 import { Dialog, Icon } from '@koxora/ui';
 import { ProjectNameField } from './project-title';
 import {
@@ -161,12 +174,34 @@ import {
   type LocalTemplateSummary,
   type ProjectSummary,
   PartialTransferError,
+  PendingTransferDraftError,
   PartialBatchError,
+  type BatchReceipt,
 } from '@koxora/persistence';
 import { native as nativeCore } from './native-core';
 const native = nativeCore;
 type Operation = 'loading' | 'opening' | 'saving' | 'importing' | 'exporting';
 type ProjectDataMode = 'import' | 'export';
+
+function menuTools(
+  items: OfficeMenuItem[],
+  parentDisabled = false,
+): AssistantTool[] {
+  return items.flatMap((item) => {
+    const disabled = parentDisabled || !!item.disabled;
+    if (item.children) return menuTools(item.children, disabled);
+    const { assistant, action } = item;
+    if (!assistant || !action) return [];
+    return [
+      {
+        id: assistant,
+        label: item.assistantLabel ?? item.label,
+        run: () => action(),
+        disabled,
+      },
+    ];
+  });
+}
 const templateChangeKey = 'koxora.templates.changed';
 function notifyTemplateChange() {
   // Only an invalidation token crosses tabs. The repository owns the data.
@@ -233,9 +268,21 @@ export function Projects({
   const [repository] = useState(
     () =>
       new ProjectRepository(
-        native ? new NativeStore(native.invoke) : new IndexedDbStore(),
+        native
+          ? new NativeStore(native.invoke, () =>
+              setError('source.cleanupFailed'),
+            )
+          : new IndexedDbStore(),
       ),
   );
+  const recovery = useBatchReceipts();
+  const [savingBatch, showBatch] = useState<{
+    current: number;
+    total: number;
+    stop: () => void;
+  } | null>(null);
+  const [recoverBatch, setRecoverBatch] = useState(false);
+  const [hideRecovery, setHideRecovery] = useState(false);
   const [templateRepository] = useState(() => new LocalTemplateRepository());
   const [localTemplates, setLocalTemplates] = useState<LocalTemplateSummary[]>(
     [],
@@ -316,7 +363,7 @@ export function Projects({
   const [chatVisible, setChatVisible] = useState(false);
   const [chatHost, setChatHost] = usePaneHost();
   const [graphDialog, setGraphDialog] = useState<
-    PageExportSource | 'import' | null
+    PageExportSource | 'import' | 'drawio' | 'sql' | null
   >(null);
   const [htmlTarget, setHtmlTarget] = useState<PageExportSource | null>(null);
   const savedLayout = useWorkspaceLayout();
@@ -412,6 +459,7 @@ export function Projects({
   // even when a refresh has loaded another version with the same project ID.
   const [assistantRevisions] = useState(() => new WeakMap<Project, string>());
   const [loadVersion, setLoadVersion] = useState(0);
+  const drafts = useMemo(() => new DraftSession(loadVersion), [loadVersion]);
   const canvasRef = useRef<CanvasHandle>(null);
   const [queuedExport, setQueuedExport] = useState<string | null>(null);
   const [pickerFailure, setPickerFailure] = useState<string | null>(null);
@@ -910,6 +958,16 @@ export function Projects({
       timeStyle: 'short',
     }).format(new Date(value));
   function report(error: unknown) {
+    if (error instanceof PendingTransferDraftError) {
+      setError('tree.transferDraft');
+      setErrorPath(null);
+      return;
+    }
+    if (error instanceof PartialBatchError) {
+      setError('ai.partialSave');
+      setErrorPath(null);
+      return;
+    }
     if (
       error instanceof PartialTransferError ||
       error instanceof WorkbookError
@@ -979,12 +1037,14 @@ export function Projects({
   // Confirmation saves the draft itself. Do not start a timed save between
   // pointer down and submit, which could disable and swallow the confirmation.
   const [choosingTarget, setChoosingTarget] = useState(false);
+  const [autosaving, setAutosaving] = useState(false);
   const save = useCallback(async () => {
     if (
       !project ||
       operation ||
       navigationLock.current ||
-      (canvasRef.current && !canvasRef.current.prepare())
+      pendingProperties ||
+      (!pendingSource && canvasRef.current && !canvasRef.current.prepare())
     )
       return;
     const current = snapshot();
@@ -992,20 +1052,34 @@ export function Projects({
     // This timer runs outside React. Publish the busy state before serialization
     // so an immediate link activation queues instead of writing the same revision.
     flushSync(() => {
+      setAutosaving(true);
       setOperation('saving');
       setError(null);
     });
     try {
+      const acknowledge = drafts.capture();
       const next = await repository.save(current, token);
+      acknowledge();
       setToken(next);
       setSaved(current);
       await refresh();
     } catch (error) {
       report(error);
     } finally {
+      setAutosaving(false);
       setOperation(null);
     }
-  }, [project, operation, repository, token, refresh, snapshot]);
+  }, [
+    project,
+    operation,
+    repository,
+    token,
+    refresh,
+    snapshot,
+    pendingProperties,
+    pendingSource,
+    drafts,
+  ]);
   useEffect(() => {
     if (
       !dirty ||
@@ -1017,7 +1091,7 @@ export function Projects({
       confirmation ||
       importing ||
       templateName !== null ||
-      propertyDraft
+      pendingProperties
     )
       return;
     const timer = window.setTimeout(() => void save(), 600);
@@ -1033,7 +1107,7 @@ export function Projects({
     confirmation,
     importing,
     templateName,
-    propertyDraft,
+    pendingProperties,
   ]);
   function replace(action: () => void) {
     if (canvasRef.current && !canvasRef.current.prepare()) return;
@@ -1176,54 +1250,130 @@ export function Projects({
       setOperation(null);
     }
   }
-  function removeLanguage(tag: string) {
+  async function writeLanguages(commit: () => void | Promise<void>) {
     if (busy || navigationLock.current) return;
     setTemplateError(null);
+    setOperation('saving');
     try {
-      languagePacks.remove(tag);
-      if (tag === locale) onLocale('system');
-      setNotice(t('packs.removed') + ' · ' + tag);
+      if (navigator.locks)
+        await navigator.locks.request('koxora.languages', commit);
+      else await commit();
     } catch (error) {
       setNotice(null);
       setTemplateError(
         error instanceof PackError ? `packs.${error.reason}` : 'packs.invalid',
       );
+    } finally {
+      setOperation(null);
     }
   }
-  function confirmLanguage(text: string, showAdded?: () => void) {
+  function removeLanguage(tag: string) {
+    void writeLanguages(() => {
+      languagePacks.remove(tag);
+      if (tag === locale) onLocale('system');
+      setNotice(t('packs.removed') + ' · ' + tag);
+    });
+  }
+  function changePack(
+    tag: string,
+    text: string,
+    expected: Receipt,
+    target: Receipt,
+  ) {
+    void writeLanguages(async () => {
+      const active = locales[tag];
+      const next = parseLanguagePack(text);
+      if (
+        !active ||
+        (await languageIdentity(active)).sha256 !== expected.sha256 ||
+        (await languageIdentity(next)).sha256 !== target.sha256 ||
+        locales[tag] !== active
+      )
+        throw new PackError('changed');
+      languagePacks.replace(tag, text, expected, target);
+      if (tag === locale) onLocale(localePreference);
+      setNotice(
+        t('marketplace.revision', {
+          revision: String(target.revision || '—'),
+        }) +
+          ' · ' +
+          tag,
+      );
+    });
+  }
+  function confirmPackChange(
+    tag: string,
+    text: string,
+    expected: Receipt,
+    target: Receipt,
+    restore = false,
+  ) {
     const pack = parseLanguagePack(text);
+    setConfirmation({
+      title: 'marketplace.languages',
+      message: 'marketplace.swapPack',
+      values: { name: pack.label, revision: String(target.revision || '—') },
+      confirmLabel: restore ? 'marketplace.previous' : 'marketplace.install',
+      action: () => void changePack(tag, text, expected, target),
+    });
+  }
+  function confirmLanguage(
+    text: string,
+    showAdded?: () => void,
+    source?: Offer,
+  ) {
+    const pack = parseLanguagePack(text);
+    const current = languagePacks.revision(pack.locale)?.current;
+    if (
+      current &&
+      locales[pack.locale] &&
+      source?.kind === 'language' &&
+      newer(source, current)
+    )
+      return confirmPackChange(pack.locale, text, current, receipt(source));
     setConfirmation({
       title: 'marketplace.languages',
       message: 'marketplace.useLanguage',
       values: { name: pack.label, locale: pack.locale },
       confirmLabel: 'marketplace.install',
-      action: () => {
-        try {
-          const tag = languagePacks.install(text);
+      action: () =>
+        void writeLanguages(() => {
+          const tag = languagePacks.install(text, source && receipt(source));
           onLocale(tag);
           showAdded?.();
           setNotice(translate(tag, 'packs.added'));
-        } catch (error) {
-          setTemplateError(
-            error instanceof PackError
-              ? `packs.${error.reason}`
-              : 'packs.invalid',
-          );
-        }
-      },
+        }),
     });
   }
   function confirmAppearance(
     appearance: PersonalPalette,
     showAdded?: () => void,
+    source?: Offer,
   ) {
+    const update =
+      source?.kind === 'appearance' &&
+      installedThemes(palette.saved).some(
+        (t) => t.source && newer(source, t.source),
+      );
     setConfirmation({
       title: 'marketplace.appearances',
-      message: 'marketplace.useAppearance',
+      message: update ? 'marketplace.keepPalette' : 'marketplace.useAppearance',
       values: { name: appearance.name },
-      confirmLabel: 'marketplace.apply',
+      confirmLabel: update ? 'marketplace.install' : 'marketplace.apply',
       action: () => {
-        palette.onApply(installTheme(palette.saved, appearance));
+        const next = installTheme(
+          palette.saved,
+          appearance,
+          source && receipt(source),
+        );
+        palette.onApply(
+          update
+            ? {
+                palette: palette.saved.palette,
+                installedThemes: next.installedThemes,
+              }
+            : next,
+        );
         showAdded?.();
       },
     });
@@ -1260,9 +1410,10 @@ export function Projects({
       }
       if ('kind' in source) {
         const file = await downloadOffer(source);
-        if (file.kind === 'language') return confirmLanguage(file.text);
+        if (file.kind === 'language')
+          return confirmLanguage(file.text, undefined, source);
         if (file.kind === 'appearance')
-          return confirmAppearance(file.appearance);
+          return confirmAppearance(file.appearance, undefined, source);
         bytes = file.bytes;
       } else if (languageOnly) {
         return confirmLanguage(await readLanguageFile(source), () =>
@@ -1401,6 +1552,48 @@ export function Projects({
       setOperation(null);
     }
   }
+  async function appendDrawio(
+    source: Project,
+    expected: Project,
+    documentId: string,
+  ) {
+    if (
+      !project ||
+      projectRef.current !== expected ||
+      session.current !== loadVersion ||
+      activeDocument?.id !== documentId ||
+      propertyDraft ||
+      pendingArtwork
+    ) {
+      report(new ProjectError('conflict'));
+      return false;
+    }
+    return preserveAndRun(async (latest) => {
+      const current = projectRef.current;
+      if (
+        !current ||
+        current.manifest.projectId !== expected.manifest.projectId ||
+        !latest
+      )
+        throw new ProjectError('conflict');
+      const staged = history.preparePageImport(current, documentId, source);
+      const revision = await repository.save(
+        staged.project,
+        latest,
+        () => session.current === loadVersion && projectRef.current === current,
+      );
+      return () => {
+        staged.commit();
+        setToken(revision);
+        setSaved(staged.project);
+        setProject(staged.project);
+        setPageId(activePageId(staged.project));
+        setPendingNavigation(false);
+        setFocusTarget(null);
+        setSourceVersion((n) => n + 1);
+      };
+    });
+  }
   async function saveNewProject(next: Project, canCommit?: () => boolean) {
     if (
       canCommit &&
@@ -1441,7 +1634,9 @@ export function Projects({
       const current = snapshot();
       let latest = token;
       if (current && (current !== saved || token === null)) {
+        const acknowledge = drafts.capture();
         latest = await repository.save(current, token);
+        acknowledge();
         setToken(latest);
         setSaved(current);
       }
@@ -1646,6 +1841,21 @@ export function Projects({
     });
     setNotice(failed.length ? summary + ' ' + failed.join(', ') : summary);
   }
+  async function purgeReceipts(ids: string[]) {
+    if (!native || !ids.length) return;
+    try {
+      if (
+        Object.keys(localStorage).some((k) =>
+          k.startsWith('koxora.ai-batch.v1.'),
+        )
+      ) {
+        (await desktopRecovery()).purge(ids);
+        recovery.reload();
+      }
+    } catch {
+      report(new ProjectError('storage'));
+    }
+  }
   const emptyTrash: EmptyTrashActions = {
     prepare: () =>
       repository.prepareEmptyTrash(
@@ -1658,6 +1868,7 @@ export function Projects({
           confirmed,
           projectRef.current?.manifest.projectId,
         );
+        await purgeReceipts(removed.map((x) => x.id));
         batchReport(
           removed.map((x) => x.title),
           skipped.map((x) => x.title + ' · ' + x.id.slice(-8)),
@@ -1674,7 +1885,9 @@ export function Projects({
       : items,
     clipboard: libraryClipboard,
     active: project?.manifest.projectId,
-    locked: propertyDraft || navigationBusy,
+    // Reviews can open through a background save. Submission still waits
+    // for the new token and compares it before applying any changes.
+    locked: propertyDraft || navigationBusy || (busy && !autosaving),
     busy,
     error,
     setClipboard: setLibraryClipboard,
@@ -1776,6 +1989,7 @@ export function Projects({
           throw new ProjectError('conflict');
         if (!expected) throw new ProjectError('conflict');
         await repository.purge(id, expected);
+        await purgeReceipts([id]);
         return;
       }
       const opened = await repository.open(id, false, action === 'restore');
@@ -2176,11 +2390,13 @@ export function Projects({
       | 'pdf'
       | 'html'
       | 'pagejson'
+      | 'sql'
       | DiagramOutput,
     suggestedName: string,
   ) {
     if (native) {
       const graph =
+        format === 'sql' ||
         format === 'mmd' ||
         format === 'md' ||
         format === 'dot' ||
@@ -2415,6 +2631,9 @@ export function Projects({
     </InfoDisclosure>
   );
   function storageChanged() {
+    recovery.reload();
+    setRecoverBatch(false);
+    setHideRecovery(false);
     setLibraryClipboard([]);
     ai?.conversation.pending?.stop();
     ai?.update((old) => ({ ...old, access: undefined }));
@@ -2562,6 +2781,15 @@ export function Projects({
           action: showMarketplace,
           disabled: busy || propertyDraft,
         },
+        ...(native && recovery.receipts.length
+          ? [
+              {
+                label: t('ai.recovery'),
+                action: () => setRecoverBatch(true),
+                disabled: busy || propertyDraft || !!ai?.conversation.waiting,
+              },
+            ]
+          : []),
         {
           label: t('office.recent'),
           children: items.slice(0, 12).map((item) => ({
@@ -2570,18 +2798,6 @@ export function Projects({
             disabled: busy || propertyDraft,
           })),
           disabled: !items.length,
-        },
-        { label: '', separator: true },
-        {
-          label: t('project.import'),
-          action: openImport,
-          disabled: busy || propertyDraft,
-        },
-        {
-          label: t('import.graph.title'),
-          assistant: 'importDiagram',
-          action: () => setGraphDialog('import'),
-          disabled: busy || propertyDraft,
         },
         { label: '', separator: true },
         {
@@ -2605,26 +2821,54 @@ export function Projects({
           action: beginSaveTemplate,
           disabled: !project || view !== 'workspace' || busy || propertyDraft,
         },
+        { label: '', separator: true },
         {
-          label: t('diagramExport.menu'),
-          assistant: 'exportImage',
-          action: beginPageImageExport,
-          disabled: unavailable || propertyDraft || !workspacePageId,
+          label: t('office.menu.import'),
+          disabled: busy || propertyDraft,
+          children: [
+            { label: t('office.menu.projectFile'), action: openImport },
+            {
+              label: t('office.menu.drawio'),
+              action: () => setGraphDialog('drawio'),
+            },
+            {
+              label: t('office.menu.diagramText'),
+              assistant: 'importDiagram',
+              assistantLabel: t('import.graph.title'),
+              action: () => setGraphDialog('import'),
+            },
+            {
+              label: t('office.menu.sqlSchema'),
+              action: () => setGraphDialog('sql'),
+            },
+          ],
         },
         {
-          label: t('htmlExport.menu'),
-          assistant: 'exportHtml',
-          action: beginHtmlExport,
+          label: t('office.menu.export'),
           disabled: unavailable || propertyDraft || !workspacePageId,
-        },
-        {
-          label: t('export.graph.title'),
-          assistant: 'exportStructure',
-          action: () => {
-            const source = capturePage();
-            if (source) setGraphDialog(source);
-          },
-          disabled: unavailable || propertyDraft || !workspacePageId,
+          children: [
+            {
+              label: t('office.menu.pageImage'),
+              assistant: 'exportImage',
+              assistantLabel: t('diagramExport.menu'),
+              action: beginPageImageExport,
+            },
+            {
+              label: t('office.menu.html'),
+              assistant: 'exportHtml',
+              assistantLabel: t('htmlExport.menu'),
+              action: beginHtmlExport,
+            },
+            {
+              label: t('office.menu.diagramStructure'),
+              assistant: 'exportStructure',
+              assistantLabel: t('export.graph.title'),
+              action: () => {
+                const source = capturePage();
+                if (source) setGraphDialog(source);
+              },
+            },
+          ],
         },
         {
           label: t('pdfExport.printMenu'),
@@ -2910,6 +3154,16 @@ export function Projects({
           disabled: unavailable || selected < 2 || propertyDraft,
         },
         {
+          label: t('network.properties'),
+          disabled: unavailable || propertyDraft,
+          action: command('networkProperties'),
+        },
+        {
+          label: t('network.arrange'),
+          disabled: unavailable || propertyDraft,
+          action: command('networkLayout'),
+        },
+        {
           label: t('arrange.automatic'),
           disabled:
             unavailable || commandState.selectedNodes < 2 || propertyDraft,
@@ -2980,11 +3234,62 @@ export function Projects({
       ],
     },
   ];
+  async function restoreBatch(id: BatchReceipt, ids: string[]) {
+    if (
+      ai?.conversation.waiting ||
+      propertyDraft ||
+      pendingArtwork ||
+      canvasRef.current?.hasPendingInput()
+    )
+      return false;
+    return preserveAndRun(async () => {
+      const journal = await desktopRecovery();
+      for (const target of ids) revokeBeforeReplacement(target);
+      let restored;
+      try {
+        restored = await journal.restore(
+          repository,
+          id,
+          ids,
+          () => session.current === loadVersion,
+        );
+      } catch (error) {
+        if (error instanceof PartialBatchError) {
+          // preserveAndRun flushed the active draft before attempting restore.
+          // Never autosave the displaced in-memory revision back over a file.
+          for (const target of ids) closeDeletedProject(target);
+          setHideRecovery(false);
+          setRecoverBatch(false);
+          setBranchVersion((v) => v + 1);
+          await refresh().catch(() => undefined);
+        }
+        throw error;
+      } finally {
+        recovery.reload();
+      }
+      const active = restored.find(
+        (r) =>
+          r.project.manifest.projectId ===
+          projectRef.current?.manifest.projectId,
+      );
+      return () => {
+        if (active) {
+          enter(active.project);
+          setToken(active.token);
+          setSaved(active.project);
+        }
+        setBranchVersion((v) => v + 1);
+        setNotice(t('ai.recovered', { count: restored.length }));
+      };
+    });
+  }
   async function saveAssistantPlans(
     plans: AssistantPlan[],
     access: import('./ai-project-scope').ProjectAccess,
     canCommit: () => boolean,
     reviewed = false,
+    progress?: (done: number, total: number) => void,
+    committed?: (id: string, token: string) => void,
   ): Promise<import('./navigation-context').AssistantSave> {
     if (
       access.mode !== 'all' ||
@@ -3017,10 +3322,15 @@ export function Projects({
     )
       return 'ai.conflict';
     let partial = false;
+    let cancelled = false;
+    const stop = () => {
+      cancelled = true;
+    };
     let noChanges = false;
     const savedAll = await preserveAndRun(async (latest) => {
       const current = projectRef.current;
       const valid = () =>
+        !cancelled &&
         canCommit() &&
         session.current === loadVersion &&
         current === projectRef.current &&
@@ -3049,7 +3359,21 @@ export function Projects({
         expected: expected(plan),
       }));
       try {
-        const tokens = await repository.saveBatch(entries, valid);
+        const journal =
+          native && entries.length > 1 ? await desktopRecovery() : undefined;
+        const tokens = await repository.saveBatch(
+          entries,
+          valid,
+          journal,
+          (done, total) => {
+            if (total > 1) showBatch({ current: done + 1, total, stop });
+            progress?.(done, total);
+          },
+        );
+        showBatch(null);
+        entries.forEach((entry, i) =>
+          committed?.(entry.project.manifest.projectId, tokens[i]),
+        );
         if (staged && active)
           return () => {
             staged.commit();
@@ -3069,9 +3393,16 @@ export function Projects({
         throw error;
       }
     });
+    showBatch(null);
+    if (plans.length > 1) recovery.reload();
     if (plans.some((plan) => plan !== active))
       setBranchVersion((version) => version + 1);
-    if (!savedAll) return partial ? 'ai.partialSave' : 'ai.conflict';
+    if (!savedAll)
+      return partial
+        ? 'ai.partialSave'
+        : cancelled
+          ? 'ai.stopped'
+          : 'ai.conflict';
     if (noChanges) return 'ai.noChanges';
     if (trash) return 'ai.trashed';
     return active && plans.length === 1 ? 'ai.applied' : 'ai.savedProjects';
@@ -3097,26 +3428,34 @@ export function Projects({
           run: () => canvasRef.current?.openPane(id),
           disabled: !workspacePageId,
         })),
-        ...menus.flatMap((group) =>
-          group.items.flatMap((item) =>
-            item.assistant && item.action
-              ? [
-                  {
-                    id: item.assistant,
-                    label: item.label,
-                    run: () => {
-                      item.action?.();
-                    },
-                    disabled: !!(group.disabled || item.disabled),
-                  },
-                ]
-              : [],
-          ),
-        ),
+        ...menus.flatMap((group) => menuTools(group.items, group.disabled)),
       ],
       current: workspacePageId ? project : null,
       create: saveNewProject,
       savePlans: saveAssistantPlans,
+      checkStep: async (targets, expected) => {
+        const revisions = new Map<string, string>();
+        for (const target of targets) {
+          const id = target.manifest.projectId;
+          const previous =
+            target === project && project === saved
+              ? token
+              : assistantRevisions.get(target);
+          if (!previous || (expected && expected.get(id) !== previous))
+            throw new ProjectError('conflict');
+          await repository.checkRevision(id, previous);
+          revisions.set(id, previous);
+        }
+        if (
+          (expected && expected.size !== revisions.size) ||
+          session.current !== loadVersion ||
+          propertyDraft ||
+          projectRef.current !== project ||
+          canvasRef.current?.hasPendingInput()
+        )
+          throw new ProjectError('conflict');
+        return revisions;
+      },
       apply: (plan) => {
         if (
           navigationLock.current ||
@@ -3744,6 +4083,66 @@ export function Projects({
             </div>
           </Dialog>
         )}
+        {savingBatch && (
+          <Dialog title={t('operation.saving')} onCancel={savingBatch.stop}>
+            <p role="status">
+              {t('ai.savingBatch', {
+                current: savingBatch.current,
+                total: savingBatch.total,
+              })}
+            </p>
+            <progress
+              aria-label={t('operation.saving')}
+              value={savingBatch.current - 1}
+              max={savingBatch.total}
+            />
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="button"
+                onClick={savingBatch.stop}
+              >
+                {t('ai.stop')}
+              </button>
+            </div>
+          </Dialog>
+        )}
+        {recoverBatch && (
+          <AiRecoveryDialog
+            locale={locale}
+            receipts={recovery.receipts}
+            repository={repository}
+            restore={restoreBatch}
+            close={() => setRecoverBatch(false)}
+            reload={recovery.reload}
+          />
+        )}
+        {!hideRecovery &&
+          !recoverBatch &&
+          !busy &&
+          !ai?.conversation.waiting &&
+          !visibleError &&
+          recovery.receipts.some((r) => !r.completed) && (
+            <div className="notification error" role="status">
+              <span>{t('ai.uncertain')}</span>
+              <button
+                type="button"
+                className="button"
+                disabled={propertyDraft}
+                onClick={() => setRecoverBatch(true)}
+              >
+                {t('ai.recovery')}
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t('feedback.dismiss')}
+                onClick={() => setHideRecovery(true)}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+          )}
         {!importing && errorMessage}
         <div className="announcements" aria-live="polite" aria-atomic="true">
           {operation ? t(`operation.${operation}`) : notice}
@@ -3790,6 +4189,22 @@ export function Projects({
                 action: () => removeLanguage(tag),
               })
             }
+            onRestore={(tag) => {
+              const saved = languagePacks.revision(tag);
+              if (saved?.previous) {
+                try {
+                  confirmPackChange(
+                    tag,
+                    saved.previous.raw,
+                    saved.current,
+                    saved.previous.source,
+                    true,
+                  );
+                } catch {
+                  setTemplateError('packs.invalid');
+                }
+              }
+            }}
             onGet={(item) => void importLibraryItem(item)}
             onImport={(file, clear, languageOnly) =>
               void importLibraryItem(file, clear, languageOnly)
@@ -3870,83 +4285,88 @@ export function Projects({
                 >
                   <LayoutContext.Provider value={workspace}>
                     <NavigationContext.Provider value={projectNavigation}>
-                      <Canvas
-                        initialPane={
-                          showChat
-                            ? 'chat'
-                            : liveCodeSession === loadVersion &&
-                                window.innerWidth >= (1000 * guiScale) / 100
-                              ? 'editor'
-                              : window.innerWidth >= (1000 * guiScale) / 100
-                                ? 'properties'
-                                : null
-                        }
-                        onChatVisibility={setChatVisible}
-                        onShowHelp={showShortcuts}
-                        expanded={expanded}
-                        navigatorOpen={navigatorOpen}
-                        onNavigate={() => setNavigatorOpen(true)}
-                        onExpanded={setExpanded}
-                        key={`${loadVersion}:${project.manifest.projectId}:${activePage.id}`}
-                        ref={canvasRef}
-                        project={project}
-                        projectDetails={projectDetails}
-                        onPropertyDraft={setPropertyDraft}
-                        onSourceDraft={setPendingSource}
-                        sourceVersion={sourceVersion}
-                        onDiagramChange={changeDiagram}
-                        onImportPage={importJsonPage}
-                        onExportPage={exportJsonPage}
-                        onPageCode={changePageCode}
-                        onLiveCode={setLiveCodeSession}
-                        sessionId={loadVersion}
-                        onCommandState={setCommandState}
-                        focusTarget={navigationBusy ? null : focusTarget}
-                        onTargetApplied={() => setFocusTarget(null)}
-                        onEditChart={(nodeId) =>
-                          setChartEditor({
-                            nodeId,
-                            pageId: activePage.id,
-                            loadVersion,
-                          })
-                        }
-                        onFollowPage={(id) => {
-                          const doc = projectRef.current?.documents.find((d) =>
-                            d.pages.some((p) => p.id === id),
-                          );
-                          if (
-                            !doc ||
-                            navigationLock.current ||
-                            (canvasRef.current && !canvasRef.current.prepare())
-                          )
-                            return false;
-                          switchPage(doc.id, id);
-                          setNotice(
-                            t('links.navigated', {
-                              page: doc.pages.find((p) => p.id === id)!.title,
-                            }),
-                          );
-                          requestAnimationFrame(() =>
-                            document
-                              .querySelector<HTMLElement>('.interactive-canvas')
-                              ?.focus(),
-                          );
-                          return true;
-                        }}
-                        page={activePage}
-                        styles={renderStyles}
-                        onEdit={edit}
-                        history={history.status(
-                          project,
-                          activeDocument.id,
-                          activePage.id,
-                        )}
-                        onHistory={travel}
-                        documentTitle={activeDocument.title}
-                        locale={locale}
-                        onCommit={commitCanvas}
-                        onPending={setPendingNavigation}
-                      />
+                      <DraftContext.Provider value={{ session: drafts, saved }}>
+                        <Canvas
+                          initialPane={
+                            showChat
+                              ? 'chat'
+                              : liveCodeSession === loadVersion &&
+                                  window.innerWidth >= (1000 * guiScale) / 100
+                                ? 'editor'
+                                : window.innerWidth >= (1000 * guiScale) / 100
+                                  ? 'properties'
+                                  : null
+                          }
+                          onChatVisibility={setChatVisible}
+                          onShowHelp={showShortcuts}
+                          expanded={expanded}
+                          navigatorOpen={navigatorOpen}
+                          onNavigate={() => setNavigatorOpen(true)}
+                          onExpanded={setExpanded}
+                          key={`${loadVersion}:${project.manifest.projectId}:${activePage.id}`}
+                          ref={canvasRef}
+                          project={project}
+                          projectDetails={projectDetails}
+                          onPropertyDraft={setPropertyDraft}
+                          onSourceDraft={setPendingSource}
+                          sourceVersion={sourceVersion}
+                          onDiagramChange={changeDiagram}
+                          onImportPage={importJsonPage}
+                          onExportPage={exportJsonPage}
+                          onPageCode={changePageCode}
+                          onLiveCode={setLiveCodeSession}
+                          sessionId={loadVersion}
+                          onCommandState={setCommandState}
+                          focusTarget={navigationBusy ? null : focusTarget}
+                          onTargetApplied={() => setFocusTarget(null)}
+                          onEditChart={(nodeId) =>
+                            setChartEditor({
+                              nodeId,
+                              pageId: activePage.id,
+                              loadVersion,
+                            })
+                          }
+                          onFollowPage={(id) => {
+                            const doc = projectRef.current?.documents.find(
+                              (d) => d.pages.some((p) => p.id === id),
+                            );
+                            if (
+                              !doc ||
+                              navigationLock.current ||
+                              (canvasRef.current &&
+                                !canvasRef.current.prepare())
+                            )
+                              return false;
+                            switchPage(doc.id, id);
+                            setNotice(
+                              t('links.navigated', {
+                                page: doc.pages.find((p) => p.id === id)!.title,
+                              }),
+                            );
+                            requestAnimationFrame(() =>
+                              document
+                                .querySelector<HTMLElement>(
+                                  '.interactive-canvas',
+                                )
+                                ?.focus(),
+                            );
+                            return true;
+                          }}
+                          page={activePage}
+                          styles={renderStyles}
+                          onEdit={edit}
+                          history={history.status(
+                            project,
+                            activeDocument.id,
+                            activePage.id,
+                          )}
+                          onHistory={travel}
+                          documentTitle={activeDocument.title}
+                          locale={locale}
+                          onCommit={commitCanvas}
+                          onPending={setPendingNavigation}
+                        />
+                      </DraftContext.Provider>
                     </NavigationContext.Provider>
                   </LayoutContext.Provider>
                   <WorkbookTabs
@@ -4011,6 +4431,29 @@ export function Projects({
           onClose={() => setPrintTarget(null)}
         />
       )}
+      {graphDialog === 'drawio' && (
+        <DrawioDialog
+          saveError={error}
+          destination={
+            project && view === 'workspace' && activeDocument
+              ? { project, document: activeDocument }
+              : undefined
+          }
+          onAppend={appendDrawio}
+          locale={locale}
+          busy={busy || propertyDraft}
+          onClose={() => setGraphDialog(null)}
+          onImport={saveNewProject}
+        />
+      )}
+      {graphDialog === 'sql' && (
+        <SqlImportDialog
+          locale={locale}
+          busy={busy || propertyDraft}
+          onClose={() => setGraphDialog(null)}
+          onImport={saveNewProject}
+        />
+      )}
       {graphDialog === 'import' && (
         <DiagramTextDialog
           locale={locale}
@@ -4021,12 +4464,13 @@ export function Projects({
         />
       )}
       {graphDialog &&
-        graphDialog !== 'import' &&
+        typeof graphDialog !== 'string' &&
         graphDialog.loadVersion === loadVersion &&
         graphDialog.page.id === workspacePageId && (
           <DiagramTextDialog
             locale={locale}
             page={graphDialog.page}
+            project={graphDialog.project}
             busy={busy}
             onClose={() => setGraphDialog(null)}
             onExport={async (format, content) => {
@@ -4056,6 +4500,7 @@ export function Projects({
         )}
       {htmlTarget && htmlOpen && (
         <HtmlExportDialog
+          target={htmlTarget}
           locale={locale}
           palettes={palette.saved}
           pageCounts={{

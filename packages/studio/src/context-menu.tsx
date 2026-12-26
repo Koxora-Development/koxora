@@ -2,7 +2,7 @@ import { inShortcutDialog } from './shortcuts';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import type { MenuAnchor } from './menu-anchor';
+import { menuItems, type MenuAnchor } from './menu-anchor';
 
 /** One viewport-clamped surface for pointer, keyboard and visible touch actions. */
 export function ContextMenu({
@@ -33,11 +33,7 @@ export function ContextMenu({
       left: Math.max(8, Math.min(anchor.x, window.innerWidth - box.width - 8)),
       top: Math.max(8, Math.min(anchor.y, window.innerHeight - box.height - 8)),
     });
-    (
-      element.querySelector<HTMLElement>(
-        '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)',
-      ) ?? element
-    ).focus({ preventScroll: true });
+    (menuItems(element)[0] ?? element).focus({ preventScroll: true });
     const outside = (e: Event) => {
       if (
         !inShortcutDialog(e.target) &&
@@ -109,15 +105,7 @@ export function ContextMenu({
           onClose();
         } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
           e.preventDefault();
-          const items = [
-            ...e.currentTarget.querySelectorAll<HTMLElement>(
-              '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)',
-            ),
-          ].filter(
-            (item) =>
-              item.closest('[role="menu"]') === e.currentTarget &&
-              item.getClientRects().length,
-          );
+          const items = menuItems(e.currentTarget);
           const index = items.indexOf(document.activeElement as HTMLElement);
           const item =
             items[

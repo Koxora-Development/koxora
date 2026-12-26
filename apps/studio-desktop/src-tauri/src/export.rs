@@ -21,6 +21,7 @@ pub enum DiagramFormat {
     Dot,
     Json,
     PageJson,
+    Sql,
 }
 
 #[derive(Clone, Copy)]
@@ -42,6 +43,7 @@ impl Format {
             Self::Diagram(DiagramFormat::Mmd) => "mmd",
             Self::Diagram(DiagramFormat::Md) => "md",
             Self::Diagram(DiagramFormat::Dot) => "dot",
+            Self::Diagram(DiagramFormat::Sql) => "sql",
             Self::Diagram(DiagramFormat::Json | DiagramFormat::PageJson) => "json",
             Self::Csv => "csv",
         }
@@ -79,8 +81,16 @@ impl Format {
                             DiagramFormat::Mmd => {
                                 text.starts_with("classDiagram\n  class ")
                                     || text.starts_with("erDiagram\n  ")
+                                    || text.starts_with("gantt\n")
+                                    || text.starts_with("sequenceDiagram\n  participant P0 as ")
+                                    || text.starts_with("sequenceDiagram\n  actor P0 as ")
                             }
                             DiagramFormat::Md => text.starts_with("# "),
+                            DiagramFormat::Sql => {
+                                bytes.len() <= 128 * 1024
+                                    && text.starts_with("CREATE TABLE \"")
+                                    && text.ends_with("\n);\n")
+                            }
                             DiagramFormat::Dot => {
                                 text.starts_with("digraph Koxora {\n") && text.ends_with("}\n")
                             }
@@ -661,8 +671,28 @@ mod tests {
     fn text_diagrams_require_their_own_bounded_utf8_envelope() {
         for (kind, extension, content) in [
             (DiagramFormat::Md, "md", "# Root\n"),
+            (
+                DiagramFormat::Sql,
+                "sql",
+                "CREATE TABLE \"x\" (\n  \"id\" INTEGER\n);\n",
+            ),
             (DiagramFormat::Mmd, "mmd", "classDiagram\n  class Account\n"),
+            (
+                DiagramFormat::Mmd,
+                "mmd",
+                "gantt\nTask :a, 2027-01-01, 2d\n",
+            ),
             (DiagramFormat::Mmd, "mmd", "erDiagram\n  USER\n"),
+            (
+                DiagramFormat::Mmd,
+                "mmd",
+                "sequenceDiagram\n  actor P0 as Teacher\n  participant P1 as Lab\n  P0->>P1: Book\n",
+            ),
+            (
+                DiagramFormat::Mmd,
+                "mmd",
+                "sequenceDiagram\n  participant P0 as Lab\n  participant P1 as Calendar\n  P0-)P1: Book\n",
+            ),
             (DiagramFormat::Dot, "dot", "digraph Koxora {\n n1;\n}\n"),
             (
                 DiagramFormat::Json,

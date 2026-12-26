@@ -1,3 +1,4 @@
+import { savedDraft } from './saved-draft';
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import {
@@ -551,4 +552,78 @@ test('disclosing another project and document preserves an unfinished keyboard s
     canvas.locator('[data-node-id]:not([data-node-id="preview"])'),
   ).toHaveCount(1);
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+});
+
+test('a stale window warns before saving draft text under a moved page’s old project', async ({
+  page,
+  context,
+}) => {
+  const { source } = await setup(page);
+  const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
+  await other.goto('/');
+  await other
+    .locator('.project-card')
+    .filter({ hasText: 'Work' })
+    .getByRole('button', { name: 'Open project', exact: true })
+    .click();
+  await other.getByRole('tab', { name: 'Editor', exact: true }).click();
+  const code = other.getByRole('textbox', { name: 'Page code' });
+  await expect(code).toBeEditable();
+  await context.setOffline(true);
+  await item(page, source.documents[0].pages[0].id).press('Shift+F10');
+  await page
+    .getByRole('menuitem', { name: 'Move to another project…' })
+    .press('Enter');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Move', exact: true })
+    .click();
+  await expect(nameField(page)).toHaveValue('Archive');
+  const draft = '{"title":"Still here"';
+  await code.fill(draft);
+  await expect(
+    other.getByText(
+      'Draft recovery is unavailable. Copy your text before leaving.',
+    ),
+  ).toBeVisible();
+  await expect(code).toHaveValue(draft);
+  await other.close();
+});
+
+test('a project move preserves pending drafts for individual pages and whole documents', async ({
+  page,
+  context,
+}) => {
+  const { source } = await setup(page);
+  await context.setOffline(true);
+  const doc = source.documents[0];
+  const editor = page.getByRole('tab', { name: 'Editor', exact: true });
+  const panel = page.getByRole('group', { name: 'Unsaved editor draft' });
+  await editor.click();
+  const draft = '{"title":"Keep my unfinished work"';
+  await page.getByRole('textbox', { name: 'Page code' }).fill(draft);
+  await savedDraft(page, draft);
+  const dialog = page.getByRole('dialog');
+  async function move(id: string) {
+    await item(page, id).press('Shift+F10');
+    await page
+      .getByRole('menuitem', { name: 'Move to another project…' })
+      .press('Enter');
+    await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  }
+  for (const id of [doc.pages[0].id, doc.id]) {
+    await reopen(page, 'Work');
+    await move(id);
+    await expect(dialog.getByRole('alert')).toContainText('local editor draft');
+    await dialog.press('Escape');
+    await expect(nameField(page)).toHaveValue('Work');
+    await editor.click();
+    await expect(panel.getByRole('textbox')).toHaveValue(draft);
+  }
+  await panel.getByRole('button', { name: 'Discard draft' }).click();
+  await expect(panel).toHaveCount(0);
+  await move(doc.id);
+  await expect(nameField(page)).toHaveValue('Archive');
+  await expect(item(page, doc.pages[0].id)).toBeVisible();
 });

@@ -120,3 +120,30 @@
     border-inline-end: 1px solid var(--line);
   }
 }
+.html-review {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.html-review summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 600;
+}
+.html-review fieldset {
+  margin: 0.5em 0;
+  min-width: 0;
+  padding: 0.6em;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+.html-review p {
+  margin: 0 0 0.4em;
+  color: var(--muted);
+}
+.html-review legend {
+  font-weight: 600;
+  max-width: 100%;
+}
+.html-export-dialog .project-data-body {
+  grid-auto-rows: max-content;
+}

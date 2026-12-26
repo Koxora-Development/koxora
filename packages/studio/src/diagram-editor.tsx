@@ -17,6 +17,9 @@ import {
   buildScene,
   compileDiagram,
   diagramSource,
+  ganttSource,
+  ScheduleError,
+  canUpdateDiagram,
   diagramTextLimit,
   parseDiagramText,
   diagramView,
@@ -31,8 +34,10 @@ import {
   type Scene,
 } from '@koxora/editor-core';
 import type { Page, Project } from '@koxora/project';
+import { ScheduleDialog } from './schedule-dialog';
 import { DiagramSourceField } from './diagram-source-field';
 import { DiagramLivePreview } from './diagram-live-preview';
+import { useSourceRecovery, type DraftText } from './source-recovery';
 import { PageCodeEditor } from './page-code-editor';
 import './diagram-editor.css';
 
@@ -57,6 +62,7 @@ type Props = { locale: string; busy: boolean } & (
       onNativeCode: (value: boolean) => void;
       showPageCode: boolean;
       selected: string | null;
+      revealRequest?: number;
       onPageCode: PageCodeCommit;
       onImportPage: (base: PageCode, text: string) => void;
       onExportPage: (base: PageCode) => Promise<boolean>;
@@ -140,8 +146,25 @@ export function DiagramEditor(props: Props) {
     page && draft.base && !samePageContent(page, draft.base),
   );
   // Files, examples and AI suggestions always require an explicit review.
+  const [schedule, setSchedule] = useState<{ base: Page; source: string }>();
+  const scheduleSource = useMemo(() => {
+    if (!page || !project || native || format !== 'mmd') return null;
+    const text = ganttSource(page);
+    return text && canUpdateDiagram(project, page) ? text : null;
+  }, [project, page, native, format]);
+  const scheduling =
+    draft.format === 'mmd' &&
+    (scheduleSource ||
+      draft.text
+        .split(/\r\n?|\n/)
+        .find((line) => line.trim() && !/^\s*%%(?:\s|$)/.test(line))
+        ?.trim() === 'gantt');
   const live =
-    !!view?.live && !draft.review && draft.remember && draft.format === format;
+    !scheduling &&
+    !!view?.live &&
+    !draft.review &&
+    draft.remember &&
+    draft.format === format;
   const automatic = live && !separate && !conflict;
   const editable =
     !!view?.live &&
@@ -166,6 +189,38 @@ export function DiagramEditor(props: Props) {
     onDirty?.(dirty);
   }, [onDirty, dirty]);
   const locked = working || props.busy;
+  const [resume, setResume] = useState<{ id: number; draft?: DraftText }>({
+    id: 0,
+  });
+  const recovery = useSourceRecovery(
+    project?.manifest.projectId,
+    page,
+    locale,
+    locked,
+    dirty,
+    (item) => {
+      if (!page) return;
+      if (item.format === 'json') {
+        props.onNativeCode(true);
+        setResume((last) => ({ id: last.id + 1, draft: item }));
+        setNativePending(true);
+      } else {
+        props.onNativeCode(false);
+        setFormat(item.format);
+        // Recovery is a review, even if the interrupted input parses already.
+        setDraft({
+          format: item.format,
+          text: item.text,
+          remember: item.remember,
+          name: '',
+          base: page,
+          review: true,
+        });
+        setSeparate(true);
+        focus();
+      }
+    },
+  );
   const writing = !!draft.text.trim();
   const reviewed = writing && result?.input === draft ? result : null;
   const valid = reviewed?.project;
@@ -173,17 +228,21 @@ export function DiagramEditor(props: Props) {
   const line = error?.code === 'syntax' ? error.line : undefined;
   const status = notice
     ? t(notice)
-    : error
-      ? line
-        ? t('import.graph.syntax', {
-            line: new Intl.NumberFormat(locale).format(line),
-          })
-        : t(
-            error.code === 'size'
-              ? 'export.graph.size'
-              : 'import.graph.fileError',
-          )
-      : '';
+    : error instanceof ScheduleError
+      ? t(('schedule.' + error.problem) as MessageKey, {
+          line: String(error.line),
+        })
+      : error
+        ? line
+          ? t('import.graph.syntax', {
+              line: new Intl.NumberFormat(locale).format(line),
+            })
+          : t(
+              error.code === 'size'
+                ? 'export.graph.size'
+                : 'import.graph.fileError',
+            )
+        : '';
   const failedFile =
     notice === 'export.graph.size' || notice === 'import.graph.fileError';
   const canSubmit =
@@ -234,6 +293,7 @@ export function DiagramEditor(props: Props) {
       )
     )
       setSeparate(true);
+    else recovery.change(null, page, true);
   });
   const ready = !!(
     writing &&
@@ -282,6 +342,18 @@ export function DiagramEditor(props: Props) {
     ) {
       setNotice('export.graph.size');
       return false;
+    }
+    if (page) {
+      const changed =
+        next.text !== baseline.text ||
+        next.format !== baseline.format ||
+        !next.remember;
+      recovery.change(
+        changed
+          ? { text: next.text, format: next.format, remember: next.remember }
+          : null,
+        next.base ?? page,
+      );
     }
     if (replace && draft.text) setPrevious(draft);
     setNotice(null);
@@ -337,6 +409,7 @@ export function DiagramEditor(props: Props) {
     }
   }
   function restore() {
+    if (page) recovery.change(null, page);
     setPrevious(null);
     setDraft(null);
     setNotice(null);
@@ -378,7 +451,7 @@ export function DiagramEditor(props: Props) {
         })
       ) {
         setNotice('source.applyError');
-      }
+      } else recovery.change(null, page, true);
       return;
     }
     pending.current = true;
@@ -450,6 +523,18 @@ export function DiagramEditor(props: Props) {
       <div className="source-editor-main">
         <div className="source-toolbar">
           {formatPicker}
+          {scheduleSource && page && (
+            <button
+              type="button"
+              className="button"
+              disabled={dirty || locked}
+              onClick={() =>
+                setSchedule({ base: page, source: scheduleSource })
+              }
+            >
+              {t('schedule.menu')}
+            </button>
+          )}
           <button
             type="button"
             className="button"
@@ -475,6 +560,7 @@ export function DiagramEditor(props: Props) {
             }}
           />
         </div>
+        {page && recovery.panel}
         <div className="source-bar">
           <bdi>
             {draft.name || (automatic ? page?.title : t('import.graph.source'))}
@@ -535,6 +621,16 @@ export function DiagramEditor(props: Props) {
             </>
           )}
         </div>
+        {page && schedule && (
+          <ScheduleDialog
+            locale={locale}
+            source={schedule.source}
+            base={schedule.base}
+            busy={locked}
+            onApply={props.onApply}
+            onClose={() => setSchedule(undefined)}
+          />
+        )}
         <DiagramSourceField
           field={field}
           text={draft.text}
@@ -586,12 +682,19 @@ export function DiagramEditor(props: Props) {
             {t(
               conflict
                 ? 'source.codeConflict'
-                : automatic
-                  ? 'source.liveHelp'
-                  : draft.review
-                    ? 'source.separate'
-                    : 'source.keepPage',
+                : scheduleSource
+                  ? 'schedule.guide'
+                  : automatic
+                    ? 'source.liveHelp'
+                    : draft.review
+                      ? 'source.separate'
+                      : 'source.keepPage',
             )}
+          </p>
+        )}
+        {scheduling && !draft.remember && (
+          <p role="status" className="source-safe">
+            {t('schedule.drawing')}
           </p>
         )}
         {(!page || !automatic) && (
@@ -658,16 +761,25 @@ export function DiagramEditor(props: Props) {
           native
             ? (props.showPageCode || nativePending) && (
                 <PageCodeEditor
+                  key={resume.id}
+                  recovery={recovery.panel}
+                  onDraft={recovery.change}
+                  initialDraft={resume.draft}
                   locale={locale}
                   page={page}
                   project={props.project}
                   onImportPage={props.onImportPage}
                   onExportPage={props.onExportPage}
                   selected={props.selected}
+                  revealRequest={props.revealRequest}
                   locked={locked}
                   format={formatPicker}
                   onCommit={props.onPageCode}
-                  onPending={setNativePending}
+                  onPending={(pending) => {
+                    if (!pending && resume.draft !== undefined)
+                      setResume({ id: resume.id });
+                    setNativePending(pending);
+                  }}
                 />
               )
             : body,

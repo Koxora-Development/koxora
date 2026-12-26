@@ -17,6 +17,7 @@ import { pageLinks } from './links';
 import { STACK_KEY } from './stacking';
 import { WorkbookError } from './workbook';
 import { samePageContent } from './page-code';
+import { editSchedule } from './diagram-gantt';
 import { graphProjection, patchGraph, rewriteGraph } from './diagram-sync';
 
 export const DIAGRAM_SOURCE_KEY = 'org.koxora.diagram-source';
@@ -29,6 +30,7 @@ export interface DiagramChange {
   remember: boolean;
   pageId: string;
   destination: 'current' | 'new';
+  schedule?: { base: Page; line: number; from: string; to: string };
   live?: { base: Page; group: string };
   title: string;
 }
@@ -172,6 +174,26 @@ export function canUpdateDiagram(project: Project, page: Page) {
   );
 }
 
+export function ganttSource(page: Page) {
+  const source = diagramSource(page);
+  if (source?.format !== 'mmd') return null;
+  const header = source.text
+    .split(/\r\n?|\n/)
+    .map((line) => line.trim())
+    .find((line) => line && !/^%%(?:\s|$)/.test(line));
+  return header === 'gantt' ? source.text : null;
+}
+
+export function exportSchedule(project: Project, page: Page) {
+  const text = ganttSource(page);
+  if (!text || !canUpdateDiagram(project, page)) return null;
+  return text
+    .split(/\r\n?|\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/^%%(?:\s|$)/.test(line))
+    .join('\n');
+}
+
 // A synthesized view is never saved merely by opening or switching formats.
 export function diagramView(
   project: Project,
@@ -286,6 +308,22 @@ export function applyDiagramChange(
       change.destination !== 'current')
   )
     throw new WorkbookError('invalid');
+  if (change.destination === 'current' && !change.schedule && ganttSource(page))
+    throw new WorkbookError('references');
+  if (change.schedule) {
+    const { base, line, from, to } = change.schedule;
+    const source = ganttSource(page);
+    if (
+      !source ||
+      change.live ||
+      change.destination !== 'current' ||
+      !change.remember ||
+      change.source.format !== 'mmd' ||
+      !samePageContent(base, page) ||
+      editSchedule(source, line, from, to).text !== change.source.text
+    )
+      throw new WorkbookError('references');
+  }
   const generated = compileDiagram(
     change.source,
     change.remember,
@@ -323,6 +361,15 @@ export function applyDiagramChange(
           .split(/\r\n?|\n/)
           .map((line) => line.trim())
           .find((line) => line && !/^%%(?:\s|$)/.test(line));
+      if (profile(saved.text) === 'sequenceDiagram') {
+        const before = parseDiagramText(saved.text, saved.format).topics;
+        const after = parseDiagramText(
+          change.source.text,
+          change.source.format,
+        ).topics;
+        if (before.some((topic, i) => after[i]?.sourceId !== topic.sourceId))
+          throw new WorkbookError('references');
+      }
       if (
         profile(saved.text) !== profile(change.source.text) ||
         page.nodes.some((node, i) => node.kind !== added.nodes[i].kind)

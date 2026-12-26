@@ -15,3 +15,12 @@ export function menuAnchor(
     y: point && (point.clientX || point.clientY) ? point.clientY : box.bottom,
   };
 }
+
+export const menuItems = (root: HTMLElement) =>
+  [
+    ...root.querySelectorAll<HTMLElement>(
+      '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)',
+    ),
+  ].filter(
+    (el) => el.closest('[role="menu"]') === root && el.getClientRects().length,
+  );

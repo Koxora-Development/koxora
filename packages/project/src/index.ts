@@ -38,6 +38,7 @@ export { canonical };
 export * from './connection-endpoints';
 export * from './connection-decorations';
 export * from './connection-ports';
+export * from './network';
 export * from './data-charts';
 export * from './editor-features';
 export * from './freehand';
@@ -55,6 +56,7 @@ export {
 } from './validation';
 export type { ResourceLimits, ErrorCode } from './validation';
 export { validateProject } from './schema';
+export { crc32 } from './zip';
 export const CURRENT_VERSION = '1.0.0';
 export const MAX_BYTES = DEFAULT_LIMITS.archiveBytes;
 const encoder = new TextEncoder();

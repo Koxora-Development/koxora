@@ -77,7 +77,7 @@ test('local PNG, JPEG, WebP and scalable vector shapes survive editing, export a
   await page.getByRole('button', { name: 'Redo', exact: true }).press('Enter');
   await expect(vector).toHaveCount(1);
 
-  await activateOfficeMenu(page, 'File', 'Export page image…');
+  await activateOfficeMenu(page, 'File', 'Export', 'Page image…');
   const dialog = page.getByRole('dialog', { name: 'Export page image' });
   await dialog
     .getByLabel('File format')

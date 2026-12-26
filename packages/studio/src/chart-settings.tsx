@@ -11,6 +11,7 @@ import { translate, type MessageKey } from '@koxora/i18n';
 import {
   chartPalettes,
   chartTypes,
+  usesSampleColumn,
   MAX_RADAR_AXES,
   MIN_RADAR_AXES,
   type ChartBindings,
@@ -40,7 +41,7 @@ function eligibleDatasets(datasets: readonly Dataset[]) {
     if (!values.length) return [];
     const { category } = chartColumns(dataset, 'column');
     const types = chartTypes.filter((type) => {
-      if (type === 'histogram') return true;
+      if (usesSampleColumn(type)) return true;
       if (type === 'scatter') return values.length >= 2;
       if (type === 'bubble') return values.length >= bubbleRoles.length;
       if (type === 'radar') return values.length >= MIN_RADAR_AXES;
@@ -148,7 +149,7 @@ function resolvedChart(
     bindings = { radarFieldIds: axes.map((field) => field.id) };
   } else {
     const { category, value } = columns;
-    if (!value || (!category && type !== 'histogram')) return null;
+    if (!value || (!category && !usesSampleColumn(type))) return null;
     bindings = {
       ...(category ? { categoryFieldId: category.id } : {}),
       valueFieldId: value.id,
@@ -315,7 +316,7 @@ function ChartBindingInputs({
   const valueInput = (
     <label className="project-data-field">
       {t(
-        type === 'histogram'
+        usesSampleColumn(type)
           ? 'chart.sample'
           : type === 'scatter'
             ? 'chart.y'
@@ -335,7 +336,7 @@ function ChartBindingInputs({
       </select>
     </label>
   );
-  if (type === 'histogram') return valueInput;
+  if (usesSampleColumn(type)) return valueInput;
   return (
     <div className="project-data-fields">
       <label className="project-data-field">

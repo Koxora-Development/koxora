@@ -25,6 +25,7 @@ import {
   openOds,
   openXlsx,
   parseDelimited,
+  parseMarkdownTable,
   readDatasetTransformRecipe,
   readDatasetTransformSourceFields,
   XlsxDataError,
@@ -65,9 +66,9 @@ type Workbook = Awaited<
   ReturnType<typeof openOds> | ReturnType<typeof openXlsx>
 >;
 const workbookFileTypes =
-  '.csv,.tsv,.tab,.xlsx,.ods,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.oasis.opendocument.spreadsheet';
+  '.csv,.tsv,.tab,.xlsx,.ods,.md,.markdown,text/markdown,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.oasis.opendocument.spreadsheet';
 type ImportSource = { generation: number; name: string } & (
-  | { kind: 'delimited'; bytes: Uint8Array }
+  | { kind: 'delimited' | 'markdown'; bytes: Uint8Array }
   | { kind: 'spreadsheet'; workbook: Workbook; worksheetId: string }
   | { kind: 'json'; file: ReturnType<typeof openJsonData>; tablePath: string }
 );
@@ -584,16 +585,23 @@ export function ProjectData({
             ? source.workbook.readWorksheet(source.worksheetId)
             : source.kind === 'json'
               ? source.file.readTable(source.tablePath)
-              : parseDelimited(
-                  source.bytes,
-                  delimiter === 'auto' ? undefined : delimiter,
-                ),
+              : source.kind === 'markdown'
+                ? parseMarkdownTable(source.bytes)
+                : parseDelimited(
+                    source.bytes,
+                    delimiter === 'auto' ? undefined : delimiter,
+                  ),
         issue: null,
       };
     } catch (error) {
       return {
         sheet: null,
-        issue: importIssue(error, source.kind === 'spreadsheet'),
+        issue:
+          source.kind === 'markdown' &&
+          error instanceof DelimitedDataError &&
+          (error.code === 'syntax' || error.code === 'columns')
+            ? { key: 'data.error.markdown' }
+            : importIssue(error, source.kind === 'spreadsheet'),
       };
     }
   }, [source, delimiter]);
@@ -678,9 +686,10 @@ export function ProjectData({
 
   async function readFile(file: File) {
     const generation = ++request.current;
-    const format = /\.(xlsx|ods|json|jsonl|ndjson)$/i
+    const format = /\.(xlsx|ods|json|jsonl|ndjson|md|markdown)$/i
       .exec(file.name)?.[1]
       .toLowerCase();
+    const markdown = format === 'md' || format === 'markdown';
     const jsonFile =
       format === 'json' || format === 'jsonl' || format === 'ndjson';
     const spreadsheet =
@@ -693,12 +702,15 @@ export function ProjectData({
     setPastedText(null);
     setLoading(false);
     setDelimiter('auto');
-    setHeader(refreshTarget?.source.header !== false);
+    setHeader(markdown || refreshTarget?.source.header !== false);
     resetMapping();
     if (!refreshing)
       setTitle(
         file.name
-          .replace(/\.(csv|tsv|tab|xlsx|ods|json|jsonl|ndjson)$/i, '')
+          .replace(
+            /\.(csv|tsv|tab|xlsx|ods|json|jsonl|ndjson|md|markdown)$/i,
+            '',
+          )
           .trim(),
       );
     if (refreshing && jsonFile) {
@@ -742,7 +754,11 @@ export function ProjectData({
           tablePath: file.tables[0].path,
         });
       } else {
-        setSource({ ...details, kind: 'delimited', bytes });
+        setSource({
+          ...details,
+          kind: markdown ? 'markdown' : 'delimited',
+          bytes,
+        });
       }
     } catch (error) {
       if (generation === request.current) {
@@ -1192,7 +1208,11 @@ export function ProjectData({
                       />
                     </label>
                   )}
-                  {source.kind === 'json' ? (
+                  {source.kind === 'markdown' ? (
+                    <p className="project-data-meta">
+                      {t('data.markdownSnapshot')}
+                    </p>
+                  ) : source.kind === 'json' ? (
                     <label className="project-data-field">
                       {t('data.jsonPath')}
                       <select
@@ -1261,7 +1281,7 @@ export function ProjectData({
                     </label>
                   )}
                 </div>
-                {source.kind !== 'json' && (
+                {source.kind !== 'json' && source.kind !== 'markdown' && (
                   <label className="checkbox-label">
                     <input
                       type="checkbox"

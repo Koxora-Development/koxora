@@ -1,5 +1,6 @@
 import {
   isChartCategoryField,
+  usesSampleColumn,
   MAX_RADAR_AXES,
   MIN_RADAR_AXES,
   readChartBindings,
@@ -58,6 +59,36 @@ interface HistogramBin {
   count: number;
 }
 
+// Inclusive sample quartiles at ranks (n - 1) * p. The ends of the
+// whiskers are observed extremes, including any unusual observations.
+function fiveNumbers(values: number[]) {
+  if (!values.length) return undefined;
+  const sorted = values.sort((a, b) => a - b);
+  function percentile(p: number) {
+    const rank = (sorted.length - 1) * p;
+    const i = Math.floor(rank);
+    const a = sorted[i],
+      b = sorted[Math.ceil(rank)],
+      t = rank - i;
+    if (a === b) return a;
+    // Only the quarter ranks are needed. Average before dividing where
+    // possible to keep cancellation accurate and retain subnormal values.
+    const mean = (x: number, y: number) =>
+      Number.isFinite(x + y) ? (x + y) / 2 : x / 2 + y / 2;
+    if (t !== 0.5 && (a >= 0 || b <= 0)) return a + (b - a) * t;
+    const middle = mean(a, b);
+    return t === 0.5 ? middle : mean(t < 0.5 ? a : b, middle);
+  }
+  return {
+    count: sorted.length,
+    min: sorted[0],
+    q1: percentile(0.25),
+    median: percentile(0.5),
+    q3: percentile(0.75),
+    max: sorted[sorted.length - 1],
+  };
+}
+
 export type PieChartData =
   { status: 'negative' | 'empty' } | { status: 'ready'; slices: PieSlice[] };
 
@@ -70,6 +101,7 @@ export interface DataChart extends ChartConfig {
   pie?: PieChartData;
   scatter?: ScatterPoint[];
   histogram?: HistogramBin[];
+  box?: ReturnType<typeof fiveNumbers>;
   bubble?: { sizeLabel: string; points: BubblePoint[]; omittedRows: number };
   radar?: {
     axes: string[];
@@ -98,7 +130,7 @@ export function chartFields(
     isChartCategoryField(field),
   );
   const values = categories.filter((field) => field.type === 'number');
-  if (type === 'histogram') return { categories: [], values };
+  if (usesSampleColumn(type)) return { categories: [], values };
   if (type === 'radar')
     return {
       categories: [],
@@ -286,7 +318,7 @@ export function buildChartForDataset(
 
   const value = dataset.fields.find(({ id }) => id === settings.valueFieldId);
   if (value?.type !== 'number') return null;
-  if (settings.type === 'histogram') {
+  if (usesSampleColumn(settings.type)) {
     const samples = sourceRows
       .map((row) => numericValue(row[value.id]))
       .filter((sample) => sample !== null);
@@ -295,7 +327,9 @@ export function buildChartForDataset(
       categoryLabel: value.name,
       valueLabel: '',
       points: [],
-      histogram: binSamples(samples),
+      ...(settings.type === 'box'
+        ? { box: fiveNumbers(samples) }
+        : { histogram: binSamples(samples) }),
     };
   }
 

@@ -1,0 +1,9 @@
+sequenceDiagram
+  actor T as Teacher
+  participant B as Booking
+  participant L as Lab calendar
+  T->>B: Request a lab
+  B->>L: Check availability
+  L-->>B: Room 12 is free
+  B-)L: Reserve room 12
+  B-->>T: Confirm reservation

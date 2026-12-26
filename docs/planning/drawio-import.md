@@ -1,10 +1,10 @@
 # Editable draw.io import risk and acceptance plan
 
-The Product Owner approved the migration goal in [issue #20](https://github.com/Koxora-Development/koxora/issues/20) for a later interoperability milestone. Phase 2.4 and the workbook work in #19 supplied the editing and page prerequisites. A separate assignment is still needed before implementing the importer. Scope the first decision around one question. Can an existing multi-page diagram survive offline conversion, editing and a native project round trip with every material difference disclosed?
+[Issue #20](https://github.com/Koxora-Development/koxora/issues/20) now has a [development preview](../development/drawio.md) for local conversion, review and native editing. The following acceptance plan remains the reference for outstanding fidelity, resource and platform checks.
 
-## Existing capabilities and missing work
+## Existing capabilities and remaining review
 
-The architecture guide `docs/architecture/import-export.md` lists draw.io as a target. Studio has no mxfile or mxGraphModel converter. Relevant requirements include CORE-002 through CORE-010, CORE-014, CORE-015, CORE-017, IO-001, IO-015, IO-016 and IO-017.
+Relevant requirements include CORE-002 through CORE-010, CORE-014, CORE-015, CORE-017, IO-001, IO-015, IO-016 and IO-017.
 
 | Existing code | Reuse or evaluate | Gap |
 | --- | --- | --- |

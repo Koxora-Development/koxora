@@ -20,6 +20,8 @@ export type DelimitedEncoding =
   'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252';
 export type EditableType = 'string' | 'number' | 'boolean' | 'date';
 export interface DelimitedSheet {
+  /** Original file rows for tables with a separate Markdown alignment row. */
+  sourceRows?: number[];
   delimiter: Delimiter;
   encoding: DelimitedEncoding;
   rows: string[][];
@@ -202,12 +204,26 @@ function parseDecimal(value: string): number | undefined {
     (Number.isInteger(number) && !Number.isSafeInteger(number))
   )
     return undefined;
-  const significant = value
-    .split(/e/i)[0]
-    .replace(/[^0-9]/g, '')
-    .replace(/^0+|0+$/g, '');
-  if (number === 0 && significant) return undefined;
-  if (significant.length > 15 && /[.e]/i.test(value)) return undefined;
+  const [coefficient, exponent] = value.split(/e/i);
+  const digits = coefficient.replace(/[^0-9]/g, '');
+  let start = 0,
+    end = digits.length;
+  while (start < end && digits[start] === '0') start++;
+  while (end > start && digits[end - 1] === '0') end--;
+  // Equivalent decimal spellings can use different exponents. Compare
+  // normalized significands and powers before trusting a subnormal result.
+  if (number !== 0 && Math.abs(number) < 2 ** -1022) {
+    const fraction = coefficient.split('.')[1]?.length ?? 0;
+    const power = Number(exponent ?? 0) - fraction + digits.length - end;
+    const [saved, scale] = Math.abs(number).toExponential().split('e');
+    if (
+      saved.replace('.', '') !== digits.slice(start, end) ||
+      Number(scale) !== power + end - start - 1
+    )
+      return undefined;
+  }
+  if (number === 0 && start < end) return undefined;
+  if (end - start > 15 && /[.e]/i.test(value)) return undefined;
   return number === 0 ? 0 : number;
 }
 
@@ -370,7 +386,9 @@ export function createTabularDataset(
         if (value === undefined || (sourceType && value === null))
           throw new DelimitedDataError(
             'value',
-            index + (options.header ? 2 : 1),
+            ('delimiter' in sheet
+              ? sheet.sourceRows?.[index + firstRow]
+              : undefined) ?? index + firstRow + 1,
             column + 1,
           );
         return [field.id, value];
@@ -410,3 +428,90 @@ export {
   createTabularDataset as createDelimitedDataset,
   describeTabular as describeDelimited,
 };
+
+// A single, standalone pipe table is normalized to an inert tabular snapshot.
+// Never render Markdown, interpret HTML, or follow links while reading cells.
+export function parseMarkdownTable(bytes: Uint8Array): DelimitedSheet {
+  if (bytes.length > MAX_DELIMITED_BYTES) throw new DelimitedDataError('limit');
+  const { text, encoding } = decode(bytes, false);
+  if (encoding !== 'utf-8') throw new DelimitedDataError('encoding');
+  if (/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u.test(text.replace(/[\r\n]/g, '')))
+    throw new DelimitedDataError('syntax');
+  const trimSpaces = (raw: string, outer = false) => {
+    let start = 0,
+      end = raw.length;
+    const space = (c: string) => c === ' ' || (outer && c === '\n');
+    while (start < end && space(raw[start])) start++;
+    while (end > start && space(raw[end - 1])) end--;
+    return raw.slice(start, end);
+  };
+  const normalized = text.replace(/\r\n?/g, '\n');
+  const first = normalized.search(/[^ \n]/);
+  if (first < 0) throw new DelimitedDataError('empty');
+  let offset = 0;
+  for (let i = 0; i < first; i++) if (normalized[i] === '\n') offset++;
+  const lines = trimSpaces(normalized, true).split('\n', maxRows + 4);
+  // A single optional document heading precedes the table. It supplies
+  // context for Markdown readers and stays outside the dataset.
+  if (/^# \S/.test(lines[0])) {
+    lines.shift();
+    offset++;
+    if (lines.length && !trimSpaces(lines[0])) {
+      lines.shift();
+      offset++;
+    }
+  }
+  if (lines.length > maxRows + 1) throw new DelimitedDataError('limit');
+  if (lines.length < 3) throw new DelimitedDataError('syntax');
+  let cells = 0;
+  const rows: string[][] = [];
+  for (const [index, line] of lines.entries()) {
+    const source = trimSpaces(line);
+    const row: string[] = [];
+    let field = '';
+    if (!source.startsWith('|') || !source.endsWith('|'))
+      throw new DelimitedDataError('syntax', index + offset + 1);
+    for (let i = 1; i < source.length; i++) {
+      const c = source[i];
+      if (c === '|') {
+        if ((index !== 1 && ++cells > maxCells) || row.length >= maxColumns)
+          throw new DelimitedDataError('limit', index + offset + 1);
+        row.push(trimSpaces(field));
+        field = '';
+      } else {
+        const escape =
+          c === '\\' && (source[i + 1] === '|' || source[i + 1] === '\\');
+        field += escape ? source[++i] : c;
+        if (field.length > maxCellLength)
+          throw new DelimitedDataError(
+            'limit',
+            index + offset + 1,
+            row.length + 1,
+          );
+      }
+    }
+    if (field || !row.length)
+      throw new DelimitedDataError('syntax', index + offset + 1);
+    if (index && rows[0].length !== row.length)
+      throw new DelimitedDataError('columns', index + offset + 1);
+    const divider = row.every((value) => /^:?-{3,}:?$/.test(value));
+    if (index === 1) {
+      if (!divider) throw new DelimitedDataError('syntax', index + offset + 1);
+    } else {
+      if (
+        divider ||
+        (!index &&
+          (row.some((name) => !name.trim()) ||
+            new Set(row.map((name) => name.trim())).size !== row.length))
+      )
+        throw new DelimitedDataError('syntax', index + offset + 1);
+      rows.push(row);
+    }
+  }
+  return {
+    rows,
+    sourceRows: rows.map((_, i) => offset + i + (i ? 2 : 1)),
+    delimiter: '\t',
+    encoding,
+  };
+}

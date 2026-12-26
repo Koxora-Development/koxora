@@ -1,0 +1,550 @@
+import {
+  createProject,
+  exportProject,
+  validateProject,
+  type Node,
+  type Page,
+  type Project,
+  type Point,
+  FLOATING_CONNECTIONS_FEATURE,
+  CONNECTION_DECORATIONS_FEATURE,
+  CONNECTION_PORTS_FEATURE,
+  TRIANGLE_MARKERS_FEATURE,
+  hasTriangleMarker,
+  hasConnectionPorts,
+} from '@koxora/project';
+import { fitBounds } from './viewport';
+import { buildScene } from './scene';
+import { STACK_KEY } from './stacking';
+import { MIN_SIZE } from './interaction';
+import { connectionPath, type ConnectionOptions } from './connections';
+import { CONNECTION_KEY, ELEMENT_KEY, MAX_TEXT } from './shapes';
+import { DrawioStyle, decimal } from './drawio-style';
+import {
+  DrawioBudget,
+  drawioBytes,
+  drawioPages,
+  DrawioError,
+  requireInput,
+  withinBudget,
+  onlyElements,
+} from './drawio-source';
+export { DrawioError, drawioBytes } from './drawio-source';
+
+export interface DrawioReport {
+  total: number;
+  changes: { id: string; properties: string[] }[];
+}
+export interface DrawioImport {
+  project: Project;
+  reports: DrawioReport[];
+}
+interface Cell {
+  id: string;
+  parent: string | null;
+  xml: Element;
+  geometry?: Element;
+  label: string;
+  style: DrawioStyle;
+  edge: boolean;
+  vertex: boolean;
+  group: boolean;
+  native: string;
+}
+const idPattern = /^[^\s\p{Cc}]{1,256}$/u;
+function readCell(wrapper: Element, makeId: () => string): Cell {
+  const wrapped = wrapper.tagName !== 'mxCell';
+  if (wrapped)
+    requireInput(
+      ['object', 'UserObject'].includes(wrapper.tagName) &&
+        onlyElements(wrapper).length === 1,
+    );
+  const xml = wrapped ? wrapper.children[0] : wrapper;
+  requireInput(xml.tagName === 'mxCell');
+  const id = wrapper.getAttribute('id') ?? xml.getAttribute('id');
+  requireInput(
+    id &&
+      idPattern.test(id) &&
+      (!xml.hasAttribute('id') || xml.getAttribute('id') === id),
+  );
+  const style = new DrawioStyle(xml.getAttribute('style') ?? '');
+  if (wrapped) style.losses.add('object');
+  const label = style.text(
+    wrapper.getAttribute('label') ?? xml.getAttribute('value') ?? '',
+  );
+  const edge = xml.getAttribute('edge') === '1',
+    vertex = xml.getAttribute('vertex') === '1';
+  requireInput(!edge || !vertex);
+  const fields = [
+    'id',
+    'value',
+    'parent',
+    'style',
+    'vertex',
+    'edge',
+    'visible',
+    'source',
+    'target',
+    'connectable',
+    'collapsed',
+    'locked',
+  ];
+  if (Array.from(xml.attributes).some((a) => !fields.includes(a.name)))
+    style.losses.add('metadata');
+  if (xml.getAttribute('connectable') === '0') style.losses.add('connectable');
+  if (xml.getAttribute('collapsed') === '1') style.losses.add('collapsed');
+  const children = onlyElements(xml);
+  requireInput(
+    children.length <= 1 && children.every((c) => c.tagName === 'mxGeometry'),
+  );
+  return {
+    id,
+    xml,
+    parent: xml.getAttribute('parent'),
+    label,
+    geometry: children[0],
+    style,
+    edge,
+    vertex,
+    group: vertex && style.get('shape') === 'group',
+    native: makeId(),
+  };
+}
+
+function point(el: Element, origin: Point = { x: 0, y: 0 }): Point {
+  return boundedPoint({
+    x: origin.x + decimal(el.getAttribute('x')),
+    y: origin.y + decimal(el.getAttribute('y')),
+  });
+}
+function boundedPoint<T extends Point>(p: T) {
+  withinBudget(Math.abs(p.x) <= 1e8 && Math.abs(p.y) <= 1e8);
+  return p;
+}
+interface Location extends Point {
+  layerId: string;
+  width: number;
+  height: number;
+  depth: number;
+  rotated: boolean;
+}
+function geometry(cell: Cell, parent: Location) {
+  const g = cell.geometry;
+  requireInput(g);
+  const relative = g.getAttribute('relative') === '1';
+  const position = point(g);
+  const offsets = onlyElements(g).filter((child) => {
+    if (child.tagName === 'mxPoint' && child.getAttribute('as') === 'offset')
+      return true;
+    cell.style.losses.add('geometry');
+    return false;
+  });
+  requireInput(offsets.length <= 1);
+  const offset = offsets.length ? point(offsets[0]) : { x: 0, y: 0 };
+  if (relative || offsets.length || parent.rotated)
+    cell.style.losses.add('position');
+  const width = decimal(g.getAttribute('width')),
+    height = decimal(g.getAttribute('height'));
+  requireInput(width >= 0 && height >= 0);
+  if (width < MIN_SIZE || height < MIN_SIZE) cell.style.losses.add('size');
+  return boundedPoint({
+    x:
+      parent.x + (relative ? position.x * parent.width + offset.x : position.x),
+    y:
+      parent.y +
+      (relative ? position.y * parent.height + offset.y : position.y),
+    width: Math.max(width, MIN_SIZE),
+    height: Math.max(height, MIN_SIZE),
+    rotation: decimal(cell.style.get('rotation')),
+    ...(cell.style.flag('flipH') && { flipX: true }),
+    ...(cell.style.flag('flipV') && { flipY: true }),
+  });
+}
+
+function addEdge(
+  page: Page,
+  cell: Cell,
+  loc: Location,
+  nodes: Map<string, Node>,
+) {
+  const { style, xml, geometry: g } = cell;
+  const waypoints: Point[] = [];
+  const ends = new Map<string, Point>();
+  if (g) {
+    if (decimal(g.getAttribute('x')) || decimal(g.getAttribute('y')))
+      style.losses.add('label');
+    let points = false;
+    for (const child of onlyElements(g)) {
+      const role = child.getAttribute('as') ?? '';
+      if (child.tagName === 'Array' && role === 'points') {
+        requireInput(!points);
+        points = true;
+        const items = onlyElements(child);
+        withinBudget(items.length <= 128);
+        for (const item of items) {
+          requireInput(item.tagName === 'mxPoint');
+          waypoints.push(point(item, loc));
+        }
+      } else if (
+        child.tagName === 'mxPoint' &&
+        ['sourcePoint', 'targetPoint'].includes(role)
+      ) {
+        requireInput(!ends.has(role));
+        ends.set(role, point(child, loc));
+      } else style.losses.add('geometry');
+    }
+  }
+  function endpoint(which: 'source' | 'target') {
+    const id = xml.getAttribute(which);
+    const free = ends.get(which + 'Point');
+    if (id !== null) {
+      const node = nodes.get(id);
+      requireInput(node);
+      if (free) style.losses.add(which + 'Point');
+      return { id: node.id };
+    }
+    requireInput(free);
+    return { point: free };
+  }
+  const from = endpoint('source'),
+    to = endpoint('target');
+  const sourceMarker = style.marker(true),
+    targetMarker = style.marker(false);
+  const arrow = (marker: string) =>
+    ['arrow', 'triangle', 'open-arrow'].includes(marker);
+  const routing = style.routing();
+  let sourceAnchor: ConnectionOptions['sourceAnchor'] = style.anchor(
+      true,
+      !!from.id,
+    ),
+    targetAnchor: ConnectionOptions['targetAnchor'] = style.anchor(
+      false,
+      !!to.id,
+    );
+  const sourceNode = nodes.get(xml.getAttribute('source') ?? '');
+  const a = sourceNode ?? from.point!;
+  const b = nodes.get(xml.getAttribute('target') ?? '') ?? to.point!;
+  if (from.id && from.id === to.id && waypoints.length === 0 && sourceNode) {
+    const { x, y, width, height } = sourceNode.geometry;
+    const gutter = Math.max(width, height) * 0.6 + 32;
+    waypoints.push(
+      { x: x + width + gutter, y: y + height / 2 },
+      ...(routing === 'orthogonal'
+        ? [{ x: x + width + gutter, y: y - gutter }]
+        : []),
+      { x: x + width / 2, y: y - gutter },
+    );
+    style.losses.add('loop');
+  }
+  if (routing === 'orthogonal' && waypoints.length) {
+    // Native manual routes are polylines. Add explicit bends for diagonal
+    // spans through draw.io hints and retain the authored points in order.
+    function side(node: Node, via: Point) {
+      const g = node.geometry,
+        dx = via.x - g.x - g.width / 2,
+        dy = via.y - g.y - g.height / 2;
+      if (g.rotation || g.flipX || g.flipY) style.losses.add('rotation');
+      if (Math.abs(dx) >= Math.abs(dy))
+        return dx >= 0 ? ('east' as const) : ('west' as const);
+      return dy >= 0 ? ('south' as const) : ('north' as const);
+    }
+    const targetNode = nodes.get(xml.getAttribute('target') ?? '');
+    if (sourceNode && sourceAnchor === 'auto')
+      sourceAnchor = side(sourceNode, waypoints[0]);
+    if (targetNode && targetAnchor === 'auto')
+      targetAnchor = side(targetNode, waypoints.at(-1)!);
+    const options: ConnectionOptions = {
+      sourceAnchor,
+      targetAnchor,
+      arrow: false,
+      label: '',
+      routing: 'orthogonal' as const,
+    };
+    const { points } = connectionPath(a, b, options, waypoints);
+    const bends: Point[] = [];
+    for (let i = 1; i < points.length; i++) {
+      const left = points[i - 1],
+        right = points[i];
+      if (
+        Math.abs(left.x - right.x) > 1e-6 &&
+        Math.abs(left.y - right.y) > 1e-6
+      ) {
+        const horizontal =
+          Math.abs(left.x - right.x) >= Math.abs(left.y - right.y);
+        bends.push(
+          horizontal ? { x: right.x, y: left.y } : { x: left.x, y: right.y },
+        );
+        style.losses.add('edgeStyle');
+      }
+      if (i < points.length - 1) bends.push({ ...right });
+    }
+    waypoints.splice(0, waypoints.length, ...bends);
+  }
+  if (waypoints.length === 1 && routing !== 'curved') {
+    // Collinear subdivision gives the native editor its two bend handles.
+    const { points } = connectionPath(
+      a,
+      b,
+      { sourceAnchor, targetAnchor, arrow: false, label: '', routing },
+      waypoints,
+    );
+    const first = points[0],
+      mid = waypoints[0];
+    waypoints.unshift({ x: (first.x + mid.x) / 2, y: (first.y + mid.y) / 2 });
+    style.losses.add('waypoints');
+  }
+  if (waypoints.length > 2 || (waypoints.length && routing === 'curved'))
+    style.losses.add('waypoints');
+  page.connections.push({
+    id: cell.native,
+    layerId: loc.layerId,
+    relationType: 'connection',
+    waypoints,
+    ...(from.id ? { sourceId: from.id } : { sourcePoint: from.point }),
+    ...(to.id ? { targetId: to.id } : { targetPoint: to.point }),
+    extensions: {
+      [CONNECTION_KEY]: {
+        version: 1,
+        sourceMarker,
+        targetMarker,
+        startArrow: arrow(sourceMarker),
+        arrow: arrow(targetMarker),
+        sourceAnchor,
+        targetAnchor,
+        routing,
+        label: cell.label,
+        lineStyle: style.flag('dashed') ? 'dashed' : 'solid',
+        style: style.appearance(true),
+      },
+    },
+  });
+}
+
+function convert(
+  model: Element,
+  page: Page,
+  makeId: () => string,
+  features: Set<string>,
+  remaining: number,
+) {
+  const roots = onlyElements(model);
+  requireInput(roots.length === 1 && roots[0].tagName === 'root');
+  const items = onlyElements(roots[0]);
+  withinBudget(items.length <= Math.min(1024, remaining));
+  const cells = new Map<string, Cell>(),
+    parents = new Set<string>(),
+    attachments = new Set<string>();
+  for (const item of items) {
+    const cell = readCell(item, makeId);
+    requireInput(!cells.has(cell.id));
+    cells.set(cell.id, cell);
+    if (cell.parent !== null) parents.add(cell.parent);
+    for (const end of ['source', 'target']) {
+      const ref = cell.xml.getAttribute(end);
+      if (ref !== null) {
+        requireInput(cell.edge);
+        attachments.add(ref);
+      }
+    }
+  }
+  const rootCells = [...cells.values()].filter((c) => c.parent === null);
+  requireInput(
+    rootCells.length === 1 && !rootCells[0].vertex && !rootCells[0].edge,
+  );
+  const root = rootCells[0];
+  const width = decimal(model.getAttribute('pageWidth'), page.size.width);
+  const height = decimal(model.getAttribute('pageHeight'), page.size.height);
+  requireInput(width > 0 && height > 0);
+  page.size = { width, height };
+  page.layers = [];
+  const nodes = new Map<string, Node>(),
+    locations = new Map<string, Location>();
+  const visiting = new Set<string>();
+  function resolve(cell: Cell, depth = 0): Location {
+    const known = locations.get(cell.id);
+    if (known) return known;
+    withinBudget(depth < 24);
+    requireInput(cell.parent !== null && !visiting.has(cell.id));
+    visiting.add(cell.id);
+    const parent = cells.get(cell.parent);
+    requireInput(parent);
+    if (parent.edge) {
+      requireInput(
+        cell.vertex &&
+          cell.style.get('shape') === 'edgeLabel' &&
+          !parents.has(cell.id) &&
+          !attachments.has(cell.id),
+      );
+      const edgeLocation = resolve(parent, depth + 1);
+      if (
+        cell.xml.getAttribute('visible') === '0' ||
+        parent.xml.getAttribute('collapsed') === '1' ||
+        cell.style.hiddenLabel()
+      )
+        cell.style.losses.add('hiddenLabel');
+      else parent.label = [parent.label, cell.label].filter(Boolean).join('\n');
+      withinBudget(parent.label.length <= MAX_TEXT);
+      cell.style.losses.add('edgeLabel');
+      visiting.delete(cell.id);
+      locations.set(cell.id, edgeLocation);
+      return edgeLocation;
+    }
+    const layer = !cell.vertex && !cell.edge;
+    requireInput(parent !== root || layer);
+    const origin: Location =
+      parent === root
+        ? { x: 0, y: 0, width, height, layerId: '', rotated: false, depth: 0 }
+        : resolve(parent, depth + 1);
+    const { style, xml } = cell;
+    const visible =
+        xml.getAttribute('visible') !== '0' &&
+        xml.getAttribute('collapsed') !== '1',
+      locked = style.flag('locked') || xml.getAttribute('locked') === '1';
+    let layerId = origin.layerId;
+    if (
+      layer ||
+      cell.group ||
+      !visible ||
+      locked ||
+      (!cell.edge && parents.has(cell.id))
+    ) {
+      withinBudget(page.layers.length < 256);
+      layerId = layer ? cell.native : makeId();
+      const name = (layer || visible ? cell.label.trim() : '') || cell.id;
+      withinBudget(name.length <= 256);
+      page.layers.push({
+        id: layerId,
+        title: name,
+        visible,
+        locked,
+        ...(origin.layerId && { parentId: origin.layerId }),
+        extensions: {},
+      });
+      if (!layer) style.losses.add('layer');
+    }
+    withinBudget(origin.depth < 24);
+    let loc = { ...origin, layerId, depth: origin.depth + 1 };
+    if (cell.vertex) {
+      const shape = geometry(cell, origin);
+      const kind = style.shape();
+      if (shape.flipX || shape.flipY) features.add('node-reflection-v1');
+      loc = {
+        ...loc,
+        ...shape,
+        rotated:
+          origin.rotated || !!shape.rotation || !!shape.flipX || !!shape.flipY,
+      };
+      if (!cell.group || cell.label || attachments.has(cell.id)) {
+        nodes.set(cell.id, {
+          id: cell.native,
+          kind,
+          geometry: shape,
+          layerId,
+          content: { text: cell.label },
+          metadata: {},
+          assetIds: [],
+          dataBindings: [],
+          extensions: {
+            [ELEMENT_KEY]: {
+              version: 1,
+              style: style.appearance(false, kind === 'text' || cell.group),
+            },
+          },
+        });
+      }
+    } else if (layer && cell.geometry) style.losses.add('geometry');
+    visiting.delete(cell.id);
+    locations.set(cell.id, loc);
+    return loc;
+  }
+  const objects = [...cells.values()].filter((c) => c !== root);
+  for (const cell of objects) resolve(cell);
+  requireInput(page.layers.length);
+  for (const cell of objects) {
+    const node = nodes.get(cell.id);
+    if (node) page.nodes.push(node);
+    if (cell.edge) addEdge(page, cell, locations.get(cell.id)!, nodes);
+  }
+  page.extensions[STACK_KEY] = {
+    version: 1,
+    ids: objects.filter((c) => c.edge || nodes.has(c.id)).map((c) => c.native),
+  };
+  for (const edge of page.connections) {
+    features.add(CONNECTION_DECORATIONS_FEATURE);
+    const data = edge.extensions[CONNECTION_KEY];
+    if (!edge.sourceId || !edge.targetId || cellHasStartArrow(data))
+      features.add(FLOATING_CONNECTIONS_FEATURE);
+    if (hasConnectionPorts(data)) features.add(CONNECTION_PORTS_FEATURE);
+    if (hasTriangleMarker(data)) features.add(TRIANGLE_MARKERS_FEATURE);
+  }
+  const camera = fitBounds(buildScene(page).bounds, {
+    width: 920,
+    height: 600,
+  });
+  page.viewport = { ...camera, zoom: Math.min(1, camera.zoom) };
+  const changes = objects
+    .map((c) => ({ id: c.id, properties: c.style.finish() }))
+    .filter((c) => c.properties.length);
+  const properties = ['background', 'backgroundImage'].filter((key) =>
+    model.hasAttribute(key),
+  );
+  if (decimal(model.getAttribute('pageScale'), 1) !== 1)
+    properties.push('pageScale');
+  if (properties.length) changes.push({ id: 'mxGraphModel', properties });
+  return { total: objects.length + (properties.length ? 1 : 0), changes };
+}
+function cellHasStartArrow(data: unknown) {
+  return (
+    !!data &&
+    typeof data === 'object' &&
+    'startArrow' in data &&
+    data.startArrow === true
+  );
+}
+
+export async function importDrawio(
+  file: Blob,
+  title: string,
+  makeId: () => string,
+  now: string,
+  signal: AbortSignal,
+): Promise<DrawioImport> {
+  try {
+    withinBudget(file.size <= drawioBytes && title.length <= 256);
+    requireInput(title.trim());
+    signal.throwIfAborted();
+    const project = createProject(title, makeId, now);
+    const features = new Set(project.manifest.requiredFeatures);
+    const pages: Page[] = [],
+      reports: DrawioReport[] = [];
+    let remaining = 4096;
+    const budget = new DrawioBudget(signal);
+    for await (const source of drawioPages(
+      new Uint8Array(await file.arrayBuffer()),
+      title,
+      budget,
+    )) {
+      withinBudget(source.title.length <= 256);
+      const page = createProject(source.title, makeId, now).documents[0]
+        .pages[0];
+      const report = convert(source.model, page, makeId, features, remaining);
+      budget.check();
+      remaining -= source.model.children[0].children.length;
+      pages.push(page);
+      reports.push(report);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    budget.check();
+    project.documents[0].pages = pages;
+    project.manifest.requiredFeatures = [...features];
+    validateProject(project);
+    // Exercise the same archive budgets as a real save before offering it.
+    await exportProject(project);
+    budget.check();
+    return { project, reports };
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof DrawioError) throw error;
+    throw new DrawioError();
+  }
+}

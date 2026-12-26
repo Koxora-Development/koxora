@@ -158,7 +158,7 @@ test('native page exports cancel quietly and keep save errors visible', async ({
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
 
   const openDialog = () =>
-    activateOfficeMenu(page, 'File', 'Export page image…');
+    activateOfficeMenu(page, 'File', 'Export', 'Page image…');
   const dialog = page.getByRole('dialog', { name: 'Export page image' });
   const exportImage = dialog.getByRole('button', {
     name: 'Export image',

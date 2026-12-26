@@ -267,7 +267,7 @@ test('a chart preview follows the chosen fields and style without saving a cance
     chooser.getByRole('img', { name: messages['chart.preview'], exact: true }),
   ).toBeVisible();
   await expect(type.locator('option')).toHaveText(
-    ['column', 'line', 'area', 'pie', 'histogram'].map(
+    ['column', 'line', 'area', 'pie', 'histogram', 'box'].map(
       (kind) => messages[`chart.type.${kind}`],
     ),
   );
@@ -915,7 +915,8 @@ test('German radar preserves axis order, renders six complete rows, and exports 
   await activateOfficeMenu(
     page,
     messages['office.menu.file'],
-    messages['diagramExport.menu'],
+    messages['office.menu.export'],
+    messages['office.menu.pageImage'],
   );
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -986,7 +987,7 @@ test('chart tables are opt-in, script-free and limited to plotted values', async
   const viewer = await browser.newPage({ javaScriptEnabled: false });
   try {
     for (const enabled of [false, true]) {
-      await activateOfficeMenu(page, 'File', 'Export HTML…');
+      await activateOfficeMenu(page, 'File', 'Export', 'HTML…');
       const dialog = page.getByRole('dialog', { name: 'Export HTML' });
       const values = dialog.getByRole('checkbox', {
         name: messages['htmlExport.chartValues'],
@@ -1007,9 +1008,135 @@ test('chart tables are opt-in, script-free and limited to plotted values', async
           'Gold',
           '20%',
         ]);
+        const filters = viewer.getByRole('group', {
+          name: 'Show rows in the table',
+        });
+        await filters.getByRole('checkbox', { name: /Blue/ }).press('Space');
+        await expect(viewer.getByRole('cell')).toHaveText(['Gold', '20%']);
+        await filters.getByRole('checkbox', { name: /Gold/ }).press('Space');
+        await expect(viewer.getByText('No rows selected')).toBeVisible();
+        await expect(viewer.getByRole('cell')).toHaveCount(0);
+        await viewer.getByRole('button', { name: 'Reset view' }).press('Enter');
+        await expect(viewer.getByRole('cell')).toHaveCount(4);
       }
     }
   } finally {
     await viewer.close();
   }
+});
+
+test('Markdown measurements produce a saved box plot with the same accessible five-number summary offline', async ({
+  page,
+  context,
+}) => {
+  const messages = messagesFor('en');
+  await startProject(page, messages);
+  const data = await openData(page, messages);
+  const file = data.getByLabel(messages['data.importFile'], { exact: true });
+  await file.setInputFiles('docs/examples/lab-latency.md');
+  await expect(data.getByText(messages['data.markdownSnapshot'])).toBeVisible();
+  await file.setInputFiles({
+    name: 'invalid.markdown',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('|A|\n|---|\n|bad|3|'),
+  });
+  await expect(data.getByText(messages['data.error.markdown'])).toBeVisible();
+  await expect(
+    data.getByRole('button', { name: messages['data.import'], exact: true }),
+  ).toBeDisabled();
+  await importData(
+    data,
+    messages,
+    'lab-latency.md',
+    readFileSync('docs/examples/lab-latency.md', 'utf8'),
+  );
+  await data
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+  const chooser = await openChartChooser(page, messages);
+  await chooser
+    .getByRole('combobox', { name: messages['chart.type'], exact: true })
+    .selectOption('box');
+  const plot = page.locator('svg[data-chart="box"]');
+  await expect(plot.locator('[data-chart-stat]')).toHaveText([
+    '4',
+    '6.75',
+    '10',
+    '13.5',
+    '22',
+  ]);
+  await chooser.locator('.chart-values summary').click();
+  await expect(
+    chooser.locator('.chart-values table tbody td:nth-child(2)'),
+  ).toHaveText(['4', '6.75', '10', '13.5', '22', '8']);
+  await chooser
+    .getByRole('button', { name: messages['chart.insertConfirm'], exact: true })
+    .press('Enter');
+  await expect(plot.locator('[data-chart-median]')).toHaveCount(1);
+  const savedProject = await archive(page, messages);
+  expect(savedProject.manifest.requiredFeatures).toContain(
+    'data-chart-types-v5',
+  );
+  expect(savedProject.datasets[0].source.format).toBe('tsv');
+  expect(savedProject.datasets[0].rows).toHaveLength(9);
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await context.setOffline(true);
+  await page.reload();
+  await page
+    .getByRole('button', { name: messages['project.open'], exact: true })
+    .click();
+  await expect(plot.locator('[data-chart-stat]')).toHaveText([
+    '4',
+    '6.75',
+    '10',
+    '13.5',
+    '22',
+  ]);
+});
+
+test('box plot keeps every figure visible with a long sample name and nearly equal measurements', async ({
+  page,
+}) => {
+  const messages = messagesFor('en');
+  await startProject(page, messages);
+  const data = await openData(page, messages);
+  await importData(
+    data,
+    messages,
+    'precise.md',
+    '|' +
+      'W'.repeat(100) +
+      '|\n|---|\n|1.00000000000001|\n|1.00000000000002|\n|1.00000000000004|',
+  );
+  await data
+    .getByRole('button', { name: messages['office.close'], exact: true })
+    .click();
+  const chooser = await openChartChooser(page, messages);
+  await chooser
+    .getByRole('combobox', { name: messages['chart.type'], exact: true })
+    .selectOption('box');
+  const chart = chooser.locator('svg[data-chart="box"]');
+  await expect(chart.locator('[data-chart-sample-count]')).toHaveText(
+    'Count 3',
+  );
+  await expect(chart.locator('[data-chart-stat]')).toHaveCount(5);
+  const visible = await chart.evaluate((svg) => {
+    const area = svg.getBoundingClientRect();
+    const figures = Array.from(svg.querySelectorAll('[data-chart-stat]')).map(
+      (t) => t.getBoundingClientRect(),
+    );
+    return figures.every(
+      (a, i) =>
+        a.left >= area.left &&
+        a.right <= area.right &&
+        a.top >= area.top &&
+        a.bottom <= area.bottom &&
+        figures
+          .slice(i + 1)
+          .every((b) => a.right <= b.left || a.bottom <= b.top),
+    );
+  });
+  expect(visible).toBe(true);
 });

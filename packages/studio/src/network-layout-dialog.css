@@ -1,0 +1,41 @@
+.studio-dialog.network-dialog[open] {
+  width: min(94vw, 60rem);
+  max-width: calc(100vw - 12px);
+  max-height: 92dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.network-score {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10em), 1fr));
+  border-block: 1px solid var(--line);
+  padding-block: 0.7em;
+  gap: 0.75em;
+}
+.network-score dt {
+  color: var(--muted);
+}
+.network-score dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.15em;
+}
+.network-score dd b {
+  color: var(--accent);
+}
+.network-viewport {
+  display: flex;
+  height: clamp(14em, 46dvh, 29em);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.network-dialog .network-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-block: 1em;
+}
+.network-dialog .dialog-actions {
+  flex-wrap: wrap;
+}

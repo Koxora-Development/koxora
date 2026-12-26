@@ -1,0 +1,237 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Dialog } from '@koxora/ui';
+import { translate, type MessageKey } from '@koxora/i18n';
+import type { Project } from '@koxora/project';
+import {
+  DrawioError,
+  importDrawio,
+  buildScene,
+  type DrawioImport,
+} from '@koxora/editor-core';
+import { DiagramLivePreview } from './diagram-live-preview';
+import './drawio-dialog.css';
+
+const formats = ['.drawio', '.xml', '.svg', '.png'];
+
+export function DrawioDialog({
+  locale,
+  onClose,
+  onImport,
+  onAppend,
+  saveError,
+  destination,
+  busy,
+}: {
+  locale: string;
+  saveError: MessageKey | null;
+  onClose: () => void;
+  destination?: { project: Project; document: Project['documents'][number] };
+  onAppend: (
+    source: Project,
+    expected: Project,
+    documentId: string,
+  ) => Promise<boolean>;
+  onImport: (project: Project) => Promise<boolean>;
+  busy: boolean;
+}) {
+  const t = (key: MessageKey) => translate(locale, key);
+  const number = new Intl.NumberFormat(locale);
+  const reader = useRef<AbortController | null>(null);
+  const saving = useRef(false);
+  const [target] = useState(destination);
+  const [filename, setFilename] = useState('');
+  const [reading, setReading] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<MessageKey | null>(null);
+  const [candidate, setCandidate] = useState<DrawioImport | null>(null);
+  const [index, setIndex] = useState(0);
+  const pages = candidate?.project.documents[0].pages;
+  const page = pages?.[index],
+    report = candidate?.reports[index];
+  const scene = useMemo(() => (page ? buildScene(page) : null), [page]);
+  useEffect(() => () => reader.current?.abort(), []);
+  function close() {
+    if (saving.current || busy) return;
+    reader.current?.abort();
+    onClose();
+  }
+  async function choose(file: File) {
+    reader.current?.abort();
+    const controller = new AbortController();
+    reader.current = controller;
+    setCandidate(null);
+    setError(null);
+    setFilename(file.name);
+    setReading(true);
+    setIndex(0);
+    try {
+      const title =
+        file.name
+          .replace(/(?:\.drawio)?\.(?:xml|png|svg|drawio)$/i, '')
+          .trim() || 'draw.io';
+      const result = await importDrawio(
+        file,
+        title,
+        () => crypto.randomUUID(),
+        new Date().toISOString(),
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setCandidate(result);
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setError(
+          cause instanceof DrawioError
+            ? `drawio.${cause.code}`
+            : 'drawio.invalid',
+        );
+    } finally {
+      if (!controller.signal.aborted) setReading(false);
+    }
+  }
+  async function confirm(append = false) {
+    if (saving.current || !candidate || busy || reading) return;
+    saving.current = true;
+    setWorking(true);
+    setError(null);
+    try {
+      if (append && target) {
+        if (
+          await onAppend(candidate.project, target.project, target.document.id)
+        )
+          onClose();
+        else setError('import.graph.preserve');
+      } else if (await onImport(candidate.project)) onClose();
+      else setError('import.graph.preserve');
+    } catch {
+      setError('import.graph.preserve');
+    } finally {
+      saving.current = false;
+      setWorking(false);
+    }
+  }
+  return (
+    <Dialog
+      title={t('drawio.title')}
+      className="drawio-dialog"
+      onCancel={close}
+    >
+      <p>{t('drawio.scope')}</p>
+      <label className="drawio-file">
+        <span className="button">{t('data.chooseFile')}</span>
+        <bdi>{filename || formats.join(', ')}</bdi>
+        <input
+          type="file"
+          accept={formats.join(',')}
+          disabled={busy || working}
+          aria-label={t('import.graph.file')}
+          onChange={(event) => {
+            const input = event.currentTarget.files?.[0];
+            if (input) {
+              event.currentTarget.value = '';
+              void choose(input);
+            }
+          }}
+        />
+      </label>
+      {reading && <p role="status">{t('operation.importing')}</p>}
+      {error && (
+        <p role="alert" className="source-feedback">
+          {t(error === 'import.graph.preserve' ? (saveError ?? error) : error)}
+        </p>
+      )}
+      {candidate && pages && page && report && (
+        <div className="drawio-review">
+          <div className="drawio-details">
+            <strong>{candidate.project.manifest.title}</strong>
+            <label>
+              {t('workspace.pages')} · {number.format(pages.length)}
+              <select
+                value={index}
+                onChange={(event) => setIndex(Number(event.target.value))}
+              >
+                {pages.map((item, i) => (
+                  <option key={item.id} value={i}>
+                    {number.format(i + 1)} · {item.title}
+                    {candidate.reports[i].changes.length
+                      ? ' ⚠ ' +
+                        number.format(candidate.reports[i].changes.length)
+                      : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div role="status">
+              {[
+                ['drawio.layers', page.layers.length],
+                ['ribbon.shapes', page.nodes.length],
+                ['ribbon.connections', page.connections.length],
+              ].map(([key, value]) => (
+                <div className="drawio-count" key={key}>
+                  {t(key as MessageKey)}
+                  <b>{number.format(Number(value))}</b>
+                </div>
+              ))}
+              <div className="drawio-count">
+                {t('drawio.report')}
+                <b>
+                  {number.format(report.changes.length)} /{' '}
+                  {number.format(report.total)}
+                </b>
+              </div>
+            </div>
+            {!!report.changes.length && (
+              <>
+                <p>{t('drawio.review')}</p>
+                <ul>
+                  {report.changes.map((item) => (
+                    <li key={item.id}>
+                      <bdi>{item.id}</bdi> ·{' '}
+                      <code>{item.properties.join(', ')}</code>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+          <DiagramLivePreview
+            key={page.id}
+            locale={locale}
+            scene={scene}
+            zoomRef={null}
+            stale={false}
+          />
+        </div>
+      )}
+      <div className="dialog-actions">
+        <button
+          className="button"
+          type="button"
+          disabled={busy || working}
+          onClick={close}
+        >
+          {t('project.cancel')}
+        </button>
+        {target && (
+          <button
+            className="button"
+            type="button"
+            disabled={busy || working || reading || !candidate}
+            onClick={() => void confirm(true)}
+          >
+            {translate(locale, 'drawio.append', {
+              name: target.document.title,
+            })}
+          </button>
+        )}
+        <button
+          className="button primary"
+          type="button"
+          disabled={busy || working || reading || !candidate}
+          onClick={() => void confirm()}
+        >
+          {t('ai.create')}
+        </button>
+      </div>
+    </Dialog>
+  );
+}

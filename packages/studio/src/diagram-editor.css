@@ -543,3 +543,26 @@
 .page-import p {
   margin: 0;
 }
+
+.source-recovery {
+  grid-template-columns: minmax(0, 1fr);
+}
+.source-recovery textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  font: inherit;
+  font-family: monospace;
+  color: var(--ink);
+  background: var(--surface);
+}
+.source-recovery .source-actions {
+  padding: 0;
+  border: 0;
+  justify-content: flex-start;
+}
+.source-recovery .button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

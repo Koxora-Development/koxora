@@ -1,0 +1,14 @@
+digraph Lab {
+  start [label="", shape=circle, uml=initial];
+  request [label="Request a lab", shape=box, uml=action];
+  choice [label="Room free?", shape=diamond];
+  reserve [label="Reserve", shape=box, uml=action];
+  waitlist [label="Join waitlist", shape=box, uml=action];
+  finish [label="", shape=doublecircle, uml=final];
+  start -> request;
+  request -> choice;
+  choice -> reserve [label="yes"];
+  choice -> waitlist [label="no"];
+  reserve -> finish;
+  waitlist -> finish;
+}
