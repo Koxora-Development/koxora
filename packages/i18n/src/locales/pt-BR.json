@@ -1999,5 +1999,13 @@
   "objects.fit": "Enquadrar seleção",
   "objects.json": "Ver no JSON",
   "objects.map": "Minimapa",
-  "objects.mapHelp": "Clique para mover a vista. Use as setas para navegar, Enter para centralizar e Esc para fechar."
+  "objects.mapHelp": "Clique para mover a vista. Use as setas para navegar, Enter para centralizar e Esc para fechar.",
+  "sql.menu": "Importar esquema SQL…",
+  "sql.help": "Cole instruções CREATE TABLE ou abra um arquivo UTF-8. O Studio lê as definições localmente sem executar SQL. Comentários e formatação são perdidos. Dados e instruções incompatíveis interrompem a importação.",
+  "sql.limit": "Até 128 KiB, 24 tabelas, 19 colunas por tabela e 48 chaves estrangeiras.",
+  "sql.key": "Verifique nomes duplicados, valores NULL e a ordem das chaves primárias e exclusivas.",
+  "sql.reference": "Confira as extremidades e os IDs de coluna. A referência exige uma chave primária ou exclusiva do mesmo tipo.",
+  "sql.diagram": "Use apenas tabelas SQL visíveis e seus conectores rotulados de chaves estrangeiras.",
+  "sql.preview": "Tabelas {tables} · Chaves estrangeiras {links}",
+  "export.graph.sql": "Esquema SQL (.sql)"
 }

@@ -1999,5 +1999,13 @@
   "objects.fit": "Anpassa till markering",
   "objects.json": "Visa i JSON",
   "objects.map": "Minikarta",
-  "objects.mapHelp": "Klicka för att flytta vyn. Piltangenterna panorerar, Enter centrerar och Escape stänger kartan."
+  "objects.mapHelp": "Klicka för att flytta vyn. Piltangenterna panorerar, Enter centrerar och Escape stänger kartan.",
+  "sql.menu": "Importera SQL-schema…",
+  "sql.help": "Klistra in CREATE TABLE-satser eller öppna en UTF-8-fil. Studio läser definitionerna lokalt utan att köra SQL. Kommentarer och formatering tas bort. Data och satser som inte stöds avbryter importen.",
+  "sql.limit": "Högst 128 KiB, 24 tabeller, 19 kolumner per tabell och 48 främmande nycklar.",
+  "sql.key": "Kontrollera dubblettnamn, NULL-värden och ordningen för primärnycklar och unika nycklar.",
+  "sql.reference": "Kontrollera ändpunkter och kolumn-ID:n. Referensen kräver en primär eller unik nyckel av samma typ.",
+  "sql.diagram": "Använd bara synliga SQL-tabeller och märkta kopplingar för främmande nycklar.",
+  "sql.preview": "Tabeller {tables} · Främmande nycklar {links}",
+  "export.graph.sql": "SQL-schema (.sql)"
 }

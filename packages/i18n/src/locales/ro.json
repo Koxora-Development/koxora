@@ -2000,5 +2000,13 @@
   "objects.fit": "Încadrează selecția",
   "objects.json": "Arată în JSON",
   "objects.map": "Minihartă",
-  "objects.mapHelp": "Clic pentru a muta vizualizarea. Săgețile deplasează, Enter centrează, Escape închide harta."
+  "objects.mapHelp": "Clic pentru a muta vizualizarea. Săgețile deplasează, Enter centrează, Escape închide harta.",
+  "sql.menu": "Importă schema SQL…",
+  "sql.help": "Lipește instrucțiuni CREATE TABLE sau deschide un fișier UTF-8. Studio citește definițiile local fără să execute SQL. Comentariile și formatarea se pierd. Datele și instrucțiunile neacceptate opresc importul.",
+  "sql.limit": "Cel mult 128 KiB, 24 de tabele, 19 coloane pe tabel și 48 de chei externe.",
+  "sql.key": "Verifică numele duplicate, valorile NULL și ordinea cheilor primare și unice.",
+  "sql.reference": "Verifică extremitățile și ID-urile coloanelor. Referința necesită o cheie primară sau unică de același tip.",
+  "sql.diagram": "Folosește doar tabele SQL vizibile și conexiuni etichetate pentru cheile externe.",
+  "sql.preview": "Tabele {tables} · Chei externe {links}",
+  "export.graph.sql": "Schemă SQL (.sql)"
 }

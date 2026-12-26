@@ -51,3 +51,6 @@ export * from './drawio';
 export * from './network-warnings';
 export { isNetworkDevice } from './assistant-network';
 export { duplicatesNetworkPath } from './connection-identity';
+
+export * from './sql-ddl';
+export * from './sql-schema';

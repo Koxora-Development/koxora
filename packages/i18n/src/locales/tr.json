@@ -1999,5 +1999,13 @@
   "objects.fit": "Seçimi sığdır",
   "objects.json": "JSON içinde göster",
   "objects.map": "Mini harita",
-  "objects.mapHelp": "Görünümü taşımak için tıklayın. Ok tuşları kaydırır, Enter ortalar, Escape haritayı kapatır."
+  "objects.mapHelp": "Görünümü taşımak için tıklayın. Ok tuşları kaydırır, Enter ortalar, Escape haritayı kapatır.",
+  "sql.menu": "SQL şeması içe aktar…",
+  "sql.help": "CREATE TABLE ifadelerini yapıştırın veya UTF-8 dosyası açın. Studio tanımları SQL çalıştırmadan yerel olarak okur. Yorumlar ve biçimlendirme kaybolur. Veriler ve desteklenmeyen ifadeler içe aktarmayı durdurur.",
+  "sql.limit": "En fazla 128 KiB, 24 tablo, tablo başına 19 sütun ve 48 yabancı anahtar.",
+  "sql.key": "Yinelenen adları, NULL değerlerini ve birincil ve benzersiz anahtar sırasını denetleyin.",
+  "sql.reference": "Uçları ve sütun kimliklerini denetleyin. Başvuru aynı türde birincil veya benzersiz anahtar gerektirir.",
+  "sql.diagram": "Yalnızca görünür SQL tabloları ve etiketli yabancı anahtar bağlantılarını kullanın.",
+  "sql.preview": "Tablolar {tables} · Yabancı anahtarlar {links}",
+  "export.graph.sql": "SQL şeması (.sql)"
 }

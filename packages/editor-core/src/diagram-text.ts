@@ -460,7 +460,10 @@ function groupRelations(links: readonly Pick<Link, 'from' | 'to'>[]) {
   });
   return pairs;
 }
-function separateRelations(page: Page, graph: Graph) {
+export function separateRelations(
+  page: Page,
+  graph: { links: Pick<Link, 'from' | 'to' | 'label'>[] },
+) {
   for (const ids of groupRelations(graph.links).values()) {
     if (ids.length < 2) continue;
     // Reserve room for the longest rendered role in this group. A short

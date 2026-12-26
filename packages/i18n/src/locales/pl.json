@@ -2001,5 +2001,13 @@
   "objects.fit": "Pokaż zaznaczenie",
   "objects.json": "Pokaż w JSON",
   "objects.map": "Minimapa",
-  "objects.mapHelp": "Kliknij, aby przesunąć widok. Strzałki przesuwają, Enter centruje, Escape zamyka mapę."
+  "objects.mapHelp": "Kliknij, aby przesunąć widok. Strzałki przesuwają, Enter centruje, Escape zamyka mapę.",
+  "sql.menu": "Importuj schemat SQL…",
+  "sql.help": "Wklej instrukcje CREATE TABLE lub otwórz plik UTF-8. Studio odczytuje definicje lokalnie bez wykonywania SQL. Komentarze i formatowanie są pomijane. Dane i nieobsługiwane instrukcje przerywają import.",
+  "sql.limit": "Maksymalnie 128 KiB, 24 tabele, 19 kolumn na tabelę i 48 kluczy obcych.",
+  "sql.key": "Sprawdź powtórzone nazwy, wartości NULL i kolejność kluczy głównych i unikalnych.",
+  "sql.reference": "Sprawdź końce relacji i identyfikatory kolumn. Odwołanie wymaga klucza głównego lub unikalnego tego samego typu.",
+  "sql.diagram": "Użyj tylko widocznych tabel SQL i opisanych połączeń kluczy obcych.",
+  "sql.preview": "Tabele {tables} · Klucze obce {links}",
+  "export.graph.sql": "Schemat SQL (.sql)"
 }

@@ -2001,5 +2001,13 @@
   "objects.fit": "Přiblížit výběr",
   "objects.json": "Zobrazit v JSON",
   "objects.map": "Minimapa",
-  "objects.mapHelp": "Kliknutím přesunete pohled. Šipky posouvají, Enter vystředí, Escape zavře mapu."
+  "objects.mapHelp": "Kliknutím přesunete pohled. Šipky posouvají, Enter vystředí, Escape zavře mapu.",
+  "sql.menu": "Importovat schéma SQL…",
+  "sql.help": "Vložte příkazy CREATE TABLE nebo otevřete soubor UTF-8. Studio čte definice místně bez spouštění SQL. Komentáře a formátování se ztratí. Data a nepodporované příkazy import zastaví.",
+  "sql.limit": "Nejvýše 128 KiB, 24 tabulek, 19 sloupců v tabulce a 48 cizích klíčů.",
+  "sql.key": "Zkontrolujte duplicitní názvy, hodnoty NULL a pořadí primárních a jedinečných klíčů.",
+  "sql.reference": "Zkontrolujte konce vztahů a ID sloupců. Odkaz vyžaduje primární nebo jedinečný klíč stejného typu.",
+  "sql.diagram": "Použijte jen viditelné tabulky SQL a popsané spojnice cizích klíčů.",
+  "sql.preview": "Tabulky {tables} · Cizí klíče {links}",
+  "export.graph.sql": "Schéma SQL (.sql)"
 }

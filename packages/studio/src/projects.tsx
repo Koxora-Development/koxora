@@ -80,6 +80,7 @@ import {
   type DiagramExportSelection,
 } from './diagram-export-dialog';
 import { DrawioDialog } from './drawio-dialog';
+import { SqlImportDialog } from './sql-import-dialog';
 import { DiagramTextDialog } from './diagram-text-dialog';
 import { PdfExportDialog } from './pdf-export-dialog';
 import { HtmlExportDialog } from './html-export-dialog';
@@ -334,7 +335,7 @@ export function Projects({
   const [chatVisible, setChatVisible] = useState(false);
   const [chatHost, setChatHost] = usePaneHost();
   const [graphDialog, setGraphDialog] = useState<
-    PageExportSource | 'import' | 'drawio' | null
+    PageExportSource | 'import' | 'drawio' | 'sql' | null
   >(null);
   const [htmlTarget, setHtmlTarget] = useState<PageExportSource | null>(null);
   const savedLayout = useWorkspaceLayout();
@@ -2279,11 +2280,13 @@ export function Projects({
       | 'pdf'
       | 'html'
       | 'pagejson'
+      | 'sql'
       | DiagramOutput,
     suggestedName: string,
   ) {
     if (native) {
       const graph =
+        format === 'sql' ||
         format === 'mmd' ||
         format === 'md' ||
         format === 'dot' ||
@@ -2701,6 +2704,11 @@ export function Projects({
           label: t('import.graph.title'),
           assistant: 'importDiagram',
           action: () => setGraphDialog('import'),
+          disabled: busy || propertyDraft,
+        },
+        {
+          label: t('sql.menu'),
+          action: () => setGraphDialog('sql'),
           disabled: busy || propertyDraft,
         },
         { label: '', separator: true },
@@ -4321,6 +4329,14 @@ export function Projects({
           onImport={saveNewProject}
         />
       )}
+      {graphDialog === 'sql' && (
+        <SqlImportDialog
+          locale={locale}
+          busy={busy || propertyDraft}
+          onClose={() => setGraphDialog(null)}
+          onImport={saveNewProject}
+        />
+      )}
       {graphDialog === 'import' && (
         <DiagramTextDialog
           locale={locale}
@@ -4331,8 +4347,7 @@ export function Projects({
         />
       )}
       {graphDialog &&
-        graphDialog !== 'import' &&
-        graphDialog !== 'drawio' &&
+        typeof graphDialog !== 'string' &&
         graphDialog.loadVersion === loadVersion &&
         graphDialog.page.id === workspacePageId && (
           <DiagramTextDialog

@@ -1999,5 +1999,13 @@
   "objects.fit": "Selectie in beeld",
   "objects.json": "Tonen in JSON",
   "objects.map": "Minikaart",
-  "objects.mapHelp": "Klik om het beeld te verplaatsen. Pijlen om te schuiven, Enter om te centreren, Escape om te sluiten."
+  "objects.mapHelp": "Klik om het beeld te verplaatsen. Pijlen om te schuiven, Enter om te centreren, Escape om te sluiten.",
+  "sql.menu": "SQL-schema importeren…",
+  "sql.help": "Plak CREATE TABLE-instructies of open een UTF-8-bestand. Studio leest definities lokaal zonder SQL uit te voeren. Opmerkingen en opmaak gaan verloren. Gegevens en niet-ondersteunde instructies stoppen de import.",
+  "sql.limit": "Maximaal 128 KiB, 24 tabellen, 19 kolommen per tabel en 48 externe sleutels.",
+  "sql.key": "Controleer dubbele namen, NULL-waarden en de volgorde van primaire en unieke sleutels.",
+  "sql.reference": "Controleer de eindpunten en kolom-ID’s. De verwijzing vereist een primaire of unieke sleutel van hetzelfde type.",
+  "sql.diagram": "Gebruik alleen zichtbare SQL-tabellen en hun gelabelde verbindingen voor externe sleutels.",
+  "sql.preview": "Tabellen {tables} · Externe sleutels {links}",
+  "export.graph.sql": "SQL-schema (.sql)"
 }

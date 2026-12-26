@@ -1999,5 +1999,13 @@
   "objects.fit": "Cadrer la sélection",
   "objects.json": "Voir dans le JSON",
   "objects.map": "Mini-carte",
-  "objects.mapHelp": "Cliquez pour déplacer la vue. Flèches pour naviguer, Entrée pour centrer, Échap pour fermer."
+  "objects.mapHelp": "Cliquez pour déplacer la vue. Flèches pour naviguer, Entrée pour centrer, Échap pour fermer.",
+  "sql.menu": "Importer un schéma SQL…",
+  "sql.help": "Collez des instructions CREATE TABLE ou ouvrez un fichier UTF-8. Studio lit les définitions localement sans exécuter de SQL. Commentaires et mise en forme sont perdus. Les données et instructions non prises en charge bloquent l’import.",
+  "sql.limit": "Maximum de 128 Kio, 24 tables, 19 colonnes par table et 48 clés étrangères.",
+  "sql.key": "Vérifiez les doublons, les valeurs NULL et l’ordre des clés primaires et uniques.",
+  "sql.reference": "Vérifiez les extrémités et les identifiants de colonne. La cible doit être une clé primaire ou unique du même type.",
+  "sql.diagram": "Utilisez uniquement des tables SQL visibles et leurs liens de clés étrangères étiquetés.",
+  "sql.preview": "Tables {tables} · Clés étrangères {links}",
+  "export.graph.sql": "Schéma SQL (.sql)"
 }

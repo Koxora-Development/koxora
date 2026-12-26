@@ -1999,5 +1999,13 @@
   "objects.fit": "Ajustar selección",
   "objects.json": "Ver en JSON",
   "objects.map": "Minimapa",
-  "objects.mapHelp": "Haz clic para mover la vista. Flechas para desplazar, Intro para centrar y Esc para cerrar."
+  "objects.mapHelp": "Haz clic para mover la vista. Flechas para desplazar, Intro para centrar y Esc para cerrar.",
+  "sql.menu": "Importar esquema SQL…",
+  "sql.help": "Pega instrucciones CREATE TABLE o abre un archivo UTF-8. Studio lee las definiciones localmente sin ejecutar SQL. Se pierden comentarios y formato. Los datos y las instrucciones no admitidas detienen la importación.",
+  "sql.limit": "Máximo de 128 KiB, 24 tablas, 19 columnas por tabla y 48 claves externas.",
+  "sql.key": "Revisa los nombres duplicados, los valores NULL y el orden de las claves primarias y únicas.",
+  "sql.reference": "Comprueba los extremos y los identificadores de columna. La referencia requiere una clave primaria o única del mismo tipo.",
+  "sql.diagram": "Usa solo tablas SQL visibles y sus conectores etiquetados de clave externa.",
+  "sql.preview": "Tablas {tables} · Claves externas {links}",
+  "export.graph.sql": "Esquema SQL (.sql)"
 }

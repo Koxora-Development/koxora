@@ -1999,5 +1999,13 @@
   "objects.fit": "Auswahl einpassen",
   "objects.json": "In JSON zeigen",
   "objects.map": "Minikarte",
-  "objects.mapHelp": "Klick verschiebt die Ansicht. Pfeiltasten zum Verschieben, Eingabe zum Zentrieren, Escape zum Schließen."
+  "objects.mapHelp": "Klick verschiebt die Ansicht. Pfeiltasten zum Verschieben, Eingabe zum Zentrieren, Escape zum Schließen.",
+  "sql.menu": "SQL-Schema importieren…",
+  "sql.help": "Füge CREATE TABLE-Anweisungen ein oder öffne eine UTF-8-Datei. Studio liest Definitionen lokal und führt kein SQL aus. Kommentare und Formatierungen entfallen. Daten und nicht unterstützte Anweisungen stoppen den Import.",
+  "sql.limit": "Maximal 128 KiB, 24 Tabellen, 19 Spalten je Tabelle und 48 Fremdschlüssel.",
+  "sql.key": "Prüfe doppelte Namen, NULL-Werte und die Reihenfolge der Primär- und eindeutigen Schlüssel.",
+  "sql.reference": "Prüfe die Endpunkte und Spalten-IDs. Ein Verweis benötigt einen passenden Primär- oder eindeutigen Schlüssel desselben Typs.",
+  "sql.diagram": "Verwende nur sichtbare SQL-Tabellen und ihre beschrifteten Fremdschlüsselverbindungen.",
+  "sql.preview": "Tabellen {tables} · Fremdschlüssel {links}",
+  "export.graph.sql": "SQL-Schema (.sql)"
 }
