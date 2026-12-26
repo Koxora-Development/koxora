@@ -4056,6 +4056,7 @@ export function Projects({
         )}
       {htmlTarget && htmlOpen && (
         <HtmlExportDialog
+          target={htmlTarget}
           locale={locale}
           palettes={palette.saved}
           pageCounts={{

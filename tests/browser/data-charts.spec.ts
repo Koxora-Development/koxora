@@ -1007,6 +1007,16 @@ test('chart tables are opt-in, script-free and limited to plotted values', async
           'Gold',
           '20%',
         ]);
+        const filters = viewer.getByRole('group', {
+          name: 'Show rows in the table',
+        });
+        await filters.getByRole('checkbox', { name: /Blue/ }).press('Space');
+        await expect(viewer.getByRole('cell')).toHaveText(['Gold', '20%']);
+        await filters.getByRole('checkbox', { name: /Gold/ }).press('Space');
+        await expect(viewer.getByText('No rows selected')).toBeVisible();
+        await expect(viewer.getByRole('cell')).toHaveCount(0);
+        await viewer.getByRole('button', { name: 'Reset view' }).press('Enter');
+        await expect(viewer.getByRole('cell')).toHaveCount(4);
       }
     }
   } finally {
