@@ -1,5 +1,6 @@
 //! Immutable generations make an interrupted write invisible until its rename commits.
-use std::fs::{self, File, OpenOptions};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 const MAX_RECORD: u64 = 256 * 1024 * 1024;
@@ -81,24 +82,106 @@ fn read_generation(root: &Path, id: &str, previous: bool) -> Result<Option<Strin
         }
     }
 }
+fn writer(dir: &Path) -> Result<File, String> {
+    if !storage(fs::symlink_metadata(dir))?.is_dir() {
+        return Err("invalid".into());
+    }
+    let path = dir.join("write.lock");
+    if path.exists() && !storage(fs::symlink_metadata(&path))?.is_file() {
+        return Err("invalid".into());
+    }
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    storage(options.open(path))
+}
+
 pub fn write(root: &Path, id: &str, expected: Option<&str>, value: &str) -> Result<(), String> {
     if value.len() as u64 > MAX_RECORD {
         return Err("storage".into());
     }
     let dir = directory(root, id)?;
     storage(fs::create_dir_all(&dir))?;
-    let lock = storage(
-        OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join("write.lock")),
-    )?;
-    storage(lock.lock())?; // OS lock is released on process death, including interrupted writes.
+    let lock = writer(&dir)?;
+    storage(lock.lock())?;
     if read(root, id)?.as_deref() != expected {
         return Err("conflict".into());
     }
-    let paths = generations(&dir)?;
+    publish(&dir, value)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Update {
+    id: String,
+    revision: String,
+    value: String,
+}
+
+fn revision(raw: &str) -> String {
+    use std::fmt::Write;
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(raw.as_bytes()) {
+        write!(hex, "{byte:02x}").expect("writing to a string cannot fail");
+    }
+    hex
+}
+
+fn matches_revision(root: &Path, update: &Update) -> Result<bool, String> {
+    Ok(read(root, &update.id)?.is_some_and(|raw| revision(&raw) == update.revision))
+}
+
+fn try_writer(dir: &Path) -> Result<File, String> {
+    let lock = writer(dir)?;
+    lock.try_lock().map_err(|error| match error {
+        TryLockError::WouldBlock => "conflict",
+        TryLockError::Error(_) => "storage",
+    })?;
+    Ok(lock)
+}
+
+/// The location guard pins the repository. Hold both project locks across both
+/// comparisons, destination readback and source publication, even for another
+/// profile sharing this directory. Fail fast on contention or aliased locks.
+pub fn transfer(root: &Path, source: Update, destination: Update) -> Result<(), String> {
+    if source.id == destination.id {
+        return Err("invalid".into());
+    }
+    for update in [&source, &destination] {
+        if update.value.len() as u64 > MAX_RECORD || update.revision.len() != 64 {
+            return Err("storage".into());
+        }
+    }
+    let from = directory(root, &source.id)?;
+    let to = directory(root, &destination.id)?;
+    let _source_lock = try_writer(&from)?;
+    let _destination_lock = try_writer(&to)?;
+    for update in [&source, &destination] {
+        if !matches_revision(root, update)? {
+            return Err("conflict".into());
+        }
+    }
+    if let Err(error) = publish(&to, &destination.value) {
+        // Directory sync may fail after the rename has committed.
+        if matches_revision(root, &destination).unwrap_or(false) {
+            return Err(error);
+        }
+        return Err("partial".into());
+    }
+    if read(root, &destination.id).ok().flatten().as_ref() != Some(&destination.value) {
+        return Err("partial".into());
+    }
+    // Never roll back the received copy on an uncertain source write.
+    publish(&from, &source.value).map_err(|_| "partial".into())
+}
+
+/// Caller holds write.lock and has compared the expected generation.
+fn publish(dir: &Path, value: &str) -> Result<(), String> {
+    let paths = generations(dir)?;
     let sequence = match paths.last() {
         Some(path) => path
             .file_stem()
@@ -109,7 +192,13 @@ pub fn write(root: &Path, id: &str, expected: Option<&str>, value: &str) -> Resu
         None => 1,
     };
     let temp = dir.join("pending.tmp");
-    let mut file = storage(File::create(&temp))?;
+    // A previous crash can leave a pending file. Never truncate its target
+    // in place, even if it is a link to a committed generation.
+    match fs::remove_file(&temp) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err("storage".into()),
+        _ => {}
+    }
+    let mut file = storage(File::create_new(&temp))?;
     storage(file.write_all(value.as_bytes()))?;
     storage(file.sync_all())?;
     drop(file);
@@ -120,7 +209,7 @@ pub fn write(root: &Path, id: &str, expected: Option<&str>, value: &str) -> Resu
     // Directory synchronization is supported on Unix; a power-loss durability guarantee
     // for Windows/filesystem controllers requires native acceptance testing.
     #[cfg(unix)]
-    storage(File::open(&dir).and_then(|file| file.sync_all()))?;
+    storage(File::open(dir).and_then(|file| file.sync_all()))?;
     for path in paths.iter().rev().skip(1) {
         let _ = fs::remove_file(path);
     }
@@ -258,6 +347,146 @@ mod tests {
         assert_eq!(read(root, ID).unwrap().as_deref(), Some("second"));
         assert_eq!(list(root).unwrap(), vec![ID]);
     }
+    const TARGET: &str = "00000000-0000-4000-8000-000000000002";
+
+    fn update(id: &str, expected: &str, value: &str) -> Update {
+        Update {
+            id: id.into(),
+            revision: revision(expected),
+            value: value.into(),
+        }
+    }
+
+    fn move_page(root: &Path) -> Result<(), String> {
+        transfer(
+            root,
+            update(ID, "page", "empty"),
+            update(TARGET, "target", "received"),
+        )
+    }
+
+    fn start_move(root: &Path) {
+        for (id, value) in [(ID, "page"), (TARGET, "target")] {
+            write(root, id, None, "older").unwrap();
+            write(root, id, Some("older"), value).unwrap();
+        }
+    }
+
+    fn assert_heads(root: &Path, id: &str, current: &str, previous: &str) {
+        assert_eq!(read(root, id).unwrap().as_deref(), Some(current));
+        assert_eq!(read_previous(root, id).unwrap().as_deref(), Some(previous));
+    }
+
+    #[test]
+    fn transfer_checks_both_revisions_and_locks_before_writing() {
+        for id in [ID, TARGET] {
+            let directory = TestDirectory::new();
+            let root = &directory.0;
+            start_move(root);
+            let other = writer(&root.join(id)).unwrap();
+            other.lock().unwrap();
+            assert_eq!(move_page(root), Err("conflict".into()));
+            assert_heads(root, ID, "page", "older");
+            assert_heads(root, TARGET, "target", "older");
+            other.unlock().unwrap();
+            let expected = if id == ID { "page" } else { "target" };
+            write(root, id, Some(expected), "other window").unwrap();
+            assert_eq!(move_page(root), Err("conflict".into()));
+            assert_heads(root, id, "other window", expected);
+            if id == ID {
+                assert_heads(root, TARGET, "target", "older");
+            } else {
+                assert_heads(root, ID, "page", "older");
+            }
+        }
+    }
+
+    #[test]
+    fn concurrent_move_and_destination_edit_have_one_winner() {
+        let directory = TestDirectory::new();
+        let root = &directory.0;
+        start_move(root);
+        let barrier = Barrier::new(2);
+        std::thread::scope(|scope| {
+            let editor = scope.spawn(|| {
+                barrier.wait();
+                write(root, TARGET, Some("target"), "other window")
+            });
+            barrier.wait();
+            let moved = move_page(root);
+            let edited = editor.join().unwrap();
+            if moved.is_ok() {
+                assert_eq!(edited, Err("conflict".into()));
+                assert_heads(root, ID, "empty", "page");
+                assert_heads(root, TARGET, "received", "target");
+            } else {
+                assert_eq!(moved, Err("conflict".into()));
+                edited.unwrap();
+                assert_heads(root, ID, "page", "older");
+                assert_heads(root, TARGET, "other window", "target");
+            }
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_only_destination_leaves_both_recovery_snapshots_intact() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = TestDirectory::new();
+        let root = &directory.0;
+        start_move(root);
+        let target = root.join(TARGET);
+        let original = fs::metadata(&target).unwrap().permissions();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o555)).unwrap();
+        // Privileged test users may bypass the mode bits.
+        let probe = target.join("probe");
+        let bypass = File::create_new(&probe).is_ok();
+        let result = if bypass { Ok(()) } else { move_page(root) };
+        fs::set_permissions(&target, original).unwrap();
+        if bypass {
+            fs::remove_file(probe).unwrap();
+            return;
+        }
+        assert_eq!(result, Err("storage".into()));
+        assert_heads(root, ID, "page", "older");
+        assert_heads(root, TARGET, "target", "older");
+        move_page(root).unwrap();
+        assert_heads(root, ID, "empty", "page");
+        assert_heads(root, TARGET, "received", "target");
+    }
+
+    #[test]
+    fn unwritable_target_preserves_both_heads_and_recovery_before_retry() {
+        let directory = TestDirectory::new();
+        let root = &directory.0;
+        start_move(root);
+        let blocked = root.join(TARGET).join("pending.tmp");
+        fs::create_dir(&blocked).unwrap();
+        assert_eq!(move_page(root), Err("storage".into()));
+        assert_heads(root, ID, "page", "older");
+        assert_heads(root, TARGET, "target", "older");
+        fs::remove_dir(blocked).unwrap();
+        move_page(root).unwrap();
+        assert_heads(root, ID, "empty", "page");
+        assert_heads(root, TARGET, "received", "target");
+    }
+
+    #[test]
+    fn interrupted_source_write_keeps_both_copies_and_blocks_stale_retry() {
+        let directory = TestDirectory::new();
+        let root = &directory.0;
+        start_move(root);
+        let blocked = root.join(ID).join("pending.tmp");
+        fs::create_dir(&blocked).unwrap();
+        assert_eq!(move_page(root), Err("partial".into()));
+        fs::remove_dir(blocked).unwrap();
+        assert_heads(root, ID, "page", "older");
+        assert_heads(root, TARGET, "received", "target");
+        assert_eq!(move_page(root), Err("conflict".into()));
+        assert_heads(root, ID, "page", "older");
+        assert_heads(root, TARGET, "received", "target");
+    }
+
     #[test]
     fn malformed_head_retains_an_explicit_generation_backup() {
         let directory = TestDirectory::new();

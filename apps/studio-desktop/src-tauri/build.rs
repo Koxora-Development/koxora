@@ -19,6 +19,7 @@ fn main() {
             "project_read",
             "project_read_previous",
             "project_write",
+            "project_transfer",
             "project_remove",
             "project_export",
             "dataset_export",

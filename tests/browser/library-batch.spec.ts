@@ -238,3 +238,51 @@ test('batch review remains reachable with a narrow viewport and 200% interface s
   await toolbar.getByRole('button', { name: 'Clear selection' }).click();
   await expect(toolbar).toHaveCount(0);
 });
+
+test('batch rename opens during autosave and submits against the saved revision', async ({
+  page,
+}) => {
+  await setup(page);
+  const tree = page.getByRole('tree');
+  const overview = tree.getByRole('treeitem', {
+    name: 'Overview',
+    exact: true,
+  });
+  const details = tree.getByRole('treeitem', { name: 'Details', exact: true });
+  await overview.click({ modifiers: ['Control'] });
+  await details.click({ modifiers: ['Shift'] });
+  const rename = page
+    .locator('.studio-navigator .batch-actions')
+    .getByRole('button', { name: 'Rename', exact: true });
+  await expect(rename).toBeEnabled();
+
+  // Activate the button in the precise render where the background save
+  // used to disable it between pointer down and click.
+  const title = page.getByRole('textbox', {
+    name: 'Project name',
+    exact: true,
+  });
+  await title.fill('Library');
+  await rename.evaluate((button) => {
+    const tree = document.querySelector('[role="tree"]')!;
+    const observer = new MutationObserver(() => {
+      if (tree.getAttribute('aria-busy') !== 'true') return;
+      observer.disconnect();
+      (button as HTMLButtonElement).click();
+    });
+    observer.observe(tree, {
+      attributes: true,
+      attributeFilter: ['aria-busy'],
+    });
+  });
+  await title.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Name prefix')).toBeVisible();
+  await dialog.getByLabel('Name prefix').fill('Review ');
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    tree.getByRole('treeitem', { name: 'Review Overview', exact: true }),
+  ).toBeVisible();
+  await expect(title).toHaveValue('Library');
+});

@@ -306,3 +306,259 @@ test('page JSON export and confirmed import create an independent, undoable page
   await expect(tabs).toHaveCount(2);
   expect(await read(page)).toEqual(copy);
 });
+
+async function reopenOffline(page: Page) {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.context().setOffline(true);
+  await page.reload();
+  await button(page, 'Open project').click();
+  await editor(page).click();
+}
+
+const draftPanel = (page: Page) =>
+  page.getByRole('group', { name: 'Unsaved editor draft' });
+
+async function savedDraft(page: Page, text: string) {
+  await expect
+    .poll(() =>
+      page.evaluate(async (text) => {
+        return await new Promise<boolean>((resolve, reject) => {
+          const open = indexedDB.open('koxora-projects', 1);
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction('projects');
+            const cursor = tx.objectStore('projects').openCursor();
+            let found = false;
+            cursor.onsuccess = () => {
+              const row = cursor.result;
+              if (!row) return;
+              if (
+                Array.isArray(row.key) &&
+                row.key[0] === 'draft-v1' &&
+                JSON.parse(row.value).text === text
+              )
+                found = true;
+              row.continue();
+            };
+            tx.oncomplete = () => {
+              db.close();
+              resolve(found);
+            };
+          };
+        });
+      }, text),
+    )
+    .toBe(true);
+}
+
+test('offline restart offers an incomplete draft separately from the last valid diagram', async ({
+  page,
+}, testInfo) => {
+  await rectangle(page);
+  await editor(page).click();
+  const model = await read(page);
+  model.shapes[0].text = 'Campus · LAN';
+  const valid = JSON.stringify(model);
+  const draft = valid.slice(0, -1);
+  await code(page).fill(valid);
+  await code(page).fill(draft);
+  await savedDraft(page, draft);
+  // Wait for the valid change to reach the library even though editing is incomplete.
+  await expect
+    .poll(
+      async () => {
+        const other = await page.context().newPage();
+        try {
+          await other.goto('/');
+          await button(other, 'Open project').click();
+          return await canvas(other)
+            .locator('[data-node-id]')
+            .first()
+            .textContent({ timeout: 2000 })
+            .catch(() => '');
+        } finally {
+          await other.close();
+        }
+      },
+      { timeout: 15000 },
+    )
+    .toContain('Campus');
+  await reopenOffline(page);
+  const panel = draftPanel(page);
+  await expect(panel.getByRole('textbox')).toHaveValue(draft);
+  await expect(canvas(page).locator('[data-node-id]')).toContainText('Campus');
+  if (process.env.KOXORA_CAPTURE)
+    await page.screenshot({ path: testInfo.outputPath('draft-recovery.png') });
+  await panel.getByRole('button', { name: 'Resume draft' }).press('Enter');
+  await expect(code(page)).toHaveValue(draft);
+  await expect(code(page)).toHaveAttribute('aria-invalid', 'true');
+  model.shapes[0].text = 'Campus · WAN';
+  await code(page).fill(JSON.stringify(model));
+  await expect(canvas(page).locator('[data-node-id]')).toContainText('WAN');
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await reopenOffline(page);
+  await expect(code(page)).toHaveValue(/WAN/);
+  await expect(panel).toHaveCount(0);
+});
+
+test('a later page revision keeps the interrupted text available for copying only', async ({
+  page,
+  context,
+}) => {
+  await rectangle(page);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await editor(page).click();
+  const text = '{"shapes": [';
+  await code(page).fill(text);
+  await savedDraft(page, text);
+  const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
+  await other.goto('/');
+  await button(other, 'Open project').click();
+  await editor(other).click();
+  const model = await read(other);
+  model.shapes[0].text = 'New work';
+  await code(other).fill(JSON.stringify(model));
+  await expect(other.locator('.save-status')).toHaveText(
+    'Saved on this device',
+  );
+  await other.close();
+  await reopenOffline(page);
+  const panel = draftPanel(page);
+  await expect(panel.getByRole('textbox')).toHaveValue(text);
+  await expect(panel.getByRole('button', { name: 'Resume draft' })).toHaveCount(
+    0,
+  );
+  await expect(code(page)).toHaveValue(/New work/);
+  await panel.getByRole('button', { name: 'Discard draft' }).click();
+  await expect(panel).toHaveCount(0);
+  await reopenOffline(page);
+  await expect(code(page)).toHaveValue(/New work/);
+  await expect(panel).toHaveCount(0);
+});
+
+test('the draft preview cannot discard text changed in another window', async ({
+  page,
+  context,
+}) => {
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await editor(page).click();
+  await page.locator('.source-toolbar select').selectOption('mmd');
+  const field = page.getByRole('textbox', { name: 'Diagram source' });
+  await field.fill('flowchart LR\nA[');
+  await savedDraft(page, 'flowchart LR\nA[');
+  const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
+  await other.goto('/');
+  await button(other, 'Open project').click();
+  await editor(other).click();
+  const panel = draftPanel(other);
+  await expect(panel.getByRole('textbox')).toHaveValue('flowchart LR\nA[');
+  const changed = 'flowchart LR\nA[Київ';
+  await field.fill(changed);
+  await savedDraft(page, changed);
+  await panel.getByRole('button', { name: 'Discard draft' }).click();
+  await expect(panel.getByRole('textbox')).toHaveValue(changed);
+  await other.close();
+  await reopenOffline(page);
+  await draftPanel(page).getByRole('button', { name: 'Resume draft' }).click();
+  await expect(field).toHaveValue(changed);
+  await button(page, 'Discard draft').click();
+  await expect(canvas(page).locator('[data-node-id]')).toHaveCount(0);
+});
+
+test('draft recovery retains local aliases for new shapes and connectors', async ({
+  page,
+}) => {
+  await rectangle(page);
+  await editor(page).click();
+  const model = await read(page);
+  const a = model.shapes[0];
+  model.shapes.push({ ...a, id: 'lab', x: a.x + 220, text: 'Lab' });
+  model.connections.push({
+    id: 'cable',
+    layer: a.layer,
+    from: { shape: a.id },
+    to: { shape: 'lab' },
+    label: 'LAN',
+  });
+  await code(page).fill(JSON.stringify(model));
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  const draft = JSON.stringify(model).slice(0, -1);
+  await code(page).fill(draft);
+  await savedDraft(page, draft);
+  await reopenOffline(page);
+  await button(page, 'Resume draft').click();
+  model.shapes[1].text = 'Server lab';
+  await code(page).fill(JSON.stringify(model));
+  await expect(canvas(page).locator('[data-node-id]').last()).toContainText(
+    'Server lab',
+  );
+  await expect(canvas(page).locator('[data-connection-id]')).toHaveCount(1);
+});
+
+test('a failed project save keeps the corrected text for recovery', async ({
+  page,
+}) => {
+  await rectangle(page);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await editor(page).click();
+  const model = await read(page);
+  await code(page).fill('{');
+  await savedDraft(page, '{');
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (this.name === 'projects' && typeof key === 'string')
+        throw new DOMException('Full', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+  });
+  model.shapes[0].text = 'Recovery';
+  const corrected = JSON.stringify(model);
+  await code(page).fill(corrected);
+  await code(page).fill(corrected + ' ');
+  await expect(
+    page.getByText(/Local storage or file access failed/).first(),
+  ).toBeVisible();
+  await savedDraft(page, corrected);
+  await reopenOffline(page);
+  await expect(draftPanel(page).getByRole('textbox')).toHaveValue(corrected);
+  await expect(canvas(page).locator('[data-node-id]')).not.toContainText(
+    'Recovery',
+  );
+});
+
+test('two sessions editing the same recovered draft keep independent text', async ({
+  page,
+  context,
+}) => {
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await editor(page).click();
+  await code(page).fill('{');
+  await savedDraft(page, '{');
+  const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
+  await other.goto('/');
+  await button(other, 'Open project').click();
+  await editor(other).click();
+  await button(other, 'Resume draft').click();
+  await code(page).fill('{"first"');
+  await savedDraft(page, '{"first"');
+  await code(other).fill('{"second"');
+  await savedDraft(other, '{"second"');
+  await savedDraft(other, '{"first"');
+  await code(page).fill('{"latest"');
+  await savedDraft(page, '{"latest"');
+  await other.close();
+  await reopenOffline(page);
+  await expect(draftPanel(page).getByRole('textbox')).toHaveValue('{"latest"');
+  await button(page, 'Discard draft').click();
+  await expect(draftPanel(page).getByRole('textbox')).toHaveValue('{"second"');
+});

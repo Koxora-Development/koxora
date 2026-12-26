@@ -1,4 +1,10 @@
-# Studio changes
+# Koxora Studio changes
+
+## In development
+
+- **Editor recovery.** Reopen a page after interrupted input to review local JSON, Mermaid, DOT or Markdown drafts. If the drawing changed, copy the text from the preview to reconcile it manually.
+- **Project transfers.** Desktop moves now check both saved versions while holding both project locks. After an interrupted move, check both projects and their previous saves before retrying.
+- **Batch rename.** The rename preview waits for a pending autosave before reading the selected items.
 
 ## v0.4.1 (unreleased)
 

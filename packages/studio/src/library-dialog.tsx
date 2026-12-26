@@ -67,6 +67,7 @@ export function BatchDialog({
     return () => onDialog(false);
   }, [onDialog]);
   useEffect(() => {
+    if (actions.busy) return;
     let active = true;
     async function fetchSources() {
       const opened = [];
@@ -88,7 +89,7 @@ export function BatchDialog({
     return () => {
       active = false;
     };
-  }, [rows, load]);
+  }, [rows, load, actions.busy]);
   useEffect(() => {
     if (!placing || !sources.length) return;
     let active = true;

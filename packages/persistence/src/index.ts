@@ -20,7 +20,7 @@ export interface SnapshotStore {
     updates: readonly SnapshotUpdate[],
     canCommit: () => boolean,
   ): Promise<void>;
-  /** Commit both revisions together where the storage engine supports transactions. */
+  /** Validate both revisions under a transaction or joint writer locks. */
   writePair?(
     source: SnapshotUpdate,
     destination: SnapshotUpdate,
@@ -468,7 +468,11 @@ class IndexedDbRecords {
         done(request.result === undefined ? null : request.result);
     });
   }
-  protected async removeMatching(id: string, expected: string): Promise<void> {
+  protected async removeMatching(
+    id: string,
+    expected: string,
+    removeDrafts = false,
+  ): Promise<void> {
     await this.transaction<void>('readwrite', (store, done, conflict) => {
       const request = store.get(id);
       request.onsuccess = () => {
@@ -478,6 +482,7 @@ class IndexedDbRecords {
         }
         try {
           store.delete(id);
+          if (removeDrafts) clearDrafts(store, id);
           done(undefined);
         } catch {
           store.transaction.abort();
@@ -505,9 +510,101 @@ class IndexedDbRecords {
   }
 }
 
+// Array keys sort separately from the UUID strings used by every released
+// project reader. No database upgrade or project format change is necessary.
+function draftRange(project: string, page?: string) {
+  const prefix = page ? ['draft-v1', project, page] : ['draft-v1', project];
+  return IDBKeyRange.bound(prefix, [...prefix, []], false, true);
+}
+
+function clearDrafts(store: IDBObjectStore, project: string) {
+  store.delete(draftRange(project));
+  // Retain only the purge time to reject late input from an older tab.
+  store.put(Date.now(), ['draft-purge-v1', project]);
+}
+
+export interface DraftRecord {
+  id: string;
+  value: string;
+}
+
 export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
   constructor(factory: () => IDBFactory = () => indexedDB) {
     super('koxora-projects', 'projects', factory);
+  }
+
+  latestDraft<T>(
+    project: string,
+    page: string,
+    decode: (record: DraftRecord) => T,
+  ) {
+    return this.transaction<{
+      record: DraftRecord;
+      draft: T;
+      skipped: boolean;
+    } | null>('readonly', (store, done) => {
+      const cursor = store.openCursor(draftRange(project, page), 'prev');
+      let skipped = 0;
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (!row) {
+          if (skipped) store.transaction.abort();
+          else done(null);
+          return;
+        }
+        const id = Array.isArray(row.key) && row.key[3];
+        try {
+          if (typeof id !== 'string' || typeof row.value !== 'string')
+            throw new Error();
+          const record = { id, value: row.value };
+          done({ record, draft: decode(record), skipped: skipped > 0 });
+        } catch {
+          // A damaged record must not hide another window's intact text.
+          if (++skipped >= 8) store.transaction.abort();
+          else row.continue();
+        }
+      };
+    });
+  }
+
+  // Move the reviewed version to the front of the time-ordered range in
+  // one transaction. Other windows can only replace the version they saw.
+  changeDraft(
+    project: string,
+    page: string,
+    expected: DraftRecord | null,
+    value: string | null,
+    opened: number,
+  ) {
+    return this.transaction<DraftRecord | null>(
+      'readwrite',
+      (store, done, conflict) => {
+        const deleted = store.get(['draft-purge-v1', project]);
+        deleted.onsuccess = () => {
+          if (deleted.result >= opened) return conflict();
+          if (!expected) return write();
+          const key = ['draft-v1', project, page, expected.id];
+          const request = store.get(key);
+          request.onsuccess = () => {
+            if (request.result !== expected.value) return conflict();
+            store.delete(key);
+            write();
+          };
+        };
+        function write() {
+          if (value === null) return done(null);
+          const id = new Date().toISOString() + '/' + crypto.randomUUID();
+          store.add(value, ['draft-v1', project, page, id]);
+          done({ id, value });
+        }
+      },
+    );
+  }
+
+  forgetDrafts(project: string) {
+    return this.transaction<void>('readwrite', (store) => {
+      clearDrafts(store, project);
+    });
   }
 
   writePair(source: SnapshotUpdate, destination: SnapshotUpdate) {
@@ -540,7 +637,7 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
   }
   async remove(id: string, expected: string): Promise<void> {
     purgeable(id, expected);
-    await this.removeMatching(id, expected);
+    await this.removeMatching(id, expected, true);
   }
 }
 
@@ -829,7 +926,10 @@ export type Invoke = <T>(
   args?: Record<string, unknown>,
 ) => Promise<T>;
 export class NativeStore implements SnapshotStore {
-  constructor(private readonly invoke: Invoke) {}
+  constructor(
+    private readonly invoke: Invoke,
+    private readonly cleanupFailed?: () => void,
+  ) {}
   private async call<T>(
     operation: string,
     args?: Record<string, unknown>,
@@ -852,8 +952,33 @@ export class NativeStore implements SnapshotStore {
   write(id: string, expected: string | null, value: string) {
     return this.call<void>('project_write', { id, expected, value });
   }
+  async writePair(source: SnapshotUpdate, destination: SnapshotUpdate) {
+    // Fingerprint the entire prior envelope, including its recovery data.
+    // Sending all four envelopes can exceed the WebView's IPC string limit.
+    const compact = async ({ id, expected, value }: SnapshotUpdate) => ({
+      id,
+      value,
+      revision: await sha256(new TextEncoder().encode(expected)),
+    });
+    const args = {
+      source: await compact(source),
+      destination: await compact(destination),
+    };
+    try {
+      await this.invoke<void>('project_transfer', args);
+    } catch (error) {
+      if (error === 'conflict' || error === 'storage' || error === 'invalid')
+        throw new ProjectError(error);
+      // A lost IPC reply can also mean the second rename already happened.
+      throw new PartialTransferError();
+    }
+  }
   async remove(id: string, expected: string): Promise<void> {
     purgeable(id, expected);
     await this.call<void>('project_remove', { id, expected });
+    if (typeof indexedDB !== 'undefined')
+      await new IndexedDbStore()
+        .forgetDrafts(id)
+        .catch(() => this.cleanupFailed?.());
   }
 }

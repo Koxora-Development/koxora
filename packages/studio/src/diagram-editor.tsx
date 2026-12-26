@@ -33,6 +33,7 @@ import {
 import type { Page, Project } from '@koxora/project';
 import { DiagramSourceField } from './diagram-source-field';
 import { DiagramLivePreview } from './diagram-live-preview';
+import { useSourceRecovery, type DraftText } from './source-recovery';
 import { PageCodeEditor } from './page-code-editor';
 import './diagram-editor.css';
 
@@ -166,6 +167,38 @@ export function DiagramEditor(props: Props) {
     onDirty?.(dirty);
   }, [onDirty, dirty]);
   const locked = working || props.busy;
+  const [resume, setResume] = useState<{ id: number; draft?: DraftText }>({
+    id: 0,
+  });
+  const recovery = useSourceRecovery(
+    project?.manifest.projectId,
+    page,
+    locale,
+    locked,
+    dirty,
+    (item) => {
+      if (!page) return;
+      if (item.format === 'json') {
+        props.onNativeCode(true);
+        setResume((last) => ({ id: last.id + 1, draft: item }));
+        setNativePending(true);
+      } else {
+        props.onNativeCode(false);
+        setFormat(item.format);
+        // Recovery is a review, even if the interrupted input parses already.
+        setDraft({
+          format: item.format,
+          text: item.text,
+          remember: item.remember,
+          name: '',
+          base: page,
+          review: true,
+        });
+        setSeparate(true);
+        focus();
+      }
+    },
+  );
   const writing = !!draft.text.trim();
   const reviewed = writing && result?.input === draft ? result : null;
   const valid = reviewed?.project;
@@ -234,6 +267,7 @@ export function DiagramEditor(props: Props) {
       )
     )
       setSeparate(true);
+    else recovery.change(null, page, true);
   });
   const ready = !!(
     writing &&
@@ -282,6 +316,18 @@ export function DiagramEditor(props: Props) {
     ) {
       setNotice('export.graph.size');
       return false;
+    }
+    if (page) {
+      const changed =
+        next.text !== baseline.text ||
+        next.format !== baseline.format ||
+        !next.remember;
+      recovery.change(
+        changed
+          ? { text: next.text, format: next.format, remember: next.remember }
+          : null,
+        next.base ?? page,
+      );
     }
     if (replace && draft.text) setPrevious(draft);
     setNotice(null);
@@ -337,6 +383,7 @@ export function DiagramEditor(props: Props) {
     }
   }
   function restore() {
+    if (page) recovery.change(null, page);
     setPrevious(null);
     setDraft(null);
     setNotice(null);
@@ -378,7 +425,7 @@ export function DiagramEditor(props: Props) {
         })
       ) {
         setNotice('source.applyError');
-      }
+      } else recovery.change(null, page, true);
       return;
     }
     pending.current = true;
@@ -475,6 +522,7 @@ export function DiagramEditor(props: Props) {
             }}
           />
         </div>
+        {page && recovery.panel}
         <div className="source-bar">
           <bdi>
             {draft.name || (automatic ? page?.title : t('import.graph.source'))}
@@ -658,6 +706,10 @@ export function DiagramEditor(props: Props) {
           native
             ? (props.showPageCode || nativePending) && (
                 <PageCodeEditor
+                  key={resume.id}
+                  recovery={recovery.panel}
+                  onDraft={recovery.change}
+                  initialDraft={resume.draft}
                   locale={locale}
                   page={page}
                   project={props.project}
@@ -667,7 +719,11 @@ export function DiagramEditor(props: Props) {
                   locked={locked}
                   format={formatPicker}
                   onCommit={props.onPageCode}
-                  onPending={setNativePending}
+                  onPending={(pending) => {
+                    if (!pending && resume.draft !== undefined)
+                      setResume({ id: resume.id });
+                    setNativePending(pending);
+                  }}
                 />
               )
             : body,
