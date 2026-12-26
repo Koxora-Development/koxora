@@ -527,7 +527,8 @@ test('text boxes keep a typed font size when canvas editing closes directly', as
   await expect(editor).toBeFocused();
   await expect(size).toHaveValue('28');
   await editor.press('ControlOrMeta+a');
-  await expect.poll(selection).toBe('Text sample');
+  // WebKit includes the final paragraph break when selecting the whole label.
+  await expect.poll(selection).toMatch(/^Text sample\n?$/);
   await size.click();
   await size.press('ControlOrMeta+a');
   await size.pressSequentially('24');
