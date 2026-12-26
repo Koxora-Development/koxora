@@ -568,6 +568,7 @@ function prepareMovingPages(
   project: string,
   pages: readonly string[],
   abort: (reason: Error) => void,
+  attempt?: string,
 ) {
   const now = Date.now();
   for (const page of pages) {
@@ -577,8 +578,12 @@ function prepareMovingPages(
     };
     // Windows that opened this page before the move must not create new
     // drafts under its old project. An aborted transaction rolls this back.
-    store.put(now, ['draft-move-v1', project, page]);
+    const key = ['draft-move-v1', project, page];
+    // Desktop attempts can overlap and settle in either order. The extra
+    // key parts keep their reservations independent, even in one clock tick.
+    store.put(now, attempt ? [...key, now, attempt] : key);
   }
+  return now;
 }
 
 function clearDrafts(store: IDBObjectStore, project: string) {
@@ -645,10 +650,18 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
     return this.transaction<DraftRecord | null>(
       'readwrite',
       (store, done, conflict) => {
-        const moved = store.get(['draft-move-v1', project, page]);
+        const key = ['draft-move-v1', project, page];
+        const moved = store.get(key);
+        const pending = store.getKey(
+          IDBKeyRange.bound([...key, opened], [...key, []]),
+        );
         const deleted = store.get(['draft-purge-v1', project]);
         deleted.onsuccess = () => {
-          if (moved.result >= opened || deleted.result >= opened)
+          if (
+            pending.result !== undefined ||
+            moved.result >= opened ||
+            deleted.result >= opened
+          )
             return conflict();
           if (!expected) return write();
           const key = ['draft-v1', project, page, expected.id];
@@ -675,10 +688,31 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
     });
   }
 
-  prepareTransferDrafts(project: string, pages: readonly string[]) {
-    return this.transaction<void>('readwrite', (store, _done, abort) => {
-      prepareMovingPages(store, project, pages, abort);
-    });
+  async prepareTransferDrafts(project: string, pages: readonly string[]) {
+    const attempt = crypto.randomUUID();
+    const time = await this.transaction<number>(
+      'readwrite',
+      (store, done, abort) => {
+        done(prepareMovingPages(store, project, pages, abort, attempt));
+      },
+    );
+    return (protection: 'keep' | 'release') =>
+      this.transaction<void>('readwrite', (store) => {
+        for (const page of pages) {
+          const key = ['draft-move-v1', project, page];
+          const reservation = [...key, time, attempt];
+          if (protection === 'keep') {
+            const active = store.getKey(reservation);
+            const prior = store.get(key);
+            prior.onsuccess = () => {
+              // A concurrent purge also removes pending reservations.
+              if (active.result !== undefined)
+                store.put(Math.max(time, prior.result ?? 0), key);
+            };
+          }
+          store.delete(reservation);
+        }
+      });
   }
 
   writePair(
@@ -1065,16 +1099,29 @@ export class NativeStore implements SnapshotStore {
     };
     // Desktop drafts live in the current webview profile, outside the two
     // native project files. Invalidate older draft writers before dispatch.
-    // A failed native move can require reopening the source project.
-    if (movingPages.length)
-      await new IndexedDbStore().prepareTransferDrafts(source.id, movingPages);
+    const finish = movingPages.length
+      ? await new IndexedDbStore().prepareTransferDrafts(source.id, movingPages)
+      : undefined;
+    let protection: 'keep' | 'release' = 'keep';
     try {
       await this.invoke<void>('project_transfer', args);
     } catch (error) {
-      if (error === 'conflict' || error === 'storage' || error === 'invalid')
+      if (error === 'conflict' || error === 'storage' || error === 'invalid') {
+        // Only a definite rejection and the exact original source allow
+        // this session to resume writing drafts. Never replay a file write.
+        if (
+          finish &&
+          (await this.read(source.id).catch(() => null)) === source.expected
+        )
+          protection = 'release';
         throw new ProjectError(error);
+      }
       // A lost IPC reply can also mean the second rename already happened.
       throw new PartialTransferError();
+    } finally {
+      // A failed cleanup leaves the reservation in place, which still blocks
+      // stale writers. Never turn a committed file move into a reported failure.
+      await finish?.(protection).catch(() => {});
     }
   }
   async remove(id: string, expected: string): Promise<void> {

@@ -1063,3 +1063,87 @@ it('stops a desktop move before native writes when the local profile contains a 
     check.mockRestore();
   }
 });
+
+it.each([
+  ['storage', 'original', true],
+  ['conflict', 'original', true],
+  ['conflict', 'newer', false],
+  ['invalid', null, false],
+  ['storage', 'unreadable', false],
+  ['partial', 'original', false],
+  ['lost reply', 'original', false],
+] as const)(
+  'handles draft protection after a %s transfer failure with source %s',
+  async (failure, current, released) => {
+    const update = {
+      id: crypto.randomUUID(),
+      expected: 'original',
+      value: 'remaining',
+    };
+    const finish = vi.fn(async () => {});
+    const check = vi
+      .spyOn(IndexedDbStore.prototype, 'prepareTransferDrafts')
+      .mockResolvedValue(finish);
+    const calls: string[] = [];
+    try {
+      const store = new NativeStore(
+        async <T>(command: string, args?: Record<string, unknown>) => {
+          calls.push(command);
+          if (command === 'project_transfer') throw failure;
+          if (
+            command !== 'project_read' ||
+            args?.id !== update.id ||
+            current === 'unreadable'
+          )
+            throw 'storage';
+          return current as T;
+        },
+      );
+      const result = store.writePair(
+        update,
+        { ...update, id: crypto.randomUUID() },
+        [crypto.randomUUID()],
+      );
+      if (failure === 'partial' || failure === 'lost reply') {
+        await expect(result).rejects.toThrow(PartialTransferError);
+        expect(calls).toEqual(['project_transfer']);
+      } else {
+        await expect(result).rejects.toMatchObject({ code: failure });
+        expect(calls).toEqual(['project_transfer', 'project_read']);
+      }
+      expect(finish).toHaveBeenCalledExactlyOnceWith(
+        released ? 'release' : 'keep',
+      );
+    } finally {
+      check.mockRestore();
+    }
+  },
+);
+
+it('keeps the result of a committed move if draft marker cleanup fails', async () => {
+  const update = {
+    id: crypto.randomUUID(),
+    expected: 'old',
+    value: 'remaining',
+  };
+  const finish = vi.fn(async () => {
+    throw new ProjectError('storage');
+  });
+  const check = vi
+    .spyOn(IndexedDbStore.prototype, 'prepareTransferDrafts')
+    .mockResolvedValue(finish);
+  const calls: string[] = [];
+  try {
+    const store = new NativeStore(async <T>(command: string) => {
+      calls.push(command);
+      return undefined as T;
+    });
+    await store.writePair(update, { ...update, id: crypto.randomUUID() }, [
+      crypto.randomUUID(),
+    ]);
+    expect(finish).toHaveBeenCalledExactlyOnceWith('keep');
+    expect(calls).toEqual(['project_transfer']);
+  } finally {
+    check.mockRestore();
+  }
+});
