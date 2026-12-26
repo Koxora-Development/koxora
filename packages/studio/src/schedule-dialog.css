@@ -1,0 +1,28 @@
+.schedule-dialog .dialog-actions {
+  flex-wrap: wrap;
+}
+.schedule-review ul {
+  padding: 0;
+  margin: 0.5em 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.schedule-review li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5em;
+  padding: 0.56em;
+  border-bottom: 1px solid var(--line);
+}
+.schedule-review .schedule-moved {
+  background: var(--surface-muted);
+  border-inline-start: 3px solid var(--primary);
+}
+.schedule-review s {
+  color: var(--muted);
+}
+.schedule-review strong {
+  color: var(--primary);
+}

@@ -1,0 +1,11 @@
+gantt
+  title Campus upgrade
+  dateFormat YYYY-MM-DD
+  section Planning
+  Survey :survey, 2027-03-26, 2d
+  section Work
+  Wiring :cable, after survey, 3d
+  Configuration :config, after survey, 2d
+  Acceptance :test, after cable config, 1d
+  Opening :milestone, gate, after test, 0d
+  Invoice :office, 2027-04-15, 1d
