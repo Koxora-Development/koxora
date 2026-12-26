@@ -59,6 +59,7 @@ test('offline navigator duplicates a document, renames two pages together and pa
   await expect(
     tree.getByRole('treeitem', { name: 'Plan (copy)', exact: true }),
   ).toHaveCount(0);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   const a = tree.getByRole('treeitem', { name: 'Overview', exact: true }),
     b = tree.getByRole('treeitem', { name: 'Details', exact: true });
   await a.click({ modifiers: ['Control'] });
@@ -86,6 +87,8 @@ test('offline navigator duplicates a document, renames two pages together and pa
   ).toBeVisible();
   await doc.press('Control+z');
   await expect(a).toBeVisible();
+  // Undo schedules a save. Use the restored revision for the cross-project copy.
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await a.press('Shift+ArrowDown');
   await button('Copy').click();
   await button('Paste').click();
