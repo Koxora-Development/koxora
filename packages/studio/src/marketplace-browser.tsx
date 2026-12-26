@@ -784,11 +784,15 @@ export function MarketplaceBrowser({
                 );
             }}
           />
+          {/* Removing a language returns dialog focus here while the write
+              may still be waiting for another window's lock. */}
           <button
             ref={importButton}
             className="button subtle"
-            disabled={busy}
-            onClick={() => picker.current?.click()}
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) picker.current?.click();
+            }}
           >
             <Icon name="import" />
             {importLabel}

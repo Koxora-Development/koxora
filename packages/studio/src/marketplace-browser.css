@@ -247,6 +247,7 @@
   border-color: var(--accent);
 }
 .market-browser .market-toolbar button:disabled,
+.market-browser .market-files button[aria-disabled='true'],
 .market-browser button:disabled {
   opacity: 0.55;
   cursor: default;
