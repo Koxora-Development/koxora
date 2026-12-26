@@ -386,3 +386,13 @@
   border: 1px solid var(--line);
   border-radius: 0.35em;
 }
+
+.sql-import .project-data-preview {
+  overflow-wrap: anywhere;
+}
+.sql-import .dialog-actions {
+  flex-wrap: wrap;
+}
+.sql-import .diagram-text-source {
+  min-height: 9em;
+}

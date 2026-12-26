@@ -45,3 +45,6 @@ export * from './assistant';
 export * from './page-code';
 
 export { applyWorkbookBatch, type WorkbookBatch } from './workbook-batch';
+
+export * from './sql-ddl';
+export * from './sql-schema';

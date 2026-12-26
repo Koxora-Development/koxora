@@ -4,17 +4,19 @@ import { translate, type MessageKey } from '@koxora/i18n';
 import {
   DiagramTextError,
   exportDiagramText,
+  exportSql,
   type DiagramOutput,
 } from '@koxora/editor-core';
 import type { Page, Project } from '@koxora/project';
 import { DiagramEditor } from './diagram-editor';
+import { schemaError } from './sql-error';
 import './project-data.css';
-
-const outputs: DiagramOutput[] = ['mmd', 'md', 'dot', 'json'];
+type Output = DiagramOutput | 'sql';
+const outputs: Output[] = ['mmd', 'md', 'dot', 'json', 'sql'];
 type Props = { locale: string; onClose: () => void; busy: boolean } & (
   | {
       page: Page;
-      onExport: (format: DiagramOutput, content: string) => Promise<boolean>;
+      onExport: (format: Output, content: string) => Promise<boolean>;
     }
   | { page: null; onImport: (project: Project) => Promise<boolean> }
 );
@@ -22,7 +24,7 @@ type Props = { locale: string; onClose: () => void; busy: boolean } & (
 export function DiagramTextDialog(props: Props) {
   const { page, locale, onClose } = props;
   const t = (key: MessageKey) => translate(locale, key);
-  const [format, setFormat] = useState<DiagramOutput>('mmd');
+  const [format, setFormat] = useState<Output>('mmd');
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const [state, setState] = useState<'busy' | 'clean' | 'edited'>('clean');
@@ -32,16 +34,21 @@ export function DiagramTextDialog(props: Props) {
   const preview = useMemo(() => {
     if (!page) return null;
     try {
-      return { text: exportDiagramText(page, format) };
+      return {
+        text:
+          format === 'sql' ? exportSql(page) : exportDiagramText(page, format),
+      };
     } catch (e) {
       return {
+        sqlError: format === 'sql' ? schemaError(locale, e) : undefined,
         error:
           e instanceof DiagramTextError ? e.code : ('unsupported' as const),
       };
     }
-  }, [page, format]);
+  }, [page, format, locale]);
   const message =
     error ||
+    preview?.sqlError ||
     (preview?.error
       ? t(
           preview.error === 'size'
