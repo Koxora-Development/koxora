@@ -46,3 +46,7 @@ export * from './assistant';
 export * from './page-code';
 
 export { applyWorkbookBatch, type WorkbookBatch } from './workbook-batch';
+
+export * from './network-warnings';
+export { isNetworkDevice } from './assistant-network';
+export { duplicatesNetworkPath } from './connection-identity';

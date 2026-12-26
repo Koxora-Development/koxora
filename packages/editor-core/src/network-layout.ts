@@ -1,4 +1,10 @@
-import type { Node, Page, Project } from '@koxora/project';
+import { duplicatesNetworkPath } from './connection-identity';
+import {
+  networkDevice,
+  type Node,
+  type Page,
+  type Project,
+} from '@koxora/project';
 import {
   isNetworkDevice,
   networkCandidates,
@@ -24,6 +30,7 @@ function below(node: Node) {
   const element = jsonObject(node.extensions[ELEMENT_KEY]);
   const style = jsonObject(element.style);
   if (
+    node.styleId !== undefined ||
     !supportsLabelPosition(node.kind) ||
     (element.style !== undefined && style !== element.style) ||
     style.labelPosition !== undefined
@@ -70,7 +77,28 @@ function cableLabels(scene: Scene) {
     ];
   });
 }
-function score(scene: Scene, page: Page) {
+// Score a bounded approximation of a cubic Bézier, never its control
+// polygon. The preview and committed connection retain their original curve.
+const curveSegments = 24;
+function score(original: Scene, page: Page) {
+  const scene = {
+    ...original,
+    connections: original.connections.map((edge) => {
+      if (!edge.cubic) return edge;
+      const [a, b, c, d] = edge.points;
+      const points = Array.from({ length: curveSegments + 1 }, (_, i) => {
+        const t = i / curveSegments,
+          u = 1 - t;
+        const at = (k: 'x' | 'y') =>
+          u ** 3 * a[k] +
+          3 * u * u * t * b[k] +
+          3 * u * t * t * c[k] +
+          t ** 3 * d[k];
+        return { x: at('x'), y: at('y') };
+      });
+      return { ...edge, points };
+    }),
+  };
   const [overlaps, combined, crossings] = networkDefects(scene, page);
   const boxes = scene.nodes.map((n) => n.visualBounds ?? n.bounds);
   let conflicts = 0;
@@ -127,7 +155,12 @@ export function previewNetwork(
     page.nodes.length > 192 ||
     page.connections.length > 384 ||
     page.connections.reduce(
-      (n, e) => n + Math.max(3, 1 + e.waypoints.length),
+      (n, e) =>
+        n +
+        Math.max(
+          readConnection(e).routing === 'curved' ? curveSegments : 3,
+          1 + e.waypoints.length,
+        ),
       0,
     ) > 1200
   )
@@ -164,6 +197,7 @@ export function previewNetwork(
           editable.has(n.id) &&
           !fixed.has(n.id) &&
           (!ids.length || selection.has(n.id)) &&
+          !networkDevice(n)?.pinned &&
           n.metadata.pinned !== true &&
           n.geometry.pinned !== true &&
           (isNetworkDevice(n.kind) ||
@@ -238,7 +272,8 @@ export function previewNetwork(
           }
         : e,
     );
-    consider({ ...candidate, connections }, prefer, routes.size);
+    if (!duplicatesNetworkPath(page, connections))
+      consider({ ...candidate, connections }, prefer, routes.size);
   }
   reroute(best, true);
   if (result.overlaps || result.obstructions || result.crossings) {

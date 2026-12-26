@@ -950,7 +950,74 @@ const tape = cabinet(177, 185, 0.68, 0.4);
 const camera = cabinet(162, 134, 0.42, 0.49);
 const poe = cabinet(134, 100, 0.46, 0.54);
 
+const outlet = cabinet(112, 142, 0.81, 0.38);
+const fiberPanel = cabinet(224, 96, 0.79, 0.56);
+const terminal = cabinet(152, 108, 0.68, 0.57);
+
 export const infrastructureDevices = {
+  'isometric-wall-outlet': chassis(
+    outlet,
+    [0.14, 0.44, 0.52, 0.22],
+    '#a4b9ce',
+    '#344764',
+    '#84dbff',
+    [
+      [panel(outlet.front, 0.065, 0.06, 0.935, 0.94), 'trim', true],
+      [panel(outlet.front, 0.16, 0.16, 0.84, 0.28), 'shine', true],
+      ...[0.14, 0.54].flatMap((x): Detail[] => [
+        [panel(outlet.front, x, 0.39, x + 0.32, 0.75), 'inset', true],
+        [panel(outlet.front, x + 0.035, 0.43, x + 0.285, 0.64), 'port', true],
+        [panel(outlet.front, x + 0.105, 0.6, x + 0.215, 0.7), 'port'],
+        [panel(outlet.front, x + 0.07, 0.45, x + 0.25, 0.5), 'accent'],
+      ]),
+    ],
+  ),
+  'isometric-fiber-panel': chassis(
+    fiberPanel,
+    [0.17, 0.39, 0.52, 0.2],
+    '#396881',
+    '#18384b',
+    '#56f3c7',
+    [
+      [panel(fiberPanel.front, 0.025, 0.1, 0.975, 0.9), 'inset', true],
+      ...Array.from({ length: 6 }, (_, i): Detail[] => {
+        const x = 0.075 + i * 0.145;
+        return [
+          [panel(fiberPanel.front, x, 0.27, x + 0.115, 0.76), 'accent', true],
+          [panel(fiberPanel.front, x + 0.012, 0.38, x + 0.049, 0.69), 'port'],
+          [panel(fiberPanel.front, x + 0.065, 0.38, x + 0.102, 0.69), 'port'],
+        ];
+      }).flat(),
+      [panel(fiberPanel.roof, 0.08, 0.2, 0.54, 0.65), 'trim', true],
+      ...[0.67, 0.74, 0.81, 0.88].map((x): Detail => [
+        panel(fiberPanel.roof, x, 0.18, x + 0.03, 0.81),
+        'side',
+      ]),
+    ],
+  ),
+  'isometric-ont': chassis(
+    terminal,
+    [0.1, 0.4, 0.46, 0.22],
+    '#8097c4',
+    '#27374d',
+    '#99ffb8',
+    [
+      [panel(terminal.front, 0.09, 0.22, 0.91, 0.78), 'inset', true],
+      ...[0.17, 0.28, 0.39, 0.5].map((x): Detail => [
+        panel(terminal.front, x, 0.42, x + 0.052, 0.6),
+        'accent',
+      ]),
+      [panel(terminal.front, 0.69, 0.31, 0.84, 0.69), 'port', true],
+      [panel(terminal.side, 0.15, 0.29, 0.48, 0.76), 'accent', true],
+      [panel(terminal.side, 0.21, 0.37, 0.42, 0.67), 'port'],
+      [panel(terminal.side, 0.64, 0.33, 0.85, 0.71), 'port', true],
+      ...[0.26, 0.37, 0.48, 0.59, 0.7].map((x): Detail => [
+        panel(terminal.roof, x, 0.25, x + 0.04, 0.74),
+        'side',
+        true,
+      ]),
+    ],
+  ),
   'isometric-switch-stack': chassis(
     stack,
     [0.16, 0.41, 0.54, 0.2],

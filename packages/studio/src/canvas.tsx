@@ -1,3 +1,4 @@
+import { NetworkPropertiesDialog } from './network-properties-dialog';
 import { NetworkLayoutDialog } from './network-layout-dialog';
 import { Icon } from '@koxora/ui';
 import { ZoomControls, type ZoomHandler } from './zoom-controls';
@@ -145,6 +146,7 @@ import type { ShapePaletteHandle } from './shape-palette';
 type Arrangement = Alignment | 'tidy' | AutomaticLayoutAction;
 export type CanvasCommand =
   | 'networkLayout'
+  | 'networkProperties'
   | TransformAction
   | 'selectAll'
   | 'selectLaneContents'
@@ -291,6 +293,10 @@ export function Canvas({
   const [feedback, setFeedback] = useState<MessageKey | null>(null);
   const [contextMenu, setContextMenu] = useState<MenuAnchor | null>(null);
   const [, setFormatting] = useState<string[] | null>(null);
+  const [networkProperties, setNetworkProperties] = useState<{
+    base: Page;
+    id?: string;
+  } | null>(null);
   const [networkPreview, setNetworkPreview] = useState<{
     base: Page;
     ids: string[];
@@ -999,7 +1005,9 @@ export function Canvas({
     setFeedback(null);
     const ids = selection.current.filter(canEditSelected);
     try {
-      if (action === 'networkLayout') {
+      if (action === 'networkProperties') {
+        setNetworkProperties({ base: page, id: selection.current[0] });
+      } else if (action === 'networkLayout') {
         setNetworkPreview({ base: page, ids: [...selection.current] });
       } else if (transformActions.includes(action as TransformAction)) {
         const nodes = page.nodes.filter((n) => ids.includes(n.id));
@@ -2927,6 +2935,14 @@ export function Canvas({
         }
       }}
     >
+      {networkProperties && (
+        <NetworkPropertiesDialog
+          {...networkProperties}
+          locale={locale}
+          apply={onEdit}
+          close={() => setNetworkProperties(null)}
+        />
+      )}
       {networkPreview && (
         <NetworkLayoutDialog
           {...networkPreview}

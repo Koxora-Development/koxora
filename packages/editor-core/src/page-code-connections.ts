@@ -7,6 +7,7 @@ import {
   validConnectionPoint,
   type Connection,
   type Json,
+  type CableNetwork,
   type Page,
   type Project,
 } from '@koxora/project';
@@ -235,6 +236,7 @@ export function applyConnectionCode(
   pageId: string,
   rows: unknown[],
   now: string,
+  wiring?: ReadonlyMap<string, CableNetwork>,
 ): Project {
   const page = project.documents
     .find((d) => d.id === documentId)
@@ -357,6 +359,18 @@ export function applyConnectionCode(
         throw new Error(path);
       }
     }
+    // Check parallel paths using their final bends, including during
+    // reconstruction of a page with several cables on the same anchors.
+    let bends;
+    if (canonical(waypoints) !== canonical(previous?.waypoints ?? [])) {
+      check(
+        Array.isArray(waypoints) &&
+          (waypoints.length === 2 ||
+            (waypoints.length === 0 && row.waypoints !== undefined)),
+        path + '.waypoints',
+      );
+      bends = waypoints.map((p) => point(p, path + '.waypoints'));
+    }
     if (existing) {
       // Changing routing clears bends in the native command. Keep imported
       // paths intact and require the user to clear editable bends first.
@@ -382,6 +396,8 @@ export function applyConnectionCode(
       edit({
         type: 'connect',
         id,
+        network: wiring?.get(id),
+        waypoints: bends,
         layerId: layer,
         options,
         ...('nodeId' in source.value
@@ -398,19 +414,7 @@ export function applyConnectionCode(
       if (content.richText)
         edit({ type: 'richText', id, value: content.richText });
     }
-    if (canonical(waypoints) !== canonical(previous?.waypoints ?? [])) {
-      check(
-        Array.isArray(waypoints) &&
-          (waypoints.length === 2 ||
-            (waypoints.length === 0 && row.waypoints !== undefined)),
-        path + '.waypoints',
-      );
-      edit({
-        type: 'bends',
-        id,
-        points: waypoints.map((p) => point(p, path + '.waypoints')),
-      });
-    }
+    if (existing && bends) edit({ type: 'bends', id, points: bends });
   }
   return next;
 }

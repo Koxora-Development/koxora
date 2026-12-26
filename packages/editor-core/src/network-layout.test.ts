@@ -2,6 +2,7 @@ import { test, expect } from 'vitest';
 import { exportProject, importProject } from '@koxora/project';
 import {
   applyEdit,
+  buildScene,
   previewNetwork,
   StudioHistory,
   pageCode,
@@ -158,4 +159,47 @@ test('allow room for cable labels when separating the buildings', () => {
   expect(
     Math.abs(a.geometry.x - b.geometry.x) - a.geometry.width,
   ).toBeGreaterThan(240);
+});
+
+test('score the actual curved path and retain its control points', () => {
+  const project = campusNetwork(),
+    page = networkPage(project);
+  const [a, obstacle, , , , b] = page.nodes;
+  page.nodes = [a, b, obstacle];
+  page.connections = page.connections.slice(0, 1);
+  b.geometry.y = 0;
+  const edge = page.connections[0];
+  edge.extensions['org.koxora.connection'] = {
+    version: 1,
+    routing: 'curved',
+    cubicControls: true,
+  };
+  edge.waypoints = [
+    { x: 120, y: -400 },
+    { x: 460, y: -400 },
+  ];
+  const mid = buildScene(page).connections[0].labelPoint;
+  obstacle.geometry.x = mid.x - obstacle.geometry.width / 2;
+  obstacle.geometry.y = mid.y - obstacle.geometry.height / 2;
+  const result = previewNetwork(project, page, { ids: [], orthogonal: true })!;
+  expect(result.before.obstructions).toBeGreaterThan(0);
+  expect(result.page.connections[0]).toBe(edge);
+});
+test('retain a label position inherited from a shared style during arrangement', () => {
+  const project = campusNetwork(),
+    page = networkPage(project);
+  const style = {
+    id: crypto.randomUUID(),
+    properties: { labelPosition: 'above' },
+    extensions: {},
+  };
+  project.documents[0].styles.push(style);
+  page.nodes[0].styleId = style.id;
+  page.nodes[0].extensions['org.koxora.element'] = { version: 1 };
+  const result = previewNetwork(project, page, { ids: [], orthogonal: false })!;
+  expect(result.page.nodes[0].extensions).toEqual(page.nodes[0].extensions);
+  expect(
+    result.scene.nodes.find((n) => n.id === page.nodes[0].id)?.style
+      .labelPosition,
+  ).toBe('above');
 });

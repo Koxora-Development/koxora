@@ -1,3 +1,4 @@
+import { sameConnection, duplicatesNetworkPath } from './connection-identity';
 import { previewNetwork, type NetworkArrangement } from './network-layout';
 import {
   actionLink,
@@ -66,6 +67,11 @@ import {
   type Connection,
   type Page,
   type Action,
+  NETWORK_FEATURE,
+  NETWORK_KEY,
+  networkCable,
+  type NetworkEntry,
+  type CableNetwork,
 } from '@koxora/project';
 import { isDrawing, LINE_KEY, MIN_SIZE, movedGeometries } from './interaction';
 import type { Geometry } from './shapes';
@@ -122,6 +128,7 @@ import {
 } from './text-regions';
 export type EditCommand =
   | NetworkArrangement
+  | { type: 'network'; base: Page; entries: NetworkEntry[] }
   | { type: 'link'; id: string; link: LinkChange }
   | {
       type: 'insertChart';
@@ -168,6 +175,8 @@ export type EditCommand =
     }
   | {
       type: 'connect';
+      network?: CableNetwork;
+      waypoints?: Point[];
       id: string;
       sourceId?: string;
       targetId?: string;
@@ -375,75 +384,36 @@ function updateAppearance(
     throw new EditError('unsupported');
   return { ...extension, style: { ...jsonObject(raw), ...changes } };
 }
-function sameAnchor(
-  a: ConnectionOptions['sourceAnchor'],
-  b: ConnectionOptions['sourceAnchor'],
-) {
-  return (
-    a === b ||
-    (typeof a === 'object' &&
-      typeof b === 'object' &&
-      a.x === b.x &&
-      a.y === b.y)
-  );
-}
-// Compare the port and effective marker at each physical end. A start arrow
-// drawn backwards has the same direction as a forward end arrow.
-function sameConnection(
-  edge: Connection,
-  source: string,
-  target: string,
-  requested: ReturnType<typeof readConnection>,
-  waypoints: readonly Point[],
-) {
-  const flipped = edge.sourceId === target && edge.targetId === source;
-  if (!flipped && (edge.sourceId !== source || edge.targetId !== target))
-    return false;
-  const stored = readConnection(edge);
-  if (
-    edge.waypoints.length !== waypoints.length ||
-    edge.waypoints.some(({ x, y }, index) => {
-      const point = waypoints[flipped ? waypoints.length - 1 - index : index];
-      return x !== point.x || y !== point.y;
-    }) ||
-    stored.routing !== requested.routing ||
-    (stored.routing === 'curved' &&
-      waypoints.length === 2 &&
-      stored.cubicControls !== requested.cubicControls) ||
-    (stored.lineStyle ?? 'solid') !== (requested.lineStyle ?? 'solid') ||
-    stored.label !== requested.label
-  )
-    return false;
-  const start = (value: ConnectionOptions) =>
-    value.sourceMarker ?? (value.startArrow ? 'arrow' : 'none');
-  const end = (value: ConnectionOptions) =>
-    value.targetMarker ?? (value.arrow ? 'arrow' : 'none');
-  return (
-    sameAnchor(
-      requested.sourceAnchor,
-      flipped ? stored.targetAnchor : stored.sourceAnchor,
-    ) &&
-    sameAnchor(
-      requested.targetAnchor,
-      flipped ? stored.sourceAnchor : stored.targetAnchor,
-    ) &&
-    start(requested) === (flipped ? end(stored) : start(stored)) &&
-    end(requested) === (flipped ? start(stored) : end(stored))
-  );
-}
 function checkPathChange(page: Page, before: Connection, after: Connection) {
   const { sourceId, targetId, layerId, waypoints } = after;
   if (!sourceId || !targetId) return;
   const requested = readConnection(after);
   // Preserve unchanged parallel paths in imported documents, including edits
   // to their colours and typography. Only a new overlap can be accidental.
-  if (sameConnection(before, sourceId, targetId, requested, waypoints)) return;
+  if (
+    sameConnection(
+      before,
+      sourceId,
+      targetId,
+      requested,
+      waypoints,
+      networkCable(after),
+    )
+  )
+    return;
   if (
     page.connections.some(
       (other) =>
         other.id !== before.id &&
         other.layerId === layerId &&
-        sameConnection(other, sourceId, targetId, requested, waypoints),
+        sameConnection(
+          other,
+          sourceId,
+          targetId,
+          requested,
+          waypoints,
+          networkCable(after),
+        ),
     )
   )
     throw new EditError('duplicate');
@@ -456,6 +426,7 @@ export function connectionError(
   layerId: string,
   requested: ReturnType<typeof readConnection>,
   waypoints: readonly Point[] = [],
+  cable?: CableNetwork,
 ): EditError['code'] | null {
   const layers = layerStates(page.layers);
   if (!layers.get(layerId)?.editable) return 'layer';
@@ -484,7 +455,7 @@ export function connectionError(
     page.connections.some(
       (c) =>
         c.layerId === layerId &&
-        sameConnection(c, sourceId, targetId, requested, waypoints),
+        sameConnection(c, sourceId, targetId, requested, waypoints, cable),
     )
   )
     return 'duplicate';
@@ -530,6 +501,7 @@ function validateEndpoints(
     edge.layerId,
     requested,
     edge.waypoints,
+    networkCable(edge),
   );
   if (error) throw new EditError(error);
   if (
@@ -572,7 +544,7 @@ export function applyEdit(
   let nodes = page.nodes,
     connections = page.connections;
   let extensions = page.extensions;
-  if (command.type === 'networkLayout') {
+  if (command.type === 'networkLayout' || command.type === 'network') {
     if (
       page.id !== command.base.id ||
       page.nodes !== command.base.nodes ||
@@ -581,6 +553,37 @@ export function applyEdit(
       page.extensions !== command.base.extensions
     )
       throw new EditError('invalid');
+  }
+  if (command.type === 'network') {
+    const changes = new Map(command.entries.map((e) => [e.id, e.value]));
+    if (!changes.size || changes.size !== command.entries.length)
+      throw new EditError('invalid');
+    function update<T extends Node | Connection>(item: T) {
+      if (!changes.has(item.id)) return item;
+      const value = changes.get(item.id);
+      if (value === undefined) throw new EditError('invalid');
+      editable(item.layerId);
+      assertEditableElement(item);
+      const extensions = { ...item.extensions };
+      if (value === null) delete extensions[NETWORK_KEY];
+      else extensions[NETWORK_KEY] = structuredClone(value);
+      changes.delete(item.id);
+      return { ...item, extensions };
+    }
+    // A user-drawn shape can also represent equipment. Enforce the
+    // same protections for the cable and both of its attached devices.
+    nodes = nodes.map((n) => update(n));
+    connections = connections.map((e) => {
+      if (changes.has(e.id)) {
+        if (e.sourceId) node(e.sourceId);
+        if (e.targetId) node(e.targetId);
+      }
+      return update(e);
+    });
+    if (changes.size) throw new EditError('endpoint');
+    if (duplicatesNetworkPath(page, connections))
+      throw new EditError('duplicate');
+  } else if (command.type === 'networkLayout') {
     const proposed = previewNetwork(project, page, command);
     if (!proposed?.changed) throw new EditError('invalid');
     nodes = proposed.page.nodes;
@@ -997,6 +1000,9 @@ export function applyEdit(
       relationType: 'connection',
       waypoints: [],
       extensions: {
+        ...(command.network !== undefined
+          ? { [NETWORK_KEY]: structuredClone(command.network) }
+          : {}),
         [CONNECTION_KEY]: {
           version: 1,
           ...storedConnectionOptions(command.options),
@@ -1008,8 +1014,18 @@ export function applyEdit(
         delete (edge.extensions[CONNECTION_KEY] as Record<string, unknown>)[
           key
         ];
-    validateEndpoints(page, edge, command.options);
-    connections = [...connections, edge];
+    const initial = command.waypoints;
+    if (
+      initial !== undefined &&
+      (!Array.isArray(initial) ||
+        initial.length !== 2 ||
+        !Array.from(initial).every(validConnectionPoint) ||
+        !canBendConnection(edge))
+    )
+      throw new EditError('invalid');
+    const connected = initial ? withBends(edge, initial) : edge;
+    validateEndpoints(page, connected, readConnection(connected));
+    connections = [...connections, connected];
   } else if (command.type === 'transform' || command.type === 'move') {
     const geometries =
       command.type === 'move'
@@ -1356,6 +1372,14 @@ export function applyEdit(
       nextEdge = writeEndpoint(nextEdge, 'source', command.source);
     if (command.target !== undefined)
       nextEdge = writeEndpoint(nextEdge, 'target', command.target);
+    // A socket belongs to its device. Detach it explicitly before moving
+    // this cable to a different device, even if it has a matching port ID.
+    const wiring = networkCable(edge);
+    if (
+      (wiring?.sourcePort && edge.sourceId !== nextEdge.sourceId) ||
+      (wiring?.targetPort && edge.targetId !== nextEdge.targetId)
+    )
+      throw new EditError('endpoint');
     const preserveRoute =
       command.options.routing === readConnection(edge).routing;
     if (!preserveRoute) nextEdge = { ...nextEdge, waypoints: [] };
@@ -1669,6 +1693,21 @@ export function applyEdit(
       command.nodes.some((node) => node.kind === DATA_CHART_KIND))
   )
     next = withDataChartFeature(next);
+  if (
+    (command.type === 'network' ||
+      command.type === 'paste' ||
+      (command.type === 'connect' && command.network !== undefined)) &&
+    !next.manifest.requiredFeatures.includes(NETWORK_FEATURE) &&
+    (nodes.some((n) => n.extensions[NETWORK_KEY] !== undefined) ||
+      connections.some((e) => e.extensions[NETWORK_KEY] !== undefined))
+  )
+    next = {
+      ...next,
+      manifest: {
+        ...next.manifest,
+        requiredFeatures: [...next.manifest.requiredFeatures, NETWORK_FEATURE],
+      },
+    };
   validateProject(next);
   return next;
 }

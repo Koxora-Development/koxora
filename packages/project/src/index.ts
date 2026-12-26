@@ -38,6 +38,7 @@ export { canonical };
 export * from './connection-endpoints';
 export * from './connection-decorations';
 export * from './connection-ports';
+export * from './network';
 export * from './data-charts';
 export * from './editor-features';
 export * from './freehand';
