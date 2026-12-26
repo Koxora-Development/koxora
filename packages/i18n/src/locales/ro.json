@@ -1977,5 +1977,21 @@
   "source.jsonConfirm": "Adaugi pagina din „{name}” la documentul curent? Pagina inițială va rămâne neschimbată.",
   "source.jsonLimit": "Alege un fișier JSON de pagină în format UTF-8 de cel mult 2 MiB.",
   "source.jsonUnsupported": "Această pagină nu poate fi transferată în siguranță în format JSON. Folosește .koxora pentru a păstra întregul proiect.",
-  "ai.noChanges": "Valorile propuse coincid deja cu cele din proiect."
+  "ai.noChanges": "Valorile propuse coincid deja cu cele din proiect.",
+  "ai.recovery": "Recuperează modificările IA",
+  "ai.recoveryHelp": "Restaurează versiunea anterioară doar pentru proiectele corespunzătoare. Modificările ulterioare se păstrează. Eliminarea înregistrării nu afectează proiectele.",
+  "ai.uncertain": "Este posibil ca o salvare IA să fi fost întreruptă.",
+  "ai.receipt.available": "Se poate restaura",
+  "ai.receipt.unchanged": "Versiunea anterioară este deja activă",
+  "ai.receipt.changed": "Modificat sau indisponibil",
+  "ai.forgetReceipt": "Elimină înregistrarea",
+  "ai.recovered": "Proiecte restaurate · {count}",
+  "ai.savingBatch": "Se salvează proiectul {current} din {total}",
+  "ai.planSteps": "Planifică pașii",
+  "ai.planHelp": "Lista numerotată este împărțită local. Altfel, doar mesajul este trimis o dată modelului pentru a propune 2–8 pași. Verifică lista înainte de trimitere.",
+  "ai.badPlan": "Introdu între 2 și 8 pași distincți. Folosește nume în locul referințelor temporare precum p2 sau n1.",
+  "ai.steps": "Pași finalizați",
+  "ai.runSteps": "Execută pașii rămași",
+  "ai.stepCost": "Fiecare pas trimite o cerere posibil contra cost cu accesul actual la proiecte. Istoricul rămâne local. Verificările și erorile suspendă execuția.",
+  "ai.nextStep": "Continuă după verificare"
 }

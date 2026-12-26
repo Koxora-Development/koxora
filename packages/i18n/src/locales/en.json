@@ -1976,5 +1976,21 @@
   "source.jsonConfirm": "Add the page from {name} to the current document? The original page will stay unchanged.",
   "source.jsonLimit": "Choose a UTF-8 page JSON file up to 2 MiB.",
   "source.jsonUnsupported": "This page cannot be exchanged safely as JSON. Use .koxora to keep the full project.",
-  "ai.noChanges": "The proposed values already match the project."
+  "ai.noChanges": "The proposed values already match the project.",
+  "ai.recovery": "Recover AI changes",
+  "ai.recoveryHelp": "Restore the previous saves for matching projects only. Later edits stay intact. Removing a record leaves all projects unchanged.",
+  "ai.uncertain": "An AI save may have been interrupted.",
+  "ai.receipt.available": "Ready to restore",
+  "ai.receipt.unchanged": "Already at the previous version",
+  "ai.receipt.changed": "Changed or unavailable",
+  "ai.forgetReceipt": "Remove record",
+  "ai.recovered": "Restored projects · {count}",
+  "ai.savingBatch": "Saving project {current} of {total}",
+  "ai.planSteps": "Plan steps",
+  "ai.planHelp": "Split a numbered list locally. Otherwise send only your message to the model once to propose 2–8 steps. Review the list before sending.",
+  "ai.badPlan": "Enter a usable list of 2–8 distinct steps. Use names instead of temporary references like p2 or n1.",
+  "ai.steps": "Completed steps",
+  "ai.runSteps": "Run remaining steps",
+  "ai.stepCost": "Each step sends one request with current project access. Charges may apply. Chat history stays local. Review or errors pause the run.",
+  "ai.nextStep": "Continue after review"
 }

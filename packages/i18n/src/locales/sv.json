@@ -1976,5 +1976,21 @@
   "source.jsonConfirm": "Lägg till sidan från ”{name}” i det aktuella dokumentet? Den ursprungliga sidan ändras inte.",
   "source.jsonLimit": "Välj en JSON-fil för sidan i UTF-8 på högst 2 MiB.",
   "source.jsonUnsupported": "Den här sidan kan inte överföras säkert som JSON. Använd .koxora för att bevara hela projektet.",
-  "ai.noChanges": "De föreslagna värdena stämmer redan överens med värdena i projektet."
+  "ai.noChanges": "De föreslagna värdena stämmer redan överens med värdena i projektet.",
+  "ai.recovery": "Återställ AI-ändringar",
+  "ai.recoveryHelp": "Återställ föregående version av matchande projekt. Senare ändringar bevaras. Tar du bort posten påverkas inga projekt.",
+  "ai.uncertain": "En AI-sparning kan ha avbrutits.",
+  "ai.receipt.available": "Kan återställas",
+  "ai.receipt.unchanged": "Redan på föregående version",
+  "ai.receipt.changed": "Ändrat eller otillgängligt",
+  "ai.forgetReceipt": "Ta bort post",
+  "ai.recovered": "Återställda projekt · {count}",
+  "ai.savingBatch": "Sparar projekt {current} av {total}",
+  "ai.planSteps": "Planera steg",
+  "ai.planHelp": "Numrerade listor delas upp lokalt. Annars får modellen bara ditt meddelande en gång för att föreslå 2–8 steg. Granska innan du skickar.",
+  "ai.badPlan": "Ange 2–8 olika steg. Använd namn i stället för tillfälliga referenser som p2 eller n1.",
+  "ai.steps": "Slutförda steg",
+  "ai.runSteps": "Kör återstående steg",
+  "ai.stepCost": "Varje steg skickar en begäran med aktuell projektåtkomst. Avgifter kan tillkomma. Historiken förblir lokal. Granskning eller fel pausar körningen.",
+  "ai.nextStep": "Fortsätt efter granskning"
 }

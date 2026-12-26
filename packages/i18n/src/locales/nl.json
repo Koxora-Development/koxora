@@ -1976,5 +1976,21 @@
   "source.jsonConfirm": "De pagina uit ‘{name}’ toevoegen aan het huidige document? De oorspronkelijke pagina blijft ongewijzigd.",
   "source.jsonLimit": "Kies een JSON-paginabestand in UTF-8 van maximaal 2 MiB.",
   "source.jsonUnsupported": "Deze pagina kan niet veilig als JSON worden overgedragen. Gebruik .koxora om het volledige project te behouden.",
-  "ai.noChanges": "De voorgestelde waarden komen al overeen met die in het project."
+  "ai.noChanges": "De voorgestelde waarden komen al overeen met die in het project.",
+  "ai.recovery": "AI-wijzigingen herstellen",
+  "ai.recoveryHelp": "Herstel alleen overeenkomende projecten naar de vorige versie. Latere wijzigingen blijven behouden. Het verwijderen van een vermelding verandert geen projecten.",
+  "ai.uncertain": "Het opslaan van AI-wijzigingen is mogelijk onderbroken.",
+  "ai.receipt.available": "Klaar voor herstel",
+  "ai.receipt.unchanged": "Vorige versie al actief",
+  "ai.receipt.changed": "Gewijzigd of niet beschikbaar",
+  "ai.forgetReceipt": "Vermelding verwijderen",
+  "ai.recovered": "Herstelde projecten · {count}",
+  "ai.savingBatch": "Project {current} van {total} opslaan",
+  "ai.planSteps": "Stappen plannen",
+  "ai.planHelp": "Een genummerde lijst wordt lokaal gesplitst. Anders krijgt het model eenmalig alleen je bericht om 2–8 stappen voor te stellen. Controleer de lijst voor verzending.",
+  "ai.badPlan": "Voer 2 tot 8 verschillende stappen in. Gebruik namen in plaats van tijdelijke verwijzingen zoals p2 of n1.",
+  "ai.steps": "Voltooide stappen",
+  "ai.runSteps": "Resterende stappen uitvoeren",
+  "ai.stepCost": "Elke stap stuurt één mogelijk betaald verzoek met de huidige projecttoegang. De chatgeschiedenis blijft lokaal. Bij controle of fouten pauzeert de uitvoering.",
+  "ai.nextStep": "Doorgaan na controle"
 }

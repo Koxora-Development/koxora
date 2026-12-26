@@ -53,6 +53,7 @@ export type Conversation = {
     text: string;
     started: number;
     preview?: string;
+    saving?: { current: number; total: number };
     sentFiles?: SentFile[];
     stop: () => void;
   };

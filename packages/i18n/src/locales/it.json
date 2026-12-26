@@ -1976,5 +1976,21 @@
   "source.jsonConfirm": "Aggiungere la pagina di «{name}» al documento corrente? La pagina originale rimarrà invariata.",
   "source.jsonLimit": "Scegli un file JSON di pagina in UTF-8 di massimo 2 MiB.",
   "source.jsonUnsupported": "Questa pagina non può essere trasferita in sicurezza in formato JSON. Usa .koxora per conservare il progetto completo.",
-  "ai.noChanges": "I valori proposti corrispondono già a quelli del progetto."
+  "ai.noChanges": "I valori proposti corrispondono già a quelli del progetto.",
+  "ai.recovery": "Ripristina modifiche IA",
+  "ai.recoveryHelp": "Ripristina le versioni precedenti dei soli progetti corrispondenti. Le modifiche successive restano intatte. Rimuovere la voce non modifica i progetti.",
+  "ai.uncertain": "Un salvataggio IA potrebbe essere stato interrotto.",
+  "ai.receipt.available": "Ripristino disponibile",
+  "ai.receipt.unchanged": "Versione precedente già attiva",
+  "ai.receipt.changed": "Modificato o non disponibile",
+  "ai.forgetReceipt": "Rimuovi voce",
+  "ai.recovered": "Progetti ripristinati · {count}",
+  "ai.savingBatch": "Salvataggio del progetto {current} di {total}",
+  "ai.planSteps": "Pianifica passaggi",
+  "ai.planHelp": "Gli elenchi numerati sono divisi in locale. Altrimenti solo il messaggio viene inviato una volta al modello per proporre 2–8 passaggi. Verifica prima di inviare.",
+  "ai.badPlan": "Inserisci da 2 a 8 passaggi distinti. Usa nomi al posto di riferimenti temporanei come p2 o n1.",
+  "ai.steps": "Passaggi completati",
+  "ai.runSteps": "Esegui i passaggi rimanenti",
+  "ai.stepCost": "Ogni passaggio invia una richiesta potenzialmente a pagamento con gli accessi correnti. La cronologia resta locale. Errori o revisioni sospendono l’esecuzione.",
+  "ai.nextStep": "Continua dopo la verifica"
 }

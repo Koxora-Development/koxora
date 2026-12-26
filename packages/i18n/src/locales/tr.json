@@ -1976,5 +1976,21 @@
   "source.jsonConfirm": "“{name}” dosyasındaki sayfa geçerli belgeye eklensin mi? Özgün sayfa değişmeyecek.",
   "source.jsonLimit": "UTF-8 kodlu, en fazla 2 MiB boyutunda bir JSON sayfa dosyası seçin.",
   "source.jsonUnsupported": "Bu sayfa JSON olarak güvenli bir şekilde aktarılamaz. Projenin tamamını korumak için .koxora kullanın.",
-  "ai.noChanges": "Önerilen değerler projedeki değerlerle zaten eşleşiyor."
+  "ai.noChanges": "Önerilen değerler projedeki değerlerle zaten eşleşiyor.",
+  "ai.recovery": "Yapay zekâ değişikliklerini kurtar",
+  "ai.recoveryHelp": "Yalnızca eşleşen projelerin önceki sürümlerini geri yükleyin. Sonraki düzenlemeler korunur. Kaydı kaldırmak projeleri değiştirmez.",
+  "ai.uncertain": "Yapay zekâ kaydı kesintiye uğramış olabilir.",
+  "ai.receipt.available": "Geri yüklenebilir",
+  "ai.receipt.unchanged": "Önceki sürüm zaten etkin",
+  "ai.receipt.changed": "Değişti veya kullanılamıyor",
+  "ai.forgetReceipt": "Kaydı kaldır",
+  "ai.recovered": "Geri yüklenen projeler · {count}",
+  "ai.savingBatch": "Proje kaydediliyor · {current}/{total}",
+  "ai.planSteps": "Adımları planla",
+  "ai.planHelp": "Numaralı liste yerel olarak bölünür. Aksi halde 2–8 adım önermesi için yalnızca iletiniz modele bir kez gönderilir. Göndermeden önce listeyi gözden geçirin.",
+  "ai.badPlan": "2–8 farklı adım girin. p2 veya n1 gibi geçici başvurular yerine ad kullanın.",
+  "ai.steps": "Tamamlanan adımlar",
+  "ai.runSteps": "Kalan adımları çalıştır",
+  "ai.stepCost": "Her adım geçerli proje erişimiyle ücretli olabilecek bir istek gönderir. Geçmiş yerel kalır. İnceleme veya hata olursa işlem duraklar.",
+  "ai.nextStep": "İncelemeden sonra sürdür"
 }

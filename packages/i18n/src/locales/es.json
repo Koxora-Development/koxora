@@ -1976,5 +1976,21 @@
   "source.jsonConfirm": "¿Añadir la página de «{name}» al documento actual? La página original no cambiará.",
   "source.jsonLimit": "Elige un archivo JSON de página en UTF-8 de hasta 2 MiB.",
   "source.jsonUnsupported": "Esta página no se puede transferir de forma segura en JSON. Usa .koxora para conservar el proyecto completo.",
-  "ai.noChanges": "Los valores propuestos ya coinciden con los del proyecto."
+  "ai.noChanges": "Los valores propuestos ya coinciden con los del proyecto.",
+  "ai.recovery": "Recuperar cambios de IA",
+  "ai.recoveryHelp": "Restaura solo las versiones anteriores de proyectos coincidentes. Se conservan las ediciones posteriores. Quitar el registro no modifica ningún proyecto.",
+  "ai.uncertain": "Es posible que se haya interrumpido un guardado de IA.",
+  "ai.receipt.available": "Listo para restaurar",
+  "ai.receipt.unchanged": "Ya está en la versión anterior",
+  "ai.receipt.changed": "Modificado o no disponible",
+  "ai.forgetReceipt": "Quitar registro",
+  "ai.recovered": "Proyectos restaurados · {count}",
+  "ai.savingBatch": "Guardando el proyecto {current} de {total}",
+  "ai.planSteps": "Planificar pasos",
+  "ai.planHelp": "Una lista numerada se divide localmente. En otro caso solo se envía el mensaje al modelo una vez para proponer de 2 a 8 pasos. Revisa la lista antes de enviarla.",
+  "ai.badPlan": "Introduce de 2 a 8 pasos distintos. Usa nombres en lugar de referencias temporales como p2 o n1.",
+  "ai.steps": "Pasos completados",
+  "ai.runSteps": "Ejecutar pasos restantes",
+  "ai.stepCost": "Cada paso envía una solicitud con el acceso actual a proyectos. Puede tener coste. El historial es local. Los errores y las revisiones pausan el proceso.",
+  "ai.nextStep": "Continuar tras revisar"
 }

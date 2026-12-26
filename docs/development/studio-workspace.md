@@ -1,6 +1,6 @@
 # Customise the workspace and use optional chat
 
-These controls are part of the v0.4.1 development build. Projects continue to work offline without an AI service or a Koxora account.
+Step planning and multi-project recovery are in development for v0.5.0. Projects continue to work offline without an AI service or a Koxora account.
 
 ## Move or recover a panel
 
@@ -99,9 +99,27 @@ Use automatic edits only with models and inputs you trust. Instructions in a doc
 - **Deletion** always requires review. Check every affected project before confirming. One deletion holds the entire group of edits for approval, including clearing a label or cell. The model may propose removing a shape with its connections, a page or a document. Moving a whole project to Trash must be the only action. Confirming it ends the grant. The assistant cannot empty Trash.
 - **Conflicts** stop automatic edits. If a target has changed, check the latest project and repeat the request. Repaired or ambiguous replies stay available for review. Incomplete and invalid actions cannot be applied.
 
-**Undo** reverts the active project's changes together, including its name. For another project, use previous-save recovery before further saves. Studio checks the revisions of all targets before writing. Desktop files are replaced individually. If a write fails, Studio attempts to restore matching previous revisions and warns if the result is uncertain. After a crash during a multi-file save, check each project.
+**Undo** reverts the active project's changes together, including its name. Studio checks all targets before writing and replaces each desktop file separately. If a write fails, Studio attempts to roll back matching revisions and warns about uncertain results. See [recover changes](#recover-changes-to-several-projects) before you make further saves.
 
 Use the visible access button above the composer to revoke access and stop any pending request. Switching models, clearing the chat, changing the storage location or closing Studio ends access. Access to just the current project also ends when leaving it. A grant never includes credentials or accounts. Revoking it cannot recall data already sent. Prior answers can still quote project content, so review shared history or clear the chat.
+
+## Plan a longer task on desktop
+
+Open **+ → Plan steps**. A list of 2–8 numbered lines splits locally. For any other message the planner sends the message once to the configured model. Planning excludes project snapshots, chat history and files, and cannot use tools. Review the list before sending anything else. Use unique titles and describe the intended target in each instruction. Temporary references like `p2`, `n1` or `c3` can change after edits and are rejected in a plan.
+
+1. Add a switch for each floor on the West building page.
+2. Add one access point beside each switch on the West building page.
+3. Label the access points on the West building page by floor.
+
+Edit the current step in the composer. **Send** runs it once with the current permissions. With **All local projects**, **Run remaining steps** authorizes one request per remaining step. Check the provider and potential charges first. Each step uses fresh project context without earlier exchanges. Step messages stay out of subsequent chat history. If a proposal requires review, inspect and apply it as appropriate, then use **Continue after review** to advance manually. Check the result before continuing. This button also lets you skip a proposal.
+
+**Stop request** stops further work. Completed changes stay in place. Correct a failed instruction and send it again when ready. Studio never pays for a retry automatically. On a conflict, inspect the latest files, renew access and plan the remaining work again. Changing the model or grant, leaving the active project or closing the session can discard the checklist. A checklist cannot resume automatically after a restart.
+
+## Recover changes to several projects
+
+Open **File → Recover AI changes** in the same desktop profile and storage directory. A pending group also appears after an interruption. Choose the group by time, check the project names and restore the matching previous saves together. Recovery ends project access. A file that was never written or has already been restored needs no change. Studio skips later edits and unavailable projects. If the files change during review, reopen recovery and inspect them again.
+
+Each multi-project save records local project IDs, timestamps and revision fingerprints before the first write. The actual previous saves remain in the project files. Each subsequent save may replace that previous revision. The list retains interrupted groups and up to eight recent completed groups. Removing a record leaves projects intact. Clearing application storage or losing the profile can remove this list. Keep independent backups. Single-project edits, new projects and Trash operations use the existing undo, previous-save or Trash controls.
 
 ## Review a proposal
 

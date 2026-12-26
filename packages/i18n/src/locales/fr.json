@@ -1976,5 +1976,21 @@
   "source.jsonConfirm": "Ajouter la page de « {name} » au document actuel ? La page d’origine restera inchangée.",
   "source.jsonLimit": "Choisissez un fichier de page JSON encodé en UTF-8 de 2 Mio maximum.",
   "source.jsonUnsupported": "Cette page ne peut pas être transférée en toute sécurité au format JSON. Utilisez .koxora pour conserver le projet complet.",
-  "ai.noChanges": "Les valeurs proposées correspondent déjà à celles du projet."
+  "ai.noChanges": "Les valeurs proposées correspondent déjà à celles du projet.",
+  "ai.recovery": "Récupérer les modifications de l’IA",
+  "ai.recoveryHelp": "Seuls les projets correspondants seront restaurés. Les modifications ultérieures seront conservées. Supprimer l’entrée ne modifie aucun projet.",
+  "ai.uncertain": "Un enregistrement de l’IA a pu être interrompu.",
+  "ai.receipt.available": "Restauration possible",
+  "ai.receipt.unchanged": "Version précédente déjà active",
+  "ai.receipt.changed": "Modifié ou indisponible",
+  "ai.forgetReceipt": "Supprimer l’entrée",
+  "ai.recovered": "Projets restaurés · {count}",
+  "ai.savingBatch": "Enregistrement du projet {current} sur {total}",
+  "ai.planSteps": "Planifier les étapes",
+  "ai.planHelp": "Une liste numérotée est découpée localement. Sinon, seul votre message est envoyé une fois au modèle pour proposer 2 à 8 étapes. Vérifiez la liste avant envoi.",
+  "ai.badPlan": "Saisissez 2 à 8 étapes distinctes. Utilisez des noms plutôt que des références temporaires comme p2 ou n1.",
+  "ai.steps": "Étapes terminées",
+  "ai.runSteps": "Exécuter les étapes restantes",
+  "ai.stepCost": "Chaque étape envoie une requête potentiellement payante avec l’accès actuel aux projets. L’historique reste local. Une vérification ou une erreur suspend l’exécution.",
+  "ai.nextStep": "Continuer après vérification"
 }

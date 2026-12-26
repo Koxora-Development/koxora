@@ -1978,5 +1978,21 @@
   "source.jsonConfirm": "Dodać stronę z pliku „{name}” do bieżącego dokumentu? Oryginalna strona pozostanie bez zmian.",
   "source.jsonLimit": "Wybierz plik JSON strony w kodowaniu UTF-8 o rozmiarze do 2 MiB.",
   "source.jsonUnsupported": "Tej strony nie można bezpiecznie przenieść w formacie JSON. Aby zachować cały projekt, użyj formatu .koxora.",
-  "ai.noChanges": "Proponowane wartości są już zgodne z wartościami w projekcie."
+  "ai.noChanges": "Proponowane wartości są już zgodne z wartościami w projekcie.",
+  "ai.recovery": "Odzyskaj zmiany AI",
+  "ai.recoveryHelp": "Przywróć poprzednią wersję tylko zgodnych projektów. Późniejsze zmiany zostaną zachowane. Usunięcie wpisu nie zmieni projektów.",
+  "ai.uncertain": "Zapisywanie zmian AI mogło zostać przerwane.",
+  "ai.receipt.available": "Można przywrócić",
+  "ai.receipt.unchanged": "Poprzednia wersja jest już aktywna",
+  "ai.receipt.changed": "Zmieniony lub niedostępny",
+  "ai.forgetReceipt": "Usuń wpis",
+  "ai.recovered": "Przywrócone projekty · {count}",
+  "ai.savingBatch": "Zapisywanie projektu {current} z {total}",
+  "ai.planSteps": "Zaplanuj kroki",
+  "ai.planHelp": "Lista numerowana jest dzielona lokalnie. W innym przypadku tylko wiadomość trafi raz do modelu, aby zaproponował 2–8 kroków. Sprawdź listę przed wysłaniem.",
+  "ai.badPlan": "Wpisz od 2 do 8 różnych kroków. Użyj nazw zamiast tymczasowych odwołań takich jak p2 lub n1.",
+  "ai.steps": "Ukończone kroki",
+  "ai.runSteps": "Wykonaj pozostałe kroki",
+  "ai.stepCost": "Każdy krok wysyła potencjalnie płatne żądanie z bieżącym dostępem do projektów. Historia zostaje lokalnie. Błędy i przegląd wstrzymują pracę.",
+  "ai.nextStep": "Kontynuuj po sprawdzeniu"
 }

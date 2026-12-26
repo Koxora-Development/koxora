@@ -1978,5 +1978,21 @@
   "source.jsonConfirm": "Přidat stránku ze souboru „{name}“ do aktuálního dokumentu? Původní stránka zůstane beze změny.",
   "source.jsonLimit": "Vyberte soubor JSON stránky v kódování UTF-8 o velikosti nejvýše 2 MiB.",
   "source.jsonUnsupported": "Tuto stránku nelze bezpečně přenést ve formátu JSON. Chcete-li zachovat celý projekt, použijte formát .koxora.",
-  "ai.noChanges": "Navržené hodnoty již odpovídají hodnotám v projektu."
+  "ai.noChanges": "Navržené hodnoty již odpovídají hodnotám v projektu.",
+  "ai.recovery": "Obnovit změny AI",
+  "ai.recoveryHelp": "Obnoví se pouze odpovídající projekty. Pozdější úpravy zůstanou zachovány. Odebrání záznamu nezmění projekty.",
+  "ai.uncertain": "Ukládání změn AI mohlo být přerušeno.",
+  "ai.receipt.available": "Lze obnovit",
+  "ai.receipt.unchanged": "Předchozí verze je již aktivní",
+  "ai.receipt.changed": "Změněno nebo nedostupné",
+  "ai.forgetReceipt": "Odebrat záznam",
+  "ai.recovered": "Obnovené projekty · {count}",
+  "ai.savingBatch": "Ukládání projektu {current} z {total}",
+  "ai.planSteps": "Naplánovat kroky",
+  "ai.planHelp": "Číslovaný seznam se rozdělí místně. Jinak model jednou obdrží pouze zprávu a navrhne 2–8 kroků. Před odesláním seznam ověřte.",
+  "ai.badPlan": "Zadejte 2 až 8 různých kroků. Místo dočasných odkazů typu p2 nebo n1 použijte názvy.",
+  "ai.steps": "Dokončené kroky",
+  "ai.runSteps": "Spustit zbývající kroky",
+  "ai.stepCost": "Každý krok odešle možná placený požadavek s aktuálním přístupem k projektům. Historie zůstává místní. Kontrola či chyby běh pozastaví.",
+  "ai.nextStep": "Pokračovat po kontrole"
 }

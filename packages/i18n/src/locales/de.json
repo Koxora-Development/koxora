@@ -1976,5 +1976,21 @@
   "source.jsonConfirm": "Seite aus „{name}“ zum aktuellen Dokument hinzufügen? Die ursprüngliche Seite bleibt unverändert.",
   "source.jsonLimit": "Wähle eine UTF-8-kodierte JSON-Seitendatei mit höchstens 2 MiB.",
   "source.jsonUnsupported": "Diese Seite lässt sich nicht sicher als JSON übertragen. Nutze .koxora, um das vollständige Projekt zu erhalten.",
-  "ai.noChanges": "Die vorgeschlagenen Werte stimmen bereits mit denen im Projekt überein."
+  "ai.noChanges": "Die vorgeschlagenen Werte stimmen bereits mit denen im Projekt überein.",
+  "ai.recovery": "KI-Änderungen wiederherstellen",
+  "ai.recoveryHelp": "Nur passende Projekte werden auf den vorherigen Stand zurückgesetzt. Spätere Änderungen bleiben erhalten. Das Entfernen des Eintrags ändert keine Projekte.",
+  "ai.uncertain": "Ein KI-Speichervorgang wurde möglicherweise unterbrochen.",
+  "ai.receipt.available": "Wiederherstellung möglich",
+  "ai.receipt.unchanged": "Bereits auf dem vorherigen Stand",
+  "ai.receipt.changed": "Geändert oder nicht verfügbar",
+  "ai.forgetReceipt": "Eintrag entfernen",
+  "ai.recovered": "Wiederhergestellte Projekte · {count}",
+  "ai.savingBatch": "Projekt {current} von {total} wird gespeichert",
+  "ai.planSteps": "Schritte planen",
+  "ai.planHelp": "Nummerierte Listen werden lokal aufgeteilt. Sonst erhält das Modell einmal nur deine Nachricht, um 2–8 Schritte vorzuschlagen. Prüfe die Liste vor dem Senden.",
+  "ai.badPlan": "Gib 2–8 unterschiedliche Schritte ein. Verwende Namen anstelle von vorläufigen Kürzeln wie p2 oder n1.",
+  "ai.steps": "Erledigte Schritte",
+  "ai.runSteps": "Verbleibende Schritte ausführen",
+  "ai.stepCost": "Jeder Schritt sendet eine möglicherweise kostenpflichtige Anfrage mit aktuellem Projektzugriff. Der Chatverlauf bleibt lokal. Prüfungen und Fehler pausieren den Ablauf.",
+  "ai.nextStep": "Nach Prüfung fortsetzen"
 }
