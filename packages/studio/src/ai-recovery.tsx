@@ -60,7 +60,7 @@ export function AiRecoveryDialog({
   locale: string;
   receipts: BatchReceipt[];
   repository: ProjectRepository;
-  restore: (receipt: string, ids: string[]) => Promise<boolean>;
+  restore: (receipt: BatchReceipt, ids: string[]) => Promise<boolean>;
   close: () => void;
   reload: () => void;
 }) {
@@ -71,12 +71,12 @@ export function AiRecoveryDialog({
     receipts.find((r) => !r.completed) ??
     receipts[0];
   const [snapshot, setSnapshot] = useState<{
-    id: string;
+    receipt: BatchReceipt;
     items: RecoveryItem[];
   }>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const items = current?.id === snapshot?.id ? snapshot?.items : undefined;
+  const items = current === snapshot?.receipt ? snapshot?.items : undefined;
   useEffect(() => {
     if (!current) return;
     let active = true;
@@ -85,7 +85,7 @@ export function AiRecoveryDialog({
     void desktopRecovery()
       .then((r) => r.inspect(repository, current.id))
       .then((rows) => {
-        if (active) setSnapshot({ id: current.id, items: rows });
+        if (active) setSnapshot({ receipt: current, items: rows });
       })
       .catch(() => {
         if (active) setFailed(true);
@@ -101,7 +101,7 @@ export function AiRecoveryDialog({
     setBusy(true);
     try {
       if (remove) (await desktopRecovery()).forget(current.id);
-      else if (!(await restore(current.id, approved))) throw new Error();
+      else if (!(await restore(current, approved))) throw new Error();
       reload();
       close();
     } catch {

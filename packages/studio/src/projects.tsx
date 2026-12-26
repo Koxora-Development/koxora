@@ -167,6 +167,7 @@ import {
   type ProjectSummary,
   PartialTransferError,
   PartialBatchError,
+  type BatchReceipt,
 } from '@koxora/persistence';
 import { native as nativeCore } from './native-core';
 const native = nativeCore;
@@ -242,6 +243,11 @@ export function Projects({
       ),
   );
   const recovery = useBatchReceipts();
+  const [savingBatch, showBatch] = useState<{
+    current: number;
+    total: number;
+    stop: () => void;
+  } | null>(null);
   const [recoverBatch, setRecoverBatch] = useState(false);
   const [hideRecovery, setHideRecovery] = useState(false);
   const [templateRepository] = useState(() => new LocalTemplateRepository());
@@ -918,6 +924,11 @@ export function Projects({
       timeStyle: 'short',
     }).format(new Date(value));
   function report(error: unknown) {
+    if (error instanceof PartialBatchError) {
+      setError('ai.partialSave');
+      setErrorPath(null);
+      return;
+    }
     if (
       error instanceof PartialTransferError ||
       error instanceof WorkbookError
@@ -1654,6 +1665,21 @@ export function Projects({
     });
     setNotice(failed.length ? summary + ' ' + failed.join(', ') : summary);
   }
+  async function purgeReceipts(ids: string[]) {
+    if (!native || !ids.length) return;
+    try {
+      if (
+        Object.keys(localStorage).some((k) =>
+          k.startsWith('koxora.ai-batch.v1.'),
+        )
+      ) {
+        (await desktopRecovery()).purge(ids);
+        recovery.reload();
+      }
+    } catch {
+      report(new ProjectError('storage'));
+    }
+  }
   const emptyTrash: EmptyTrashActions = {
     prepare: () =>
       repository.prepareEmptyTrash(
@@ -1666,6 +1692,7 @@ export function Projects({
           confirmed,
           projectRef.current?.manifest.projectId,
         );
+        await purgeReceipts(removed.map((x) => x.id));
         batchReport(
           removed.map((x) => x.title),
           skipped.map((x) => x.title + ' · ' + x.id.slice(-8)),
@@ -1784,6 +1811,7 @@ export function Projects({
           throw new ProjectError('conflict');
         if (!expected) throw new ProjectError('conflict');
         await repository.purge(id, expected);
+        await purgeReceipts([id]);
         return;
       }
       const opened = await repository.open(id, false, action === 'restore');
@@ -3000,7 +3028,7 @@ export function Projects({
       ],
     },
   ];
-  async function restoreBatch(id: string, ids: string[]) {
+  async function restoreBatch(id: BatchReceipt, ids: string[]) {
     if (
       ai?.conversation.waiting ||
       propertyDraft ||
@@ -3010,19 +3038,35 @@ export function Projects({
       return false;
     return preserveAndRun(async () => {
       const journal = await desktopRecovery();
-      const restored = await journal.restore(
-        repository,
-        id,
-        ids,
-        () => session.current === loadVersion,
-      );
+      for (const target of ids) revokeBeforeReplacement(target);
+      let restored;
+      try {
+        restored = await journal.restore(
+          repository,
+          id,
+          ids,
+          () => session.current === loadVersion,
+        );
+      } catch (error) {
+        if (error instanceof PartialBatchError) {
+          // preserveAndRun flushed the active draft before attempting restore.
+          // Never autosave the displaced in-memory revision back over a file.
+          for (const target of ids) closeDeletedProject(target);
+          setHideRecovery(false);
+          setRecoverBatch(false);
+          setBranchVersion((v) => v + 1);
+          await refresh().catch(() => undefined);
+        }
+        throw error;
+      } finally {
+        recovery.reload();
+      }
       const active = restored.find(
         (r) =>
           r.project.manifest.projectId ===
           projectRef.current?.manifest.projectId,
       );
       return () => {
-        for (const target of ids) revokeBeforeReplacement(target);
         if (active) {
           enter(active.project);
           setToken(active.token);
@@ -3039,6 +3083,7 @@ export function Projects({
     canCommit: () => boolean,
     reviewed = false,
     progress?: (done: number, total: number) => void,
+    committed?: (id: string, token: string) => void,
   ): Promise<import('./navigation-context').AssistantSave> {
     if (
       access.mode !== 'all' ||
@@ -3071,10 +3116,15 @@ export function Projects({
     )
       return 'ai.conflict';
     let partial = false;
+    let cancelled = false;
+    const stop = () => {
+      cancelled = true;
+    };
     let noChanges = false;
     const savedAll = await preserveAndRun(async (latest) => {
       const current = projectRef.current;
       const valid = () =>
+        !cancelled &&
         canCommit() &&
         session.current === loadVersion &&
         current === projectRef.current &&
@@ -3109,7 +3159,14 @@ export function Projects({
           entries,
           valid,
           journal,
-          progress,
+          (done, total) => {
+            if (total > 1) showBatch({ current: done + 1, total, stop });
+            progress?.(done, total);
+          },
+        );
+        showBatch(null);
+        entries.forEach((entry, i) =>
+          committed?.(entry.project.manifest.projectId, tokens[i]),
         );
         if (staged && active)
           return () => {
@@ -3130,10 +3187,16 @@ export function Projects({
         throw error;
       }
     });
+    showBatch(null);
     if (plans.length > 1) recovery.reload();
     if (plans.some((plan) => plan !== active))
       setBranchVersion((version) => version + 1);
-    if (!savedAll) return partial ? 'ai.partialSave' : 'ai.conflict';
+    if (!savedAll)
+      return partial
+        ? 'ai.partialSave'
+        : cancelled
+          ? 'ai.stopped'
+          : 'ai.conflict';
     if (noChanges) return 'ai.noChanges';
     if (trash) return 'ai.trashed';
     return active && plans.length === 1 ? 'ai.applied' : 'ai.savedProjects';
@@ -3179,6 +3242,29 @@ export function Projects({
       current: workspacePageId ? project : null,
       create: saveNewProject,
       savePlans: saveAssistantPlans,
+      checkStep: async (targets, expected) => {
+        const revisions = new Map<string, string>();
+        for (const target of targets) {
+          const id = target.manifest.projectId;
+          const previous =
+            target === project && project === saved
+              ? token
+              : assistantRevisions.get(target);
+          if (!previous || (expected && expected.get(id) !== previous))
+            throw new ProjectError('conflict');
+          await repository.checkRevision(id, previous);
+          revisions.set(id, previous);
+        }
+        if (
+          (expected && expected.size !== revisions.size) ||
+          session.current !== loadVersion ||
+          propertyDraft ||
+          projectRef.current !== project ||
+          canvasRef.current?.hasPendingInput()
+        )
+          throw new ProjectError('conflict');
+        return revisions;
+      },
       apply: (plan) => {
         if (
           navigationLock.current ||
@@ -3802,6 +3888,30 @@ export function Projects({
                 onClick={() => setImporting(false)}
               >
                 {t('project.cancel')}
+              </button>
+            </div>
+          </Dialog>
+        )}
+        {savingBatch && (
+          <Dialog title={t('operation.saving')} onCancel={savingBatch.stop}>
+            <p role="status">
+              {t('ai.savingBatch', {
+                current: savingBatch.current,
+                total: savingBatch.total,
+              })}
+            </p>
+            <progress
+              aria-label={t('operation.saving')}
+              value={savingBatch.current - 1}
+              max={savingBatch.total}
+            />
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="button"
+                onClick={savingBatch.stop}
+              >
+                {t('ai.stop')}
               </button>
             </div>
           </Dialog>

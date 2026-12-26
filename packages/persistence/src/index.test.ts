@@ -817,7 +817,12 @@ it('recovers matching multi-file changes across restart without retaining conten
   const approved = statuses
     .filter((r) => r.state === 'available')
     .map((r) => r.id);
-  const restored = await fresh.restore(repo, id, approved, () => true);
+  const restored = await fresh.restore(
+    repo,
+    fresh.list()[0],
+    approved,
+    () => true,
+  );
   expect(restored.map((r) => r.project.manifest.title)).toEqual([
     'Before 0',
     'Before 2',
@@ -834,7 +839,7 @@ it('recovers matching multi-file changes across restart without retaining conten
     'unchanged',
   ]);
   await expect(
-    fresh.restore(repo, id, approved, () => true),
+    fresh.restore(repo, fresh.list()[0], approved, () => true),
   ).rejects.toMatchObject({ code: 'conflict' });
   fresh.forget(id);
   expect(fresh.list()).toEqual([]);
@@ -852,11 +857,11 @@ it('rechecks all reviewed revisions before recovery and never replays over a new
   await repo.save(entries[2].project, tokens[2]);
   const current = new Map(store.data);
   await expect(
-    journal.restore(repo, id, reviewed, () => true),
+    journal.restore(repo, journal.list()[0], reviewed, () => true),
   ).rejects.toMatchObject({ code: 'conflict' });
   expect(store.data).toEqual(current);
   await expect(
-    journal.restore(repo, id, reviewed.slice(0, 2), () => false),
+    journal.restore(repo, journal.list()[0], reviewed.slice(0, 2), () => false),
   ).rejects.toMatchObject({ code: 'conflict' });
   expect(store.data).toEqual(current);
 });
@@ -884,4 +889,66 @@ it('stops cleanly on cancellation or unavailable recovery metadata before anothe
     'quota',
   );
   expect(store.data).toEqual(before);
+});
+it('binds recovery to the exact reviewed receipt, preserving original legacy JSON and its whitespace', async () => {
+  const { readFileSync } = await import('node:fs');
+  const legacy =
+    readFileSync(
+      new URL('../../project/fixtures/legacy-json-v1.json', import.meta.url),
+      'utf8',
+    ) + '\n';
+  const original = await parseProject(legacy);
+  const { repo, store } = setup(),
+    { storage, data } = localReceipts();
+  const id = original.manifest.projectId;
+  const expected = JSON.stringify({ current: legacy, previous: null });
+  store.data.set(id, expected);
+  original.manifest.title = 'Changed';
+  const journal = await BatchRecovery.forDirectory(storage, 'a');
+  const [committed] = await repo.saveBatch(
+    [{ project: original, expected }],
+    () => true,
+    journal,
+  );
+  const [receipt] = journal.list(),
+    [[key, raw]] = data;
+  data.set(key, JSON.stringify({ ...receipt, time: receipt.time + 1 }));
+  await expect(
+    journal.restore(repo, receipt, [id], () => true),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  expect(store.data.get(id)).toBe(committed);
+  data.set(key, raw);
+  await journal.restore(repo, receipt, [id], () => true);
+  expect(JSON.parse(store.data.get(id)!).current).toBe(legacy);
+  expect((await journal.inspect(repo, receipt.id))[0].state).toBe('unchanged');
+});
+it('exposes an interrupted recovery, resumes remaining files and forgets purged IDs', async () => {
+  const { store, repo, entries } = await batch();
+  const { storage, data } = localReceipts();
+  const journal = await BatchRecovery.forDirectory(storage, 'a');
+  await repo.saveBatch(entries, () => true, journal);
+  const [receipt] = journal.list(),
+    ids = receipt.targets.map((item) => item.id);
+  const write = store.write.bind(store);
+  let count = 0;
+  store.write = async (...args) => {
+    if (++count >= 2) throw new ProjectError('storage');
+    return write(...args);
+  };
+  await expect(journal.restore(repo, receipt, ids, () => true)).rejects.toThrow(
+    PartialBatchError,
+  );
+  const [interrupted] = journal.list();
+  expect(interrupted.completed).toBe(false);
+  expect(
+    (await journal.inspect(repo, receipt.id)).map((row) => row.state),
+  ).toEqual(['unchanged', 'available', 'available']);
+  store.write = write;
+  await journal.restore(repo, interrupted, ids.slice(1), () => true);
+  expect(journal.list()[0].completed).toBe(true);
+  journal.purge(ids.slice(1));
+  expect(journal.list()[0].targets).toHaveLength(1);
+  expect(JSON.stringify([...data])).not.toContain(ids[1]);
+  journal.purge(ids);
+  expect(data.size).toBe(0);
 });

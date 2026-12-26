@@ -9,6 +9,7 @@ export type AssistantSave =
   | 'ai.trashed'
   | 'ai.noChanges'
   | 'ai.conflict'
+  | 'ai.stopped'
   | 'ai.partialSave';
 export const NavigationContext = createContext<{
   projects: ProjectSummary[];
@@ -18,12 +19,17 @@ export const NavigationContext = createContext<{
     tools: { id: string; label: string; run: () => void; disabled: boolean }[];
     apply: (plan: AssistantPlan) => boolean;
     create: (project: Project, canCommit?: () => boolean) => Promise<boolean>;
+    checkStep?: (
+      projects: Project[],
+      expected?: Map<string, string>,
+    ) => Promise<Map<string, string>>;
     savePlans: (
       plans: AssistantPlan[],
       access: ProjectAccess,
       canCommit: () => boolean,
       reviewed?: boolean,
       progress?: (done: number, total: number) => void,
+      committed?: (id: string, token: string) => void,
     ) => Promise<AssistantSave>;
     saveCopy: (project: Project) => Promise<boolean>;
   };

@@ -25,6 +25,7 @@ interface ChatFixture {
   probes: string[];
   probeReasoningOff?: boolean;
   pause?: boolean;
+  waitForWrite?: boolean;
   paused: { command: string; requestId: unknown; release: () => void }[];
   cancellations: Record<string, unknown>[];
   refuse?: boolean;
@@ -75,6 +76,16 @@ async function desktop(page: Page, damaged = false, home = false) {
             if (command === 'project_read')
               return records.get(args.id as string) ?? null;
             if (command === 'project_write') {
+              if (window.chatFixture.waitForWrite) {
+                window.chatFixture.waitForWrite = false;
+                await new Promise<void>((release) =>
+                  window.chatFixture.paused.push({
+                    command,
+                    requestId: null,
+                    release,
+                  }),
+                );
+              }
               const id = args.id as string;
               if ((records.get(id) ?? null) !== args.expected) throw 'conflict';
               records.set(id, args.value as string);
@@ -3689,4 +3700,32 @@ test('recover a reviewed desktop batch locally and preserve any later project ed
     await page.evaluate((key) => window.chatFixture.records.get(key), id),
   ).toBe(token);
   await expect(button(root, 'Revoke project access')).toHaveCount(0);
+});
+test('stop a native batch from outside the frozen canvas while its first file is pending', async ({
+  page,
+}) => {
+  const { active, other, root } = await twoProjectSession(page, 'all');
+  const before = await page.evaluate(() => [...window.chatFixture.records]);
+  await page.evaluate(
+    (response) => {
+      window.chatFixture.waitForWrite = true;
+      window.chatFixture.response = response;
+    },
+    actions(
+      { op: 'renamePage', page: active.page, title: 'New' },
+      { op: 'renamePage', page: other.page, title: 'Other' },
+    ),
+  );
+  await root.getByLabel('Your message').fill('Change the page titles');
+  await button(root, 'Send to Ollama').click();
+  const dialog = page.getByRole('dialog', { name: 'Saving on this device…' });
+  await expect(dialog).toContainText('Saving project 1 of 2');
+  await button(dialog, 'Stop request').click();
+  await page.evaluate(() => window.chatFixture.paused.shift()!.release());
+  await expect(dialog).toHaveCount(0);
+  await expect(root).toContainText('Request stopped.');
+  expect(await page.evaluate(() => [...window.chatFixture.records])).toEqual(
+    before,
+  );
+  await expect(tab(page, 'Goals')).toBeVisible();
 });

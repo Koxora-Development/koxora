@@ -217,6 +217,35 @@ export class ProjectRepository {
     else await this.writeFiles(updates, canCommit, recovery, progress);
     return updates.map(({ value }) => value);
   }
+  /** Swap exact serialized heads after validating all previous generations.
+   * In particular, retain legacy JSON bytes until the next ordinary edit. */
+  async restorePreviousBatch(
+    entries: readonly { id: string; expected: string }[],
+    canCommit: () => boolean,
+  ) {
+    const targets = entries.map(({ id, expected }) => ({ id, expected }));
+    if (!validBatch(targets)) throw new ProjectError('invalid');
+    const updates: SnapshotUpdate[] = [],
+      restored: { project: Project; token: string }[] = [];
+    for (const { id, expected } of targets) {
+      const record = envelope(expected);
+      if (record.deleted || !record.previous)
+        throw new ProjectError('conflict');
+      const project = await parseProject(record.previous);
+      if (project.manifest.projectId !== id) throw new ProjectError('invalid');
+      const value = JSON.stringify({
+        ...record,
+        current: record.previous,
+        previous: record.current,
+      });
+      updates.push({ id, expected, value });
+      restored.push({ project, token: value });
+    }
+    if (!canCommit()) throw new ProjectError('conflict');
+    if (this.store.writeBatch) await this.store.writeBatch(updates, canCommit);
+    else await this.writeFiles(updates, canCommit);
+    return restored;
+  }
   private async writeFiles(
     updates: readonly SnapshotUpdate[],
     canCommit: () => boolean,

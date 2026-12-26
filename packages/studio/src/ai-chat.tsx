@@ -618,7 +618,10 @@ export function AiChat({
                   : old,
               ),
           );
-          if (stoppedLocally && turn.result === 'ai.conflict')
+          if (
+            turn.result === 'ai.stopped' ||
+            (stoppedLocally && turn.result === 'ai.conflict')
+          )
             throw 'cancelled';
           if (
             turn.result === 'ai.savedProjects' ||

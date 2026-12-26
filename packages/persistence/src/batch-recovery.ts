@@ -1,10 +1,4 @@
-import {
-  isId,
-  parseProject,
-  ProjectError,
-  sha256,
-  type Project,
-} from '@koxora/project';
+import { isId, parseProject, ProjectError, sha256 } from '@koxora/project';
 import type { ProjectRepository, SnapshotUpdate } from './index';
 
 // A receipt is a list of fingerprints, never a second library of private
@@ -96,6 +90,15 @@ export class BatchRecovery {
     this.read(id);
     this.storage.removeItem(this.prefix + id);
   }
+  purge(ids: readonly string[]) {
+    const removed = new Set(ids);
+    for (const entry of this.list()) {
+      const targets = entry.targets.filter((t) => !removed.has(t.id));
+      if (targets.length === entry.targets.length) continue;
+      if (targets.length) this.store({ ...entry, targets });
+      else this.forget(entry.id);
+    }
+  }
   async prepare(updates: readonly SnapshotUpdate[]) {
     const targets: Fingerprint[] = [];
     for (const { id, expected, value } of updates) {
@@ -140,7 +143,7 @@ export class BatchRecovery {
     target: Fingerprint,
   ): Promise<{
     item: RecoveryItem;
-    change?: { project: Project; expected: string };
+    change?: { id: string; expected: string };
   }> {
     const { id, before, after } = target;
     try {
@@ -159,7 +162,7 @@ export class BatchRecovery {
       if (project.manifest.projectId !== id) throw new ProjectError('invalid');
       return {
         item: { id, title, state: 'available' },
-        change: { project, expected: current.token },
+        change: { id, expected: current.token },
       };
     } catch {
       return { item: { id, state: 'changed' } };
@@ -173,14 +176,17 @@ export class BatchRecovery {
   }
   async restore(
     repository: ProjectRepository,
-    id: string,
+    reviewed: BatchReceipt,
     approved: readonly string[],
     valid: () => boolean,
   ) {
+    const id = reviewed.id;
     const receipt = this.read(id);
+    if (JSON.stringify(reviewed) !== JSON.stringify(receipt))
+      throw new ProjectError('conflict');
     if (!approved.length || new Set(approved).size !== approved.length)
       throw new ProjectError('invalid');
-    const changes: { project: Project; expected: string }[] = [];
+    const changes: { id: string; expected: string }[] = [];
     for (const target of receipt.targets) {
       if (!approved.includes(target.id)) continue;
       const { change } = await this.inspectTarget(repository, target);
@@ -193,7 +199,21 @@ export class BatchRecovery {
     // every project before writing. A crash during restore remains resumable.
     if (JSON.stringify(this.read(id)) !== JSON.stringify(receipt))
       throw new ProjectError('conflict');
-    const tokens = await repository.saveBatch(changes, valid);
-    return changes.map(({ project }, i) => ({ project, token: tokens[i] }));
+    const pending = { ...receipt, completed: false };
+    this.store(pending);
+    const matches = () =>
+      JSON.stringify(this.read(id)) === JSON.stringify(pending);
+    const restored = await repository.restorePreviousBatch(
+      changes,
+      () => valid() && matches(),
+    );
+    // An interrupted restore must surface on restart. A failed metadata
+    // update must never turn a committed file change into an apparent failure.
+    try {
+      if (matches()) this.store({ ...pending, completed: true });
+    } catch {
+      /* The pending receipt remains safe to inspect. */
+    }
+    return restored;
   }
 }
