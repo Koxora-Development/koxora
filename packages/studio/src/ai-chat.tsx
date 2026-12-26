@@ -1,8 +1,16 @@
 import {
+  listedSteps,
+  validateSteps,
+  proposedSteps,
+  afterStep,
+  type StepSequence,
+} from './ai-steps';
+import {
   useContext,
   useId,
   useLayoutEffect,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -237,10 +245,43 @@ export function AiChat({
   const [attach, setAttach] = useState<DiagramSource | null>(null);
   // Positive consent for an extra attachment is page-local. A refusal travels
   // with the unsent draft, including after a failed request or page switch.
+  const planContext = JSON.stringify([
+    profile.provider,
+    profile.origin,
+    profile.model,
+  ]);
+  const active = navigation?.assistant?.current?.manifest.projectId;
+  const [sequence, setSequence] = useState<StepSequence>();
+  const steps =
+    sequence && sequence.index < sequence.prompts.length ? sequence : undefined;
+  if (
+    sequence &&
+    (sequence.context !== planContext ||
+      (steps && (steps.access !== access || steps.active !== active)))
+  )
+    setSequence(undefined);
   const [grantHistory, setGrantHistory] = useState(false);
   const withHistory =
-    !withoutHistory && (profile.includeHistory || grantHistory);
+    !withoutHistory &&
+    !(sequence && sequence.index < sequence.prompts.length) &&
+    (profile.includeHistory || grantHistory);
   const [contextOpen, setContextOpen] = useState(false);
+
+  // The pane host itself survives tab switches, but its DOM attachment
+  // represents the visible chat and must still exist before sending.
+  const gate = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    if (steps && !host?.isConnected) {
+      gate.current?.abort();
+      pending?.stop();
+    }
+  });
+  useLayoutEffect(
+    () => () => {
+      gate.current?.abort();
+    },
+    [access, planContext, active],
+  );
   const contextId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
@@ -352,17 +393,180 @@ export function AiChat({
       locked.current = false;
     }
   }
-  async function send() {
+  const canRun =
+    steps &&
+    !steps.review &&
+    steps.access === access &&
+    steps.active === active &&
+    access?.mode === 'all' &&
+    !!scope &&
+    !attached &&
+    !files.length &&
+    !selection.length &&
+    !!navigation?.assistant?.checkStep;
+  async function plan() {
+    if (
+      !native ||
+      busy ||
+      locked.current ||
+      !prompt.trim() ||
+      byteSize(prompt) > 8192
+    )
+      return;
+    locked.current = true;
+    setContextOpen(false);
+    try {
+      let prompts = listedSteps(prompt);
+      if (!prompts) {
+        const op = aiRequest<Reply>(native, 'ai_chat', {
+          // The desktop command requires a channel. Do not expose partial
+          // steps before validating the complete, final response.
+          progress:
+            native.Channel && new native.Channel<string>(() => undefined),
+          request: {
+            profile,
+            prompt,
+            planning: true,
+            format: 'json',
+            source: null,
+            workspace: null,
+            history: [],
+          },
+        });
+        update((old) => ({
+          ...old,
+          waiting: true,
+          stopped: false,
+          error: null,
+          pending: { text: prompt, started: performance.now(), stop: op.stop },
+        }));
+        const reply = await op.result;
+        if (!live.current || live.current.access !== access) throw 'cancelled';
+        prompts = proposedSteps(reply);
+      }
+      setSequence({
+        prompts,
+        context: planContext,
+        index: 0,
+        active,
+        access,
+        auto: false,
+        review: false,
+      });
+      update((old) => ({
+        ...old,
+        draft: prompts[0],
+        error: null,
+        stopped: false,
+      }));
+    } catch (error) {
+      if (error === 'cancelled') update((old) => ({ ...old, stopped: true }));
+      else
+        setError(
+          error instanceof Error || error === 'invalid'
+            ? 'ai.badPlan'
+            : aiError(error),
+        );
+    } finally {
+      locked.current = false;
+      update((old) => ({ ...old, waiting: false, pending: undefined }));
+    }
+  }
+  // Approval to run the visible list is bound to this exact scope. A new
+  // request is scheduled only after a validated native edit was committed.
+  const continueRun = useEffectEvent(() => {
+    if (!steps?.auto) return;
+    if (
+      failed ||
+      scope === false ||
+      !host?.isConnected ||
+      !prompt.trim() ||
+      prompt !== steps.prompts[steps.index]
+    ) {
+      setSequence({ ...steps, auto: false });
+      return;
+    }
+    if (busy || loading || locked.current) return;
+    if (!canRun) {
+      setSequence({ ...steps, auto: false });
+      return;
+    }
+    void send(true);
+  });
+  useEffect(() => {
+    if (!steps?.auto) return;
+    const timer = setTimeout(() => continueRun(), 120);
+    return () => clearTimeout(timer);
+  }, [steps, busy, loading, failed, scope, host, prompt, canRun]);
+  async function send(run = false) {
     if (!native || busy || locked.current || !prompt.trim() || !!blocked)
       return;
-    const history = withHistory
-      ? recent.map(({ prompt, answer }) => ({ prompt, answer }))
-      : [];
+    if (steps?.review || (run && !canRun)) return;
+    if (steps) {
+      try {
+        validateSteps(
+          steps.prompts.map((text, i) => (i === steps.index ? prompt : text)),
+        );
+      } catch {
+        setSequence({ ...steps, auto: false });
+        setError('ai.badPlan');
+        return;
+      }
+    }
+    const history =
+      withHistory && !steps
+        ? recent.map(({ prompt, answer }) => ({ prompt, answer }))
+        : [];
     if (byteSize(prompt) > 8192) {
       setError('ai.invalid');
       return;
     }
     locked.current = true;
+    let revisions: Map<string, string> | undefined;
+    if (steps) {
+      setSequence({ ...steps, auto: false });
+      if (access?.mode === 'all' && scope) {
+        const controller = new AbortController();
+        gate.current = controller;
+        const stop = () => controller.abort();
+        update((old) => ({
+          ...old,
+          waiting: true,
+          pending: { text: prompt, started: performance.now(), stop },
+        }));
+        try {
+          const check = navigation?.assistant?.checkStep;
+          if (!check || steps.access !== access || steps.active !== active)
+            throw new Error();
+          const targets = Array.from(
+            new Set(Array.from(scope.targets.values(), (t) => t.project)),
+          );
+          revisions = await check(targets, steps.revisions);
+          if (
+            gate.current !== controller ||
+            controller.signal.aborted ||
+            !host?.isConnected ||
+            live.current?.access !== access ||
+            live.current?.assistant?.current !== navigation?.assistant?.current
+          )
+            throw new Error();
+          setSequence({ ...steps, revisions, auto: false });
+        } catch {
+          locked.current = false;
+          const cancelled = controller.signal.aborted || !host?.isConnected;
+          update((old) => ({
+            ...old,
+            waiting: false,
+            pending: undefined,
+            stopped: cancelled,
+            error: cancelled ? null : 'ai.conflict',
+          }));
+          return;
+        } finally {
+          if (gate.current === controller) gate.current = null;
+        }
+      }
+    }
     const started = performance.now();
     follow.current = true;
     let first: number | undefined;
@@ -378,6 +582,7 @@ export function AiChat({
     const progress =
       native.Channel &&
       new native.Channel<string>((delta) => {
+        // Rust filters heartbeats and signals the first tool call with ''.
         if (typeof delta !== 'string') return;
         first ??= performance.now() - started;
         received += delta;
@@ -491,7 +696,7 @@ export function AiChat({
         usage,
         summary,
         interruption,
-        outsideHistory: !!interruption || toolReply,
+        outsideHistory: !!steps || !!interruption || toolReply,
       };
       // Incomplete replies are readable only. A story or a code example
       // is ordinary text unless it actually contains an action envelope.
@@ -586,7 +791,7 @@ export function AiChat({
         !turn.result &&
         turn.structured
       ) {
-        if (!standalone || deletion) {
+        if (!standalone || deletion || (run && (turn.project || turn.tool))) {
           turn.reviewRequired = true;
           if (turn.plans || turn.project) turn.reviewAccess = access;
         } else if (!assistant || !unchanged()) {
@@ -617,6 +822,7 @@ export function AiChat({
                     }
                   : old,
               ),
+            (id, token) => revisions?.set(id, token),
           );
           if (
             turn.result === 'ai.stopped' ||
@@ -673,6 +879,31 @@ export function AiChat({
           .join(', ');
       else if (turn.tool)
         turn.title = tools.find((item) => item.id === turn.tool)?.label;
+      let nextDraft = '';
+      if (steps) {
+        const committed =
+          standalone &&
+          !turn.reviewRequired &&
+          !deletion &&
+          !turn.invalid &&
+          !turn.interruption &&
+          (turn.result === 'ai.savedProjects' ||
+            turn.result === 'ai.noChanges' ||
+            (turn.result === 'ai.applied' && !turn.plans?.length));
+        const retry = turn.interruption || turn.invalid;
+        const next = afterStep(
+          { ...steps, revisions },
+          prompt,
+          committed ? 'ok' : retry ? 'retry' : 'review',
+          run && !stoppedLocally && !!host?.isConnected,
+        );
+        setSequence(
+          next.index === next.prompts.length
+            ? { ...next, revisions: undefined, access: undefined }
+            : next,
+        );
+        nextDraft = next.review ? '' : (next.prompts[next.index] ?? '');
+      }
       // Release full project snapshots when another answer arrives.
       update((old) => {
         // Evict the oldest replaceable turn without changing the order sent
@@ -732,7 +963,7 @@ export function AiChat({
         return {
           ...old,
           ...includeCreatedProject(old.access, access, created),
-          draft: '',
+          draft: nextDraft,
           pending: undefined,
           withoutHistory: false,
           turns: [...recent, turn],
@@ -1072,7 +1303,20 @@ export function AiChat({
             </button>
           </div>
           <p>{t('ai.scope')}</p>
-          {turns.length > 0 && (
+          {!steps && (
+            <div className="ai-step-start">
+              <button
+                type="button"
+                className="button"
+                disabled={busy || !prompt.trim() || byteSize(prompt) > 8192}
+                onClick={() => void plan()}
+              >
+                {t('ai.planSteps')}
+              </button>
+              <p>{t('ai.planHelp')}</p>
+            </div>
+          )}
+          {!steps && turns.length > 0 && (
             <label className="checkbox-label">
               <input
                 type="checkbox"
@@ -1087,7 +1331,7 @@ export function AiChat({
               {t('ai.history')}
             </label>
           )}
-          {!!turns.length && (
+          {!steps && !!turns.length && (
             <details className="ai-memory-preview">
               <summary>
                 {t('ai.preview')} ·{' '}
@@ -1104,7 +1348,7 @@ export function AiChat({
               ))}
             </details>
           )}
-          {!!turns.length && !recent.length && (
+          {!steps && !!turns.length && !recent.length && (
             <p role="status">
               {t(
                 profile.autoHistory &&
@@ -1199,6 +1443,71 @@ export function AiChat({
             <Icon name="close" />
           </button>
         )}
+        {sequence && !contextOpen && (
+          <div className="ai-steps">
+            <details open={!!steps && !busy}>
+              <summary>
+                <span role="status">
+                  {t('ai.steps')} · {sequence.index} / {sequence.prompts.length}
+                </span>
+              </summary>
+              <ol>
+                {sequence.prompts.map((text, i) => (
+                  <li
+                    key={i}
+                    aria-current={i === sequence.index ? 'step' : undefined}
+                  >
+                    {i < sequence.index ? '✓ ' : ''}
+                    <bdi>{i === sequence.index && prompt ? prompt : text}</bdi>
+                  </li>
+                ))}
+              </ol>
+            </details>
+            {!busy && (
+              <div className="ai-step-buttons">
+                {canRun && (
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={!prompt.trim() || !!blocked}
+                    onClick={() => void send(true)}
+                  >
+                    {t('ai.runSteps')}
+                  </button>
+                )}
+                {steps?.review && (
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => {
+                      const next = afterStep(
+                        { ...steps, revisions: undefined },
+                        steps.prompts[steps.index],
+                        'ok',
+                        false,
+                      );
+                      setSequence(next);
+                      update((old) => ({
+                        ...old,
+                        draft: next.prompts[next.index] ?? '',
+                      }));
+                    }}
+                  >
+                    {t('ai.nextStep')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => setSequence(undefined)}
+                >
+                  {t('office.close')}
+                </button>
+              </div>
+            )}
+            {canRun && !busy && <p>{t('ai.stepCost')}</p>}
+          </div>
+        )}
         {reading && <p role="status">{t('ai.filesReading')}</p>}
         <AiFileList
           files={files}
@@ -1220,7 +1529,7 @@ export function AiChat({
             rows={2}
             dir="auto"
             value={pending ? '' : prompt}
-            readOnly={busy}
+            readOnly={busy || steps?.review}
             maxLength={8192}
             onKeyDown={(event) => {
               if (event.key === 'Escape' && contextOpen) {
@@ -1244,6 +1553,7 @@ export function AiChat({
             }}
             onChange={(event) => {
               const draft = event.currentTarget.value;
+              if (steps?.auto) setSequence({ ...steps, auto: false });
               update((old) => ({ ...old, draft, stopped: false }));
             }}
           />
@@ -1331,6 +1641,7 @@ export function AiChat({
                   error: null,
                   withoutHistory: false,
                 }));
+                setSequence(undefined);
                 setSelection([]);
                 setFiles([]);
                 setAttach(null);
@@ -1375,7 +1686,10 @@ export function AiChat({
                     ? t('ai.stop')
                     : sendLabel + ' · ' + profile.model + ' · ' + server
                 }
-                disabled={!pending && (busy || !prompt.trim() || !!blocked)}
+                disabled={
+                  !pending &&
+                  (busy || !prompt.trim() || !!blocked || steps?.review)
+                }
                 onKeyDown={preventRepeatedRequest}
                 onClick={(event) => {
                   if (event.detail > 1) return;

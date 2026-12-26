@@ -801,6 +801,25 @@ it('recovers matching multi-file changes across restart without retaining conten
   for (const [key, value] of data)
     data.set(key, JSON.stringify({ ...JSON.parse(value), completed: false }));
   for (const [key, value] of interrupted!) store.data.set(key, value);
+  const snapshot = new Map(data);
+  const written = entries.slice(0, 3).map((e) => e.project.manifest.projectId);
+  const complete = await fresh.restore(
+    repo,
+    fresh.list()[0],
+    written,
+    () => true,
+  );
+  expect(complete.map((r) => r.project.manifest.title)).toEqual([
+    'Before 0',
+    'Before 1',
+    'Before 2',
+  ]);
+  expect(
+    (await fresh.inspect(repo, id)).every((r) => r.state === 'unchanged'),
+  ).toBe(true);
+  // Replay the interruption with one intervening save.
+  for (const [key, value] of snapshot) data.set(key, value);
+  for (const [key, value] of interrupted!) store.data.set(key, value);
   const later = entries[1].project;
   later.manifest.title = 'Manual correction';
   const userToken = await repo.save(

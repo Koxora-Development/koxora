@@ -1,8 +1,5 @@
-import {
-  AiRecoveryDialog,
-  desktopRecovery,
-  useBatchReceipts,
-} from './ai-recovery';
+import { AiRecoveryDialog } from './ai-recovery';
+import { desktopRecovery, useBatchReceipts } from './ai-receipts';
 import { useAi } from './ai-context';
 import { AiChat } from './ai-chat';
 import { LibraryDock } from './inspector-tabs';

@@ -15,6 +15,7 @@ interface ChatFixture {
   records: Map<string, string>;
   requests: Record<string, unknown>[];
   response: string;
+  replies?: string[];
   reportedModel?: string;
   nativeCall?: boolean;
   streams: ((delta: string) => void)[];
@@ -26,6 +27,8 @@ interface ChatFixture {
   probeReasoningOff?: boolean;
   pause?: boolean;
   waitForWrite?: boolean;
+  waitForRead?: boolean;
+  timings?: number[];
   paused: { command: string; requestId: unknown; release: () => void }[];
   cancellations: Record<string, unknown>[];
   refuse?: boolean;
@@ -73,11 +76,11 @@ async function desktop(page: Page, damaged = false, home = false) {
               if (window.chatFixture.listUnavailable) throw 'storage';
               return [...records.keys()];
             }
-            if (command === 'project_read')
-              return records.get(args.id as string) ?? null;
-            if (command === 'project_write') {
-              if (window.chatFixture.waitForWrite) {
-                window.chatFixture.waitForWrite = false;
+            if (command === 'project_read' || command === 'project_write') {
+              const flag =
+                command === 'project_read' ? 'waitForRead' : 'waitForWrite';
+              if (window.chatFixture[flag]) {
+                window.chatFixture[flag] = false;
                 await new Promise<void>((release) =>
                   window.chatFixture.paused.push({
                     command,
@@ -87,6 +90,7 @@ async function desktop(page: Page, damaged = false, home = false) {
                 );
               }
               const id = args.id as string;
+              if (command === 'project_read') return records.get(id) ?? null;
               if ((records.get(id) ?? null) !== args.expected) throw 'conflict';
               records.set(id, args.value as string);
               return;
@@ -211,8 +215,16 @@ async function desktop(page: Page, damaged = false, home = false) {
               const failure = window.chatFixture.failures?.shift();
               if (failure) throw failure;
               if (window.chatFixture.networkError) throw 'network';
+              const text = fixture.replies?.shift() ?? fixture.response;
+              if (fixture.timings) {
+                const start = performance.now();
+                await new Promise((resolve) => setTimeout(resolve, 12));
+                fixture.streams.at(-1)?.(text.slice(0, 8));
+                fixture.timings.push(performance.now() - start);
+                await new Promise((resolve) => setTimeout(resolve, 4));
+              }
               return {
-                text: window.chatFixture.response,
+                text,
                 model: window.chatFixture.reportedModel,
                 nativeCall: window.chatFixture.nativeCall,
                 interruption: window.chatFixture.interruption,
@@ -3728,4 +3740,252 @@ test('stop a native batch from outside the frozen canvas while its first file is
     before,
   );
   await expect(tab(page, 'Goals')).toBeVisible();
+});
+
+async function stepPlan(page: Page, prompt: string) {
+  const root = chat(page);
+  await root.getByLabel('Your message').fill(prompt);
+  await root.locator('.ai-add').click();
+  await button(root, 'Plan steps').click();
+}
+test('plan a vocational school without project data, run each edit once and resume a failed step', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  await page.evaluate(() => {
+    window.chatFixture.timings = [];
+  });
+  const steps = ['Add a school router', 'Label it School', 'Add a switch'];
+  const insert = (kind: string, text: string, y: number) =>
+    actions({ op: 'shape', kind, page: 'p1', id: 's1', text, x: 40, y });
+  await page.evaluate(
+    (replies) => {
+      window.chatFixture.replies = replies;
+    },
+    [
+      JSON.stringify({ steps }),
+      insert('isometric-router', 'Network', 40),
+      '<tool_call><function=koxora>',
+    ],
+  );
+  await stepPlan(page, 'Build my vocational school network');
+  const run = button(root, 'Run remaining steps');
+  await expect(run).toBeEnabled();
+  const plan = await page.evaluate(() => window.chatFixture.requests);
+  expect(plan).toHaveLength(1);
+  expect(plan[0]).toMatchObject({
+    planning: true,
+    workspace: null,
+    source: null,
+    history: [],
+  });
+  if (process.env.KOXORA_CAPTURE)
+    await page.screenshot({ path: info.outputPath('ai-plan.png') });
+  await run.click();
+  await expect(root.locator('.ai-steps')).toContainText('1 / 3');
+  await expect(root.getByRole('alert')).toBeVisible();
+  await expect(root.getByLabel('Your message')).toHaveValue(steps[1]);
+  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
+    1,
+  );
+  const calls = () => page.evaluate(() => window.chatFixture.requests);
+  expect((await calls()).map((r) => r.prompt)).toEqual([
+    'Build my vocational school network',
+    steps[0],
+    steps[1],
+  ]);
+  expect((await calls())[2].workspace).toContain('Network');
+  await page.evaluate(
+    (replies) => {
+      window.chatFixture.replies = replies;
+    },
+    [
+      actions({ op: 'label', page: 'p1', id: 'n1', text: 'School' }),
+      insert('isometric-switch', 'Core', 290),
+    ],
+  );
+  await root.getByLabel('Your message').fill('ADD  a school router');
+  await run.click();
+  await expect(root.getByRole('alert')).toContainText('distinct steps');
+  expect(await calls()).toHaveLength(3);
+  await root.getByLabel('Your message').fill('Rename the router to School');
+  await run.click();
+  await expect(root.locator('.ai-steps')).toContainText('3 / 3');
+  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
+    2,
+  );
+  const result = await calls();
+  expect(result).toHaveLength(5);
+  expect(result[4].workspace).toContain('School');
+  expect(result.every((r) => JSON.stringify(r.history) === '[]')).toBe(true);
+  await recordTimings(page, 'school', 5);
+  await root.locator('.ai-add').click();
+  await root.getByLabel('Include recent exchanges').check();
+  await send(page, 'OK', 'Check my drawing');
+  expect((await calls())[5].history).toEqual([]);
+});
+test('a local step list spends no planning request and stops before deletion or stale continuation', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  await stepPlan(
+    page,
+    '1. Add a router\n2. Remove the router\n3. Rename the page',
+  );
+  await expect(button(root, 'Run remaining steps')).toBeVisible();
+  expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(0);
+  await page.evaluate(
+    (replies) => {
+      window.chatFixture.replies = replies;
+    },
+    [
+      actions({
+        op: 'shape',
+        kind: 'isometric-router',
+        page: 'p1',
+        id: 's1',
+        text: 'Core',
+        x: 0,
+        y: 0,
+      }),
+      actions({ op: 'deleteShape', id: 'n1', page: 'p1' }),
+    ],
+  );
+  await button(root, 'Run remaining steps').click();
+  await expect(root.locator('.ai-review')).toContainText(
+    'Review this proposal',
+  );
+  await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
+    1,
+  );
+  expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(2);
+  await button(root, 'Continue after review').click();
+  await page.evaluate(() => {
+    const [[key, value]] = [...window.chatFixture.records];
+    window.chatFixture.records.set(key, value + ' ');
+  });
+  await button(root, 'Run remaining steps').click();
+  await expect(root.getByRole('alert')).toBeVisible();
+  expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(2);
+});
+test('planning rejects an action response without changing the open project or repeating a paid request', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  await page.evaluate(
+    (text) => {
+      window.chatFixture.response = text;
+    },
+    actions({ op: 'newPage', page: 'p1', title: 'Unrequested' }),
+  );
+  await stepPlan(page, 'Design two buildings');
+  await expect(root.getByRole('alert')).toContainText('usable list');
+  await expect(root.getByLabel('Your message')).toHaveValue(
+    'Design two buildings',
+  );
+  await expect(tab(page, 'Unrequested')).toHaveCount(0);
+  expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(1);
+});
+
+async function recordTimings(page: Page, name: string, count: number) {
+  const first = await page.evaluate(() => window.chatFixture.timings);
+  expect(first).toHaveLength(count);
+  if (process.env.KOXORA_CAPTURE)
+    console.log(
+      JSON.stringify({ name, first, input: 400 * count, output: 112 * count }),
+    );
+}
+
+test('stop a step during revision checks before contacting the provider', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  await stepPlan(page, '1. Add a router\n2. Add a switch');
+  await expect(button(root, 'Run remaining steps')).toBeEnabled();
+  await page.evaluate(() => {
+    window.chatFixture.waitForRead = true;
+  });
+  await button(root, 'Run remaining steps').click();
+  await expect
+    .poll(() => page.evaluate(() => window.chatFixture.paused[0]?.command))
+    .toBe('project_read');
+  await button(root, 'Stop request').click();
+  await page.evaluate(() => window.chatFixture.paused.shift()?.release());
+  await expect(stopped(root)).toHaveText('Request stopped.');
+  expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(0);
+  await expect(root.getByLabel('Your message')).toHaveValue('Add a router');
+});
+test('a two-building follow-up adds one access point per floor and pauses on a quoted no-op', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  const locations = ['West', 'East'].flatMap((building) =>
+    [1, 2, 3].map((floor) => ({ building, floor })),
+  );
+  const insert = (kind: string, prefix: string) =>
+    actions(
+      ...locations.map(({ building, floor }, i) => ({
+        op: 'shape',
+        kind,
+        page: 'p1',
+        id: 's' + (i + 1),
+        text: prefix + ' ' + building + ' ' + floor,
+        x: (building === 'West' ? 40 : 520) + (prefix === 'AP' ? 200 : 0),
+        y: 40 + 180 * (floor - 1),
+      })),
+    );
+  await page.evaluate(
+    (replies) => {
+      window.chatFixture.replies = replies;
+      window.chatFixture.timings = [];
+    },
+    [
+      insert('isometric-switch', 'Switch'),
+      insert('isometric-access-point', 'AP'),
+      'Example:\n```json\n' +
+        actions({ op: 'label', page: 'p1', id: 'n1', text: 'Switch West 1' }) +
+        '\n```',
+      actions({ op: 'label', page: 'p1', id: 'n1', text: 'Should not run' }),
+    ],
+  );
+  await stepPlan(
+    page,
+    '1. Draw switches on three floors in West and East\n2. Add one access point per floor\n3. Check labels\n4. Improve labels',
+  );
+  await button(root, 'Run remaining steps').click();
+  await expect(button(root, 'Continue after review')).toBeVisible();
+  await expect(root.locator('.ai-steps')).toContainText('2 / 4');
+  await expect(root).toContainText(
+    'The proposed values already match the project.',
+  );
+  const calls = await page.evaluate(() => window.chatFixture.requests);
+  expect(calls).toHaveLength(3);
+  for (const { building, floor } of locations) {
+    const name = building + ' ' + floor;
+    expect(calls[1].workspace).toContain('Switch ' + name);
+    expect(calls[2].workspace).toContain('AP ' + name);
+  }
+  // The viewport can cull off-screen shapes. Check the persisted model.
+  const raw = await page.evaluate(
+    () => [...window.chatFixture.records.values()][0],
+  );
+  const saved = await parseProject(JSON.parse(raw).current);
+  expect(saved.documents[0].pages[0].nodes).toHaveLength(12);
+  await recordTimings(page, 'campus', 3);
 });
