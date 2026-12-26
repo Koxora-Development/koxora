@@ -1,3 +1,4 @@
+import { hasNetwork, validNetworkPage, NETWORK_FEATURE } from './network';
 import {
   COLLECTIONS,
   type Project,
@@ -89,6 +90,7 @@ import {
   validBrush,
 } from './freehand';
 export const FEATURES = [
+  NETWORK_FEATURE,
   PARTS_FEATURE,
   BRUSH_FEATURE,
   EXTERNAL_SYMBOLS_FEATURE,
@@ -735,6 +737,10 @@ export function validateProject(
           number(point.y, `${wp}.y`);
         });
       });
+      if (hasNetwork(page)) {
+        check(hasFeature(NETWORK_FEATURE), at, 'feature');
+        check(validNetworkPage(page), at, 'invalid');
+      }
       each(page.relationships, `${at}.relationships`, (relation, rp) => {
         ext(relation, rp);
         register(relation.id, `${rp}.id`);

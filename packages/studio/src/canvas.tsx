@@ -1,3 +1,5 @@
+import { NetworkPropertiesDialog } from './network-properties-dialog';
+import { NetworkLayoutDialog } from './network-layout-dialog';
 import { Icon } from '@koxora/ui';
 import { ZoomControls, type ZoomHandler } from './zoom-controls';
 import { useAi } from './ai-context';
@@ -143,6 +145,8 @@ import { DiagramTools, ElementDialog, type DiagramTool } from './diagram-tools';
 import type { ShapePaletteHandle } from './shape-palette';
 type Arrangement = Alignment | 'tidy' | AutomaticLayoutAction;
 export type CanvasCommand =
+  | 'networkLayout'
+  | 'networkProperties'
   | TransformAction
   | 'selectAll'
   | 'selectLaneContents'
@@ -289,6 +293,14 @@ export function Canvas({
   const [feedback, setFeedback] = useState<MessageKey | null>(null);
   const [contextMenu, setContextMenu] = useState<MenuAnchor | null>(null);
   const [, setFormatting] = useState<string[] | null>(null);
+  const [networkProperties, setNetworkProperties] = useState<{
+    base: Page;
+    id?: string;
+  } | null>(null);
+  const [networkPreview, setNetworkPreview] = useState<{
+    base: Page;
+    ids: string[];
+  } | null>(null);
   const [objectsOpen, setObjectsOpen] = useState(false);
   const [textEdit, setTextEdit] = useState<{
     id: string;
@@ -993,7 +1005,11 @@ export function Canvas({
     setFeedback(null);
     const ids = selection.current.filter(canEditSelected);
     try {
-      if (transformActions.includes(action as TransformAction)) {
+      if (action === 'networkProperties') {
+        setNetworkProperties({ base: page, id: selection.current[0] });
+      } else if (action === 'networkLayout') {
+        setNetworkPreview({ base: page, ids: [...selection.current] });
+      } else if (transformActions.includes(action as TransformAction)) {
         const nodes = page.nodes.filter((n) => ids.includes(n.id));
         if (nodes.length)
           onEdit({
@@ -2919,6 +2935,23 @@ export function Canvas({
         }
       }}
     >
+      {networkProperties && (
+        <NetworkPropertiesDialog
+          {...networkProperties}
+          locale={locale}
+          apply={onEdit}
+          close={() => setNetworkProperties(null)}
+        />
+      )}
+      {networkPreview && (
+        <NetworkLayoutDialog
+          {...networkPreview}
+          project={project}
+          locale={locale}
+          apply={onEdit}
+          close={() => setNetworkPreview(null)}
+        />
+      )}
       {expanded && (
         <div
           className="expanded-workbench-tools"

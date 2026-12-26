@@ -20,6 +20,8 @@ import {
 import {
   exportProject,
   ARTWORK_FEATURE,
+  NETWORK_FEATURE,
+  hasNetwork,
   PARTS_FEATURE,
   MANAGED_ARTWORK_KEY,
   readArtwork,
@@ -325,6 +327,13 @@ export class StudioHistory {
     diagramFeatures?: string[],
     workbook?: DocumentEntry['workbook'],
   ) {
+    if (
+      !before.manifest.requiredFeatures.includes(NETWORK_FEATURE) &&
+      after.manifest.requiredFeatures.includes(NETWORK_FEATURE)
+    )
+      diagramFeatures = [
+        ...new Set([...(diagramFeatures ?? []), NETWORK_FEATURE]),
+      ];
     const last = this.undo.at(-1);
     const previous = last && 'delta' in last ? last : undefined;
     const coalesce =
@@ -390,6 +399,24 @@ export class StudioHistory {
         (title ? JSON.stringify(title).length * 2 : 0),
     };
     if (entry.bytes > this.maxBytes) throw new WorkbookError('historyLimit');
+    // A no-op typing group has no undo record to remove its feature flag.
+    if (
+      replace &&
+      !delta.length &&
+      !title &&
+      entry.diagramFeatures?.includes(NETWORK_FEATURE) &&
+      !after.documents.some((d) => d.pages.some(hasNetwork))
+    ) {
+      after = {
+        ...after,
+        manifest: {
+          ...after.manifest,
+          requiredFeatures: after.manifest.requiredFeatures.filter(
+            (name) => name !== NETWORK_FEATURE,
+          ),
+        },
+      };
+    }
     return {
       project: after,
       commit: () => {
