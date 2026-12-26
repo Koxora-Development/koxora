@@ -772,19 +772,19 @@ test('presentation and layer controls in one local file omit excluded links and 
   });
   try {
     const external: string[] = [];
-    const local = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-      ? 'http://127.0.0.1:4174/presentation.html'
-      : pathToFileURL(file).href;
+    const fromDisk = !process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+    const local = fromDisk
+      ? pathToFileURL(file).href
+      : 'http://127.0.0.1:4174/presentation.html';
     // Managed Chromium disables file navigation. Fulfil only this document from disk.
     await viewer.route('**/*', (route) => {
       const url = route.request().url();
+      if (url === local && fromDisk) return route.continue();
       if (url === local)
         return route.fulfill({
           path: file,
           contentType: 'text/html; charset=utf-8',
         });
-      if (url.startsWith('file:') && url === pathToFileURL(file).href)
-        return route.continue();
       external.push(url);
       return route.abort();
     });
@@ -839,7 +839,15 @@ test('presentation and layer controls in one local file omit excluded links and 
       .press('Space');
     await expect(viewer.locator('section:visible')).toHaveCount(3);
     await viewer.setViewportSize({ width: 390, height: 844 });
-    await expect(viewer.locator('body')).toHaveJSProperty('scrollWidth', 390);
+    // The vertical scrollbar can take up part of the layout viewport.
+    const widths = await viewer.evaluate(() => ({
+      viewport: window.innerWidth,
+      visible: document.documentElement.clientWidth,
+      content: document.documentElement.scrollWidth,
+    }));
+    expect(widths.viewport).toBe(390);
+    expect(widths.visible).toBeGreaterThan(0);
+    expect(widths.content).toBeLessThanOrEqual(widths.visible);
     expect(external).toEqual([]);
   } finally {
     await viewer.close();
