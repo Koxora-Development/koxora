@@ -605,9 +605,13 @@ test('scatter uses numeric spacing and follows a file refresh without changing i
   );
   expect(after.datasets[0].fields).toEqual(dataset.fields);
 
-  await page
-    .getByRole('button', { name: messages['editing.undo'], exact: true })
-    .press('Enter');
+  // The download can finish before the editor re-enables Undo.
+  const undo = page.getByRole('button', {
+    name: messages['editing.undo'],
+    exact: true,
+  });
+  await expect(undo).toBeEnabled();
+  await undo.press('Enter');
   await expect(chart.locator('[data-chart-scatter-point="3"]')).toHaveCount(1);
   expect(await middlePosition()).toBeCloseTo(0.1);
   await page
