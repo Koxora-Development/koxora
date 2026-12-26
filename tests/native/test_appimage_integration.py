@@ -168,7 +168,16 @@ class AppImageIntegration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             app = root / 'App 世界 $`"\\% image.AppImage'
-            app.write_text("#!/usr/bin/python3\nimport json, os, sys\nopen(os.environ['KOXORA_TEST_RESULT'], 'w').write(json.dumps(sys.argv))\n")
+            # GIO launches asynchronously. Publish only a complete argument list.
+            app.write_text(
+                "#!/usr/bin/python3\n"
+                "import json, os, sys\n"
+                "from pathlib import Path\n"
+                "result = Path(os.environ['KOXORA_TEST_RESULT'])\n"
+                "pending = result.with_suffix('.tmp')\n"
+                "pending.write_text(json.dumps(sys.argv), encoding='utf-8')\n"
+                "pending.replace(result)\n"
+            )
             app.chmod(0o755)
             result = root / "result.json"
             data = root / "data"
