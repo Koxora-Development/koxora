@@ -569,6 +569,11 @@ it('Marketplace downloads only selected public files, verifies their bytes and a
   const requests: string[] = [];
   let altered = true;
   await page.route('https://koxora.app/marketplace/**', async (route) => {
+    if (route.request().url().endsWith('/studio-0.5.json'))
+      return route.fulfill({
+        status: 404,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     const req = route.request();
     expect(req.method()).toBe('GET');
     expect(req.postData()).toBeNull();
@@ -688,6 +693,11 @@ it('Marketplace handles an unavailable feed, picks up server changes, and applie
   const downloads: string[] = [];
   let available = false;
   await page.route('https://koxora.app/marketplace/**', async (route) => {
+    if (route.request().url().endsWith('/studio-0.5.json'))
+      return route.fulfill({
+        status: 404,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     if (!available) return route.abort();
     const name = new URL(route.request().url()).pathname.split('/').pop()!;
     if (files.has(name)) downloads.push(name);
@@ -872,6 +882,11 @@ it('favorites persist across tabs, stay removable offline and never grant a down
   let available = true;
   const downloads: string[] = [];
   await context.route('https://koxora.app/marketplace/**', async (route) => {
+    if (route.request().url().endsWith('/studio-0.5.json'))
+      return route.fulfill({
+        status: 404,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     if (!available) return route.abort();
     const file = new URL(route.request().url()).pathname.split('/').pop()!;
     if (file.endsWith('.koxora')) downloads.push(file);
@@ -934,6 +949,11 @@ it('Marketplace card actions, headings and favorite label stay aligned when a ti
   data.items[1].title =
     'Server network with switches, local storage, office computers and an internet gateway';
   await page.route('https://koxora.app/marketplace/**', (route) => {
+    if (route.request().url().endsWith('/studio-0.5.json'))
+      return route.fulfill({
+        status: 404,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     const file = new URL(route.request().url()).pathname.split('/').pop()!;
     return route.fulfill({
       body:
