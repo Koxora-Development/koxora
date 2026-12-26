@@ -54,3 +54,5 @@ export { duplicatesNetworkPath } from './connection-identity';
 
 export * from './sql-ddl';
 export * from './sql-schema';
+
+export { editSchedule, scheduleTasks, ScheduleError } from './diagram-gantt';

@@ -2007,5 +2007,20 @@
   "sql.reference": "Vérifiez les extrémités et les identifiants de colonne. La cible doit être une clé primaire ou unique du même type.",
   "sql.diagram": "Utilisez uniquement des tables SQL visibles et leurs liens de clés étrangères étiquetés.",
   "sql.preview": "Tables {tables} · Clés étrangères {links}",
-  "export.graph.sql": "Schéma SQL (.sql)"
+  "export.graph.sql": "Schéma SQL (.sql)",
+  "schedule.menu": "Modifier le planning",
+  "schedule.task": "Tâche",
+  "schedule.from": "Début ou prédécesseurs",
+  "schedule.to": "Fin ou durée",
+  "schedule.rules": "Saisissez une date (2027-03-26) ou after suivi des identifiants séparés par des espaces. La fin la plus tardive fixe le début. Utilisez 3d pour trois jours calendaires, 0d pour un jalon ou une date de fin fixe exclue.",
+  "schedule.preview": "Dates avant et après",
+  "schedule.missing": "La ligne {line} fait référence à une tâche inconnue.",
+  "schedule.cycle": "Dépendance circulaire à la ligne {line}.",
+  "schedule.duplicate": "Vérifiez les identifiants ou prédécesseurs répétés à la ligne {line}.",
+  "schedule.date": "Vérifiez la date ou la durée à la ligne {line}.",
+  "schedule.constraint": "À la ligne {line}, prévoyez une durée positive ou un jalon sans durée. Vérifiez les dates de fin fixes.",
+  "schedule.export": "Gantt Mermaid (.mmd)",
+  "schedule.guide": "Modifier le planning permet de vérifier les dates. Modifier le code source directement crée une page distincte.",
+  "schedule.exportInfo": "Vérifiez les identifiants, états, dates et dépendances des tâches. Les commentaires et les styles sont omis.",
+  "schedule.drawing": "Dessin seul. Sans la source, les identifiants et dépendances sont perdus. La planification et l’export Gantt sont désactivés."
 }

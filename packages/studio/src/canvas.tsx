@@ -3861,7 +3861,7 @@ export function Canvas({
           onApply={(change, fit) => {
             if (propertyDraft.current || !onDiagramChange(change)) return false;
             reportSourceDraft(false);
-            if (change.live) {
+            if (change.live || change.schedule) {
               fitAfterDiagram.current = !!fit;
               return true;
             }

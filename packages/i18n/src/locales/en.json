@@ -2007,5 +2007,20 @@
   "sql.reference": "Check the relationship endpoints and column IDs. References need a matching primary or unique key of the same type.",
   "sql.diagram": "Use only visible SQL tables and their labeled foreign key connectors.",
   "sql.preview": "Tables {tables} · Foreign keys {links}",
-  "export.graph.sql": "SQL schema (.sql)"
+  "export.graph.sql": "SQL schema (.sql)",
+  "schedule.menu": "Edit schedule",
+  "schedule.task": "Task",
+  "schedule.from": "Start or predecessors",
+  "schedule.to": "End or duration",
+  "schedule.rules": "Enter a date (2027-03-26) or after followed by task IDs separated by spaces. The latest finish sets the start. Use 3d for three calendar days, 0d for a milestone or a fixed end date that excludes the last day.",
+  "schedule.preview": "Dates before and after",
+  "schedule.missing": "Line {line} refers to an unknown task.",
+  "schedule.cycle": "Line {line} has a circular dependency.",
+  "schedule.duplicate": "Check repeated IDs or predecessors on line {line}.",
+  "schedule.date": "Check the date or duration on line {line}.",
+  "schedule.constraint": "Line {line} needs a positive duration or a milestone with no duration. Check fixed end dates.",
+  "schedule.export": "Mermaid Gantt (.mmd)",
+  "schedule.guide": "Use Edit schedule to preview date changes. Editing the source directly creates a separate page.",
+  "schedule.exportInfo": "Review task IDs, status, dates and dependencies. Comments and drawing styles are omitted.",
+  "schedule.drawing": "Drawing only. Without the source, this project loses task IDs and dependencies. Scheduling and Gantt export will be unavailable."
 }

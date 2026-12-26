@@ -2007,5 +2007,20 @@
   "sql.reference": "Uçları ve sütun kimliklerini denetleyin. Başvuru aynı türde birincil veya benzersiz anahtar gerektirir.",
   "sql.diagram": "Yalnızca görünür SQL tabloları ve etiketli yabancı anahtar bağlantılarını kullanın.",
   "sql.preview": "Tablolar {tables} · Yabancı anahtarlar {links}",
-  "export.graph.sql": "SQL şeması (.sql)"
+  "export.graph.sql": "SQL şeması (.sql)",
+  "schedule.menu": "Zaman çizelgesini düzenle",
+  "schedule.task": "Görev",
+  "schedule.from": "Başlangıç veya öncüller",
+  "schedule.to": "Bitiş veya süre",
+  "schedule.rules": "Bir tarih (2027-03-26) ya da after ve aralarında boşluk olan görev kimliklerini girin. En geç bitiş başlangıcı belirler. Üç takvim günü için 3d, kilometre taşı için 0d veya süreye dahil edilmeyen sabit bir bitiş tarihi kullanın.",
+  "schedule.preview": "Önceki ve sonraki tarihler",
+  "schedule.missing": "{line}. satır bilinmeyen bir göreve başvuruyor.",
+  "schedule.cycle": "{line}. satırda döngüsel bağımlılık var.",
+  "schedule.duplicate": "{line}. satırdaki yinelenen kimlikleri veya öncülleri kontrol edin.",
+  "schedule.date": "{line}. satırdaki tarihi veya süreyi kontrol edin.",
+  "schedule.constraint": "{line}. satır için pozitif süre veya süresiz bir kilometre taşı gerekir. Sabit bitiş tarihlerini kontrol edin.",
+  "schedule.export": "Mermaid Gantt (.mmd)",
+  "schedule.guide": "Tarihleri Zaman çizelgesini düzenle ile inceleyin. Kaynağı doğrudan düzenlemek ayrı bir sayfa oluşturur.",
+  "schedule.exportInfo": "Görev kimliklerini, durumları, tarihleri ve bağımlılıkları inceleyin. Yorumlar ve stiller dahil edilmez.",
+  "schedule.drawing": "Yalnızca çizim. Kaynak olmadan görev kimlikleri ve bağımlılıklar kaybolur. Planlama ve Gantt dışa aktarımı kullanılamaz."
 }

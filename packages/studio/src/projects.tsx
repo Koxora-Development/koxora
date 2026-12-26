@@ -4353,6 +4353,7 @@ export function Projects({
           <DiagramTextDialog
             locale={locale}
             page={graphDialog.page}
+            project={graphDialog.project}
             busy={busy}
             onClose={() => setGraphDialog(null)}
             onExport={async (format, content) => {

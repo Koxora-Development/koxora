@@ -2007,5 +2007,20 @@
   "sql.reference": "Controleer de eindpunten en kolom-ID’s. De verwijzing vereist een primaire of unieke sleutel van hetzelfde type.",
   "sql.diagram": "Gebruik alleen zichtbare SQL-tabellen en hun gelabelde verbindingen voor externe sleutels.",
   "sql.preview": "Tabellen {tables} · Externe sleutels {links}",
-  "export.graph.sql": "SQL-schema (.sql)"
+  "export.graph.sql": "SQL-schema (.sql)",
+  "schedule.menu": "Planning bewerken",
+  "schedule.task": "Taak",
+  "schedule.from": "Start of voorgangers",
+  "schedule.to": "Einde of duur",
+  "schedule.rules": "Voer een datum (2027-03-26) in of after gevolgd door taak-ID’s met spaties ertussen. Het laatste einde bepaalt de start. Gebruik 3d voor drie kalenderdagen, 0d voor een mijlpaal of een vaste einddatum die niet meetelt.",
+  "schedule.preview": "Datums voor en na",
+  "schedule.missing": "Regel {line} verwijst naar een onbekende taak.",
+  "schedule.cycle": "Kringverwijzing op regel {line}.",
+  "schedule.duplicate": "Controleer dubbele ID’s of voorgangers op regel {line}.",
+  "schedule.date": "Controleer de datum of duur op regel {line}.",
+  "schedule.constraint": "Regel {line} vereist een positieve duur of een mijlpaal zonder duur. Controleer vaste einddatums.",
+  "schedule.export": "Mermaid Gantt (.mmd)",
+  "schedule.guide": "Bekijk de datums via Planning bewerken. Directe bronwijzigingen maken een aparte pagina.",
+  "schedule.exportInfo": "Controleer taak-ID’s, status, datums en afhankelijkheden. Opmerkingen en stijlen worden weggelaten.",
+  "schedule.drawing": "Alleen tekening. Zonder bron vervallen taak-ID’s en afhankelijkheden. Planning en Gantt-export zijn dan niet beschikbaar."
 }

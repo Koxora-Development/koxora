@@ -5,6 +5,7 @@ import {
   DiagramTextError,
   exportDiagramText,
   exportSql,
+  exportSchedule,
   type DiagramOutput,
 } from '@koxora/editor-core';
 import type { Page, Project } from '@koxora/project';
@@ -16,6 +17,7 @@ const outputs: Output[] = ['mmd', 'md', 'dot', 'json', 'sql'];
 type Props = { locale: string; onClose: () => void; busy: boolean } & (
   | {
       page: Page;
+      project: Project;
       onExport: (format: Output, content: string) => Promise<boolean>;
     }
   | { page: null; onImport: (project: Project) => Promise<boolean> }
@@ -31,12 +33,20 @@ export function DiagramTextDialog(props: Props) {
   const [confirm, setConfirm] = useState(false);
   const pending = useRef(false);
   const locked = working || props.busy;
+  const project = props.page ? props.project : null;
+  const schedule = useMemo(
+    () => (page && project ? exportSchedule(project, page) : null),
+    [page, project],
+  );
   const preview = useMemo(() => {
     if (!page) return null;
     try {
+      if (format === 'sql') return { text: exportSql(page) };
       return {
         text:
-          format === 'sql' ? exportSql(page) : exportDiagramText(page, format),
+          format === 'mmd' && schedule
+            ? schedule
+            : exportDiagramText(page, format),
       };
     } catch (e) {
       return {
@@ -45,7 +55,7 @@ export function DiagramTextDialog(props: Props) {
           e instanceof DiagramTextError ? e.code : ('unsupported' as const),
       };
     }
-  }, [page, format, locale]);
+  }, [page, format, locale, schedule]);
   const message =
     error ||
     preview?.sqlError ||
@@ -125,7 +135,13 @@ export function DiagramTextDialog(props: Props) {
         }}
       >
         <div className="project-data-body">
-          <p className="project-data-meta">{t('export.graph.description')}</p>
+          <p className="project-data-meta">
+            {t(
+              format === 'mmd' && schedule
+                ? 'schedule.exportInfo'
+                : 'export.graph.description',
+            )}
+          </p>
           <label className="project-data-field">
             {t('diagramExport.format')}
             <select
@@ -143,7 +159,11 @@ export function DiagramTextDialog(props: Props) {
             >
               {outputs.map((key) => (
                 <option key={key} value={key}>
-                  {t(('export.graph.' + key) as MessageKey)}
+                  {t(
+                    key === 'mmd' && schedule
+                      ? 'schedule.export'
+                      : (('export.graph.' + key) as MessageKey),
+                  )}
                 </option>
               ))}
             </select>

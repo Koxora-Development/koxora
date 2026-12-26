@@ -2009,5 +2009,20 @@
   "sql.reference": "Zkontrolujte konce vztahů a ID sloupců. Odkaz vyžaduje primární nebo jedinečný klíč stejného typu.",
   "sql.diagram": "Použijte jen viditelné tabulky SQL a popsané spojnice cizích klíčů.",
   "sql.preview": "Tabulky {tables} · Cizí klíče {links}",
-  "export.graph.sql": "Schéma SQL (.sql)"
+  "export.graph.sql": "Schéma SQL (.sql)",
+  "schedule.menu": "Upravit harmonogram",
+  "schedule.task": "Úkol",
+  "schedule.from": "Začátek nebo předchůdci",
+  "schedule.to": "Konec nebo trvání",
+  "schedule.rules": "Zadejte datum (2027-03-26) nebo after a ID oddělená mezerami. Nejpozdější konec určí začátek. Použijte 3d pro tři kalendářní dny, 0d pro milník nebo pevné datum konce, které se nezapočítává.",
+  "schedule.preview": "Termíny před a po",
+  "schedule.missing": "Řádek {line} odkazuje na neznámý úkol.",
+  "schedule.cycle": "Cyklická závislost na řádku {line}.",
+  "schedule.duplicate": "Zkontrolujte opakovaná ID nebo předchůdce na řádku {line}.",
+  "schedule.date": "Zkontrolujte datum nebo dobu trvání na řádku {line}.",
+  "schedule.constraint": "Řádek {line} vyžaduje kladnou dobu trvání nebo milník bez trvání. Zkontrolujte pevné konce.",
+  "schedule.export": "Mermaid Gantt (.mmd)",
+  "schedule.guide": "V nabídce Upravit harmonogram zkontrolujte termíny. Přímá úprava zdroje vytvoří novou stránku.",
+  "schedule.exportInfo": "Zkontrolujte ID, stav, termíny a závislosti úkolů. Komentáře a styly se vynechají.",
+  "schedule.drawing": "Pouze výkres. Bez zdroje zmizí ID a závislosti úkolů. Plánování a export Ganttova diagramu nebudou dostupné."
 }

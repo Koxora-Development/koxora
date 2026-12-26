@@ -2007,5 +2007,20 @@
   "sql.reference": "Prüfe die Endpunkte und Spalten-IDs. Ein Verweis benötigt einen passenden Primär- oder eindeutigen Schlüssel desselben Typs.",
   "sql.diagram": "Verwende nur sichtbare SQL-Tabellen und ihre beschrifteten Fremdschlüsselverbindungen.",
   "sql.preview": "Tabellen {tables} · Fremdschlüssel {links}",
-  "export.graph.sql": "SQL-Schema (.sql)"
+  "export.graph.sql": "SQL-Schema (.sql)",
+  "schedule.menu": "Terminplan bearbeiten",
+  "schedule.task": "Aufgabe",
+  "schedule.from": "Beginn oder Vorgänger",
+  "schedule.to": "Ende oder Dauer",
+  "schedule.rules": "Gib ein Datum (2027-03-26) oder after mit durch Leerzeichen getrennten Aufgaben-IDs ein. Das späteste Ende bestimmt den Beginn. Nutze 3d für drei Kalendertage, 0d für einen Meilenstein oder ein festes Enddatum. Der Endtag zählt nicht mit.",
+  "schedule.preview": "Termine vorher und nachher",
+  "schedule.missing": "Zeile {line} verweist auf eine unbekannte Aufgabe.",
+  "schedule.cycle": "Zyklische Abhängigkeit in Zeile {line}.",
+  "schedule.duplicate": "Prüfe doppelte IDs oder Vorgänger in Zeile {line}.",
+  "schedule.date": "Prüfe Datum oder Dauer in Zeile {line}.",
+  "schedule.constraint": "Zeile {line} braucht eine positive Dauer oder einen Meilenstein ohne Dauer. Prüfe feste Endtermine.",
+  "schedule.export": "Mermaid-Gantt (.mmd)",
+  "schedule.guide": "Unter Terminplan bearbeiten siehst du die Terminänderungen vorab. Direkte Quelltextänderungen erzeugen eine separate Seite.",
+  "schedule.exportInfo": "Prüfe Aufgaben-IDs, Status, Termine und Abhängigkeiten. Kommentare und Zeichenstile entfallen.",
+  "schedule.drawing": "Nur Zeichnung. Ohne Quelltext gehen Aufgaben-IDs und Abhängigkeiten verloren. Terminbearbeitung und Gantt-Export entfallen."
 }

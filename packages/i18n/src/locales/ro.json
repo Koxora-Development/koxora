@@ -2008,5 +2008,20 @@
   "sql.reference": "Verifică extremitățile și ID-urile coloanelor. Referința necesită o cheie primară sau unică de același tip.",
   "sql.diagram": "Folosește doar tabele SQL vizibile și conexiuni etichetate pentru cheile externe.",
   "sql.preview": "Tabele {tables} · Chei externe {links}",
-  "export.graph.sql": "Schemă SQL (.sql)"
+  "export.graph.sql": "Schemă SQL (.sql)",
+  "schedule.menu": "Editează planificarea",
+  "schedule.task": "Sarcină",
+  "schedule.from": "Început sau predecesori",
+  "schedule.to": "Sfârșit sau durată",
+  "schedule.rules": "Introdu o dată (2027-03-26) sau after urmat de ID-uri separate prin spații. Ultimul sfârșit stabilește începutul. Folosește 3d pentru trei zile calendaristice, 0d pentru un reper sau o dată finală fixă, exclusă din durată.",
+  "schedule.preview": "Date înainte și după",
+  "schedule.missing": "Linia {line} indică o sarcină necunoscută.",
+  "schedule.cycle": "Dependență circulară la linia {line}.",
+  "schedule.duplicate": "Verifică ID-urile sau predecesorii repetați la linia {line}.",
+  "schedule.date": "Verifică data sau durata la linia {line}.",
+  "schedule.constraint": "Linia {line} necesită o durată pozitivă sau un reper fără durată. Verifică datele finale fixe.",
+  "schedule.export": "Gantt Mermaid (.mmd)",
+  "schedule.guide": "Verifică datele cu Editează planificarea. Editarea directă a sursei creează o pagină separată.",
+  "schedule.exportInfo": "Verifică ID-urile, starea, datele și dependențele sarcinilor. Comentariile și stilurile se omit.",
+  "schedule.drawing": "Doar desen. Fără sursă se pierd ID-urile și dependențele. Planificarea și exportul Gantt nu vor fi disponibile."
 }

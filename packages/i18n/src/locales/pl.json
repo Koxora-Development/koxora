@@ -2009,5 +2009,20 @@
   "sql.reference": "Sprawdź końce relacji i identyfikatory kolumn. Odwołanie wymaga klucza głównego lub unikalnego tego samego typu.",
   "sql.diagram": "Użyj tylko widocznych tabel SQL i opisanych połączeń kluczy obcych.",
   "sql.preview": "Tabele {tables} · Klucze obce {links}",
-  "export.graph.sql": "Schemat SQL (.sql)"
+  "export.graph.sql": "Schemat SQL (.sql)",
+  "schedule.menu": "Edytuj harmonogram",
+  "schedule.task": "Zadanie",
+  "schedule.from": "Początek lub poprzednicy",
+  "schedule.to": "Koniec lub czas trwania",
+  "schedule.rules": "Wpisz datę (2027-03-26) lub after i identyfikatory oddzielone spacjami. Najpóźniejszy koniec wyznacza początek. Użyj 3d dla trzech dni kalendarzowych, 0d dla kamienia milowego lub stałej daty końcowej, która nie jest wliczana.",
+  "schedule.preview": "Daty przed i po",
+  "schedule.missing": "Wiersz {line} odwołuje się do nieznanego zadania.",
+  "schedule.cycle": "Zależność cykliczna w wierszu {line}.",
+  "schedule.duplicate": "Sprawdź powtarzające się identyfikatory lub poprzedników w wierszu {line}.",
+  "schedule.date": "Sprawdź datę lub czas trwania w wierszu {line}.",
+  "schedule.constraint": "Wiersz {line} wymaga dodatniego czasu trwania lub kamienia milowego bez czasu trwania. Sprawdź stałe daty końcowe.",
+  "schedule.export": "Gantt Mermaid (.mmd)",
+  "schedule.guide": "Wybierz Edytuj harmonogram, aby sprawdzić daty. Bezpośrednia edycja kodu tworzy osobną stronę.",
+  "schedule.exportInfo": "Sprawdź identyfikatory, stan, daty i zależności zadań. Komentarze i style są pomijane.",
+  "schedule.drawing": "Tylko rysunek. Bez źródła znikną identyfikatory oraz zależności zadań. Planowanie i eksport Gantta będą niedostępne."
 }

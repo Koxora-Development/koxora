@@ -2007,5 +2007,20 @@
   "sql.reference": "Verifica le estremità e gli ID delle colonne. Occorre una chiave primaria o univoca dello stesso tipo.",
   "sql.diagram": "Usa solo tabelle SQL visibili e connettori etichettati per le chiavi esterne.",
   "sql.preview": "Tabelle {tables} · Chiavi esterne {links}",
-  "export.graph.sql": "Schema SQL (.sql)"
+  "export.graph.sql": "Schema SQL (.sql)",
+  "schedule.menu": "Modifica calendario",
+  "schedule.task": "Attività",
+  "schedule.from": "Inizio o predecessori",
+  "schedule.to": "Fine o durata",
+  "schedule.rules": "Inserisci una data (2027-03-26) o after seguito dagli ID separati da spazi. La fine più tarda determina l’inizio. Usa 3d per tre giorni di calendario, 0d per un traguardo o una data di fine fissa esclusa.",
+  "schedule.preview": "Date prima e dopo",
+  "schedule.missing": "La riga {line} fa riferimento a un’attività sconosciuta.",
+  "schedule.cycle": "Dipendenza circolare alla riga {line}.",
+  "schedule.duplicate": "Verifica gli ID o i predecessori ripetuti alla riga {line}.",
+  "schedule.date": "Controlla la data o la durata alla riga {line}.",
+  "schedule.constraint": "La riga {line} richiede una durata positiva o un traguardo senza durata. Controlla le scadenze fisse.",
+  "schedule.export": "Gantt Mermaid (.mmd)",
+  "schedule.guide": "Usa Modifica calendario per verificare le date. La modifica diretta del codice crea un’altra pagina.",
+  "schedule.exportInfo": "Verifica ID, stati, date e dipendenze delle attività. Commenti e stili sono esclusi.",
+  "schedule.drawing": "Solo disegno. Senza sorgente si perdono gli ID e le dipendenze. Pianificazione ed esportazione Gantt non saranno disponibili."
 }

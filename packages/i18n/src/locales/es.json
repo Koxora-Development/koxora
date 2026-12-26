@@ -2007,5 +2007,20 @@
   "sql.reference": "Comprueba los extremos y los identificadores de columna. La referencia requiere una clave primaria o única del mismo tipo.",
   "sql.diagram": "Usa solo tablas SQL visibles y sus conectores etiquetados de clave externa.",
   "sql.preview": "Tablas {tables} · Claves externas {links}",
-  "export.graph.sql": "Esquema SQL (.sql)"
+  "export.graph.sql": "Esquema SQL (.sql)",
+  "schedule.menu": "Editar cronograma",
+  "schedule.task": "Tarea",
+  "schedule.from": "Inicio o predecesoras",
+  "schedule.to": "Fin o duración",
+  "schedule.rules": "Escribe una fecha (2027-03-26) o after seguido de los ID separados por espacios. El último fin determina el inicio. Usa 3d para tres días naturales, 0d para un hito o una fecha final fija que no se incluye.",
+  "schedule.preview": "Fechas antes y después",
+  "schedule.missing": "La línea {line} hace referencia a una tarea desconocida.",
+  "schedule.cycle": "Dependencia circular en la línea {line}.",
+  "schedule.duplicate": "Revisa los ID o predecesoras repetidos en la línea {line}.",
+  "schedule.date": "Revisa la fecha o duración en la línea {line}.",
+  "schedule.constraint": "La línea {line} requiere una duración positiva o un hito sin duración. Revisa las fechas finales fijas.",
+  "schedule.export": "Gantt de Mermaid (.mmd)",
+  "schedule.guide": "En Editar cronograma puedes revisar las fechas. Editar el código directamente crea otra página.",
+  "schedule.exportInfo": "Revisa los ID, estados, fechas y dependencias de las tareas. Se omiten comentarios y estilos.",
+  "schedule.drawing": "Solo dibujo. Sin el código se pierden los ID y las dependencias. Se desactivan la programación y la exportación de Gantt."
 }

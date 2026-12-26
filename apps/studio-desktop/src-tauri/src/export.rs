@@ -81,6 +81,7 @@ impl Format {
                             DiagramFormat::Mmd => {
                                 text.starts_with("classDiagram\n  class ")
                                     || text.starts_with("erDiagram\n  ")
+                                    || text.starts_with("gantt\n")
                             }
                             DiagramFormat::Md => text.starts_with("# "),
                             DiagramFormat::Sql => {
@@ -674,6 +675,11 @@ mod tests {
                 "CREATE TABLE \"x\" (\n  \"id\" INTEGER\n);\n",
             ),
             (DiagramFormat::Mmd, "mmd", "classDiagram\n  class Account\n"),
+            (
+                DiagramFormat::Mmd,
+                "mmd",
+                "gantt\nTask :a, 2027-01-01, 2d\n",
+            ),
             (DiagramFormat::Mmd, "mmd", "erDiagram\n  USER\n"),
             (DiagramFormat::Dot, "dot", "digraph Koxora {\n n1;\n}\n"),
             (
