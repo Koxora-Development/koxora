@@ -102,8 +102,8 @@
   "data.title": "Projektdata",
   "data.saved": "Sparade datamängder",
   "data.newImport": "Importera data…",
-  "data.file": "CSV-, TSV-, XLSX- eller ODS-fil",
-  "data.importFormats": "Fil med datamängd · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON",
+  "data.file": "CSV-, TSV-, XLSX- eller ODS-fil · Markdown",
+  "data.importFormats": "Fil med datamängd · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON · Markdown",
   "data.importFile": "Fil med datamängd",
   "data.chooseFile": "Välj fil…",
   "data.pasteTable": "Klistra in tabell…",
@@ -2041,5 +2041,14 @@
   "marketplace.previous": "Återställ föregående version",
   "marketplace.swapPack": "Använd version {revision} av {name}? Det aktiva språket förblir valt. Du kan byta tillbaka bland installerade objekt.",
   "marketplace.keepPalette": "Spara en till version av {name}? Din aktiva palett och dina ändringar behålls.",
-  "marketplace.source": "Källa på GitHub"
+  "marketplace.source": "Källa på GitHub",
+  "chart.type.box": "Lådagram",
+  "chart.box.min": "Min",
+  "chart.box.q1": "Q1",
+  "chart.box.median": "Median",
+  "chart.box.q3": "Q3",
+  "chart.box.max": "Max",
+  "chart.box.count": "Antal",
+  "data.error.markdown": "Välj en enda Markdown-tabell med yttre lodstreck, rubrikrad, avgränsare och lika många celler på varje rad.",
+  "data.markdownSnapshot": "Markdown-tabell · Sparas som en TSV-kopia. Cellerna läses som vanlig text före typidentifiering."
 }

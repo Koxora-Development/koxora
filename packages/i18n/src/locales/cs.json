@@ -104,8 +104,8 @@
   "data.title": "Data projektu",
   "data.saved": "Uložené datové sady",
   "data.newImport": "Importovat data…",
-  "data.file": "Soubor CSV, TSV, XLSX nebo ODS",
-  "data.importFormats": "Soubor datové sady · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON",
+  "data.file": "Soubor CSV, TSV, XLSX nebo ODS · Markdown",
+  "data.importFormats": "Soubor datové sady · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON · Markdown",
   "data.importFile": "Soubor datové sady",
   "data.chooseFile": "Vybrat soubor…",
   "data.pasteTable": "Vložit tabulku…",
@@ -2043,5 +2043,14 @@
   "marketplace.previous": "Obnovit předchozí verzi",
   "marketplace.swapPack": "Použít verzi {revision} balíčku {name}? Aktivní jazyk zůstane vybraný. V seznamu nainstalovaných položek se můžete vrátit zpět.",
   "marketplace.keepPalette": "Uložit další verzi {name}? Aktivní paleta a úpravy zůstanou zachovány.",
-  "marketplace.source": "Zdroj na GitHubu"
+  "marketplace.source": "Zdroj na GitHubu",
+  "chart.type.box": "Krabicový graf",
+  "chart.box.min": "Min",
+  "chart.box.q1": "Q1",
+  "chart.box.median": "Medián",
+  "chart.box.q3": "Q3",
+  "chart.box.max": "Max",
+  "chart.box.count": "Počet",
+  "data.error.markdown": "Vyberte jednu tabulku Markdown s krajními svislítky, záhlavím, oddělovačem a stejným počtem buněk na řádek.",
+  "data.markdownSnapshot": "Tabulka Markdown · Kopie TSV. Obsah buněk je až do rozpoznání typů prostý text."
 }

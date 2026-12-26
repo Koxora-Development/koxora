@@ -102,8 +102,8 @@
   "data.title": "Projektdaten",
   "data.saved": "Gespeicherte Datensätze",
   "data.newImport": "Daten importieren…",
-  "data.file": "CSV-, TSV-, XLSX- oder ODS-Datei",
-  "data.importFormats": "Datensatzdatei · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON",
+  "data.file": "CSV-, TSV-, XLSX- oder ODS-Datei · Markdown",
+  "data.importFormats": "Datensatzdatei · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON · Markdown",
   "data.importFile": "Datensatzdatei",
   "data.chooseFile": "Datei auswählen…",
   "data.pasteTable": "Tabelle einfügen…",
@@ -2041,5 +2041,14 @@
   "marketplace.previous": "Vorige Version wiederherstellen",
   "marketplace.swapPack": "Version {revision} von {name} verwenden? Die aktive Sprache bleibt ausgewählt. Unter „Installiert“ kannst du zurückwechseln.",
   "marketplace.keepPalette": "Weitere Version von {name} speichern? Deine aktive Farbpalette und deine Änderungen bleiben erhalten.",
-  "marketplace.source": "Quelle auf GitHub"
+  "marketplace.source": "Quelle auf GitHub",
+  "chart.type.box": "Boxplot",
+  "chart.box.min": "Min",
+  "chart.box.q1": "Q1",
+  "chart.box.median": "Median",
+  "chart.box.q3": "Q3",
+  "chart.box.max": "Max",
+  "chart.box.count": "Anzahl",
+  "data.error.markdown": "Wähle eine einzelne Markdown-Tabelle mit äußeren Strichen, Kopfzeile, Trennzeile und gleich vielen Zellen je Zeile.",
+  "data.markdownSnapshot": "Markdown-Tabelle · Wird als TSV-Kopie gespeichert. Vor der Typerkennung bleiben Zellinhalte reiner Text."
 }

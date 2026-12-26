@@ -102,8 +102,8 @@
   "data.title": "Projectgegevens",
   "data.saved": "Opgeslagen gegevenssets",
   "data.newImport": "Gegevens importeren…",
-  "data.file": "CSV-, TSV-, XLSX- of ODS-bestand",
-  "data.importFormats": "Gegevensbestand · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON",
+  "data.file": "CSV-, TSV-, XLSX- of ODS-bestand · Markdown",
+  "data.importFormats": "Gegevensbestand · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON · Markdown",
   "data.importFile": "Gegevensbestand",
   "data.chooseFile": "Bestand kiezen…",
   "data.pasteTable": "Tabel plakken…",
@@ -2041,5 +2041,14 @@
   "marketplace.previous": "Vorige versie herstellen",
   "marketplace.swapPack": "Versie {revision} van {name} gebruiken? De actieve taal blijft geselecteerd. Je kunt terugschakelen bij de geïnstalleerde items.",
   "marketplace.keepPalette": "Nog een versie van {name} opslaan? Je actieve palet en wijzigingen blijven behouden.",
-  "marketplace.source": "Bron op GitHub"
+  "marketplace.source": "Bron op GitHub",
+  "chart.type.box": "Boxplot",
+  "chart.box.min": "Min",
+  "chart.box.q1": "Q1",
+  "chart.box.median": "Mediaan",
+  "chart.box.q3": "Q3",
+  "chart.box.max": "Max",
+  "chart.box.count": "Aantal",
+  "data.error.markdown": "Kies één Markdown-tabel met verticale buitenstrepen, een koprij, een scheidingsrij en evenveel cellen per rij.",
+  "data.markdownSnapshot": "Markdown-tabel · Opgeslagen als TSV-kopie. Cellen blijven platte tekst tot de typedetectie."
 }

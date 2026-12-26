@@ -102,8 +102,8 @@
   "data.title": "Proje verileri",
   "data.saved": "Kayıtlı veri kümeleri",
   "data.newImport": "Veri içe aktar…",
-  "data.file": "CSV, TSV, XLSX veya ODS dosyası",
-  "data.importFormats": "Veri kümesi dosyası · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON",
+  "data.file": "CSV, TSV, XLSX veya ODS dosyası · Markdown",
+  "data.importFormats": "Veri kümesi dosyası · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON · Markdown",
   "data.importFile": "Veri kümesi dosyası",
   "data.chooseFile": "Dosya seç…",
   "data.pasteTable": "Tablo yapıştır…",
@@ -2041,5 +2041,14 @@
   "marketplace.previous": "Önceki sürümü geri yükle",
   "marketplace.swapPack": "{name} için {revision} sürümü kullanılsın mı? Etkin dil seçili kalır. Yüklü öğelerden önceki sürüme dönebilirsiniz.",
   "marketplace.keepPalette": "{name} için başka bir sürüm kaydedilsin mi? Etkin paletiniz ve değişiklikleriniz korunur.",
-  "marketplace.source": "GitHub’daki kaynak"
+  "marketplace.source": "GitHub’daki kaynak",
+  "chart.type.box": "Kutu grafiği",
+  "chart.box.min": "Min",
+  "chart.box.q1": "Q1",
+  "chart.box.median": "Medyan",
+  "chart.box.q3": "Q3",
+  "chart.box.max": "Maks",
+  "chart.box.count": "Sayı",
+  "data.error.markdown": "Dış kenarlarında dikey çizgiler, başlık, ayırıcı ve her satırda eşit sayıda hücre olan tek bir Markdown tablosu seçin.",
+  "data.markdownSnapshot": "Markdown tablosu · TSV kopyası olarak kaydedilir. Türler algılanana kadar hücreler düz metin olarak kalır."
 }

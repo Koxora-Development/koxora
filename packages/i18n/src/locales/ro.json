@@ -103,8 +103,8 @@
   "data.title": "Datele proiectului",
   "data.saved": "Seturi de date salvate",
   "data.newImport": "Importă date…",
-  "data.file": "Fișier CSV, TSV, XLSX sau ODS",
-  "data.importFormats": "Fișier cu date · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON",
+  "data.file": "Fișier CSV, TSV, XLSX sau ODS · Markdown",
+  "data.importFormats": "Fișier cu date · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON · Markdown",
   "data.importFile": "Fișier cu date",
   "data.chooseFile": "Alege fișierul…",
   "data.pasteTable": "Lipește un tabel…",
@@ -2042,5 +2042,14 @@
   "marketplace.previous": "Restabilește versiunea anterioară",
   "marketplace.swapPack": "Folosești versiunea {revision} pentru {name}? Limba activă rămâne selectată. Poți reveni la versiunea anterioară în lista de elemente instalate.",
   "marketplace.keepPalette": "Salvezi o altă versiune pentru {name}? Paleta activă și modificările tale se păstrează.",
-  "marketplace.source": "Sursă pe GitHub"
+  "marketplace.source": "Sursă pe GitHub",
+  "chart.type.box": "Diagramă cu mustăți",
+  "chart.box.min": "Min",
+  "chart.box.q1": "Q1",
+  "chart.box.median": "Mediană",
+  "chart.box.q3": "Q3",
+  "chart.box.max": "Max",
+  "chart.box.count": "Număr",
+  "data.error.markdown": "Alegeți un singur tabel Markdown cu bare verticale exterioare, antet, separator și același număr de celule pe rând.",
+  "data.markdownSnapshot": "Tabel Markdown · Copie TSV. Celulele rămân text simplu până la detectarea tipurilor."
 }

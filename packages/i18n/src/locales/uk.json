@@ -104,8 +104,8 @@
   "data.title": "Дані проєкту",
   "data.saved": "Збережені набори даних",
   "data.newImport": "Імпортувати дані…",
-  "data.file": "Файл CSV, TSV, XLSX або ODS",
-  "data.importFormats": "Файл набору даних · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON",
+  "data.file": "Файл CSV, TSV, XLSX або ODS · Markdown",
+  "data.importFormats": "Файл набору даних · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON · Markdown",
   "data.importFile": "Файл набору даних",
   "data.chooseFile": "Вибрати файл…",
   "data.pasteTable": "Вставити таблицю…",
@@ -2043,5 +2043,14 @@
   "marketplace.previous": "Відновити попередню версію",
   "marketplace.swapPack": "Використати версію {revision} пакета {name}? Активна мова залишиться вибраною. Повернутися можна в списку встановлених елементів.",
   "marketplace.keepPalette": "Зберегти ще одну версію {name}? Активна палітра та ваші зміни збережуться.",
-  "marketplace.source": "Джерело на GitHub"
+  "marketplace.source": "Джерело на GitHub",
+  "chart.type.box": "Коробкова діаграма",
+  "chart.box.min": "Мін",
+  "chart.box.q1": "Q1",
+  "chart.box.median": "Медіана",
+  "chart.box.q3": "Q3",
+  "chart.box.max": "Макс",
+  "chart.box.count": "Кількість",
+  "data.error.markdown": "Виберіть одну таблицю Markdown із вертикальними рисками по краях, заголовком, роздільником і однаковою кількістю клітинок у рядках.",
+  "data.markdownSnapshot": "Таблиця Markdown · Копія TSV. До визначення типів клітинки містять звичайний текст."
 }

@@ -102,8 +102,8 @@
   "data.title": "Datos del proyecto",
   "data.saved": "Conjuntos de datos guardados",
   "data.newImport": "Importar datos…",
-  "data.file": "Archivo CSV, TSV, XLSX u ODS",
-  "data.importFormats": "Archivo del conjunto de datos · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON",
+  "data.file": "Archivo CSV, TSV, XLSX u ODS · Markdown",
+  "data.importFormats": "Archivo del conjunto de datos · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON · Markdown",
   "data.importFile": "Archivo del conjunto de datos",
   "data.chooseFile": "Elegir archivo…",
   "data.pasteTable": "Pegar tabla…",
@@ -2041,5 +2041,14 @@
   "marketplace.previous": "Restaurar la versión anterior",
   "marketplace.swapPack": "¿Usar la revisión {revision} de {name}? El idioma activo seguirá seleccionado. Puedes volver a la versión anterior en la sección de elementos instalados.",
   "marketplace.keepPalette": "¿Guardar otra versión de {name}? Se mantendrán la paleta activa y tus cambios.",
-  "marketplace.source": "Fuente en GitHub"
+  "marketplace.source": "Fuente en GitHub",
+  "chart.type.box": "Diagrama de caja",
+  "chart.box.min": "Mín",
+  "chart.box.q1": "Q1",
+  "chart.box.median": "Mediana",
+  "chart.box.q3": "Q3",
+  "chart.box.max": "Máx",
+  "chart.box.count": "Total",
+  "data.error.markdown": "Elige una sola tabla Markdown con barras verticales externas, encabezado, separador y el mismo número de celdas por fila.",
+  "data.markdownSnapshot": "Tabla Markdown · Se guarda una copia TSV. Las celdas se leen como texto simple antes de detectar los tipos."
 }

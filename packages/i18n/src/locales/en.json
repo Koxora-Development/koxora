@@ -102,8 +102,8 @@
   "data.title": "Project data",
   "data.saved": "Saved datasets",
   "data.newImport": "Import data…",
-  "data.file": "CSV, TSV, XLSX or ODS file",
-  "data.importFormats": "Dataset file · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON",
+  "data.file": "CSV, TSV, XLSX or ODS file · Markdown",
+  "data.importFormats": "Dataset file · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON · Markdown",
   "data.importFile": "Dataset file",
   "data.chooseFile": "Choose file…",
   "data.pasteTable": "Paste table…",
@@ -2041,5 +2041,14 @@
   "marketplace.previous": "Restore previous version",
   "marketplace.swapPack": "Use revision {revision} of {name}? Your active language stays selected. You can switch back under Installed.",
   "marketplace.keepPalette": "Save another version of {name}? Your active palette and edits will be kept.",
-  "marketplace.source": "Source on GitHub"
+  "marketplace.source": "Source on GitHub",
+  "chart.type.box": "Box plot",
+  "chart.box.min": "Min",
+  "chart.box.q1": "Q1",
+  "chart.box.median": "Median",
+  "chart.box.q3": "Q3",
+  "chart.box.max": "Max",
+  "chart.box.count": "Count",
+  "data.error.markdown": "Choose a single Markdown table with outer pipes, a header, a separator row and equally wide data rows.",
+  "data.markdownSnapshot": "Markdown table · Saved as a TSV snapshot. Cell contents stay plain text until type detection."
 }

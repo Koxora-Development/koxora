@@ -208,6 +208,8 @@ Scatter plots and histograms use version 3 of `org.koxora.chart` and require `da
 
 Bubble and radar charts use version 4 of `org.koxora.chart` and require `data-charts-v1` and `data-chart-types-v4`, including in embedded templates. A `bubble` chart stores three distinct numeric bindings in X/Y/size order. A `radar` chart stores three to six distinct numeric bindings in displayed axis order. Each chart references one dataset. The stored profiles retain the palette and title contract and derive displayed values and row numbers from the dataset. Readers that predate `data-chart-types-v4` reject archives requiring it. Current readers preserve unrecognized type/version combinations as opaque data.
 
+The box plot preview uses version 5 of `org.koxora.chart` with `type` set to `box`, the existing palette and title contract and exactly one numeric binding. Documents and embedded templates require `data-charts-v1` and `data-chart-types-v5`. The reader derives the five-number summary from the current dataset. Earlier readers reject this required feature. Required features are retained conservatively across undo and later changes of chart type. A [Markdown pipe table](../development/data-charts.md#import-a-markdown-table) alone uses the existing TSV snapshot format.
+
 ## Manual connection paths
 
 Authoring two bends on a straight or orthogonal connection stores two absolute points in the existing `waypoints` array. The visible path follows those segments. Empty waypoints use automatic routing. Endpoint edits preserve manual points. Changing the route type or choosing **Reset path** clears the controls.

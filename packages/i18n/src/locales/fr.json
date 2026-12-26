@@ -102,8 +102,8 @@
   "data.title": "Données du projet",
   "data.saved": "Jeux de données enregistrés",
   "data.newImport": "Importer des données…",
-  "data.file": "Fichier CSV, TSV, XLSX ou ODS",
-  "data.importFormats": "Fichier de données · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON",
+  "data.file": "Fichier CSV, TSV, XLSX ou ODS · Markdown",
+  "data.importFormats": "Fichier de données · CSV, TSV, XLSX, ODS, JSON, JSONL, NDJSON · Markdown",
   "data.importFile": "Fichier de données",
   "data.chooseFile": "Choisir un fichier…",
   "data.pasteTable": "Coller un tableau…",
@@ -2041,5 +2041,14 @@
   "marketplace.previous": "Rétablir la version précédente",
   "marketplace.swapPack": "Utiliser la révision {revision} de {name} ? La langue active reste sélectionnée. Vous pouvez revenir en arrière dans les éléments installés.",
   "marketplace.keepPalette": "Enregistrer une autre version de {name} ? Votre palette active et vos modifications seront conservées.",
-  "marketplace.source": "Source sur GitHub"
+  "marketplace.source": "Source sur GitHub",
+  "chart.type.box": "Boîte à moustaches",
+  "chart.box.min": "Min",
+  "chart.box.q1": "Q1",
+  "chart.box.median": "Médiane",
+  "chart.box.q3": "Q3",
+  "chart.box.max": "Max",
+  "chart.box.count": "Effectif",
+  "data.error.markdown": "Choisissez un tableau Markdown unique avec barres verticales extérieures, en-tête, séparateur et autant de cellules par ligne.",
+  "data.markdownSnapshot": "Tableau Markdown · Copie TSV. Le contenu reste en texte brut jusqu’à la détection des types."
 }
