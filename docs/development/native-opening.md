@@ -51,7 +51,9 @@ Unregistration retains all project data and exports. An independently installed 
 
 ## Concrete CachyOS / Firefox acceptance package
 
-Use this PR head's successful **Desktop foundation** run: `unsigned-desktop-x86_64-unknown-linux-gnu`, containing `appimage/`, `deb/`, and optional `integration/`. Verify the commit SHA; these are unsigned review builds, not a public release. Browser tests use a production `pnpm build && pnpm preview` in Firefox. Keep backup exports and use disposable data.
+For routine Linux testing, download the single `Koxora-PR<number>-<short SHA>-x86_64.AppImage` file from the PR's **Desktop foundation** run. The file name identifies the PR head. The Linux job logs both the head and GitHub's temporary test merge commit used for the build. Compare the SHA-256 digest with the job log and make the file executable with `chmod +x`. This unsigned test build is available for seven days. Keep backup exports and use disposable data.
+
+For file manager registration tests, the separate `unsigned-desktop-x86_64-unknown-linux-gnu` archive contains the same AppImage in `appimage/`, the DEB in `deb/` and the optional helper in `integration/`. Browser tests use a production `pnpm build && pnpm preview` in Firefox.
 
 1. Register the AppImage explicitly, then inspect Dolphin's Open With menu. Confirm Koxora is offered but another chosen default was not changed. Select Koxora as default only if desired.
 2. Export two different projects with multiple pages/assets. Close Koxora. Double-click the first: its actual content must open. With Koxora running and an unsaved edit, open the second using Open With: the first's edit must be saved before the second opens. Reopen the first internally and verify it.
