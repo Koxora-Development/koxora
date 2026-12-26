@@ -500,10 +500,12 @@ test('template files round-trip offline without replacing the open project or a 
   const input = page.locator('.market-browser input[type=file]');
   const dialog = page.getByRole('dialog', { name: 'Import template' });
   const copies = page.locator('.template-local .template-card');
+  await expect(input).toBeEnabled();
   await input.setInputFiles(file);
   await expect(dialog).toContainText('Office network');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(copies).toHaveCount(0);
+  await expect(input).toBeEnabled();
   await input.setInputFiles({
     name: 'invalid.koxora',
     mimeType: 'application/zip',
@@ -512,6 +514,7 @@ test('template files round-trip offline without replacing the open project or a 
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(copies).toHaveCount(0);
   for (const count of [1, 2]) {
+    await expect(input).toBeEnabled();
     await input.setInputFiles(file);
     await dialog.getByRole('button', { name: 'Save template' }).click();
     await expect(copies).toHaveCount(count);
@@ -535,6 +538,8 @@ test('template files round-trip offline without replacing the open project or a 
   const snapshot = await importProject(new Uint8Array(bytes));
   expect(snapshot.documents).toEqual(original.documents);
   expect(snapshot.manifest.projectId).not.toBe(original.manifest.projectId);
+  // The download can complete before the Marketplace releases the export lock.
+  await expect(input).toBeEnabled();
   await input.setInputFiles({
     name: result.suggestedFilename(),
     mimeType: 'application/zip',
