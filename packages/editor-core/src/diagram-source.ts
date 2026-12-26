@@ -361,6 +361,15 @@ export function applyDiagramChange(
           .split(/\r\n?|\n/)
           .map((line) => line.trim())
           .find((line) => line && !/^%%(?:\s|$)/.test(line));
+      if (profile(saved.text) === 'sequenceDiagram') {
+        const before = parseDiagramText(saved.text, saved.format).topics;
+        const after = parseDiagramText(
+          change.source.text,
+          change.source.format,
+        ).topics;
+        if (before.some((topic, i) => after[i]?.sourceId !== topic.sourceId))
+          throw new WorkbookError('references');
+      }
       if (
         profile(saved.text) !== profile(change.source.text) ||
         page.nodes.some((node, i) => node.kind !== added.nodes[i].kind)

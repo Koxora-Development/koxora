@@ -12,6 +12,7 @@ import {
   TEXT_REGIONS_FEATURE,
   ADVANCED_TEXT_REGIONS_FEATURE,
   CONNECTION_DECORATIONS_FEATURE,
+  CONNECTION_PORTS_FEATURE,
   TRIANGLE_MARKERS_FEATURE,
   hasTriangleMarker,
   type EndpointMarker,
@@ -45,7 +46,8 @@ import {
   type Graph,
   type Link,
 } from './diagram-model';
-import { readDot, readFlow } from './diagram-graphs';
+import { readSequence, sequenceText } from './diagram-sequence';
+import { readDot, readFlow, dotRole } from './diagram-graphs';
 import { entityTable, entityText, readEntities } from './diagram-entities';
 import { readGantt } from './diagram-gantt';
 export { DiagramTextError } from './diagram-model';
@@ -229,6 +231,7 @@ export function parseDiagramText(text: string, format: DiagramInput) {
   const header = lines
     .map((s) => s.trim())
     .find((s) => s && !/^%%(?:\s|$)/.test(s));
+  if (header === 'sequenceDiagram') return readSequence(lines);
   if (header === 'erDiagram') return readEntities(lines);
   if (header === 'gantt') return readGantt(lines);
   if (
@@ -301,6 +304,14 @@ function makeNode(
     extensions[TEXT_REGIONS_KEY] = regions;
     text = tableTextSummary(regions);
   } else height = Math.max(76, 28 + Math.ceil(title.length / 17) * 24);
+  if (kind === 'uml-actor') {
+    width = 150;
+    height = 152;
+  }
+  if (kind === 'uml-use-case' || kind === 'uml-component') {
+    width = 278;
+    height = Math.max(132, height * 1.6);
+  }
   if (kind === 'diamond') {
     width = 248;
     height = Math.max(138, height * 1.7);
@@ -313,6 +324,9 @@ function makeNode(
     version: 1,
     style: {
       stroke: '#475569',
+      ...(kind === 'uml-actor' && {
+        labelPosition: placement ? 'above' : 'below',
+      }),
       fill: placement?.fill ?? colors[(depth ?? index) % colors.length],
       fontSize: 15,
       align: isTable ? 'left' : 'center',
@@ -396,16 +410,26 @@ function arrange(page: Page, graph: Graph) {
       const scene = buildScene(subset);
       const direction = graph.horizontal ? 'left-right' : 'top-down';
       // Entity relationships carry both multiplicities and a role.
-      const gap = graph.topics[index].entityRows
+      const uml = nodes.some((n) => n.kind.startsWith('uml-'));
+      const gap = uml
         ? graph.horizontal
           ? Math.max(
               130,
-              ...subset.connections.map(
-                (c) => readConnection(c).label.length * 10 + 50,
+              ...subset.connections.map((c) =>
+                Math.min(296, readConnection(c).label.length * 13 + 62),
               ),
             )
-          : 120
-        : undefined;
+          : 164
+        : graph.topics[index].entityRows
+          ? graph.horizontal
+            ? Math.max(
+                130,
+                ...subset.connections.map(
+                  (c) => readConnection(c).label.length * 10 + 50,
+                ),
+              )
+            : 120
+          : undefined;
       const tree = hierarchyGeometries(
         scene,
         graph.topics[index].entityRows
@@ -580,6 +604,31 @@ export function importDiagramText(
     arrange(page, graph);
     separateRelations(page, graph);
   }
+  if (format === 'dot') {
+    const byId = new Map(page.nodes.map((n) => [n.id, n]));
+    for (const edge of page.connections) {
+      const ext = jsonObject(edge.extensions[CONNECTION_KEY]);
+      for (const side of ['source', 'target'] as const) {
+        const actor = byId.get(
+          edge[side === 'source' ? 'sourceId' : 'targetId']!,
+        )!;
+        if (actor.kind !== 'uml-actor') continue;
+        const other = byId.get(
+          edge[side === 'source' ? 'targetId' : 'sourceId']!,
+        )!;
+        const point = shapeCenter(actor.geometry),
+          end = shapeCenter(other.geometry);
+        ext[side + 'Anchor'] =
+          Math.abs(end.x - point.x) >= Math.abs(end.y - point.y)
+            ? { x: end.x >= point.x ? 1 : 0, y: 0.38 }
+            : end.y < point.y
+              ? 'north'
+              : { x: 0.94, y: 1 };
+        required.add(CONNECTION_PORTS_FEATURE);
+      }
+    }
+    project.manifest.requiredFeatures = [...required];
+  }
   frame(page);
   validateProject(project);
   return project;
@@ -653,13 +702,13 @@ function outlineText(labels: string[], links: Link[]) {
   return rows.join('\n') + '\n';
 }
 function dotQuote(s: string) {
+  if (/\p{Cc}/u.test(s.replace(/[\r\n]/g, ''))) unsupported();
   return (
     '"' +
     s
       .replaceAll('\\', '\\\\')
       .replaceAll('"', '\\"')
-      .replace(/\r\n?|\n/g, '\\n')
-      .replace(/\p{Cc}/gu, ' ') +
+      .replace(/\r\n?|\n/g, '\\n') +
     '"'
   );
 }
@@ -682,9 +731,7 @@ function dotText(
         names[i] +
         ' [label=' +
         dotQuote(s) +
-        (kinds[i] === 'diamond' || kinds[i] === 'ellipse'
-          ? ', shape=' + kinds[i]
-          : '') +
+        dotRole(kinds[i], s) +
         '];',
     ),
     ...edges.map(
@@ -810,7 +857,21 @@ export function exportDiagramText(page: Page, format: DiagramOutput): string {
   // Keep the text output within the same pair limit as native layout on reimport.
   if (format === 'mmd' || format === 'dot') groupRelations(edges);
   let out: string;
-  if (format === 'dot') out = dotText(labels, edges);
+  if (format === 'dot')
+    out = dotText(
+      labels,
+      edges,
+      undefined,
+      nodes.map((n) => n.kind),
+      nodes.some((n) => n.kind.startsWith('uml-')) &&
+        edges.reduce((total, e) => {
+          const a = shapeCenter(nodes[e.from].geometry),
+            b = shapeCenter(nodes[e.to].geometry);
+          return total + Math.abs(b.x - a.x) - Math.abs(b.y - a.y);
+        }, 0) > 0,
+    );
+  else if (format === 'mmd' && nodes.some((n) => n.kind === 'uml-activation'))
+    out = sequenceText(nodes, labels, edges);
   else if (format === 'json')
     out =
       JSON.stringify(

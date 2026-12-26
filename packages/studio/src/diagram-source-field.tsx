@@ -10,7 +10,7 @@ import { native } from './native-core';
 import { editingShortcut } from './shortcuts';
 
 const keywords =
-  /(\b(?:classDiagram|stateDiagram-v2|flowchart|digraph|graph|erDiagram|direction|class|gantt|section|title|dateFormat|after|milestone|PK|FK|UK|LR|TD|TB)\b|"[^"\n]*"|(?:[<|.>*-]{2,}|[{}#]))/g;
+  /(\b(?:sequenceDiagram|participant|actor|classDiagram|stateDiagram-v2|flowchart|digraph|graph|erDiagram|direction|class|gantt|section|title|dateFormat|after|milestone|PK|FK|UK|LR|TD|TB)\b|"[^"\n]*"|(?:[<|.>*-]{2,}|[{}#]))/g;
 const jsonToken =
   /("(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/gi;
 function syntax(line: string, json: boolean) {
