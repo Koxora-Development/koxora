@@ -107,7 +107,8 @@ gio launch "$desktop" "$cold" "$warm"
 python3 -I "$checker" "$library" "$warm" "$pid"
 python3 -I "$helper" --remove
 test ! -e "$desktop"
-if gio mime application/x-koxora | grep -F 'app.koxora.studio-appimage.desktop'; then
+handlers=$(gio mime application/x-koxora)
+if [[ $handlers == *app.koxora.studio-appimage.desktop* ]]; then
   echo "Temporary registration survived removal." >&2
   exit 1
 fi
