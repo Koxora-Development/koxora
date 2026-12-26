@@ -547,6 +547,34 @@
 .source-recovery {
   grid-template-columns: minmax(0, 1fr);
 }
+.source-draft-navigation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: center;
+  gap: 0.5em;
+  font-variant-numeric: tabular-nums;
+}
+.source-draft-navigation .button {
+  width: 2.4em;
+  height: 2.4em;
+  padding: 0;
+}
+.source-draft-navigation .button span {
+  font-size: 1.5em;
+  line-height: 1;
+}
+.source-draft-navigation .button[aria-disabled='true'] {
+  color: var(--muted);
+  background: transparent;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .source-recovery .button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 .source-recovery textarea {
   width: 100%;
   min-width: 0;
@@ -559,6 +587,7 @@
 .source-recovery .source-actions {
   padding: 0;
   border: 0;
+  background: transparent;
   justify-content: flex-start;
 }
 .source-recovery .button {

@@ -525,7 +525,193 @@ test('two sessions editing the same recovered draft keep independent text', asyn
   await savedDraft(page, '{"latest"');
   await other.close();
   await reopenOffline(page);
-  await expect(draftPanel(page).getByRole('textbox')).toHaveValue('{"latest"');
+  const panel = draftPanel(page);
+  const preview = panel.getByRole('textbox');
+  const older = button(page, 'Older draft');
+  const newer = button(page, 'Newer draft');
+  await expect(preview).toHaveValue('{"latest"');
+  await expect(panel).toContainText('Draft 1 of 2');
+  await expect(newer).toBeDisabled();
+  await older.press('Enter');
+  await expect(preview).toHaveValue('{"second"');
+  await expect(panel).toContainText('Draft 2 of 2');
+  await expect(older).toBeDisabled();
+  await expect(older).toBeFocused();
+  await newer.press('Space');
+  await expect(preview).toHaveValue('{"latest"');
+  await savedDraft(page, '{"second"');
+  await savedDraft(page, '{"latest"');
   await button(page, 'Discard draft').click();
-  await expect(draftPanel(page).getByRole('textbox')).toHaveValue('{"second"');
+  await expect(preview).toHaveValue('{"second"');
+  await expect(older).toHaveCount(0);
+  await expect(newer).toHaveCount(0);
 });
+
+test('resume an older Mermaid draft offline without losing the newer JSON copy', async ({
+  page,
+  context,
+}) => {
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await editor(page).click();
+  const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
+  await other.goto('/');
+  await button(other, 'Open project').click();
+  await editor(other).click();
+  await page.locator('.source-toolbar select').selectOption('mmd');
+  const diagram = 'flowchart LR\nA[Campus · Köln';
+  const json = '{"title": "Newer copy"';
+  const source = page.getByRole('textbox', { name: 'Diagram source' });
+  await source.fill(diagram);
+  await savedDraft(page, diagram);
+  await code(other).fill(json);
+  await savedDraft(other, json);
+  await other.close();
+  await reopenOffline(page);
+  const panel = draftPanel(page);
+  const preview = panel.getByRole('textbox');
+  await expect(preview).toHaveValue(json);
+  await button(page, 'Older draft').click();
+  await expect(preview).toHaveValue(diagram);
+  await expect(panel).toContainText('Mermaid');
+  await button(page, 'Resume draft').click();
+  await expect(source).toHaveValue(diagram);
+  await expect(panel).toHaveCount(0);
+  await button(page, 'Discard draft').click();
+  await expect(preview).toHaveValue(json);
+  await expect(button(page, 'Older draft')).toHaveCount(0);
+  await reopenOffline(page);
+  await expect(preview).toHaveValue(json);
+  await expect(canvas(page).locator('[data-node-id]')).toHaveCount(0);
+});
+
+test('browsing drafts rechecks the page revision and cannot delete a different window’s edit', async ({
+  page,
+  context,
+}) => {
+  await rectangle(page);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await editor(page).click();
+  const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
+  await other.goto('/');
+  await button(other, 'Open project').click();
+  await editor(other).click();
+  const stale = '{"old":';
+  await code(other).fill(stale);
+  await savedDraft(other, stale);
+  const model = await read(page);
+  model.shapes[0].text = 'Current drawing';
+  await code(page).fill(JSON.stringify(model));
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  const current = '{"current":';
+  await code(page).fill(current);
+  await savedDraft(page, current);
+  await reopenOffline(page);
+  const panel = draftPanel(page);
+  const preview = panel.getByRole('textbox');
+  await expect(preview).toHaveValue(current);
+  await expect(button(page, 'Resume draft')).toBeEnabled();
+  await button(page, 'Older draft').press('Enter');
+  await expect(preview).toHaveValue(stale);
+  await expect(button(page, 'Resume draft')).toHaveCount(0);
+  await expect(preview).toHaveJSProperty('readOnly', true);
+  const updated = '{"old": "Edited elsewhere"';
+  await code(other).fill(updated);
+  await savedDraft(other, updated);
+  await button(page, 'Discard draft').click();
+  await expect(preview).toHaveValue(updated);
+  await expect(page.getByRole('alert')).toContainText('Nothing was discarded');
+  await expect(button(page, 'Resume draft')).toHaveCount(0);
+  await button(page, 'Older draft').click();
+  await expect(preview).toHaveValue(current);
+  await expect(button(page, 'Resume draft')).toBeEnabled();
+  await expect(code(page)).toHaveValue(/Current drawing/);
+  await savedDraft(page, updated);
+  await other.close();
+});
+
+for (const missing of ['removed', 'damaged']) {
+  test(`keep the selected draft when the older copy is ${missing}`, async ({
+    page,
+    context,
+  }) => {
+    await expect(page.locator('.save-status')).toHaveText(
+      'Saved on this device',
+    );
+    await editor(page).click();
+    const newest = '{"recent":';
+    const selected = '{"middle":';
+    await code(page).fill(newest);
+    await savedDraft(page, newest);
+    const other = await context.newPage();
+    await other.goto('/');
+    // Work on a private browser database. Simulate an interrupted older
+    // copy and a concurrent removal without touching the project record.
+    const update = (operation: string) =>
+      other.evaluate(
+        ({ operation, selected }) =>
+          new Promise<void>((resolve, reject) => {
+            const open = indexedDB.open('koxora-projects', 1);
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+              const db = open.result;
+              const tx = db.transaction('projects', 'readwrite');
+              tx.oncomplete = () => {
+                db.close();
+                resolve();
+              };
+              tx.onabort = () => reject(tx.error);
+              const store = tx.objectStore('projects');
+              const request = store.openCursor(
+                IDBKeyRange.bound(['draft-v1'], ['draft-v1', []]),
+                'prev',
+              );
+              request.onsuccess = () => {
+                const row = request.result!;
+                const prefix = (row.key as string[]).slice(0, 3);
+                const oldest = [...prefix, '2000-01-01T00:00:00.000Z/1'];
+                if (operation === 'removed') return void store.delete(oldest);
+                if (operation === 'damaged') return void store.put('{', oldest);
+                const draft = JSON.parse(row.value);
+                store.add(JSON.stringify({ ...draft, text: selected }), [
+                  ...prefix,
+                  '2000-01-01T00:00:00.000Z/2',
+                ]);
+                store.add(
+                  JSON.stringify({ ...draft, text: '{"oldest":' }),
+                  oldest,
+                );
+              };
+            };
+          }),
+        { operation, selected },
+      );
+    await update('seed');
+    await reopenOffline(page);
+    const panel = draftPanel(page);
+    const preview = panel.getByRole('textbox');
+    const older = button(page, 'Older draft');
+    await expect(panel).toContainText('Draft 1 of 3');
+    await older.click();
+    await expect(preview).toHaveValue(selected);
+    await update(missing);
+    await older.click();
+    await expect(panel).toContainText('Draft 2 of 2');
+    await expect(older).toBeDisabled();
+    await expect(preview).toHaveValue(selected);
+    if (missing === 'damaged')
+      await expect(panel).toContainText('Skipped unreadable drafts');
+    else await expect(panel.getByRole('status')).toHaveCount(0);
+    const camera = await canvas(page).getAttribute('data-camera');
+    await canvas(page).dispatchEvent('wheel', { deltaY: -100, ctrlKey: true });
+    await expect(canvas(page)).not.toHaveAttribute('data-camera', camera!);
+    await expect(preview).toHaveValue(selected);
+    await expect(older).toBeDisabled();
+    await button(page, 'Newer draft').click();
+    await expect(preview).toHaveValue(newest);
+    await older.click();
+    await expect(preview).toHaveValue(selected);
+    await other.close();
+  });
+}

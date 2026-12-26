@@ -1,3 +1,5 @@
+import { draftIndex, type DraftCursor } from './draft-order';
+export type { DraftCursor } from './draft-order';
 import type { BatchRecovery } from './batch-recovery';
 export * from './batch-recovery';
 import {
@@ -604,36 +606,67 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
     super('koxora-projects', 'projects', factory);
   }
 
-  latestDraft<T>(
+  // Read only the keys for this page and the chosen text in one snapshot.
+  // Never bring all the (potentially multi-megabyte) draft texts into memory.
+  readDraft<T>(
     project: string,
     page: string,
     decode: (record: DraftRecord) => T,
+    from?: DraftCursor,
   ) {
     return this.transaction<{
       record: DraftRecord;
       draft: T;
+      position: number;
+      count: number;
+      cursor: DraftCursor;
       skipped: boolean;
     } | null>('readonly', (store, done) => {
-      const cursor = store.openCursor(draftRange(project, page), 'prev');
-      let skipped = 0;
-      cursor.onsuccess = () => {
-        const row = cursor.result;
-        if (!row) {
-          if (skipped) store.transaction.abort();
-          else done(null);
-          return;
+      const keys = store.getAllKeys(draftRange(project, page));
+      keys.onsuccess = () => {
+        if (!keys.result.length) return done(null);
+        const ids: string[] = [];
+        const unreadable: string[] = [];
+        for (const key of keys.result) {
+          if (
+            !Array.isArray(key) ||
+            key.length !== 4 ||
+            typeof key[3] !== 'string'
+          )
+            continue;
+          if (from?.unreadable?.includes(key[3])) unreadable.push(key[3]);
+          else ids.push(key[3]);
         }
-        const id = Array.isArray(row.key) && row.key[3];
-        try {
-          if (typeof id !== 'string' || typeof row.value !== 'string')
-            throw new Error();
-          const record = { id, value: row.value };
-          done({ record, draft: decode(record), skipped: skipped > 0 });
-        } catch {
-          // A damaged record must not hide another window's intact text.
-          if (++skipped >= 8) store.transaction.abort();
-          else row.continue();
+        ids.reverse();
+        let failures = 0;
+        function read() {
+          if (!ids.length) return store.transaction.abort();
+          const index = draftIndex(ids, from);
+          const id = ids[index];
+          const request = store.get(['draft-v1', project, page, id]);
+          request.onsuccess = () => {
+            try {
+              if (typeof request.result !== 'string') throw new Error();
+              const record = { id, value: request.result };
+              done({
+                record,
+                draft: decode(record),
+                position: index + 1,
+                count: ids.length,
+                cursor: { id, direction: 'current', unreadable },
+                skipped: ids.length !== keys.result.length,
+              });
+            } catch {
+              // Skip damaged copies without deleting them. Each edit creates
+              // a fresh key, so a replacement remains eligible for review.
+              if (++failures >= 8) return store.transaction.abort();
+              unreadable.push(id);
+              ids.splice(index, 1);
+              read();
+            }
+          };
         }
+        read();
       };
     });
   }

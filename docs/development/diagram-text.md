@@ -18,7 +18,13 @@ Incomplete JSON and unsupported edits leave the last valid drawing intact. Corre
 
 When the editor has unfinished JSON, Mermaid, DOT or Markdown text, Studio tries to keep a separate copy in local browser or desktop webview storage. The library can still save the last valid drawing. After restarting, open the same project and page, select **Editor** and inspect the local draft and time. **Resume draft** puts the text back in the editor for review. **Discard draft** removes that copy. Correcting a recovered edit keeps its recovery text until the project save succeeds.
 
-If the saved page has changed, copy any text you need from the read-only preview and reconcile it manually. A change to pan or zoom alone permits resuming. Windows that edit the same recovered copy can leave multiple drafts. Review them one at a time.
+Two windows can leave different drafts for the same page. **Draft 1 of 2** means the newer copy is on screen. Use **Older draft** and **Newer draft** to compare the text, format and time before deciding. Each arrow works with a click, a tap or Enter. Browsing leaves the saved diagram and all local copies unchanged. Resume or discard acts on the displayed copy only. If another window has replaced it, discarding the old preview cannot remove the replacement.
+
+To try this in one window, use a disposable project. Enter incomplete JSON, wait for the local copy to be written and restart Studio. Leave the recovery preview open. Enter different incomplete JSON in the page editor below it, wait again and restart. Reopen the same page and use the arrows to check both copies.
+
+If the saved page has changed, copy any text you need from the read-only preview and reconcile it manually. A change to pan or zoom alone permits resuming. Studio checks each draft against the current page individually. An older copy can still be usable when the newest one conflicts.
+
+Studio reads the keys for this page and loads one preview at a time. It skips unreadable copies and keeps them in storage. To limit work on damaged data, a single lookup stops after eight unreadable texts. A longer run of damaged copies can prevent access to older drafts.
 
 Drafts stay in this local profile, separate from exported projects and library backups. Clearing site or webview data removes them. Permanent project removal also requests local draft cleanup. Private browsing, exhausted storage and a shutdown before the local write completes can prevent recovery. Copy important text elsewhere before leaving if Studio reports a problem.
 
