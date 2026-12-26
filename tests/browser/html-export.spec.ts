@@ -157,7 +157,7 @@ function fixture() {
 }
 
 async function openHtmlDialog(page: Page) {
-  await activateOfficeMenu(page, 'File', 'Export HTML…');
+  await activateOfficeMenu(page, 'File', 'Export', 'HTML…');
   const dialog = page.getByRole('dialog', { name: 'Export HTML', exact: true });
   await expect(dialog).toBeVisible();
   return dialog;

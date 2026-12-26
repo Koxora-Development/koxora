@@ -915,7 +915,8 @@ test('German radar preserves axis order, renders six complete rows, and exports 
   await activateOfficeMenu(
     page,
     messages['office.menu.file'],
-    messages['diagramExport.menu'],
+    messages['office.menu.export'],
+    messages['office.menu.pageImage'],
   );
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -986,7 +987,7 @@ test('chart tables are opt-in, script-free and limited to plotted values', async
   const viewer = await browser.newPage({ javaScriptEnabled: false });
   try {
     for (const enabled of [false, true]) {
-      await activateOfficeMenu(page, 'File', 'Export HTML…');
+      await activateOfficeMenu(page, 'File', 'Export', 'HTML…');
       const dialog = page.getByRole('dialog', { name: 'Export HTML' });
       const values = dialog.getByRole('checkbox', {
         name: messages['htmlExport.chartValues'],

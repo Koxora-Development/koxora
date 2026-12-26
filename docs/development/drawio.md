@@ -4,7 +4,7 @@ This development preview implements part of [#20](https://github.com/Koxora-Deve
 
 ## Try it offline
 
-1. Download the [campus example](../examples/campus.drawio) before going offline. Open **File → Import draw.io / diagrams.net** and choose the local file. Use the page list to switch between **Campus · Köln** and **Backup**.
+1. Download the [campus example](../examples/campus.drawio) before going offline. Open **File → Import → draw.io / diagrams.net…** and choose the local file. Use the page list to switch between **Campus · Köln** and **Backup**.
 2. Check the preview and conversion report. The first page contains five shapes and three connections on three layers including a group layer. Four devices are visible. The fifth shape belongs to a hidden, locked layer. The report lists each affected cell once with the relevant source properties. Check the group, the HTML label and the additional bend handle on the cable. The second page has an Arabic label and a cable with a free end.
 3. Choose **Create and open project** to keep both pages together in a fresh document. From an open project, **Append all pages** adds them to the end of the named document. It checks the destination revision and publishes one Undo step after saving. Cancel closes the preview without a project write. If a second window saved the project, reopen it and review the new destination before retrying.
 4. Edit a shape or move it and check that its cable stays attached. Save as a portable project and reopen the resulting file. Each import creates fresh IDs. The source remains on your device.

@@ -63,7 +63,7 @@ import { useDesktopUpdates, type UpdateStatus } from './desktop-updates';
 import { WebUpdateNotice } from './web-update-notice';
 import type { GuiScale, Theme } from './preferences';
 import { NativeOpen } from './native-open';
-import { NavigationContext } from './navigation-context';
+import { NavigationContext, type AssistantTool } from './navigation-context';
 import { orderedProjects, useProjectOrder } from './project-order';
 import { ProjectTree, type ProjectAction } from './project-tree';
 import {
@@ -182,6 +182,26 @@ import { native as nativeCore } from './native-core';
 const native = nativeCore;
 type Operation = 'loading' | 'opening' | 'saving' | 'importing' | 'exporting';
 type ProjectDataMode = 'import' | 'export';
+
+function menuTools(
+  items: OfficeMenuItem[],
+  parentDisabled = false,
+): AssistantTool[] {
+  return items.flatMap((item) => {
+    const disabled = parentDisabled || !!item.disabled;
+    if (item.children) return menuTools(item.children, disabled);
+    const { assistant, action } = item;
+    if (!assistant || !action) return [];
+    return [
+      {
+        id: assistant,
+        label: item.assistantLabel ?? item.label,
+        run: () => action(),
+        disabled,
+      },
+    ];
+  });
+}
 const templateChangeKey = 'koxora.templates.changed';
 function notifyTemplateChange() {
   // Only an invalidation token crosses tabs. The repository owns the data.
@@ -2781,28 +2801,6 @@ export function Projects({
         },
         { label: '', separator: true },
         {
-          label: t('project.import'),
-          action: openImport,
-          disabled: busy || propertyDraft,
-        },
-        {
-          label: t('drawio.title'),
-          action: () => setGraphDialog('drawio'),
-          disabled: busy || propertyDraft,
-        },
-        {
-          label: t('import.graph.title'),
-          assistant: 'importDiagram',
-          action: () => setGraphDialog('import'),
-          disabled: busy || propertyDraft,
-        },
-        {
-          label: t('sql.menu'),
-          action: () => setGraphDialog('sql'),
-          disabled: busy || propertyDraft,
-        },
-        { label: '', separator: true },
-        {
           label: t(projectSaveLabel),
           action: () => void exportFile(),
           disabled: unavailable || propertyDraft || pickingFile,
@@ -2823,26 +2821,54 @@ export function Projects({
           action: beginSaveTemplate,
           disabled: !project || view !== 'workspace' || busy || propertyDraft,
         },
+        { label: '', separator: true },
         {
-          label: t('diagramExport.menu'),
-          assistant: 'exportImage',
-          action: beginPageImageExport,
-          disabled: unavailable || propertyDraft || !workspacePageId,
+          label: t('office.menu.import'),
+          disabled: busy || propertyDraft,
+          children: [
+            { label: t('office.menu.projectFile'), action: openImport },
+            {
+              label: t('office.menu.drawio'),
+              action: () => setGraphDialog('drawio'),
+            },
+            {
+              label: t('office.menu.diagramText'),
+              assistant: 'importDiagram',
+              assistantLabel: t('import.graph.title'),
+              action: () => setGraphDialog('import'),
+            },
+            {
+              label: t('office.menu.sqlSchema'),
+              action: () => setGraphDialog('sql'),
+            },
+          ],
         },
         {
-          label: t('htmlExport.menu'),
-          assistant: 'exportHtml',
-          action: beginHtmlExport,
+          label: t('office.menu.export'),
           disabled: unavailable || propertyDraft || !workspacePageId,
-        },
-        {
-          label: t('export.graph.title'),
-          assistant: 'exportStructure',
-          action: () => {
-            const source = capturePage();
-            if (source) setGraphDialog(source);
-          },
-          disabled: unavailable || propertyDraft || !workspacePageId,
+          children: [
+            {
+              label: t('office.menu.pageImage'),
+              assistant: 'exportImage',
+              assistantLabel: t('diagramExport.menu'),
+              action: beginPageImageExport,
+            },
+            {
+              label: t('office.menu.html'),
+              assistant: 'exportHtml',
+              assistantLabel: t('htmlExport.menu'),
+              action: beginHtmlExport,
+            },
+            {
+              label: t('office.menu.diagramStructure'),
+              assistant: 'exportStructure',
+              assistantLabel: t('export.graph.title'),
+              action: () => {
+                const source = capturePage();
+                if (source) setGraphDialog(source);
+              },
+            },
+          ],
         },
         {
           label: t('pdfExport.printMenu'),
@@ -3402,22 +3428,7 @@ export function Projects({
           run: () => canvasRef.current?.openPane(id),
           disabled: !workspacePageId,
         })),
-        ...menus.flatMap((group) =>
-          group.items.flatMap((item) =>
-            item.assistant && item.action
-              ? [
-                  {
-                    id: item.assistant,
-                    label: item.label,
-                    run: () => {
-                      item.action?.();
-                    },
-                    disabled: !!(group.disabled || item.disabled),
-                  },
-                ]
-              : [],
-          ),
-        ),
+        ...menus.flatMap((group) => menuTools(group.items, group.disabled)),
       ],
       current: workspacePageId ? project : null,
       create: saveNewProject,

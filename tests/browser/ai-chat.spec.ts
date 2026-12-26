@@ -567,6 +567,33 @@ test('the active workbook requires approval, supports undo and rejects out-of-sc
   await chat(page).locator('.ai-turn').last().getByRole('button').click();
   await expect(page.locator('#layout-pages')).toBeVisible();
 });
+test('the assistant keeps descriptive names for the nested File commands', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await desktop(page);
+  await enable(page);
+  for (const [name, label] of [
+    ['importDiagram', 'Import diagram from text'],
+    ['exportImage', 'Export page image…'],
+    ['exportHtml', 'Export HTML…'],
+    ['exportStructure', 'Export diagram structure'],
+  ]) {
+    await send(page, actions({ op: 'tool', name }));
+    await expect(
+      button(chat(page).locator('.ai-turn').last(), label),
+    ).toBeEnabled();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  await button(
+    chat(page).locator('.ai-turn').last(),
+    'Export diagram structure',
+  ).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Export diagram structure' }),
+  ).toBeVisible();
+});
+
 test('a single turn may span projects but approved copies never replace the originals', async ({
   page,
 }) => {

@@ -126,7 +126,8 @@ test('CSV import infers types, preserves overridden source text and round-trips 
     await activateOfficeMenu(
       fresh,
       messages['office.menu.file'],
-      messages['project.import'],
+      messages['office.menu.import'],
+      messages['office.menu.projectFile'],
     );
     await fresh
       .getByRole('dialog')
@@ -766,7 +767,8 @@ test('reopens and reruns ordered calculated columns without replacing the saved 
     await activateOfficeMenu(
       fresh,
       messages['office.menu.file'],
-      messages['project.import'],
+      messages['office.menu.import'],
+      messages['office.menu.projectFile'],
     );
     await fresh
       .getByRole('dialog')

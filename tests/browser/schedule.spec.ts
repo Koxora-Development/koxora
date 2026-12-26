@@ -10,7 +10,7 @@ async function open(page: Page) {
     await navigator.serviceWorker.ready;
   });
   await page.context().setOffline(true);
-  await activateOfficeMenu(page, 'File', 'Import diagram from text');
+  await activateOfficeMenu(page, 'File', 'Import', 'Diagram from text…');
   const dialog = page.getByRole('dialog', { name: 'Import diagram from text' });
   await dialog
     .getByLabel('Local file')
@@ -52,7 +52,7 @@ test('moving an upstream task previews the whole chain before one undo and persi
   await page.reload();
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await expect(page.locator('.interactive-canvas')).toContainText('2027-04-06');
-  await activateOfficeMenu(page, 'File', 'Export diagram structure');
+  await activateOfficeMenu(page, 'File', 'Export', 'Diagram structure…');
   const dialog = page.getByRole('dialog', { name: 'Export diagram structure' });
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Save as…' }).click();

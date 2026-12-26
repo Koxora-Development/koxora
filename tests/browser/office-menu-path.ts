@@ -13,10 +13,11 @@ export async function activateOfficeMenu(
   await expect(trigger).toBeEnabled();
   await trigger.press('Enter');
   for (const entry of entries) {
-    await page
+    const command = page
       .getByRole('menu', { name: menu, exact: true })
-      .getByRole('menuitem', { name: entry, exact: true })
-      .press('Enter');
+      .getByRole('menuitem', { name: entry, exact: true });
+    await expect(command).toBeEnabled();
+    await command.press('Enter');
     menu = entry;
   }
 }

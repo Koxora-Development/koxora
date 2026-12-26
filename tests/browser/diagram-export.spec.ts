@@ -191,7 +191,8 @@ async function openImageDialog(page: Page, messages: Record<string, string>) {
   await activateOfficeMenu(
     page,
     messages['office.menu.file'],
-    messages['diagramExport.menu'],
+    messages['office.menu.export'],
+    messages['office.menu.pageImage'],
   );
   const dialog = page.getByRole('dialog', {
     name: messages['diagramExport.title'],

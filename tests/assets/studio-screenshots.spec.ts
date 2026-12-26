@@ -33,9 +33,11 @@ type Locale = 'en' | 'de';
 const names = {
   en: {
     import: 'Import .koxora',
-    importDiagram: 'Import diagram from text',
+    importMenu: 'Import',
+    importDiagram: 'Diagram from text…',
     diagramFile: 'Local file',
-    exportHtml: 'Export HTML…',
+    exportMenu: 'Export',
+    exportHtml: 'HTML…',
     htmlStyle: 'HTML page style',
     dark: 'Dark',
     open: 'Open project',
@@ -79,9 +81,11 @@ const names = {
   },
   de: {
     import: '.koxora importieren',
-    importDiagram: 'Diagramm aus Text importieren',
+    importMenu: 'Importieren',
+    importDiagram: 'Diagramm aus Text…',
     diagramFile: 'Lokale Datei',
-    exportHtml: 'HTML exportieren…',
+    exportMenu: 'Exportieren',
+    exportHtml: 'HTML…',
     htmlStyle: 'Stil der HTML-Seite',
     dark: 'Dunkel',
     open: 'Projekt öffnen',
@@ -700,7 +704,7 @@ async function capture(page: Page, locale: Locale) {
   await sheet.evaluate((image: HTMLImageElement) => image.decode());
   await snap(`docs-print-${locale}`);
   await page.keyboard.press('Escape');
-  await activateOfficeMenu(page, ui.file, ui.exportHtml);
+  await activateOfficeMenu(page, ui.file, ui.exportMenu, ui.exportHtml);
   await dialog
     .getByRole('combobox', { name: ui.htmlStyle, exact: true })
     .selectOption('lagoon');
@@ -741,7 +745,7 @@ async function capture(page: Page, locale: Locale) {
   await expect(dialog.locator('.chart-values tbody tr')).toHaveCount(6);
   await snap(`docs-chart-${locale}`);
   await page.keyboard.press('Escape');
-  await activateOfficeMenu(page, ui.file, ui.importDiagram);
+  await activateOfficeMenu(page, ui.file, ui.importMenu, ui.importDiagram);
   await dialog
     .getByLabel(ui.diagramFile, { exact: true })
     .setInputFiles('docs/examples/library.mmd');

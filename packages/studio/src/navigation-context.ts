@@ -3,6 +3,12 @@ import type { Project } from '@koxora/project';
 import type { ProjectSummary } from '@koxora/persistence';
 import type { LinkTarget, AssistantPlan } from '@koxora/editor-core';
 import type { ProjectAccess } from './ai-project-scope';
+export type AssistantTool = {
+  id: string;
+  label: string;
+  run: () => void;
+  disabled: boolean;
+};
 export type AssistantSave =
   | 'ai.applied'
   | 'ai.savedProjects'
@@ -16,7 +22,7 @@ export const NavigationContext = createContext<{
   assistant?: {
     settings: () => void;
     current: Project | null;
-    tools: { id: string; label: string; run: () => void; disabled: boolean }[];
+    tools: AssistantTool[];
     apply: (plan: AssistantPlan) => boolean;
     create: (project: Project, canCommit?: () => boolean) => Promise<boolean>;
     checkStep?: (

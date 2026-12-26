@@ -49,7 +49,7 @@ The [v0.5.0 plan](planning/studio-0.5.md) and [tracking issue #142](https://gith
 ### Longer-term work and acceptance
 
 - [Mobile feasibility](planning/mobile-feasibility.md) tracks #18. Browser emulation is a baseline. Android device checks and evaluation of iOS and iPadOS remain open.
-- [Editable draw.io imports](planning/drawio-import.md) tracks #20. The proposal covers page fidelity, conversions, review and parser limits. Studio does not yet include a draw.io converter.
+- The [draw.io import preview](development/drawio.md) supports editable conversion in the development build. Compare page fidelity, conversion warnings and parser limits against the [plan for #20](planning/drawio-import.md).
 - Office integrations (#15) depend on a stable editing and interoperability baseline. The [release process](development/release-process.md) and [native file opening](development/native-opening.md) describe the checks for #16, #17 and #35. Platform installation, signature, store and update checks remain separate from source-level verification.
 
 ### Optional desktop AI

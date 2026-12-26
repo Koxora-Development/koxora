@@ -26,7 +26,7 @@ Drafts stay in this local profile, separate from exported projects and library b
 
 Choose **Editor → JSON → Export JSON** to save the active page. To add a copy to a document, open a page in that document, choose **Open JSON**, select the file and confirm the addition. The copy has fresh identifiers. Undo removes it in one step. The previous page stays intact.
 
-Use UTF-8 files up to 2 MiB per page, with at most 256 layers and 1,024 shapes and connections combined. Studio checks the page before saving or adding it. Use a complete `.koxora` file for project links, embedded files, data sources and content that cannot be exchanged safely as page code. The structural JSON available under **File → Export diagram structure** describes a graph and cannot be opened as page code.
+Use UTF-8 files up to 2 MiB per page, with at most 256 layers and 1,024 shapes and connections combined. Studio checks the page before saving or adding it. Use a complete `.koxora` file for project links, embedded files, data sources and content that cannot be exchanged safely as page code. The structural JSON available under **File → Export → Diagram structure…** describes a graph and cannot be opened as page code.
 
 ### Add a shape and a connector
 
@@ -84,7 +84,7 @@ Live edits store the source in the page extension `org.koxora.diagram-source`. N
 
 ## Try it
 
-1. Choose **File → Import diagram from text**. Paste source text or select a UTF-8 file. Try the [energy campus](../examples/energy-campus.mmd) with 57 classes and 56 relationships, the [library database](../examples/library.mmd) or the [release schedule](../examples/release-plan.mmd).
+1. Choose **File → Import → Diagram from text…**. Paste source text or select a UTF-8 file. Try the [energy campus](../examples/energy-campus.mmd) with 57 classes and 56 relationships, the [library database](../examples/library.mmd) or the [release schedule](../examples/release-plan.mmd).
 2. Review the diagram preview. An unsupported line disables creation and reports its line number. Correct the source or cancel.
 3. Choose **New project**. Studio saves pending work first. If that fails, your current project stays open. Move the shapes, edit table cells or change connector ends. Save the workbook as `.koxora` to preserve the layout and formatting.
 
@@ -119,7 +119,7 @@ In `READER ||--o{ LOAN : borrows` the two ends mean exactly one reader and zero 
 
 ## Export
 
-Choose **File → Export diagram structure** and review the plain text before saving. Studio exports the visible graph of the current page. DOT and JSON include labels and relationship ends. This JSON export uses a different structure from **Editor → JSON** and is export-only. Mermaid output accepts either named class tables with three rows and one column or compatible two-column entity tables. The latter can use a merged title or an explicit Type or Datentyp heading. Keep supported relationships and cardinalities. Structural export omits styling, layout and orientation. Markdown needs a compatible hierarchy. Free endpoints, formulas and unsupported structures can prevent export. Hidden layers, file attachments, project identifiers, link actions and datasets are excluded. Check every visible label for private data.
+Choose **File → Export → Diagram structure…** and review the plain text before saving. Studio exports the visible graph of the current page. DOT and JSON include labels and relationship ends. This JSON export uses a different structure from **Editor → JSON** and is export-only. Mermaid output accepts either named class tables with three rows and one column or compatible two-column entity tables. The latter can use a merged title or an explicit Type or Datentyp heading. Keep supported relationships and cardinalities. Structural export omits styling, layout and orientation. Markdown needs a compatible hierarchy. Free endpoints, formulas and unsupported structures can prevent export. Hidden layers, file attachments, project identifiers, link actions and datasets are excluded. Check every visible label for private data.
 
 ## Limits and safety
 

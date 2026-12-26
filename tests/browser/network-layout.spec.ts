@@ -44,7 +44,7 @@ test('offline network layout preview can be cancelled or applied with the keyboa
   await dialog.getByRole('button', { name: 'Apply changes' }).press('Enter');
   await expect(dialog).toHaveCount(0);
   await expect(field).not.toHaveValue(start);
-  await activateOfficeMenu(page, 'File', 'Export page image…');
+  await activateOfficeMenu(page, 'File', 'Export', 'Page image…');
   const [svg] = await Promise.all([
     page.waitForEvent('download'),
     page

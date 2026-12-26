@@ -4,13 +4,13 @@ import { activateOfficeMenu } from './office-menu-path';
 import { importProject } from '../../packages/project/src/index';
 
 const openImport = async (page: Page) => {
-  await activateOfficeMenu(page, 'File', 'Import diagram from text');
+  await activateOfficeMenu(page, 'File', 'Import', 'Diagram from text…');
   const dialog = page.getByRole('dialog', { name: 'Import diagram from text' });
   await expect(dialog).toBeVisible();
   return dialog;
 };
 async function save(page: Page, format: string) {
-  await activateOfficeMenu(page, 'File', 'Export diagram structure');
+  await activateOfficeMenu(page, 'File', 'Export', 'Diagram structure…');
   const dialog = page.getByRole('dialog', { name: 'Export diagram structure' });
   await dialog.getByRole('combobox').selectOption(format);
   const download = page.waitForEvent('download');

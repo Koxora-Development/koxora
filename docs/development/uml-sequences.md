@@ -1,6 +1,6 @@
 # Model a lab reservation
 
-This development preview extends DIAG-011 and DIAG-012. The four examples describe the same school lab from different viewpoints. Choose **File → Import diagram from text**, choose a local file, review the preview and create a project. No service is contacted. Save a full `.koxora` copy before exchanging a public view.
+This development preview extends DIAG-011 and DIAG-012. The four examples describe the same school lab from different viewpoints. Choose **File → Import → Diagram from text…**, choose a local file, review the preview and create a project. No service is contacted. Save a full `.koxora` copy before exchanging a public view.
 
 ## Sequence
 
@@ -8,7 +8,7 @@ Open the [reservation sequence](../examples/lab-reservation.mmd). A teacher asks
 
 1. With the source retained, choose **Editor → Mermaid** and replace “Room 12 is free” with “Room 14 is free”. Update the reservation message too. Check the two labels on the canvas and undo the change.
 2. Keep the participant identifiers, declaration order, number of messages and sender and receiver for each message stable when editing the attached sequence. A reversed exchange would transfer the identity of an activation to someone else. Use a fresh import for structural changes. A manually altered drawing can also require a new import. Check the preview before applying changes.
-3. Choose **File → Export diagram structure → Mermaid**. Check the labels and arrow directions. Reopen the result offline. Studio derives this view from the visible native drawing and emits neutral names such as `P0`. It omits comments, original identifiers, exact positions and formatting. Moving an activation out of its column or breaking an attached lifeline can prevent export. Full project files can include retained source and comments.
+3. Choose **File → Export → Diagram structure… → Mermaid**. Check the labels and arrow directions. Reopen the result offline. Studio derives this view from the visible native drawing and emits neutral names such as `P0`. It omits comments, original identifiers, exact positions and formatting. Moving an activation out of its column or breaking an attached lifeline can prevent export. Full project files can include retained source and comments.
 
 The first line is `sequenceDiagram`. Use two to eight participants with short ASCII identifiers. Declare `actor T as Teacher` or `participant B as Booking` before the messages. An undeclared name first used in a message introduces a participant. Use one to 60 messages. Use `->>` or `-->>` for solid or dashed closed arrows and `-)` or `--)` for open arrows. Each message needs a plain label. Actor labels allow 12 UTF‑16 code units, participant names 22 and messages 48. Self-calls, activation directives, alternatives, loops, markup, links, directives and ambiguous reserved words are outside this subset. Messages spanning several participants can cross another lifeline. Check long labels at presentation scale.
 

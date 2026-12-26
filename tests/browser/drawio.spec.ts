@@ -16,7 +16,7 @@ const packed = (model: string) =>
   deflateRawSync(encodeURIComponent(model)).toString('base64');
 const mixed = campus.replace(models[1], packed(models[1]));
 async function open(page: Page) {
-  await activateOfficeMenu(page, 'File', 'Import draw.io / diagrams.net');
+  await activateOfficeMenu(page, 'File', 'Import', 'draw.io / diagrams.net…');
   return page.getByRole('dialog', { name: 'Import draw.io / diagrams.net' });
 }
 async function load(

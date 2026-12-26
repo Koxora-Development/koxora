@@ -11,13 +11,13 @@ Development for #148. Use [the enrollment fixture](../examples/enrollment.sql) t
 
 ## Edit a relationship
 
-In **File → Import SQL schema…**, select a local file or paste the definitions. **Preview** lists the tables and counts the relationships. Fix the first reported problem, then preview again. **New project** creates an independent drawing named after the first table. Keep the original file if you need its comments. Cancel the discard prompt to keep unsaved text when replacing it or closing the dialog.
+In **File → Import → SQL schema…**, select a local file or paste the definitions. **Preview** lists the tables and counts the relationships. Fix the first reported problem, then preview again. **New project** creates an independent drawing named after the first table. Keep the original file if you need its comments. Cancel the discard prompt to keep unsaved text when replacing it or closing the dialog.
 
 The first header cell names the table. The other headers are the literal interchange fields `SQL`, `PK / UK` and `ID` in every interface language. Edit a cell directly or use **Editor → JSON**. Keep type names uppercase, use `INTEGER` for `INT` and append ` NOT NULL` to make a field required. Each row has an ID such as `C1` unique within that table. Keep it when renaming the field or moving the row. Ordered key parts use `PK.1 PK.2` on their respective rows and `UK1.1 UK1.2` for the first unique constraint. Separate multiple tags on one row with a space.
 
 A foreign key points from the referencing table to the referenced table. Its label maps ordered lists of local IDs, for example `C1,C2 → C1,C2`. Change the endpoints and label together in page JSON to retarget a key. The referenced columns must still form an ordered key. Undo restores the previous valid page. Save the drawing as a regular Koxora project.
 
-Choose **File → Export diagram structure → SQL schema (.sql)** and review the generated text. Hidden tables, additional shapes, dangling or reversed arrows and invalid declarations stop export. Review deliberate deletions before saving. Removing a connector removes that constraint. SQL does not store drawing geometry, formatting, comments or local row IDs. Re-import assigns IDs from the new column order.
+Choose **File → Export → Diagram structure… → SQL schema (.sql)** and review the generated text. Hidden tables, additional shapes, dangling or reversed arrows and invalid declarations stop export. Review deliberate deletions before saving. Removing a connector removes that constraint. SQL does not store drawing geometry, formatting, comments or local row IDs. Re-import assigns IDs from the new column order.
 
 ## Limits
 

@@ -6,7 +6,7 @@ const sample = 'docs/examples/enrollment.sql';
 const dialog = (page: Page) =>
   page.getByRole('dialog', { name: 'Import SQL schema…' });
 async function open(page: Page) {
-  await activateOfficeMenu(page, 'File', 'Import SQL schema…');
+  await activateOfficeMenu(page, 'File', 'Import', 'SQL schema…');
   await expect(dialog(page)).toBeVisible();
   return dialog(page);
 }
@@ -17,7 +17,7 @@ async function preview(page: Page) {
 }
 async function save(page: Page) {
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
-  await activateOfficeMenu(page, 'File', 'Export diagram structure');
+  await activateOfficeMenu(page, 'File', 'Export', 'Diagram structure…');
   const dialog = page.getByRole('dialog', { name: 'Export diagram structure' });
   await dialog.getByRole('combobox').selectOption('sql');
   const text = await dialog.getByRole('textbox').inputValue();
