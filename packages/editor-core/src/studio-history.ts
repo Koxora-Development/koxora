@@ -474,6 +474,46 @@ export class StudioHistory {
     );
     return { project: saved, code: saved === project ? base : currentCode };
   }
+  // The draw.io converter assigns fresh IDs and produces self-contained
+  // pages. Validate them in the destination before preparing a single undo.
+  preparePageImport(before: Project, documentId: string, source: Project) {
+    const pages = source.documents[0].pages;
+    const target = before.documents.find((d) => d.id === documentId);
+    if (
+      !target ||
+      !pages.length ||
+      source.assets.length ||
+      source.datasets.length
+    )
+      throw new ProjectError('invalid');
+    const features = source.manifest.requiredFeatures.filter(
+      (name) => !before.manifest.requiredFeatures.includes(name),
+    );
+    const next = selectPage(
+      {
+        ...before,
+        documents: before.documents.map((d) =>
+          d === target ? { ...d, pages: [...d.pages, ...pages] } : d,
+        ),
+        manifest: {
+          ...before.manifest,
+          requiredFeatures: [...before.manifest.requiredFeatures, ...features],
+        },
+      },
+      documentId,
+      pages[0].id,
+    );
+    validateProject(next);
+    if (activePageId(next) !== pages[0].id) throw new ProjectError('conflict');
+    return this.prepareRecord(
+      before,
+      next,
+      activePageId(before),
+      pages[0].id,
+      undefined,
+      features,
+    );
+  }
   importPage(
     project: Project,
     documentId: string,
