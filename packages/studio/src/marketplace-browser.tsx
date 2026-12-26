@@ -1,3 +1,9 @@
+import {
+  receipt,
+  newer,
+  sourceUrl,
+  type Receipt,
+} from './marketplace-revisions';
 import { LocalTemplates, type TemplateActions } from './local-templates';
 import { useEffect, useState, useRef, type ReactNode, type Ref } from 'react';
 import { locales, translate, type MessageKey } from '@koxora/i18n';
@@ -66,7 +72,7 @@ type ThemeOffer = Extract<Offer, { kind: 'appearance' }>;
 
 // Show an official byline only for the exact installed dictionary. A different
 // file using the same locale remains local and cannot be overwritten.
-function useLanguageChecks(installed: string) {
+function useLanguageChecks(installed: string, generation: number) {
   type Check = {
     dictionary: (typeof locales)[string];
     file?: Awaited<ReturnType<typeof languageIdentity>>;
@@ -89,7 +95,7 @@ function useLanguageChecks(installed: string) {
     return () => {
       current = false;
     };
-  }, [installed]);
+  }, [installed, generation]);
   return (tag: string) => {
     const checked = results.get(tag);
     return checked?.dictionary === locales[tag] ? checked : undefined;
@@ -115,6 +121,7 @@ export function MarketplaceBrowser({
   onImport,
   titleRef,
   onGet,
+  onRestore,
   onActivate,
   onRemoveLanguage,
   onLocal,
@@ -139,6 +146,7 @@ export function MarketplaceBrowser({
   titleRef: Ref<HTMLHeadingElement>;
   onActivate: (locale: string) => void;
   onRemoveLanguage: (locale: string, name: string) => void;
+  onRestore: (tag: string) => void;
   onGet: (item: Offer) => void;
   onLocal: () => void;
   templatesLoading: boolean;
@@ -193,7 +201,10 @@ export function MarketplaceBrowser({
   }
   const data = flatpak ? null : catalog;
   const tags = languagePacks.list();
-  const verification = useLanguageChecks(tags.join(','));
+  const verification = useLanguageChecks(
+    tags.join(','),
+    languagePacks.generation(),
+  );
   const terms = query.trim().toLocaleLowerCase(locale).split(/\s+/);
   const matches = (text: string) =>
     terms.every((term) => text.toLocaleLowerCase(locale).includes(term));
@@ -237,11 +248,68 @@ export function MarketplaceBrowser({
           matches(item.title + ' ' + item.locale + ' ' + item.publisher.name),
       )
     : [];
-  const projects = offeredProjects.filter(
-    (item) =>
-      marketplaceTemplateStatus(templates, projectTemplateSource(item)) !==
-      'saved',
-  );
+  const projects = offeredProjects.filter((item) => {
+    const status = marketplaceTemplateStatus(
+      templates,
+      projectTemplateSource(item),
+    );
+    const key = projectTemplateSource(item).key;
+    return (
+      status === 'new' ||
+      (status === 'update' &&
+        !item.release &&
+        !templates.some(
+          (t) => t.marketplace?.key === key && t.marketplace.revision,
+        ))
+    );
+  });
+  const updates = new Map<string, Offer>();
+  function checkUpdate(item: Offer, installed: Receipt[]) {
+    if (
+      !item.release ||
+      !installed.length ||
+      !installed.every((source) => newer(item, source))
+    )
+      return;
+    const latest = installed.reduce((x, y) =>
+      x.revision >= y.revision ? x : y,
+    );
+    updates.set(item.kind + '/' + latest.key + '/' + latest.sha256, item);
+  }
+  for (const item of data?.items ?? []) {
+    if (!item.release) continue;
+    const target = receipt(item);
+    if (item.kind === 'project') {
+      const known = templates.flatMap(({ marketplace: m }) =>
+        m && m.key === target.key ? [{ ...m, revision: m.revision ?? 0 }] : [],
+      );
+      checkUpdate(item, known);
+    } else if (item.kind === 'appearance') {
+      const known = themes.flatMap((t) =>
+        t.source?.key === target.key ? [t.source] : [],
+      );
+      if (!themes.some((t) => samePalette(t.original, item.preview)))
+        checkUpdate(item, known);
+    } else {
+      const prior = languagePacks.revision(item.locale)?.current;
+      if (prior && prior.sha256 === verification(item.locale)?.file?.sha256)
+        checkUpdate(item, [prior]);
+    }
+  }
+  function managed(item: Offer) {
+    const key = receipt(item).key;
+    if (item.kind === 'appearance')
+      return themes.some(
+        (t) => t.source?.key === key && (item.release || t.source.revision),
+      );
+    if (item.kind !== 'language') return false;
+    const current = languagePacks.revision(item.locale)?.current;
+    return (
+      current?.key === key &&
+      !!(item.release || current.revision) &&
+      current.sha256 === verification(item.locale)?.file?.sha256
+    );
+  }
   const offeredThemes = category('appearances')
     ? appearances.filter(
         (item) =>
@@ -288,24 +356,40 @@ export function MarketplaceBrowser({
         })
       : [];
   const installedPacks = tags.map((tag) => {
+    const current = languagePacks.revision(tag)?.current;
     const offer = languages.find(
-      (item) => item.locale === tag && verified(item),
+      (item) =>
+        item.locale === tag &&
+        verified(item) &&
+        (!current ||
+          (current.key === receipt(item).key &&
+            current.sha256 === item.sha256)),
     );
     const id = offer
       ? favoriteId(offer)
-      : favorites.installed('language', verification(tag)?.file?.sha256);
+      : (() => {
+          return current && current.sha256 === verification(tag)?.file?.sha256
+            ? 'language/' + current.key
+            : favorites.installed('language', verification(tag)?.file?.sha256);
+        })();
     return { tag, offer, id };
   });
   const installedStyles = themes.map((theme) => {
-    const sources = appearances.filter((item) =>
-      samePalette(item.preview, theme.original),
+    const sources = appearances.filter(
+      (item) =>
+        samePalette(item.preview, theme.original) &&
+        (!theme.source ||
+          (theme.source.key === receipt(item).key &&
+            theme.source.sha256 === item.sha256)),
     );
     // Identical palettes can have more than one publisher. Never guess which
     // byline or trust badge belongs on a local card.
     const offer = sources.length === 1 ? sources[0] : undefined;
     const id = offer
       ? favoriteId(offer)
-      : favorites.installed('appearance', JSON.stringify(theme.original));
+      : theme.source
+        ? 'appearance/' + theme.source.key.slice(0, -4)
+        : favorites.installed('appearance', JSON.stringify(theme.original));
     return { theme, offer, id };
   });
   const packs = library
@@ -343,7 +427,8 @@ export function MarketplaceBrowser({
     : offeredPacks
         .filter(
           (item) =>
-            !Object.hasOwn(locales, item.locale) || verified(item) === false,
+            !Object.hasOwn(locales, item.locale) ||
+            (verified(item) === false && !managed(item)),
         )
         .map((offer) => ({
           offer,
@@ -371,6 +456,7 @@ export function MarketplaceBrowser({
     : offeredThemes
         .filter(
           (item) =>
+            !managed(item) &&
             !themes.some((theme) => samePalette(theme.original, item.preview)),
         )
         .map((offer) => ({
@@ -421,6 +507,81 @@ export function MarketplaceBrowser({
       </button>
     );
   }
+  function releaseInfo(item: Offer) {
+    const info = item.release;
+    const url = sourceUrl(item);
+    if (!info || !url) return null;
+    return (
+      <div className="market-release">
+        <strong>
+          {t('marketplace.revision', { revision: info.revision })}
+          {' · Studio ≥ '}
+          {info.minimumStudio}
+        </strong>
+        <bdi>{info.changes}</bdi>
+        <small>
+          <bdi>{[info.license, info.credits].filter(Boolean).join(' · ')}</bdi>
+        </small>
+        <button
+          type="button"
+          className="button subtle"
+          onClick={() =>
+            void openExternalLink(url).catch(() => setLinkFailed(true))
+          }
+        >
+          {t('marketplace.source')} · {info.sourceRevision.slice(0, 7)}
+        </button>
+      </div>
+    );
+  }
+  function updateCard(kind: Offer['kind'], current?: Receipt, tag?: string) {
+    if (!library || !current) return;
+    const item = updates.get(kind + '/' + current.key + '/' + current.sha256);
+    const backup = tag && languagePacks.revision(tag)?.previous;
+    if (!current.revision && !item && !backup) return;
+    return (
+      <div className="market-update">
+        <small>
+          {t('marketplace.revision', { revision: current.revision || '—' })}
+        </small>
+        {item && (
+          <>
+            <small>
+              <bdi>{t('marketplace.by', { name: item.publisher.name })}</bdi>
+              {item.publisher.status !== 'community' &&
+                ' · ' + t(`marketplace.${item.publisher.status}`)}
+            </small>
+            {releaseInfo(item)}
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => onGet(item)}
+            >
+              {t('marketplace.getTemplateUpdate')}
+            </button>
+          </>
+        )}
+        {backup && (
+          <button
+            type="button"
+            className="button subtle"
+            disabled={busy}
+            onClick={() => onRestore(tag)}
+          >
+            {t('marketplace.previous')}
+            {' · '}
+            {backup.source.revision || '—'}
+          </button>
+        )}
+      </div>
+    );
+  }
+  function packCard(tag: string) {
+    const saved = languagePacks.revision(tag);
+    if (saved && verification(tag)?.file?.sha256 === saved.current.sha256)
+      return updateCard('language', saved.current, tag);
+  }
   function attribution(item: Offer) {
     const { name, status } = item.publisher;
     return (
@@ -436,6 +597,7 @@ export function MarketplaceBrowser({
           <Icon name="info" />
         </summary>
         <p>{t(`marketplace.${status}Info`)}</p>
+        {releaseInfo(item)}
         <small>
           <bdi>{item.file}</bdi>
           {' · '}
@@ -547,7 +709,7 @@ export function MarketplaceBrowser({
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
-          {!flatpak && !library && (
+          {!flatpak && (
             <button
               className="icon-button"
               disabled={busy || (!catalog && !failed)}
@@ -705,9 +867,16 @@ export function MarketplaceBrowser({
                   </>
                 );
               }}
-              footer={(item, buttons) =>
-                footer(projectsBySource(item), buttons)
-              }
+              footer={(item, buttons) => (
+                <div>
+                  {item.marketplace &&
+                    updateCard('project', {
+                      ...item.marketplace,
+                      revision: item.marketplace.revision ?? 0,
+                    })}
+                  {footer(projectsBySource(item), buttons)}
+                </div>
+              )}
             />
           )}
           {!library && !!projects.length && (
@@ -769,16 +938,19 @@ export function MarketplaceBrowser({
                             onActivate(tag),
                           )}
                     </div>
-                    {footer(
-                      offer,
-                      library &&
-                        removal(
-                          t('packs.removeName', {
-                            language: locales[tag].label,
-                          }),
-                          () => onRemoveLanguage(tag, name),
-                        ),
-                    )}
+                    <div>
+                      {library && packCard(tag)}
+                      {footer(
+                        offer,
+                        library &&
+                          removal(
+                            t('packs.removeName', {
+                              language: locales[tag].label,
+                            }),
+                            () => onRemoveLanguage(tag, name),
+                          ),
+                      )}
+                    </div>
                   </article>
                 ))}
               </div>
@@ -842,13 +1014,16 @@ export function MarketplaceBrowser({
                             )
                           : offer && action(offer, name)}
                       </div>
-                      {footer(
-                        offer,
-                        theme &&
-                          removal(t('packs.remove') + ' · ' + name, () =>
-                            onRemoveTheme(theme),
-                          ),
-                      )}
+                      <div>
+                        {theme && updateCard('appearance', theme.source)}
+                        {footer(
+                          offer,
+                          theme &&
+                            removal(t('packs.remove') + ' · ' + name, () =>
+                              onRemoveTheme(theme),
+                            ),
+                        )}
+                      </div>
                     </article>
                   );
                 })}

@@ -564,3 +564,26 @@
   gap: 0.8em;
   margin-block: 0.6em;
 }
+
+.market-release,
+.market-update {
+  display: grid;
+  min-width: 0;
+  gap: 0.6em;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  padding-block: 0.65em;
+}
+
+.market-update {
+  padding: 1em;
+  border-top: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.market-release .button,
+.market-update .button {
+  white-space: normal;
+  height: auto;
+  padding-block: 0.5em;
+}

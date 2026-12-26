@@ -85,6 +85,7 @@ export function projectTemplateSource(
   return {
     key: [item.publisher.id, item.id, item.locale].join('/'),
     sha256: item.sha256,
+    ...(item.release && { revision: item.release.revision }),
   };
 }
 

@@ -222,3 +222,77 @@ describe('offline language packs', () => {
     expect(translate('fr-CA', 'project.create')).toEqual('New project');
   });
 });
+
+it('resolves both sides of interrupted language updates and keeps the previous recovery copy', () => {
+  const { registry, storage, items } = setup();
+  const shots: Map<string, string>[] = [];
+  const store = languagePackStore(registry, {
+    getItem: storage.getItem,
+    setItem(key, value) {
+      storage.setItem(key, value);
+      shots.push(new Map(items));
+    },
+  });
+  const stamp = (revision: number) => ({
+    revision,
+    key: 'author/fr-ca/fr-CA',
+    sha256: String(revision).repeat(64),
+  });
+  const data = (n: number) => JSON.stringify({ ...pack, label: 'French ' + n });
+  store.install(data(1), stamp(1));
+  store.replace('fr-CA', data(2), stamp(1), stamp(2));
+  shots.length = 0;
+  store.replace('fr-CA', data(3), stamp(2), stamp(3));
+  expect(shots.length).toBeGreaterThanOrEqual(2);
+  for (const [index, shot] of shots.entries()) {
+    const fresh = setup();
+    for (const [k, v] of shot) fresh.items.set(k, v);
+    fresh.store.restore();
+    const n = index === 0 ? 2 : 3;
+    expect(fresh.registry['fr-CA'].label).toBe('French ' + n);
+    expect(fresh.store.revision('fr-CA')?.current).toEqual(stamp(n));
+    const backup = fresh.store.revision('fr-CA')!.previous!;
+    expect(backup.source).toEqual(stamp(n - 1));
+    fresh.store.replace('fr-CA', backup.raw, stamp(n), backup.source);
+    expect(fresh.registry['fr-CA'].label).toBe('French ' + (n - 1));
+    fresh.store.remove('fr-CA');
+    fresh.store.install(data(n));
+    expect(fresh.store.revision('fr-CA')).toBeUndefined();
+  }
+});
+
+it('does not stage a rejected or unwritable dictionary', () => {
+  const { store, items } = setup();
+  for (const locale of [
+    'en-CA',
+    'en-ZA',
+    'en-GB',
+    'en-IN',
+    'en-AU',
+    'en-NZ',
+    'en-IE',
+    'en-US',
+  ])
+    store.install(JSON.stringify({ ...pack, locale }));
+  const before = [...items];
+  const source = {
+    key: 'author/fr-ca/fr-CA',
+    revision: 1,
+    sha256: 'a'.repeat(64),
+  };
+  expect(() => store.install(raw, source)).toThrow('limit');
+  expect([...items]).toEqual(before);
+  const fresh = setup();
+  const failed = languagePackStore(fresh.registry, {
+    ...fresh.storage,
+    setItem(key, value) {
+      if (key === languagePackKey) throw Error('quota');
+      fresh.storage.setItem(key, value);
+    },
+    removeItem: (key) => {
+      fresh.items.delete(key);
+    },
+  });
+  expect(() => failed.install(raw, source)).toThrow('storage');
+  expect(fresh.items.size).toBe(0);
+});

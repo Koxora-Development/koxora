@@ -573,6 +573,7 @@ export interface LocalTemplateSummary {
 }
 
 export interface MarketplaceTemplateSource {
+  revision?: number;
   /** Publisher, catalog item and language, independent of title or filename. */
   key: string;
   /** SHA-256 of the verified download, before creating the local copy. */
@@ -582,6 +583,10 @@ export interface MarketplaceTemplateSource {
 function validTemplateSource(value: MarketplaceTemplateSource) {
   return (
     typeof value?.key === 'string' &&
+    (value.revision === undefined ||
+      (Number.isSafeInteger(value.revision) &&
+        value.revision > 0 &&
+        value.revision <= 999999)) &&
     value.key.length <= 114 &&
     value.key.length - value.key.lastIndexOf('/') <= 33 &&
     /^[a-z][a-z0-9-]{0,39}\/[a-z][a-z0-9-]{0,39}\/[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(
@@ -714,7 +719,11 @@ export class LocalTemplateRepository {
     library?: LocalTemplateSummary[],
   ): Promise<boolean> {
     if (!validTemplateSource(source)) throw new ProjectError('invalid');
-    const marketplace = { key: source.key, sha256: source.sha256 };
+    const marketplace = {
+      key: source.key,
+      sha256: source.sha256,
+      ...(source.revision && { revision: source.revision }),
+    };
     const id = await marketplaceTemplateId(marketplace);
     const project = copy(id, new Date().toISOString());
     if (project.manifest.projectId !== id) throw new ProjectError('invalid');
