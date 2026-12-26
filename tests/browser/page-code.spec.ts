@@ -415,6 +415,7 @@ test('a later page revision keeps the interrupted text available for copying onl
   await code(page).fill(text);
   await savedDraft(page, text);
   const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
   await other.goto('/');
   await button(other, 'Open project').click();
   await editor(other).click();
@@ -450,6 +451,7 @@ test('the draft preview cannot discard text changed in another window', async ({
   await field.fill('flowchart LR\nA[');
   await savedDraft(page, 'flowchart LR\nA[');
   const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
   await other.goto('/');
   await button(other, 'Open project').click();
   await editor(other).click();
@@ -542,6 +544,7 @@ test('two sessions editing the same recovered draft keep independent text', asyn
   await code(page).fill('{');
   await savedDraft(page, '{');
   const other = await context.newPage();
+  await other.setViewportSize(page.viewportSize()!);
   await other.goto('/');
   await button(other, 'Open project').click();
   await editor(other).click();
