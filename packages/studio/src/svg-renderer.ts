@@ -353,7 +353,12 @@ export class SvgRenderer {
       }
     }
     if (moving?.length) {
-      for (const line of alignmentGuides(nodes, new Set(moving), camera.zoom))
+      for (const line of alignmentGuides(
+        nodes,
+        new Set(moving),
+        camera.zoom,
+        scene.nodes,
+      ))
         this.overlay.append(
           svg('line', {
             ...line,

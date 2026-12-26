@@ -1,4 +1,7 @@
 import {
+  MIN_SIZE,
+  isShapeKind,
+  isDrawing,
   transformActions,
   transformedGeometry,
   rotatedGeometries,
@@ -160,6 +163,54 @@ export function FormatSelection({
               }}
             />
           </label>
+          {nodes.length === items.length &&
+            nodes.every(
+              (n) =>
+                isShapeKind(n.kind) &&
+                !isDrawing(n.kind) &&
+                n.kind !== 'junction',
+            ) &&
+            (['width', 'height'] as const).map((key) => {
+              const first = nodes[0].geometry[key];
+              const value = nodes.every((n) => n.geometry[key] === first)
+                ? first
+                : undefined;
+              return (
+                <label key={key}>
+                  {t(`editing.${key}`)}
+                  <input
+                    type="number"
+                    step="any"
+                    min={MIN_SIZE}
+                    max={1e12}
+                    key={JSON.stringify([ids, value])}
+                    defaultValue={value ?? ''}
+                    placeholder={t('format.mixed')}
+                    onBlur={(event) => {
+                      const field = event.currentTarget;
+                      if (!field.value || !field.validity.valid) {
+                        field.value = value === undefined ? '' : String(value);
+                        return;
+                      }
+                      if (field.valueAsNumber === value) return;
+                      const geometries = Object.fromEntries(
+                        nodes.map((n) => [
+                          n.id,
+                          { ...n.geometry, [key]: field.valueAsNumber },
+                        ]),
+                      );
+                      const applied = onApply({
+                        type: 'transform',
+                        geometries,
+                      });
+                      if (!applied)
+                        field.value = value === undefined ? '' : String(value);
+                      setFailed(!applied);
+                    }}
+                  />
+                </label>
+              );
+            })}
           {transformActions.map((action) => (
             <button
               type="button"

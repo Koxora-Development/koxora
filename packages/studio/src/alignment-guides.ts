@@ -8,9 +8,10 @@ export function alignmentGuides(
   nodes: readonly Box[],
   moving: ReadonlySet<string>,
   zoom: number,
+  all: readonly Box[] = nodes,
 ): Guide[] {
   const box = unionBounds(
-    nodes.filter((n) => moving.has(n.id)).map((n) => n.bounds),
+    all.filter((n) => moving.has(n.id)).map((n) => n.bounds),
   );
   if (!box) return [];
   const result: Guide[] = [];

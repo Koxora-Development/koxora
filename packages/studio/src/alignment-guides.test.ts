@@ -13,5 +13,8 @@ it('matches group edges and centers within three screen pixels without moving an
   ]);
   expect(alignmentGuides(nodes, moving, 2)).toEqual([]);
   expect(alignmentGuides(nodes.slice(0, 2), moving, 1)).toEqual([]);
+  expect(alignmentGuides(nodes.slice(1), moving, 1, nodes)).toEqual(
+    alignmentGuides(nodes, moving, 1),
+  );
   expect(nodes).toEqual(before);
 });
