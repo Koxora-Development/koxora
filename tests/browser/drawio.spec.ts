@@ -117,6 +117,59 @@ test('previews internal page links and follows a shape and a connector deliberat
   await expect(node).toBeVisible();
 });
 
+test('the link report and preview controls fit a narrow window at 200% UI scale', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 880 });
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ guiScale: 200 }),
+    ),
+  );
+  await page.goto('/');
+  const dialog = await open(page);
+  const title = 'Office' + 'x'.repeat(120);
+  await load(
+    page,
+    linked
+      .replace('name="Office"', 'name="' + title + '"')
+      .replace('id="west"', 'id="' + title + '"')
+      .replace('target="west"', 'target="' + title + '"'),
+    'Long-network-file.drawio',
+  );
+  await dialog.locator('summary').press('Enter');
+  await page.evaluate(() => document.fonts.ready);
+  const destination = dialog.getByRole('button', {
+    name: 'Preview · 2 · ' + title,
+  });
+  await expect(destination).toBeVisible();
+  for (const control of [
+    destination,
+    dialog.locator('.drawio-count').first(),
+    dialog.locator('.drawio-links li > span').first(),
+    confirm(page),
+  ]) {
+    expect(
+      await control.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)),
+    ).toBeGreaterThanOrEqual(23);
+  }
+  const overflow = await dialog.evaluate((root) =>
+    [
+      root,
+      ...root.querySelectorAll(
+        '.drawio-details,.drawio-review,.drawio-links li,.drawio-links button,.source-preview-tools,.dialog-actions',
+      ),
+    ]
+      .filter((e) => e.scrollWidth > e.clientWidth + 1)
+      .map((e) => e.className),
+  );
+  expect(overflow).toEqual([]);
+  await destination.press('Enter');
+  await expect(dialog.getByRole('combobox')).toHaveValue('1');
+  await expect(dialog.getByRole('combobox')).toBeFocused();
+});
+
 test('appends links only within the new copy despite repeated IDs and titles and restores them on redo', async ({
   page,
 }) => {

@@ -1,15 +1,18 @@
 .studio-dialog.drawio-dialog[open] {
+  font-size: calc(0.8125rem * var(--ui-scale, 1));
   width: min(94vw, 66rem);
   max-width: calc(100vw - 12px);
   max-height: 92dvh;
   overflow: auto;
   overflow-wrap: anywhere;
 }
-.drawio-file,
-.drawio-details {
-  font-size: var(--ui-font-size);
+.studio-dialog.drawio-dialog .button {
+  font-size: calc(0.76rem * var(--ui-scale, 1));
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
 }
-.drawio-file,
 .drawio-details label {
   display: grid;
   gap: 0.45em;
@@ -67,10 +70,7 @@
   margin-block-start: 0.6em;
 }
 .drawio-links .button {
-  max-width: 100%;
-  white-space: normal;
   text-align: start;
-  overflow-wrap: anywhere;
 }
 .drawio-links li > span {
   min-width: 0;
@@ -81,15 +81,33 @@
   .drawio-dialog .drawio-links .button {
     min-height: max(44px, var(--control-height));
   }
+  .drawio-review .source-preview-tools .office-tool-button {
+    min-width: max(44px, 2em);
+    min-height: max(44px, 2em);
+  }
 }
 .drawio-review .source-preview {
   height: clamp(14em, 46dvh, 29em);
 }
+.drawio-review .source-preview-tools {
+  flex-wrap: wrap;
+  white-space: normal;
+  padding-block: 0.25em;
+}
+.drawio-review .source-preview-tools > span {
+  min-width: 0;
+}
+.drawio-review .source-preview-tools > div {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
 .drawio-count {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: 1em;
+  gap: 0.2em 0.7em;
   padding-block: 0.35em;
   border-bottom: 1px solid var(--line);
 }
@@ -101,11 +119,15 @@
   flex-wrap: wrap;
 }
 .drawio-dialog .drawio-file {
+  display: flex;
+  flex-wrap: wrap;
   margin-block: 0.85em;
   position: relative;
-  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 0.9em;
+  gap: 0.45em 0.9em;
+}
+.drawio-file bdi {
+  min-width: 0;
 }
 .drawio-file input {
   position: absolute;
@@ -120,9 +142,5 @@
   outline-offset: 2px;
 }
 .drawio-dialog .dialog-actions .button {
-  white-space: normal;
-  height: auto;
   min-height: 2.5em;
-  max-width: 100%;
-  overflow-wrap: anywhere;
 }
