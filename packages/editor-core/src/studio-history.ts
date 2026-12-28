@@ -40,6 +40,7 @@ import { applyWorkbook, WorkbookError, type WorkbookCommand } from './workbook';
 import {
   workbookResources,
   restoreWorkbookResources,
+  stagePageArtwork,
 } from './workbook-resources';
 import { activePageId, selectPage } from './project-view';
 import { actionLink, connectionLink, LINK_KEY } from './links';
@@ -511,11 +512,11 @@ export class StudioHistory {
       !target ||
       source.documents.length !== 1 ||
       !imported.pages.length ||
-      source.assets.length ||
       source.datasets.length
     )
       throw new ProjectError('invalid');
-    const { pages, actions } = imported;
+    const { actions } = imported;
+    const { base, pages } = stagePageArtwork(before, source);
     const pageIds = new Set(pages.map((page) => page.id));
     const nodeIds = new Set<string>();
     for (const page of pages) {
@@ -549,7 +550,7 @@ export class StudioHistory {
     );
     const next = selectPage(
       {
-        ...before,
+        ...base,
         documents: before.documents.map((d) =>
           d === target
             ? {
@@ -576,6 +577,9 @@ export class StudioHistory {
       pages[0].id,
       undefined,
       features,
+      next.assets.length !== before.assets.length
+        ? workbookResources(before, next)
+        : undefined,
     );
   }
   importPage(

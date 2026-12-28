@@ -13,7 +13,11 @@ import {
   type DrawioLabel,
 } from './drawio-label';
 import { drawioShape } from './drawio-shapes';
-import { requireInput, withinBudget } from './drawio-source';
+import {
+  drawioImageStyleLimit,
+  requireInput,
+  withinBudget,
+} from './drawio-source';
 
 const markers = new Map<string, EndpointMarker>([
   ['none', 'none'],
@@ -43,8 +47,23 @@ export class DrawioStyle {
   private values = new Map<string, string>();
   private consumed = new Set<string>();
   constructor(raw: string) {
-    withinBudget(raw.length <= 65536);
-    const parts = raw.split(';');
+    withinBudget(raw.length <= drawioImageStyleLimit);
+    // diagrams.net usually omits ";base64" because semicolons separate
+    // style fields. Accept the standard spelling only inside the image value.
+    const style = raw.replace(
+      /(^|;)image=(data:image\/[a-z0-9.+-]{1,48});base64,/gi,
+      '$1image=$2,',
+    );
+    if (style.length > 65536) {
+      // Unsupported image types still get a frame and a loss entry. Only the
+      // decoder decides which media types can be opened.
+      const source =
+        /(?:^|;)image=data:image\/[a-z0-9.+-]{1,48},([a-z0-9+/]+={0,2})(?:;|$)/i.exec(
+          style,
+        );
+      withinBudget(source && style.length - source[1].length <= 65536);
+    }
+    const parts = style.split(';', 129);
     withinBudget(parts.length <= 128);
     for (const part of parts) {
       if (!part) continue;
@@ -159,6 +178,33 @@ export class DrawioStyle {
   }
   shape() {
     return drawioShape(this);
+  }
+  imageAppearance(embedded: boolean) {
+    const style = this.appearance(false, embedded);
+    const position = this.get('verticalLabelPosition') ?? 'middle';
+    const align = this.get('verticalAlign');
+    if (position === 'bottom' || position === 'top')
+      style.labelPosition = position === 'bottom' ? 'below' : 'above';
+    else if (position !== 'middle') this.losses.add('verticalLabelPosition');
+    if (
+      align &&
+      align !==
+        (position === 'bottom'
+          ? 'top'
+          : position === 'top'
+            ? 'bottom'
+            : 'middle')
+    )
+      this.losses.add('verticalAlign');
+    const horizontal = this.get('labelPosition');
+    if (horizontal && horizontal !== 'center') this.losses.add('labelPosition');
+    if (embedded) {
+      // Filling a native vector would recolor all its paths.
+      if (style.fill !== 'none') this.losses.add('fillColor');
+      style.fill = 'none';
+      style.cornerRadius = 0;
+    }
+    return style;
   }
   marker(source: boolean) {
     const name = source ? 'startArrow' : 'endArrow',

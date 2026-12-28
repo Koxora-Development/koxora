@@ -1,6 +1,9 @@
 import {
   createProject,
   exportProject,
+  ARTWORK_FEATURE,
+  ARTWORK_KEY,
+  synchronizeIndexes,
   validateProject,
   type Action,
   type Connection,
@@ -26,6 +29,11 @@ import { appendCaption, type DrawioLabel } from './drawio-label';
 import { RICH_TEXT_KEY, richTextJson } from './rich-text';
 import { DrawioStyle, decimal } from './drawio-style';
 import {
+  DrawioImages,
+  type DrawioArtworkDecoder,
+  type DrawioPicture,
+} from './drawio-artwork';
+import {
   DrawioBudget,
   drawioBytes,
   drawioPages,
@@ -42,6 +50,8 @@ export interface DrawioReport {
   pageLinks: { id: string; pageIndex: number }[];
   skippedLinks: number;
   formattedLabels: number;
+  embeddedImages: number;
+  skippedImages: number;
 }
 export interface DrawioImport {
   project: Project;
@@ -53,6 +63,7 @@ interface Cell {
   xml: Element;
   geometry?: Element;
   label: DrawioLabel;
+  image?: DrawioPicture | null;
   destination: string | null;
   style: DrawioStyle;
   edge: boolean;
@@ -357,12 +368,13 @@ interface ReportRow {
   edge?: Connection;
 }
 
-function convert(
+async function convert(
   model: Element,
   page: Page,
   makeId: () => string,
   features: Set<string>,
   remaining: number,
+  images: DrawioImages,
 ) {
   const roots = onlyElements(model);
   requireInput(roots.length === 1 && roots[0].tagName === 'root');
@@ -392,6 +404,8 @@ function convert(
       cell.label.text,
       parent?.edge ? parent.style.alignment() : undefined,
     );
+    if (cell.vertex && cell.style.get('shape') === 'image')
+      cell.image = await images.read(cell.style);
   }
   const rootCells = [...cells.values()].filter((c) => c.parent === null);
   requireInput(
@@ -476,7 +490,17 @@ function convert(
     let loc = { ...origin, layerId, depth: origin.depth + 1 };
     if (cell.vertex) {
       const shape = geometry(cell, origin);
-      const kind = style.shape();
+      const kind = cell.image !== undefined ? 'rectangle' : style.shape();
+      if (cell.image) {
+        features.add(ARTWORK_FEATURE);
+        const aspect = style.get('imageAspect') ?? '1';
+        if (
+          aspect !== '0' &&
+          (aspect !== '1' ||
+            Math.abs(shape.width / shape.height - cell.image.ratio) > 1e-6)
+        )
+          style.losses.add('imageAspect');
+      }
       if (shape.flipX || shape.flipY) features.add('node-reflection-v1');
       loc = {
         ...loc,
@@ -492,12 +516,16 @@ function convert(
           layerId,
           content: { text: cell.label.text },
           metadata: {},
-          assetIds: [],
+          assetIds: cell.image ? [cell.image.asset.id] : [],
           dataBindings: [],
           extensions: {
+            ...(cell.image && { [ARTWORK_KEY]: { version: 1 } }),
             [ELEMENT_KEY]: {
               version: 1,
-              style: style.appearance(false, kind === 'text' || cell.group),
+              style:
+                cell.image !== undefined
+                  ? style.imageAppearance(!!cell.image)
+                  : style.appearance(false, kind === 'text' || cell.group),
             },
           },
         });
@@ -575,9 +603,13 @@ function finishReport(
     pageLinks: [],
     skippedLinks: 0,
     formattedLabels: 0,
+    embeddedImages: 0,
+    skippedImages: 0,
   };
   for (const { id, properties, destination, node, edge } of rows) {
     if ((node ?? edge)?.extensions[RICH_TEXT_KEY]) report.formattedLabels++;
+    if (node?.extensions[ARTWORK_KEY]) report.embeddedImages++;
+    if (properties.includes('image')) report.skippedImages++;
     if (destination !== null) {
       const target = destinations.get(destination);
       if (target && (node || edge)) {
@@ -619,6 +651,7 @@ export async function importDrawio(
   makeId: () => string,
   now: string,
   signal: AbortSignal,
+  normalizeArtwork?: DrawioArtworkDecoder,
 ): Promise<DrawioImport> {
   try {
     withinBudget(file.size <= drawioBytes && title.length <= 256);
@@ -634,6 +667,7 @@ export async function importDrawio(
     const rows: ReportRow[][] = [];
     let remaining = 4096;
     const budget = new DrawioBudget(signal);
+    const images = new DrawioImages(budget, normalizeArtwork, project, makeId);
     for await (const source of drawioPages(
       new Uint8Array(await file.arrayBuffer()),
       title,
@@ -647,7 +681,9 @@ export async function importDrawio(
           pageIndex: pages.length,
           pageId: page.id,
         });
-      rows.push(convert(source.model, page, makeId, features, remaining));
+      rows.push(
+        await convert(source.model, page, makeId, features, remaining, images),
+      );
       budget.check();
       remaining -= source.model.children[0].children.length;
       pages.push(page);
@@ -659,6 +695,7 @@ export async function importDrawio(
       finishReport(items, destinations, project.documents[0].actions, makeId),
     );
     project.manifest.requiredFeatures = [...features];
+    project.indexes = synchronizeIndexes(project).indexes;
     validateProject(project);
     // Exercise the same archive budgets as a real save before offering it.
     await exportProject(project);

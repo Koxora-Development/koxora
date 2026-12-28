@@ -1,8 +1,15 @@
 import { readFileSync } from 'node:fs';
-import { deflateRawSync, deflateSync } from 'node:zlib';
-import { test, expect, type Page } from './download-test';
-import { activateOfficeMenu } from './office-menu-path';
-import { crc32, importProject } from '../../packages/project/src/index';
+import { test, expect } from './download-test';
+import {
+  chunk,
+  confirm,
+  download,
+  load,
+  open,
+  packed,
+  waitForOffline,
+} from './drawio-helpers';
+import { deflateSync } from 'node:zlib';
 import {
   buildScene,
   elementLink,
@@ -16,33 +23,7 @@ const formatted = readFileSync('docs/examples/formatted-labels.drawio', 'utf8');
 const models = [
   ...campus.matchAll(/<mxGraphModel[^>]*>[\s\S]*?<\/mxGraphModel>/g),
 ].map((m) => m[0]);
-const packed = (model: string) =>
-  deflateRawSync(encodeURIComponent(model)).toString('base64');
 const mixed = campus.replace(models[1], packed(models[1]));
-async function open(page: Page) {
-  await activateOfficeMenu(page, 'File', 'Import', 'draw.io / diagrams.net…');
-  return page.getByRole('dialog', { name: 'Import draw.io / diagrams.net' });
-}
-async function load(
-  page: Page,
-  input: string | Buffer,
-  name = 'Campus.drawio',
-) {
-  await page.getByLabel('Local file', { exact: true }).setInputFiles({
-    name,
-    buffer: typeof input === 'string' ? Buffer.from(input) : input,
-    mimeType: 'application/octet-stream',
-  });
-}
-async function download(page: Page) {
-  const result = page.waitForEvent('download');
-  await page
-    .getByRole('button', { name: 'Download project', exact: true })
-    .click();
-  return importProject(readFileSync((await (await result).path())!));
-}
-const confirm = (page: Page) =>
-  page.getByRole('button', { name: 'Create and open project', exact: true });
 
 test('formatted labels and block arrows survive conversion, with per-page loss notes', async ({
   page,
@@ -190,17 +171,7 @@ test('previews internal page links and follows a shape and a connector deliberat
 }, info) => {
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto('/');
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller)
-      await new Promise<void>((resolve) =>
-        navigator.serviceWorker.addEventListener(
-          'controllerchange',
-          () => resolve(),
-          { once: true },
-        ),
-      );
-  });
+  await waitForOffline(page);
   const dialog = await open(page);
   await context.setOffline(true);
   const model = linked.match(/<mxGraphModel>[\s\S]*?<\/mxGraphModel>/g)![1];
@@ -577,14 +548,6 @@ test('bare models never follow active content and cancel leaves the current proj
   expect(requests).toEqual([]);
   expect(await page.evaluate(() => 'infected' in window)).toBe(false);
 });
-function chunk(type: string, data: Buffer) {
-  const header = Buffer.alloc(4),
-    tail = Buffer.alloc(4);
-  const body = Buffer.concat([Buffer.from(type), data]);
-  header.writeUInt32BE(data.length);
-  tail.writeUInt32BE(crc32(body));
-  return Buffer.concat([header, body, tail]);
-}
 function png(source?: string) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(1);

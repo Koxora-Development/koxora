@@ -1,8 +1,11 @@
 import { crc32 } from '@koxora/project';
 
 export const drawioBytes = 2 * 1024 * 1024;
+export const drawioImageStyleLimit = 512 * 1024;
 export class DrawioError extends Error {
-  constructor(readonly code: 'invalid' | 'limit' | 'image' = 'invalid') {
+  constructor(
+    readonly code: 'invalid' | 'limit' | 'image' | 'imageLimit' = 'invalid',
+  ) {
     super(code);
   }
 }
@@ -57,7 +60,11 @@ export class DrawioBudget {
         withinBudget(
           attr.name.length <= 128 &&
             attr.value.length <=
-              (item === root && attr.name === 'content' ? drawioBytes : 65536),
+              (item === root && attr.name === 'content'
+                ? drawioBytes
+                : item.tagName === 'mxCell' && attr.name === 'style'
+                  ? drawioImageStyleLimit
+                  : 65536),
         );
       }
       for (const child of item.children) visit(child, depth + 1);
