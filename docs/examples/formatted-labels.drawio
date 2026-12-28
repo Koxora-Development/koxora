@@ -1,0 +1,39 @@
+<mxfile host="app.diagrams.net" compressed="false">
+  <diagram id="process" name="Workflow">
+    <mxGraphModel pageWidth="900" pageHeight="460">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" value="Delivery" parent="0"/>
+        <mxCell id="plan" parent="1" vertex="1" value="&lt;b&gt;Plan&lt;/b&gt;&lt;div&gt;&lt;span style=&quot;color:#1d4ed8&quot;&gt;Build&lt;/span&gt;&lt;/div&gt;" style="shape=mxgraph.flowchart.manual_input;html=1;fillColor=#dbeafe;strokeColor=#2563eb;strokeWidth=2;fontFamily=Arial;fontSize=24;">
+          <mxGeometry x="60" y="72" width="238" height="144" as="geometry"/>
+        </mxCell>
+        <mxCell id="check" parent="1" vertex="1" value="&lt;strong&gt;Review&lt;/strong&gt;&lt;br&gt;&lt;u&gt;Approve&lt;/u&gt;" style="shape=mxgraph.flowchart.document;html=1;fillColor=#d1fae5;strokeColor=#0f766e;strokeWidth=2;fontSize=24;">
+          <mxGeometry x="602" y="72" width="238" height="144" as="geometry"/>
+        </mxCell>
+        <mxCell id="submit" parent="1" edge="1" source="plan" target="check" value="&lt;i&gt;Draft&lt;/i&gt; 01" style="html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=block;strokeColor=#475569;strokeWidth=2;fontSize=16;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="back" parent="1" vertex="1" value="Revise" style="shape=mxgraph.arrows2.arrow;direction=west;fillColor=#ffedd5;strokeColor=#c2410c;strokeWidth=2;fontSize=20;">
+          <mxGeometry x="298" y="280" width="304" height="112" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="fallbacks" name="Notes">
+    <mxGraphModel pageWidth="900" pageHeight="460">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" value="Examples" parent="0"/>
+        <mxCell id="fallback" parent="1" vertex="1" value="Local font" style="rounded=1;fillColor=#dbeafe;strokeColor=#2563eb;fontSize=22;fontFamily=Example Unavailable;">
+          <mxGeometry x="70" y="130" width="220" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="format" parent="1" vertex="1" value="&lt;mark&gt;Plain text&lt;/mark&gt;" style="rounded=1;html=1;fillColor=#d1fae5;strokeColor=#0f766e;fontSize=22;">
+          <mxGeometry x="340" y="130" width="220" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="hidden" parent="1" vertex="1" value="Private annotation" style="rounded=1;noLabel=1;html=1;fillColor=#ffedd5;strokeColor=#c2410c;fontSize=22;">
+          <mxGeometry x="610" y="130" width="220" height="112" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
