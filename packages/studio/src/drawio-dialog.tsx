@@ -45,10 +45,20 @@ export function DrawioDialog({
   const [error, setError] = useState<MessageKey | null>(null);
   const [candidate, setCandidate] = useState<DrawioImport | null>(null);
   const [index, setIndex] = useState(0);
+  const pagePicker = useRef<HTMLSelectElement>(null);
   const pages = candidate?.project.documents[0].pages;
   const page = pages?.[index],
     report = candidate?.reports[index];
   const scene = useMemo(() => (page ? buildScene(page) : null), [page]);
+  const linkedPages = useMemo(() => {
+    const groups = new Map<number, string[]>();
+    for (const { id, pageIndex } of report?.pageLinks ?? []) {
+      const cells = groups.get(pageIndex);
+      if (cells) cells.push(id);
+      else groups.set(pageIndex, [id]);
+    }
+    return [...groups];
+  }, [report]);
   useEffect(() => () => reader.current?.abort(), []);
   function close() {
     if (saving.current || busy) return;
@@ -146,6 +156,7 @@ export function DrawioDialog({
             <label>
               {t('workspace.pages')} · {number.format(pages.length)}
               <select
+                ref={pagePicker}
                 value={index}
                 onChange={(event) => setIndex(Number(event.target.value))}
               >
@@ -178,7 +189,44 @@ export function DrawioDialog({
                   {number.format(report.total)}
                 </b>
               </div>
+              {!!report.skippedLinks && (
+                <div className="drawio-count">
+                  {t('drawio.skippedLinks')}
+                  <b>{number.format(report.skippedLinks)}</b>
+                </div>
+              )}
             </div>
+            {!!linkedPages.length && (
+              <details key={page.id} className="drawio-links">
+                <summary>
+                  {t('drawio.pageLinks')} ·{' '}
+                  {number.format(report.pageLinks.length)}
+                </summary>
+                <ul>
+                  {linkedPages.map(([i, ids]) => (
+                    <li key={i}>
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={i === index || busy || working}
+                        onClick={() => {
+                          setIndex(i);
+                          pagePicker.current?.focus();
+                        }}
+                      >
+                        <span>
+                          {t('templates.preview')} · {number.format(i + 1)} ·{' '}
+                          <bdi>{pages[i].title}</bdi>
+                        </span>
+                      </button>
+                      <span>
+                        {t('drawio.sourceCells')} · <bdi>{ids.join(', ')}</bdi>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {!!report.changes.length && (
               <>
                 <p>{t('drawio.review')}</p>

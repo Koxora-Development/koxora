@@ -87,6 +87,12 @@ The latest official `tauri-plugin-single-instance` 2.5.5 (MIT/Apache-2.0) implem
 
 Unlike the optional file-reveal implementation rejected in Phase 2.6, this dependency supplies the explicitly assigned single-instance requirement. Retaining the official OS IPC implementation is preferable to introducing a bespoke IPC/authentication protocol solely to avoid maintenance notices. `deny.toml` documents only these three exact-ID maintenance exceptions, independently reviewed. Reassess on the next official plugin upgrade and before distribution. Vulnerability, license and source checks remain enabled; this is not an advisory-free claim or a blanket zbus exception. No existing dependencies are deliberately upgraded. The full locked Cargo gate and packaged OS tests are still required.
 
+### Linux desktop dependency follow-up for v0.5.0
+
+[RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724) affects the previously locked `zbus 5.19.0`. Unknown D-Bus header fields or flags could stop the connection from reading further messages. Linux uses this dependency for single-instance file delivery and Secret Service keyring access. The lockfile updates [zbus](https://docs.rs/crate/zbus/5.19.1) and its matching macros to the corrected 5.19.1 release (MIT). Both use the existing 5.x line. The informational notices above concern separate packages.
+
+The same check flagged the yanked GTK dependency `field-offset 0.3.6`. The lockfile selects [field-offset 0.3.8](https://docs.rs/crate/field-offset/0.3.8) (MIT OR Apache-2.0) within GTK's 0.3 range. It drops a build dependency on `rustc_version`. All three updated packages support Rust 1.87 and Studio uses 1.93.1. The existing `zvariant 5.15.1` satisfies the updated zbus minimum. Studio's manifest ranges, permissions and advisory exceptions remain unchanged.
+
 ## PR #62 targeted URL security patch
 
 The follow-up desktop CI detected [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592) in the existing `url 2.5.8`: deeply nested `blob:` URLs can overflow the stack in `Url::origin()`. The patched release is `url 2.5.9`; its runtime requirement also raises the existing `form_urlencoded` minimum to 1.2.3. The manifest now requires `url >=2.5.9` within the existing 2.x range, and only those two package versions/checksums change in the lockfile. Their dependency edges and all other locked packages remain unchanged; the existing `percent-encoding 2.3.2` already satisfies the encoder's updated minimum.

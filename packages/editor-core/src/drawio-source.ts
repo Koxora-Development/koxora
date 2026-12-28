@@ -192,7 +192,7 @@ export async function* drawioPages(
     root = budget.xml(uniqueModel(values));
   }
   if (root.tagName === 'mxGraphModel') {
-    yield { model: root, title };
+    yield { model: root, title, id: null };
     return;
   }
   requireInput(root.tagName === 'mxfile');
@@ -229,6 +229,7 @@ export async function* drawioPages(
     requireInput(model.tagName === 'mxGraphModel');
     yield {
       model,
+      id,
       title: page.getAttribute('name')?.trim() || title + ' ' + (i + 1),
     };
   }
