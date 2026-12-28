@@ -42,6 +42,7 @@ import {
   restoreWorkbookResources,
 } from './workbook-resources';
 import { activePageId, selectPage } from './project-view';
+import { actionLink, connectionLink, LINK_KEY } from './links';
 interface DocumentEntry {
   title?: { before: string; after: string };
   workbook?: ReturnType<typeof workbookResources>;
@@ -504,15 +505,45 @@ export class StudioHistory {
   // The draw.io converter assigns fresh IDs and produces self-contained
   // pages. Validate them in the destination before preparing a single undo.
   preparePageImport(before: Project, documentId: string, source: Project) {
-    const pages = source.documents[0].pages;
+    const imported = source.documents[0];
     const target = before.documents.find((d) => d.id === documentId);
     if (
       !target ||
-      !pages.length ||
+      source.documents.length !== 1 ||
+      !imported.pages.length ||
       source.assets.length ||
       source.datasets.length
     )
       throw new ProjectError('invalid');
+    const { pages, actions } = imported;
+    const pageIds = new Set(pages.map((page) => page.id));
+    const nodeIds = new Set<string>();
+    for (const page of pages) {
+      for (const node of page.nodes) {
+        if (node.extensions[LINK_KEY] !== undefined)
+          throw new ProjectError('invalid');
+        nodeIds.add(node.id);
+      }
+      for (const edge of page.connections) {
+        const link = connectionLink(edge);
+        if (
+          link.state !== 'none' &&
+          (link.state !== 'ready' ||
+            link.target.type !== 'page' ||
+            !pageIds.has(link.target.pageId))
+        )
+          throw new ProjectError('invalid');
+      }
+    }
+    for (const action of actions) {
+      const link = actionLink(action);
+      if (
+        !nodeIds.delete(action.targetId) ||
+        link?.type !== 'page' ||
+        !pageIds.has(link.pageId)
+      )
+        throw new ProjectError('invalid');
+    }
     const features = source.manifest.requiredFeatures.filter(
       (name) => !before.manifest.requiredFeatures.includes(name),
     );
@@ -520,7 +551,13 @@ export class StudioHistory {
       {
         ...before,
         documents: before.documents.map((d) =>
-          d === target ? { ...d, pages: [...d.pages, ...pages] } : d,
+          d === target
+            ? {
+                ...d,
+                pages: [...d.pages, ...pages],
+                actions: [...d.actions, ...actions],
+              }
+            : d,
         ),
         manifest: {
           ...before.manifest,

@@ -2,6 +2,8 @@ import {
   createProject,
   exportProject,
   validateProject,
+  type Action,
+  type Connection,
   type Node,
   type Page,
   type Project,
@@ -16,6 +18,7 @@ import {
 import { fitBounds } from './viewport';
 import { buildScene } from './scene';
 import { STACK_KEY } from './stacking';
+import { LINK_KEY } from './links';
 import { MIN_SIZE } from './interaction';
 import { connectionPath, type ConnectionOptions } from './connections';
 import { CONNECTION_KEY, ELEMENT_KEY, MAX_TEXT } from './shapes';
@@ -34,6 +37,8 @@ export { DrawioError, drawioBytes } from './drawio-source';
 export interface DrawioReport {
   total: number;
   changes: { id: string; properties: string[] }[];
+  pageLinks: { id: string; pageIndex: number }[];
+  skippedLinks: number;
 }
 export interface DrawioImport {
   project: Project;
@@ -45,6 +50,7 @@ interface Cell {
   xml: Element;
   geometry?: Element;
   label: string;
+  destination: string | null;
   style: DrawioStyle;
   edge: boolean;
   vertex: boolean;
@@ -52,6 +58,17 @@ interface Cell {
   native: string;
 }
 const idPattern = /^[^\s\p{Cc}]{1,256}$/u;
+// Missing, unsupported and recognized links stay distinct. Never parse a URL,
+// decode a second time or keep the source action as native project data.
+function pageDestination(wrapper: Element, xml: Element) {
+  const outer = wrapper !== xml ? wrapper.getAttribute('link') : null;
+  const inner = xml.getAttribute('link');
+  if (outer !== null && inner !== null) return '';
+  const raw = outer ?? inner;
+  if (raw === null) return null;
+  return /^data:page\/id,([\p{L}\p{N}_.-]{1,256})$/u.exec(raw)?.[1] ?? '';
+}
+
 function readCell(wrapper: Element, makeId: () => string): Cell {
   const wrapped = wrapper.tagName !== 'mxCell';
   if (wrapped)
@@ -68,7 +85,14 @@ function readCell(wrapper: Element, makeId: () => string): Cell {
       (!xml.hasAttribute('id') || xml.getAttribute('id') === id),
   );
   const style = new DrawioStyle(xml.getAttribute('style') ?? '');
-  if (wrapped) style.losses.add('object');
+  if (
+    wrapped &&
+    (Array.from(wrapper.attributes).some(
+      (a) => !['id', 'label', 'link'].includes(a.name),
+    ) ||
+      (wrapper.hasAttribute('label') && xml.hasAttribute('value')))
+  )
+    style.losses.add('object');
   const label = style.text(
     wrapper.getAttribute('label') ?? xml.getAttribute('value') ?? '',
   );
@@ -77,6 +101,7 @@ function readCell(wrapper: Element, makeId: () => string): Cell {
   requireInput(!edge || !vertex);
   const fields = [
     'id',
+    'link',
     'value',
     'parent',
     'style',
@@ -102,6 +127,7 @@ function readCell(wrapper: Element, makeId: () => string): Cell {
     xml,
     parent: xml.getAttribute('parent'),
     label,
+    destination: pageDestination(wrapper, xml),
     geometry: children[0],
     style,
     edge,
@@ -295,7 +321,7 @@ function addEdge(
   }
   if (waypoints.length > 2 || (waypoints.length && routing === 'curved'))
     style.losses.add('waypoints');
-  page.connections.push({
+  const connection: Connection = {
     id: cell.native,
     layerId: loc.layerId,
     relationType: 'connection',
@@ -317,7 +343,17 @@ function addEdge(
         style: style.appearance(true),
       },
     },
-  });
+  };
+  page.connections.push(connection);
+  return connection;
+}
+
+interface ReportRow {
+  id: string;
+  properties: string[];
+  destination: string | null;
+  node?: Node;
+  edge?: Connection;
 }
 
 function convert(
@@ -460,10 +496,20 @@ function convert(
   const objects = [...cells.values()].filter((c) => c !== root);
   for (const cell of objects) resolve(cell);
   requireInput(page.layers.length);
+  const rows: ReportRow[] = [];
   for (const cell of objects) {
     const node = nodes.get(cell.id);
     if (node) page.nodes.push(node);
-    if (cell.edge) addEdge(page, cell, locations.get(cell.id)!, nodes);
+    const edge = cell.edge
+      ? addEdge(page, cell, locations.get(cell.id)!, nodes)
+      : undefined;
+    rows.push({
+      id: cell.id,
+      properties: cell.style.finish(),
+      destination: cell.destination,
+      node,
+      edge,
+    });
   }
   page.extensions[STACK_KEY] = {
     version: 1,
@@ -482,17 +528,60 @@ function convert(
     height: 600,
   });
   page.viewport = { ...camera, zoom: Math.min(1, camera.zoom) };
-  const changes = objects
-    .map((c) => ({ id: c.id, properties: c.style.finish() }))
-    .filter((c) => c.properties.length);
+  if (root.destination !== null)
+    rows.push({ id: root.id, properties: [], destination: root.destination });
   const properties = ['background', 'backgroundImage'].filter((key) =>
     model.hasAttribute(key),
   );
   if (decimal(model.getAttribute('pageScale'), 1) !== 1)
     properties.push('pageScale');
-  if (properties.length) changes.push({ id: 'mxGraphModel', properties });
-  return { total: objects.length + (properties.length ? 1 : 0), changes };
+  // Whitespace keeps the model report distinct from every valid cell ID.
+  if (properties.length)
+    rows.push({ id: '<mxGraphModel …>', properties, destination: null });
+  return rows;
 }
+
+// Resolve forward and backward references only after all pages have fresh IDs.
+// The index belongs to this file, even when appending to an existing document.
+function finishReport(
+  rows: ReportRow[],
+  destinations: Map<string, { pageIndex: number; pageId: string }>,
+  actions: Action[],
+  makeId: () => string,
+): DrawioReport {
+  const report: DrawioReport = {
+    total: rows.length,
+    changes: [],
+    pageLinks: [],
+    skippedLinks: 0,
+  };
+  for (const { id, properties, destination, node, edge } of rows) {
+    if (destination !== null) {
+      const target = destinations.get(destination);
+      if (target && (node || edge)) {
+        const { pageId, pageIndex } = target;
+        if (edge)
+          edge.extensions[LINK_KEY] = { version: 1, type: 'page', pageId };
+        else if (node)
+          actions.push({
+            id: makeId(),
+            targetId: node.id,
+            trigger: 'click',
+            operation: 'navigate',
+            parameters: { pageId },
+            extensions: {},
+          });
+        report.pageLinks.push({ id, pageIndex });
+      } else {
+        report.skippedLinks++;
+        if (!properties.includes('link')) properties.push('link');
+      }
+    }
+    if (properties.length) report.changes.push({ id, properties });
+  }
+  return report;
+}
+
 function cellHasStartArrow(data: unknown) {
   return (
     !!data &&
@@ -515,8 +604,12 @@ export async function importDrawio(
     signal.throwIfAborted();
     const project = createProject(title, makeId, now);
     const features = new Set(project.manifest.requiredFeatures);
-    const pages: Page[] = [],
-      reports: DrawioReport[] = [];
+    const pages: Page[] = [];
+    const destinations = new Map<
+      string,
+      { pageIndex: number; pageId: string }
+    >();
+    const rows: ReportRow[][] = [];
     let remaining = 4096;
     const budget = new DrawioBudget(signal);
     for await (const source of drawioPages(
@@ -527,15 +620,22 @@ export async function importDrawio(
       withinBudget(source.title.length <= 256);
       const page = createProject(source.title, makeId, now).documents[0]
         .pages[0];
-      const report = convert(source.model, page, makeId, features, remaining);
+      if (source.id !== null)
+        destinations.set(source.id, {
+          pageIndex: pages.length,
+          pageId: page.id,
+        });
+      rows.push(convert(source.model, page, makeId, features, remaining));
       budget.check();
       remaining -= source.model.children[0].children.length;
       pages.push(page);
-      reports.push(report);
     }
     await new Promise((resolve) => setTimeout(resolve, 0));
     budget.check();
     project.documents[0].pages = pages;
+    const reports = rows.map((items) =>
+      finishReport(items, destinations, project.documents[0].actions, makeId),
+    );
     project.manifest.requiredFeatures = [...features];
     validateProject(project);
     // Exercise the same archive budgets as a real save before offering it.

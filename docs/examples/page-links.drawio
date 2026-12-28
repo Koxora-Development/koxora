@@ -1,0 +1,59 @@
+<mxfile compressed="false">
+  <diagram id="network" name="Network">
+    <mxGraphModel>
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0" value="Sites"/>
+        <mxCell id="hub" parent="1" vertex="1" value="VPN" style="ellipse;fillColor=#ede9fe;strokeColor=#7c3aed;fontSize=18;">
+          <mxGeometry x="238" y="46" width="140" height="88" as="geometry"/>
+        </mxCell>
+        <object id="west" label="Office" link="data:page/id,office-1">
+          <mxCell parent="1" vertex="1" style="rounded=1;fillColor=#dbeafe;strokeColor=#2563eb;fontSize=18;">
+            <mxGeometry x="64" y="220" width="160" height="84" as="geometry"/>
+          </mxCell>
+        </object>
+        <UserObject id="east" label="Storage" link="data:page/id,storage_2">
+          <mxCell parent="1" vertex="1" style="rounded=1;fillColor=#d1fae5;strokeColor=#047857;fontSize=18;">
+            <mxGeometry x="392" y="220" width="160" height="84" as="geometry"/>
+          </mxCell>
+        </UserObject>
+        <mxCell id="a" parent="1" edge="1" source="hub" target="west" style="endArrow=open;strokeColor=#2563eb;"/>
+        <mxCell id="b" parent="1" edge="1" source="hub" target="east" style="endArrow=open;strokeColor=#047857;"/>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="office-1" name="Office">
+    <mxGraphModel>
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0" value="LAN"/>
+        <mxCell id="west" parent="1" vertex="1" value="Desk" style="rounded=1;fillColor=#dbeafe;strokeColor=#2563eb;fontSize=18;">
+          <mxGeometry x="48" y="144" width="140" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="east" parent="1" vertex="1" value="Router" style="ellipse;fillColor=#ede9fe;strokeColor=#7c3aed;fontSize=18;">
+          <mxGeometry x="428" y="144" width="140" height="76" as="geometry"/>
+        </mxCell>
+        <object id="uplink" label="Network" link="data:page/id,network">
+          <mxCell parent="1" edge="1" source="west" target="east" style="endArrow=open;strokeColor=#2563eb;strokeWidth=3;">
+            <mxGeometry relative="1" as="geometry"/>
+          </mxCell>
+        </object>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="storage_2" name="Storage">
+    <mxGraphModel>
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0" value="Archive"/>
+        <mxCell id="west" parent="1" vertex="1" value="Network" link="data:page/id,network" style="rounded=1;fillColor=#ede9fe;strokeColor=#7c3aed;fontSize=18;">
+          <mxGeometry x="48" y="144" width="140" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="east" parent="1" vertex="1" value="Archive" style="shape=cylinder;fillColor=#d1fae5;strokeColor=#047857;fontSize=18;">
+          <mxGeometry x="428" y="126" width="140" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="a" parent="1" edge="1" source="west" target="east" style="endArrow=open;strokeColor=#047857;"/>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

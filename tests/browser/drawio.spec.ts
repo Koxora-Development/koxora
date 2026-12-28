@@ -5,10 +5,12 @@ import { activateOfficeMenu } from './office-menu-path';
 import { crc32, importProject } from '../../packages/project/src/index';
 import {
   buildScene,
+  elementLink,
   readConnection,
   ELEMENT_KEY,
 } from '../../packages/editor-core/src/index';
 const campus = readFileSync('docs/examples/campus.drawio', 'utf8');
+const linked = readFileSync('docs/examples/page-links.drawio', 'utf8');
 const models = [
   ...campus.matchAll(/<mxGraphModel[^>]*>[\s\S]*?<\/mxGraphModel>/g),
 ].map((m) => m[0]);
@@ -39,6 +41,192 @@ async function download(page: Page) {
 }
 const confirm = (page: Page) =>
   page.getByRole('button', { name: 'Create and open project', exact: true });
+
+test('previews internal page links and follows a shape and a connector deliberately after offline reopen', async ({
+  page,
+  context,
+}, info) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller)
+      await new Promise<void>((resolve) =>
+        navigator.serviceWorker.addEventListener(
+          'controllerchange',
+          () => resolve(),
+          { once: true },
+        ),
+      );
+  });
+  const dialog = await open(page);
+  await context.setOffline(true);
+  const model = linked.match(/<mxGraphModel>[\s\S]*?<\/mxGraphModel>/g)![1];
+  await load(page, linked.replace(model, packed(model)), 'Network.drawio');
+  const pages = dialog.getByRole('combobox');
+  const summary = dialog.locator('summary');
+  await expect(summary).toHaveText('Page links · 2');
+  await expect(dialog.locator('option')).toHaveText([
+    '1 · Network',
+    '2 · Office',
+    '3 · Storage',
+  ]);
+  await summary.press('Enter');
+  await expect(dialog.locator('li').first()).toContainText('west');
+  if (process.env.KOXORA_CAPTURE)
+    await page.screenshot({ path: info.outputPath('page-links.png') });
+  await dialog
+    .getByRole('button', { name: 'Preview · 2 · Office' })
+    .press('Enter');
+  await expect(pages).toHaveValue('1');
+  await expect(pages).toBeFocused();
+  await expect(summary).toHaveText('Page links · 1');
+  await summary.click();
+  await expect(dialog.locator('li')).toContainText('uplink');
+  await dialog.getByRole('button', { name: 'Preview · 1 · Network' }).click();
+  await expect(pages).toHaveValue('0');
+  await confirm(page).click();
+  await expect(dialog).toHaveCount(0);
+  const project = await download(page);
+  const [network, office, storage] = project.documents[0].pages;
+  for (const [owner, target] of [
+    [network.nodes[1], office],
+    [network.nodes[2], storage],
+    [office.connections[0], network],
+    [storage.nodes[0], network],
+  ] as const)
+    expect(elementLink(project, owner.id)).toEqual({
+      state: 'ready',
+      target: { type: 'page', pageId: target.id },
+    });
+  expect(JSON.stringify(project)).not.toContain('data:page');
+  await page.reload();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  const canvas = page.locator('.interactive-canvas');
+  const node = canvas.locator(`[data-node-id="${network.nodes[1].id}"]`);
+  const wire = canvas.locator(
+    `[data-connection-id="${office.connections[0].id}"]`,
+  );
+  await node.click();
+  await expect(node).toBeVisible();
+  await canvas.press('Alt+Enter');
+  await expect(wire).toBeVisible();
+  await wire.click();
+  await expect(wire).toBeVisible();
+  await canvas.press('Alt+Enter');
+  await expect(node).toBeVisible();
+});
+
+test('appends links only within the new copy despite repeated IDs and titles and restores them on redo', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const input = linked.replace('name="Office"', 'name="Storage"');
+  const dialog = await open(page);
+  await load(page, input);
+  await confirm(page).click();
+  await expect(dialog).toHaveCount(0);
+  const original = (await download(page)).documents[0];
+  await open(page);
+  await load(page, png(input), 'Copy.png');
+  await dialog.locator('summary').click();
+  await expect(
+    dialog.getByRole('button', { name: 'Preview · 2 · Storage' }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole('button', { name: 'Preview · 3 · Storage' }),
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: /Append all pages to / }).click();
+  const tabs = page.locator('.workbook-sheet-tabs [role=tab]');
+  await expect(tabs).toHaveCount(6);
+  const appended = (await download(page)).documents[0];
+  expect(appended.actions.slice(0, 3)).toEqual(original.actions);
+  expect(appended.actions).toHaveLength(6);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(tabs).toHaveCount(3);
+  expect((await download(page)).documents[0].actions).toEqual(original.actions);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(tabs).toHaveCount(6);
+  const restored = await download(page);
+  const doc = restored.documents[0];
+  expect(doc.actions).toEqual(appended.actions);
+  for (const offset of [0, 3]) {
+    const [network, office, storage] = doc.pages.slice(offset);
+    expect(elementLink(restored, network.nodes[1].id)).toMatchObject({
+      target: { pageId: office.id },
+    });
+    expect(elementLink(restored, network.nodes[2].id)).toMatchObject({
+      target: { pageId: storage.id },
+    });
+    expect(elementLink(restored, office.connections[0].id)).toMatchObject({
+      target: { pageId: network.id },
+    });
+  }
+});
+
+test('reports unsafe, missing and ambiguous links without exposing or following their sources', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  const dialog = await open(page);
+  const events: string[] = [];
+  context.on('request', (request) => {
+    if (request.url().includes('example.invalid')) events.push(request.url());
+  });
+  page.on('popup', () => events.push('popup'));
+  page.on('framenavigated', () => events.push('navigation'));
+  const targets = [
+    'https://example.invalid/x',
+    'javascript:window.infected=1',
+    'data:action/json,{}',
+    'data:page/id,Network',
+    'data:page/id,%6Eetwork',
+    'data:page/id,network#1',
+    ' data:page/id,network',
+    'data:page/id,',
+    '',
+  ];
+  const input = `<mxfile><diagram id="network" name="Network"><mxGraphModel background="#fff"><root>
+    <mxCell id="mxGraphModel" link="data:page/id,network"/>
+    <mxCell id="1" parent="mxGraphModel" link="data:page/id,network"/>
+    <object id="conflict" link="data:page/id,network"><mxCell parent="1" link="https://example.invalid" vertex="1"><mxGeometry width="30" height="30"/></mxCell></object>
+    <mxCell id="self" parent="1" link="data:page/id,network" vertex="1"><mxGeometry width="40" height="20"/></mxCell>
+    ${targets.map((link, i) => `<mxCell id="bad-${i}" parent="1" vertex="1" link="${link}"><mxGeometry x="${i * 50}" width="20" height="20"/></mxCell>`).join('')}
+  </root></mxGraphModel></diagram></mxfile>`;
+  await load(page, input);
+  await expect(dialog.locator('summary')).toHaveText('Page links · 1');
+  await expect(
+    dialog
+      .locator('.drawio-count')
+      .filter({ hasText: 'Skipped links' })
+      .locator('b'),
+  ).toHaveText(String(targets.length + 3));
+  await expect(dialog.locator('li code')).toHaveText([
+    ...Array(targets.length + 3).fill('link'),
+    'background',
+  ]);
+  await expect(dialog.locator('li').nth(-2)).toHaveText('mxGraphModel · link');
+  await expect(dialog.locator('li').last()).toHaveText(
+    '<mxGraphModel …> · background',
+  );
+  await expect(dialog).not.toContainText(
+    /example\.invalid|javascript:|data:action/,
+  );
+  await confirm(page).click();
+  const project = await download(page);
+  const doc = project.documents[0];
+  expect(doc.actions).toHaveLength(1);
+  expect(elementLink(project, doc.pages[0].nodes[1].id)).toMatchObject({
+    target: { pageId: doc.pages[0].id },
+  });
+  expect(JSON.stringify(project)).not.toMatch(
+    /example\.invalid|infected|data:page|data:action/,
+  );
+  expect(await page.evaluate(() => 'infected' in window)).toBe(false);
+  expect(events).toEqual([]);
+});
+
 test('offline mixed pages retain geometry, reused IDs, group offsets, layers, styles, anchors and free ends through editing and native export', async ({
   page,
   context,

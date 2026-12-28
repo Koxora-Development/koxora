@@ -3,6 +3,7 @@ import {
   createProject,
   exportProject,
   importProject,
+  ProjectError,
   safeExternalUrl,
   type Project,
 } from '@koxora/project';
@@ -81,6 +82,57 @@ function setLink(
   );
 }
 describe('explicit diagram links', () => {
+  it('only accepts self-contained page links from the draw.io converter', () => {
+    const before = fixture();
+    const target = before.documents[0];
+    const source = fixture();
+    const [page, other] = source.documents[0].pages;
+    const history = new StudioHistory();
+    function reject(input: Project) {
+      expect(() => history.preparePageImport(before, target.id, input)).toThrow(
+        ProjectError,
+      );
+      expect(history.status()).toEqual({ undo: 0, redo: 0 });
+      expect(target.actions).toEqual([]);
+    }
+    for (const owner of [page.nodes[0], page.connections[0]]) {
+      reject(
+        setLink(source, owner.id, {
+          type: 'url',
+          url: 'https://example.invalid',
+        }),
+      );
+      reject(
+        setLink(source, owner.id, {
+          type: 'element',
+          pageId: page.id,
+          elementId: page.nodes[1].id,
+        }),
+      );
+    }
+    const linked = setLink(source, page.nodes[0].id, {
+      type: 'page',
+      pageId: other.id,
+    });
+    const doc = linked.documents[0];
+    const action = doc.actions[0];
+    doc.actions.push({ ...action, id: id() });
+    reject(linked);
+    doc.actions.pop();
+    action.targetId = target.pages[0].nodes[0].id;
+    reject(linked);
+    action.targetId = page.nodes[0].id;
+    action.parameters.pageId = target.pages[1].id;
+    reject(linked);
+    action.parameters.pageId = other.id;
+    doc.pages[0].connections[0].extensions[LINK_KEY] = {
+      version: 1,
+      type: 'page',
+      pageId: target.pages[1].id,
+    };
+    reject(linked);
+  });
+
   it.each([
     'https://example.com/a?query=test#anchor',
     'http://localhost:8080/',

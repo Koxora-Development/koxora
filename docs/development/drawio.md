@@ -9,6 +9,16 @@ This development preview implements part of [#20](https://github.com/Koxora-Deve
 3. Choose **Create and open project** to keep both pages together in a fresh document. From an open project, **Append all pages** adds them to the end of the named document. It checks the destination revision and publishes one Undo step after saving. Cancel closes the preview without a project write. If a second window saved the project, reopen it and review the new destination before retrying.
 4. Edit a shape or move it and check that its cable stays attached. Save as a portable project and reopen the resulting file. Each import creates fresh IDs. The source remains on your device.
 
+## Check internal page links
+
+1. Import [the three-page network](../examples/page-links.drawio). Expand **Page links** on **Network**. The report groups source cell IDs by destination. Use **Preview · 2 · Office** to inspect the second page and its return link. The preview does not open the project or activate imported actions.
+2. Create the project. Click **Office** once to select it. Press **Alt+Enter** on the canvas or choose **Open link** from its context menu. On **Office**, follow the **Network** connector to return. Follow **Storage** and its **Network** shape in the same way. All four links are editable with the [existing link controls](interactive-links.md).
+3. Append the file again, then undo and redo. The original links still lead to the original pages. The added links stay within the second copy. Save and reopen the project offline to verify both sets.
+
+Studio reads a single `link="data:page/id,ID"` on an `mxCell` or its `object` or `UserObject` wrapper. The ID must match a diagram ID in the same file exactly. It can contain up to 256 letters, numbers, underscores, dots or hyphens. Studio matches neither page titles nor previously open projects. It resolves forward, backward and same-page references to fresh native page IDs only after converting every page. Nodes use navigation actions and connectors use the existing page link extension. No format upgrade is needed.
+
+**Skipped links** counts cells with unsupported link attributes, including external targets, action payloads, conflicting attributes, missing destinations and owners without an editable shape or connector. Look for `link` in the affected cell's report. The converter discards the original link attribute. Keep the source file to look up missing targets.
+
 ## What survives conversion
 
 | Input       | Result and checks                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -18,7 +28,7 @@ This development preview implements part of [#20](https://github.com/Koxora-Deve
 | Cells       | Common rectangles, text, ellipses, diamonds, polygons, cylinders, clouds, notes, flowchart symbols and block arrows become native nodes. Shapes retain absolute positions, size, rotation, reflection, basic colors and font styling. Very small dimensions increase to the eight-unit editing minimum.                                                                                                            |
 | Structure   | Group offsets become page coordinates. Each group becomes a nested layer. Reposition group members with a selection. Check rotated or scaled parent transforms, stacking across layers, hidden layers and collapsed containers.                                                                                                                                                                                    |
 | Edges       | Native connections use remapped endpoint IDs, normalized contour anchors or explicit free points. Arrowheads, labels, dash patterns and routing are mapped to native options. A separate visible edge caption joins the main label. Loops can gain bends. Authored routes can gain elbows or an extra grip. More than two bends limit direct handle editing. Inspect the JSON editor for all waypoint coordinates. |
-| Differences | Review styles and layout against the original. Unknown symbols use editable rectangles. HTML formatting becomes plain text. Hidden labels, link actions, scripts, embedded or linked images, custom stencils, background imagery and arbitrary metadata are excluded. The project does not embed the original or promise a draw.io round trip.                                                                     |
+| Differences | Review styles and layout against the original. Unknown symbols use editable rectangles. HTML formatting becomes plain text. Hidden labels, external links, custom actions, scripts, embedded or linked images, custom stencils, background imagery and arbitrary metadata are excluded. The project does not embed the original or promise a draw.io round trip.                                                   |
 
 ## Safety and verification
 
