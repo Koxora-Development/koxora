@@ -115,6 +115,15 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.drawio-count > span {
+  flex: 1;
+  min-width: 0;
+}
+.drawio-label-notes {
+  display: grid;
+  gap: 0.35em;
+  margin-block-start: 0.6em;
+}
 .drawio-dialog .dialog-actions {
   flex-wrap: wrap;
 }

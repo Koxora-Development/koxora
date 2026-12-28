@@ -7,10 +7,12 @@ import {
   buildScene,
   elementLink,
   readConnection,
+  readRichText,
   ELEMENT_KEY,
 } from '../../packages/editor-core/src/index';
 const campus = readFileSync('docs/examples/campus.drawio', 'utf8');
 const linked = readFileSync('docs/examples/page-links.drawio', 'utf8');
+const formatted = readFileSync('docs/examples/formatted-labels.drawio', 'utf8');
 const models = [
   ...campus.matchAll(/<mxGraphModel[^>]*>[\s\S]*?<\/mxGraphModel>/g),
 ].map((m) => m[0]);
@@ -41,6 +43,146 @@ async function download(page: Page) {
 }
 const confirm = (page: Page) =>
   page.getByRole('button', { name: 'Create and open project', exact: true });
+
+test('formatted labels and block arrows survive conversion, with per-page loss notes', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  const dialog = await open(page);
+  await context.setOffline(true);
+  const source = formatted.match(
+    /<mxGraphModel[^>]*>[\s\S]*?<\/mxGraphModel>/,
+  )![0];
+  await load(
+    page,
+    formatted.replace(source, packed(source)),
+    'Workflow.drawio',
+  );
+  const count = dialog.locator('.drawio-count').filter({
+    hasText: 'Shapes and connections with editable text formatting',
+  });
+  await expect(count.locator('b')).toHaveText('3');
+  await page.evaluate(() => document.fonts.ready);
+  const planBox = dialog
+    .locator('.scene-rich-label > div')
+    .filter({ hasText: 'Build' });
+  await expect(planBox.locator('p')).toHaveText(['Plan', 'Build']);
+  expect(
+    await planBox.evaluate((box) => box.scrollHeight - box.clientHeight),
+  ).toBeLessThanOrEqual(1);
+  await expect(dialog.locator('option').first()).toHaveText('1 · Workflow');
+  await expect(dialog.locator('.drawio-label-notes')).toHaveCount(0);
+  await dialog.getByRole('combobox').selectOption('1');
+  await expect(count).toHaveCount(0);
+  await expect(dialog.locator('.drawio-label-notes p')).toHaveText([
+    'Unsupported formatting and HTML tags are skipped.',
+    'Hidden labels are skipped.',
+    'Studio replaces unsupported fonts with local alternatives.',
+  ]);
+  await expect(dialog).not.toContainText('Private annotation');
+  await confirm(page).click();
+  await expect(dialog).toHaveCount(0);
+  const project = await download(page);
+  const [workflow, notes] = project.documents[0].pages;
+  expect(workflow.nodes.map((node) => node.kind)).toEqual([
+    'manual-input',
+    'document',
+    'block-arrow-left',
+  ]);
+  const [plan, review] = workflow.nodes;
+  expect(plan.content.text).toBe('Plan\nBuild');
+  expect(plan.extensions[ELEMENT_KEY]).toMatchObject({
+    style: { fontFamily: 'arial' },
+  });
+  expect(readRichText(plan)?.paragraphs[1].runs[0].style).toEqual({
+    textColor: '#1d4ed8',
+  });
+  expect(readRichText(review)?.paragraphs[1].runs[0].style).toEqual({
+    textDecoration: 'underline',
+  });
+  expect(readRichText(workflow.connections[0])?.paragraphs[0].runs).toEqual([
+    { text: 'Draft', style: { fontStyle: 'italic' } },
+    { text: ' 01', style: {} },
+  ]);
+  expect(notes.nodes.map((node) => node.content.text)).toEqual([
+    'Local font',
+    'Plain text',
+    '',
+  ]);
+  expect(JSON.stringify(project)).not.toMatch(
+    /Private annotation|Example Unavailable|<mark>/,
+  );
+});
+
+test('separate captions keep inline and cell formatting without copying hidden text', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const dialog = await open(page);
+  await load(
+    page,
+    formatted.replace('html=1;exitX', 'html=1;align=left;exitX').replace(
+      '</root>',
+      `
+    <mxCell id="caption" parent="submit" vertex="1" value="&lt;u&gt;Port&lt;/u&gt; A" style="edgeLabel;html=1;fontStyle=1;fontColor=#123456;align=right;"/>
+    <mxCell id="plain" parent="submit" vertex="1" value="Next" style="edgeLabel;html=0;fontFamily=Georgia;fontSize=18;"/>
+    <mxCell id="centered" parent="submit" vertex="1" value="&lt;div align=&quot;center&quot;&gt;End&lt;/div&gt;" style="edgeLabel;html=1;"/>
+    <mxCell id="secret" parent="submit" vertex="1" value="Confidential" style="edgeLabel;html=0;noLabel=1;"/>
+    </root>`,
+    ),
+  );
+  await expect(dialog.locator('.drawio-label-notes p')).toHaveText([
+    'Hidden labels are skipped.',
+  ]);
+  await expect(
+    dialog
+      .locator('.drawio-count')
+      .filter({ hasText: 'editable text formatting' })
+      .locator('b'),
+  ).toHaveText('3');
+  await confirm(page).click();
+  const project = await download(page);
+  const edge = project.documents[0].pages[0].connections[0];
+  expect(readConnection(edge).label).toBe('Draft 01\nPort A\nNext\nEnd');
+  const rich = readRichText(edge)!;
+  expect(rich.paragraphs.map((p) => p.align)).toEqual([
+    'left',
+    'right',
+    'left',
+    'center',
+  ]);
+  expect(rich.paragraphs[1]).toMatchObject({
+    align: 'right',
+    runs: [
+      {
+        text: 'Port',
+        style: {
+          textColor: '#123456',
+          fontWeight: 700,
+          textDecoration: 'underline',
+        },
+      },
+      {
+        text: ' A',
+        style: {
+          textColor: '#123456',
+          fontWeight: 700,
+          textDecoration: 'none',
+        },
+      },
+    ],
+  });
+  expect(rich.paragraphs[2].runs[0].style).toEqual({
+    fontFamily: 'georgia',
+    fontSize: 18,
+  });
+  expect(JSON.stringify(project)).not.toContain('Confidential');
+});
 
 test('previews internal page links and follows a shape and a connector deliberately after offline reopen', async ({
   page,
@@ -326,6 +468,11 @@ test('offline mixed pages retain geometry, reused IDs, group offsets, layers, st
   expect(first.nodes[0].extensions[ELEMENT_KEY]).toMatchObject({
     style: { fill: '#dbeafe', fontSize: 16 },
   });
+  const lan = readRichText(first.nodes[0]);
+  expect(lan?.paragraphs).toEqual([
+    { align: 'center', runs: [{ text: 'LAN', style: { fontWeight: 700 } }] },
+    { align: 'center', runs: [{ text: '10 Gbit/s', style: {} }] },
+  ]);
   expect(first.nodes[1].kind).toBe('diamond');
   expect(first.nodes[2].kind).toBe('database');
   expect(first.connections[0]).toMatchObject({
@@ -354,9 +501,14 @@ test('offline mixed pages retain geometry, reused IDs, group offsets, layers, st
   const code = page.getByRole('textbox', { name: 'Page code', exact: true });
   const source = JSON.parse(await code.inputValue());
   source.shapes[0].x += 20;
-  source.shapes[0].text = 'LAN II';
+  source.shapes[0].richText.paragraphs[0].runs[0].text = 'LAN II';
   await code.fill(JSON.stringify(source));
   await expect(page.locator('.interactive-canvas')).toContainText('LAN II');
+  const edited = (await download(page)).documents[0].pages[0].nodes[0];
+  expect(readRichText(edited)?.paragraphs[0].runs[0]).toEqual({
+    text: 'LAN II',
+    style: { fontWeight: 700 },
+  });
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.locator('.interactive-canvas')).not.toContainText('LAN II');
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
@@ -366,8 +518,11 @@ test('offline mixed pages retain geometry, reused IDs, group offsets, layers, st
     .first()
     .click();
   await expect(page.locator('.interactive-canvas')).toContainText('Firewall');
+  expect(
+    readRichText((await download(page)).documents[0].pages[0].nodes[0]),
+  ).toEqual(lan);
 });
-test('bare models use plain text, never follow active content, and cancel leaves the current project alone', async ({
+test('bare models never follow active content and cancel leaves the current project alone', async ({
   page,
 }) => {
   await page.goto('/');
@@ -395,8 +550,20 @@ test('bare models use plain text, never follow active content, and cancel leaves
   await expect(confirm(page)).toBeEnabled();
   await expect(dialog).toContainText('image');
   await expect(
-    dialog.locator('svg img,svg image,svg script,svg foreignObject'),
+    dialog.locator(
+      'svg img,svg image,svg script,svg [onerror],svg [src],svg foreignObject:not(.scene-rich-label)',
+    ),
   ).toHaveCount(0);
+  const nativeLabel = dialog.locator('svg foreignObject.scene-rich-label');
+  await expect(nativeLabel).toHaveCount(1);
+  await expect(nativeLabel.locator('*:not(div,p,span)')).toHaveCount(0);
+  await expect(nativeLabel.locator('div > p > span')).toHaveText([
+    'OK',
+    '10 Gbit/s',
+  ]);
+  expect(await nativeLabel.evaluate((e) => e.outerHTML)).not.toMatch(
+    /example\.invalid|infected/,
+  );
   await dialog.getByRole('button', { name: 'Cancel' }).press('Enter');
   await expect(title).toHaveValue(before);
   await open(page);
@@ -591,6 +758,14 @@ test('append both pages to the open document with one undo, then reject a stale 
   await expect(tabs.nth(2)).toContainText('Backup');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(tabs).toHaveCount(1);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(tabs).toHaveCount(3);
+  const copied = (await download(page)).documents[0].pages[1].nodes[0];
+  expect(readRichText(copied)?.paragraphs[0].runs[0].style).toEqual({
+    fontWeight: 700,
+  });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(tabs).toHaveCount(1);
   await expect(saved).toHaveText('Saved on this device');
   await open(page);
   await load(page, campus);
@@ -635,6 +810,7 @@ test('orthogonal hints produce visible right angles and hidden captions stay out
   <mxCell id="extra" parent="line" vertex="1" style="edgeLabel" visible="0" value="Private note"><mxGeometry relative="1"/></mxCell>
   <mxCell id="more" parent="line" vertex="1" style="edgeLabel;opacity=0.0" value="Hidden"/>
   <mxCell id="css" parent="line" vertex="1" style="edgeLabel;html=1" value="&lt;span style=&quot;display:none&quot;&gt;Hidden&lt;/span&gt;"/>
+  <mxCell id="alpha" parent="line" vertex="1" style="edgeLabel;html=1" value="&lt;span style=&quot;color:rgba(0,0,0,0)&quot;&gt;Suppressed&lt;/span&gt;"/>
   <mxCell id="loop" parent="1" edge="1" source="a" target="a" style="edgeStyle=orthogonalEdgeStyle;"/>
   <mxCell id="g" parent="1" vertex="1" style="group" collapsed="1"><mxGeometry width="150" height="100"/></mxCell>
   <mxCell id="inner" parent="g" vertex="1" value="Collapsed"><mxGeometry width="110" height="50"/></mxCell>
@@ -643,6 +819,7 @@ test('orthogonal hints produce visible right angles and hidden captions stay out
   await expect(dialog.locator('ul')).toContainText('hiddenLabel');
   await confirm(page).click();
   const converted = (await download(page)).documents[0].pages[0];
+  expect(JSON.stringify(converted)).not.toContain('Suppressed');
   const scene = buildScene(converted);
   expect(scene.nodes).toHaveLength(2);
   expect(scene.nodes.map((node) => node.label)).toEqual(['', '']);

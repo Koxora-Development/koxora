@@ -1942,11 +1942,13 @@ const builtinShapes: Readonly<
   'manual-input': {
     width: 160,
     height: 120,
+    // The full middle half sits below the sloped top. Keep the text centered
+    // while leaving room for two lines and mixed formatting.
     labelBox: (w, h) => ({
-      x: w * 0.28,
-      y: h * 0.32,
-      width: w * 0.44,
-      height: h * 0.36,
+      x: w * 0.1,
+      y: h * 0.25,
+      width: w * 0.8,
+      height: h * 0.5,
     }),
     ...polygon([
       { x: 0, y: 0.25 },

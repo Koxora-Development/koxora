@@ -12,6 +12,11 @@ import { DiagramLivePreview } from './diagram-live-preview';
 import './drawio-dialog.css';
 
 const formats = ['.drawio', '.xml', '.svg', '.png'];
+const labelNotes = [
+  ['html', 'drawio.formattingLoss'],
+  ['hiddenLabel', 'drawio.hiddenLabels'],
+  ['fontFamily', 'drawio.fontFallback'],
+] as const;
 
 export function DrawioDialog({
   locale,
@@ -50,6 +55,13 @@ export function DrawioDialog({
   const page = pages?.[index],
     report = candidate?.reports[index];
   const scene = useMemo(() => (page ? buildScene(page) : null), [page]);
+  const notes = useMemo(
+    () =>
+      labelNotes.filter(([property]) =>
+        report?.changes.some(({ properties }) => properties.includes(property)),
+      ),
+    [report],
+  );
   const linkedPages = useMemo(() => {
     const groups = new Map<number, string[]>();
     for (const { id, pageIndex } of report?.pageLinks ?? []) {
@@ -182,6 +194,12 @@ export function DrawioDialog({
                   <b>{number.format(Number(value))}</b>
                 </div>
               ))}
+              {!!report.formattedLabels && (
+                <div className="drawio-count">
+                  <span>{t('drawio.formattedLabels')}</span>
+                  <b>{number.format(report.formattedLabels)}</b>
+                </div>
+              )}
               <div className="drawio-count">
                 {t('drawio.report')}
                 <b>
@@ -193,6 +211,13 @@ export function DrawioDialog({
                 <div className="drawio-count">
                   {t('drawio.skippedLinks')}
                   <b>{number.format(report.skippedLinks)}</b>
+                </div>
+              )}
+              {!!notes.length && (
+                <div className="drawio-label-notes">
+                  {notes.map(([property, key]) => (
+                    <p key={property}>{t(key)}</p>
+                  ))}
                 </div>
               )}
             </div>

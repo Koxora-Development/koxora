@@ -21,7 +21,9 @@ import { STACK_KEY } from './stacking';
 import { LINK_KEY } from './links';
 import { MIN_SIZE } from './interaction';
 import { connectionPath, type ConnectionOptions } from './connections';
-import { CONNECTION_KEY, ELEMENT_KEY, MAX_TEXT } from './shapes';
+import { CONNECTION_KEY, ELEMENT_KEY } from './shapes';
+import { appendCaption, type DrawioLabel } from './drawio-label';
+import { RICH_TEXT_KEY, richTextJson } from './rich-text';
 import { DrawioStyle, decimal } from './drawio-style';
 import {
   DrawioBudget,
@@ -39,6 +41,7 @@ export interface DrawioReport {
   changes: { id: string; properties: string[] }[];
   pageLinks: { id: string; pageIndex: number }[];
   skippedLinks: number;
+  formattedLabels: number;
 }
 export interface DrawioImport {
   project: Project;
@@ -49,7 +52,7 @@ interface Cell {
   parent: string | null;
   xml: Element;
   geometry?: Element;
-  label: string;
+  label: DrawioLabel;
   destination: string | null;
   style: DrawioStyle;
   edge: boolean;
@@ -93,9 +96,7 @@ function readCell(wrapper: Element, makeId: () => string): Cell {
       (wrapper.hasAttribute('label') && xml.hasAttribute('value')))
   )
     style.losses.add('object');
-  const label = style.text(
-    wrapper.getAttribute('label') ?? xml.getAttribute('value') ?? '',
-  );
+  const raw = wrapper.getAttribute('label') ?? xml.getAttribute('value') ?? '';
   const edge = xml.getAttribute('edge') === '1',
     vertex = xml.getAttribute('vertex') === '1';
   requireInput(!edge || !vertex);
@@ -126,7 +127,7 @@ function readCell(wrapper: Element, makeId: () => string): Cell {
     id,
     xml,
     parent: xml.getAttribute('parent'),
-    label,
+    label: { text: raw },
     destination: pageDestination(wrapper, xml),
     geometry: children[0],
     style,
@@ -338,7 +339,7 @@ function addEdge(
         sourceAnchor,
         targetAnchor,
         routing,
-        label: cell.label,
+        label: cell.label.text,
         lineStyle: style.flag('dashed') ? 'dashed' : 'solid',
         style: style.appearance(true),
       },
@@ -383,6 +384,15 @@ function convert(
       }
     }
   }
+  // Edge captions can precede their owner in the XML. Resolve inherited
+  // alignment after indexing all cells and before combining any captions.
+  for (const cell of cells.values()) {
+    const parent = cell.parent === null ? undefined : cells.get(cell.parent);
+    cell.label = cell.style.text(
+      cell.label.text,
+      parent?.edge ? parent.style.alignment() : undefined,
+    );
+  }
   const rootCells = [...cells.values()].filter((c) => c.parent === null);
   requireInput(
     rootCells.length === 1 && !rootCells[0].vertex && !rootCells[0].edge,
@@ -418,8 +428,12 @@ function convert(
         cell.style.hiddenLabel()
       )
         cell.style.losses.add('hiddenLabel');
-      else parent.label = [parent.label, cell.label].filter(Boolean).join('\n');
-      withinBudget(parent.label.length <= MAX_TEXT);
+      else
+        parent.label = appendCaption(
+          parent.label,
+          cell.label,
+          parent.style.alignment(),
+        );
       cell.style.losses.add('edgeLabel');
       visiting.delete(cell.id);
       locations.set(cell.id, edgeLocation);
@@ -446,7 +460,7 @@ function convert(
     ) {
       withinBudget(page.layers.length < 256);
       layerId = layer ? cell.native : makeId();
-      const name = (layer || visible ? cell.label.trim() : '') || cell.id;
+      const name = (layer || visible ? cell.label.text.trim() : '') || cell.id;
       withinBudget(name.length <= 256);
       page.layers.push({
         id: layerId,
@@ -470,13 +484,13 @@ function convert(
         rotated:
           origin.rotated || !!shape.rotation || !!shape.flipX || !!shape.flipY,
       };
-      if (!cell.group || cell.label || attachments.has(cell.id)) {
+      if (!cell.group || cell.label.text || attachments.has(cell.id)) {
         nodes.set(cell.id, {
           id: cell.native,
           kind,
           geometry: shape,
           layerId,
-          content: { text: cell.label },
+          content: { text: cell.label.text },
           metadata: {},
           assetIds: [],
           dataBindings: [],
@@ -488,7 +502,10 @@ function convert(
           },
         });
       }
-    } else if (layer && cell.geometry) style.losses.add('geometry');
+    } else if (layer) {
+      if (cell.geometry) style.losses.add('geometry');
+      if (cell.label.richText) style.losses.add('html');
+    }
     visiting.delete(cell.id);
     locations.set(cell.id, loc);
     return loc;
@@ -503,6 +520,9 @@ function convert(
     const edge = cell.edge
       ? addEdge(page, cell, locations.get(cell.id)!, nodes)
       : undefined;
+    const owner = node ?? edge;
+    if (owner && cell.label.richText)
+      owner.extensions[RICH_TEXT_KEY] = richTextJson(cell.label.richText);
     rows.push({
       id: cell.id,
       properties: cell.style.finish(),
@@ -554,8 +574,10 @@ function finishReport(
     changes: [],
     pageLinks: [],
     skippedLinks: 0,
+    formattedLabels: 0,
   };
   for (const { id, properties, destination, node, edge } of rows) {
+    if ((node ?? edge)?.extensions[RICH_TEXT_KEY]) report.formattedLabels++;
     if (destination !== null) {
       const target = destinations.get(destination);
       if (target && (node || edge)) {
