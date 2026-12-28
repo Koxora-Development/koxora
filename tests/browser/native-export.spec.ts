@@ -381,9 +381,10 @@ test('Flatpak imports Marketplace files offline and exports local templates thro
   await activateOfficeMenu(page, 'File', 'Marketplace');
   await expect(page.locator('.market-status')).toContainText('Flatpak');
   await page.getByRole('button', { name: 'Languages', exact: true }).click();
-  await page
-    .locator('.market-browser input[type=file]')
-    .setInputFiles('docs/examples/language-pack.fr-CA.json');
+  // The categories are interactive while the local template list is loading.
+  const picker = page.locator('.market-browser input[type=file]');
+  await expect(picker).toBeEnabled();
+  await picker.setInputFiles('docs/examples/language-pack.fr-CA.json');
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Install' })
@@ -396,9 +397,10 @@ test('Flatpak imports Marketplace files offline and exports local templates thro
     .click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await page.getByRole('button', { name: 'All', exact: true }).click();
-  await page
-    .locator('.market-browser input[type=file]')
-    .setInputFiles('tests/assets/marketplace/office-1-en.template.koxora');
+  await expect(picker).toBeEnabled();
+  await picker.setInputFiles(
+    'tests/assets/marketplace/office-1-en.template.koxora',
+  );
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Save template' })

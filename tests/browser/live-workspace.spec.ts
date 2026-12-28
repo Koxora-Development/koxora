@@ -203,6 +203,7 @@ test('the editor stays with its page and the library respects a newly narrowed w
 test('live edits keep the canvas, selection and last valid drawing during errors and composition', async ({
   page,
 }) => {
+  await page.clock.install();
   await create(page);
   await openMermaid(page);
   const source = editor(page);
@@ -224,13 +225,29 @@ test('live edits keep the canvas, selection and last valid drawing during errors
       el.value.slice(el.selectionStart, el.selectionEnd),
     ),
   ).toBe('invalid []<>');
+  // Firefox implements Playwright's fill via commitCompositionWith.
+  // Replace only the selected error line and keep the composition open.
+  const replacement = 'B --> C[Ship]';
   await source.dispatchEvent('compositionstart');
-  await source.fill(graph + '\nB --> C[Ship]');
+  await source.evaluate((field: HTMLTextAreaElement, data) => {
+    field.setRangeText(data);
+    field.dispatchEvent(
+      new InputEvent('input', {
+        bubbles: true,
+        inputType: 'insertCompositionText',
+        isComposing: true,
+        data,
+      }),
+    );
+  }, replacement);
+  await expect(source).toHaveValue(graph + '\n' + replacement);
   await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+  // Check beyond the live editor's 150 ms delay even on fast machines.
+  await page.clock.runFor(250);
   await expect(nodes).toHaveCount(2);
   await page.getByRole('tab', { name: 'Editor', exact: true }).click();
   await expect(source).toHaveValue(/Ship/);
-  await source.dispatchEvent('compositionend');
+  await source.dispatchEvent('compositionend', { data: replacement });
   await expect(nodes).toHaveCount(3);
   await expect(nodes.first()).toHaveAttribute('data-node-id', id!);
   await expect(page.locator('.save-status')).toHaveText('Saved on this device');
