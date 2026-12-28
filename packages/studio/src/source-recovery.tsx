@@ -1,7 +1,11 @@
 import { DraftContext, type DraftSession } from './draft-session';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { type MessageKey, translate } from '@koxora/i18n';
-import { IndexedDbStore, type DraftRecord } from '@koxora/persistence';
+import {
+  IndexedDbStore,
+  type DraftCursor,
+  type DraftRecord,
+} from '@koxora/persistence';
 import { canonical, sha256, ProjectError, type Page } from '@koxora/project';
 import {
   samePageContent,
@@ -38,6 +42,21 @@ function valid(draft: DraftText) {
 function fingerprint(page: Page) {
   return sha256(
     new TextEncoder().encode(canonical({ ...page, viewport: null })),
+  );
+}
+
+// Keep the buttons mounted across a viewport commit, including between
+// pointer down and up. Any other change must pass the full digest check.
+function sameDraftBase(before: Page, after: Page) {
+  if (before === after) return true;
+  const keys = Object.keys(before);
+  return (
+    keys.length === Object.keys(after).length &&
+    keys.every(
+      (key) =>
+        key === 'viewport' ||
+        (Object.hasOwn(after, key) && before[key] === after[key]),
+    )
   );
 }
 
@@ -176,6 +195,9 @@ class DraftWriter {
 interface Offer {
   record: DraftRecord;
   draft: SavedDraft;
+  position: number;
+  count: number;
+  skipped: boolean;
   matches: boolean;
   page: Page;
 }
@@ -191,13 +213,15 @@ export function useSourceRecovery(
   const context = useContext(DraftContext);
   const session = context?.session;
   const [offer, setOffer] = useState<Offer | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<MessageKey | null>(null);
   const [revision, setRevision] = useState(0);
   const [discarding, setDiscarding] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  const cursor = useRef<DraftCursor | undefined>(undefined);
   const [writer] = useState(() =>
     project && page && session
       ? new DraftWriter(session, project, page.id, (failed) => {
-          setError(failed);
+          setError(failed ? 'source.recoveryFailed' : null);
           if (!failed) setRevision((n) => n + 1);
         })
       : null,
@@ -211,21 +235,42 @@ export function useSourceRecovery(
     let cancelled = false;
     const projectId = project;
     const current = page;
+    const from = cursor.current;
+    const obsolete = () =>
+      cancelled || active.current || cursor.current !== from;
     async function read() {
-      const result = await store.latestDraft(projectId, current.id, decode);
-      if (cancelled || active.current) return;
-      if (!result) return setOffer(null);
-      const { record, draft, skipped } = result;
-      if (skipped) setError(true);
+      const result = await store.readDraft(projectId, current.id, decode, from);
+      if (obsolete()) return;
+      if (!result) {
+        cursor.current = undefined;
+        return setOffer(null);
+      }
+      const { record, draft, skipped, position, count } = result;
       const matches =
         draft.base === (await fingerprint(current)) &&
         (draft.aliases === undefined || validAliases(current, draft.aliases));
-      if (!cancelled && !active.current)
-        setOffer({ record, draft, matches, page: current });
+      if (obsolete()) return;
+      // A viewport change must not jump back to the newest copy.
+      cursor.current = result.cursor;
+      setOffer({
+        record,
+        draft,
+        position,
+        count,
+        skipped,
+        matches,
+        page: current,
+      });
     }
-    void read().catch(() => {
-      if (!cancelled) setError(true);
-    });
+    void read()
+      .catch(() => {
+        if (obsolete()) return;
+        if (from) cursor.current = { ...from, direction: 'current' };
+        setError('source.recoveryFailed');
+      })
+      .finally(() => {
+        if (!cancelled) setBrowsing(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -251,6 +296,7 @@ export function useSourceRecovery(
       } else accepted = true;
     }
     active.current = accepted || !!draft;
+    cursor.current = undefined;
     if (accepted) {
       if (draft) writer.change({ draft, page: base });
       writer.accept(() => {
@@ -271,22 +317,55 @@ export function useSourceRecovery(
         null,
         session.started,
       );
-      setError(false);
-    } catch {
-      setError(true);
+      setError(null);
+    } catch (cause) {
+      setError(
+        cause instanceof ProjectError && cause.code === 'conflict'
+          ? 'source.draftChanged'
+          : 'source.recoveryFailed',
+      );
     } finally {
+      cursor.current = undefined;
       setOffer(null);
       setDiscarding(false);
       setRevision((n) => n + 1);
     }
   }
 
-  const item = !dirty && offer?.page === page ? offer : null;
+  const item =
+    !dirty && offer && page && sameDraftBase(offer.page, page) ? offer : null;
+  const busy = locked || discarding || browsing;
+  function browseButton(current: Offer, direction: 'newer' | 'older') {
+    const newer = direction === 'newer';
+    const label = t(newer ? 'source.newerDraft' : 'source.olderDraft');
+    const disabled = busy || current.position === (newer ? 1 : current.count);
+    return (
+      <button
+        type="button"
+        className="button"
+        title={label}
+        aria-label={label}
+        aria-disabled={disabled}
+        onClick={() => {
+          if (disabled) return;
+          cursor.current = {
+            ...cursor.current,
+            id: current.record.id,
+            direction,
+          };
+          setBrowsing(true);
+          setRevision((n) => n + 1);
+        }}
+      >
+        <span aria-hidden="true">{newer ? '‹' : '›'}</span>
+      </button>
+    );
+  }
   const panel = (
     <>
       {error && (
         <p className="source-feedback" role="alert">
-          {t('source.recoveryFailed')}
+          {t(error)}
         </p>
       )}
       {item && (
@@ -294,7 +373,25 @@ export function useSourceRecovery(
           className="page-import source-recovery"
           role="group"
           aria-label={t('source.pending')}
+          aria-busy={browsing}
         >
+          {item.skipped && (
+            <p className="source-safe" role="status">
+              {t('source.skippedDrafts')}
+            </p>
+          )}
+          {item.count > 1 && (
+            <div className="source-draft-navigation">
+              {browseButton(item, 'newer')}
+              <span aria-live="polite" aria-atomic="true">
+                {t('source.draftPosition', {
+                  position: item.position.toLocaleString(locale),
+                  count: item.count.toLocaleString(locale),
+                })}
+              </span>
+              {browseButton(item, 'older')}
+            </div>
+          )}
           <strong>
             {t('source.recoveryFound', {
               format: t(
@@ -313,20 +410,24 @@ export function useSourceRecovery(
             <p className="source-safe">{t('source.codeConflict')}</p>
           )}
           <textarea
+            key={item.record.id}
             dir="ltr"
             readOnly
             rows={3}
             value={item.draft.text}
             aria-label={t('source.restore')}
           />
-          <div className="source-actions">
+          {/* A press on one preview must never act on its replacement. */}
+          <div className="source-actions" key={`actions:${item.record.id}`}>
             {item.matches && (
               <button
                 className="button primary"
                 type="button"
-                disabled={locked || discarding}
+                disabled={busy}
                 onClick={() => {
                   writer?.resume(item.record);
+                  if (error === 'source.draftChanged') setError(null);
+                  cursor.current = undefined;
                   active.current = true;
                   setOffer(null);
                   restore(item.draft);
@@ -338,7 +439,7 @@ export function useSourceRecovery(
             <button
               className="button"
               type="button"
-              disabled={locked || discarding}
+              disabled={busy}
               onClick={() => void discard(item)}
             >
               {t('source.discard')}

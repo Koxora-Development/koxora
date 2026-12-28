@@ -101,7 +101,9 @@ export function Submenu({
   return (
     <div
       className="office-submenu"
-      onPointerEnter={(event) => {
+      // Repositioning a compact menu under a stationary mouse can fire
+      // pointerenter. Only actual movement should replace a keyboard choice.
+      onPointerMove={(event) => {
         if (event.pointerType !== 'mouse' || disabled || open) return;
         // Move focus out of the sibling panel before hiding it.
         if (

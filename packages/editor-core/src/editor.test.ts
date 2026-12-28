@@ -145,6 +145,25 @@ describe('world grid', () => {
   });
 });
 describe('portable view settings', () => {
+  it('keeps absent and partial grid settings intact when only the camera moves', () => {
+    const project = make();
+    const doc = project.documents[0];
+    const page = doc.pages[0];
+    const settings: (typeof page.presentation)[] = [
+      {},
+      { [CANVAS_KEY]: { version: 1, future: 'keep' } },
+    ];
+    for (const presentation of settings) {
+      page.presentation = presentation;
+      const camera = { x: 10, y: -4, zoom: 2 };
+      const moved = writeCanvas(project, doc.id, page.id, {
+        ...readCanvas(page),
+        camera,
+      }).documents[0].pages[0];
+      expect(moved.viewport).toMatchObject(camera);
+      expect(moved.presentation).toBe(presentation);
+    }
+  });
   it('round-trips navigation, grid and active page while preserving unknown content and binary assets', async () => {
     const original = await importProject(
       new Uint8Array(

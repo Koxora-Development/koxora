@@ -102,17 +102,18 @@ export function writeCanvas(
 ): Project {
   const document = project.documents.find((doc) => doc.id === documentId);
   const page = document?.pages.find((page) => page.id === pageId);
-  if (!page || !readCanvas(page).writable) return project;
+  if (!page) return project;
   const current = readCanvas(page);
-  if (
-    current.camera.x === state.camera.x &&
-    current.camera.y === state.camera.y &&
-    current.camera.zoom === state.camera.zoom &&
-    current.grid.visible === state.grid.visible &&
-    current.grid.snap === state.grid.snap &&
-    current.grid.spacing === state.grid.spacing
-  )
-    return project;
+  if (!current.writable) return project;
+  const moved =
+    current.camera.x !== state.camera.x ||
+    current.camera.y !== state.camera.y ||
+    current.camera.zoom !== state.camera.zoom;
+  const gridChanged =
+    current.grid.visible !== state.grid.visible ||
+    current.grid.snap !== state.grid.snap ||
+    current.grid.spacing !== state.grid.spacing;
+  if (!moved && !gridChanged) return project;
   const camera = normalizeCamera(state.camera);
   const spacing = state.grid.spacing;
   if (!(Number.isFinite(spacing) && spacing >= 1 && spacing <= 1024))
@@ -129,20 +130,20 @@ export function writeCanvas(
                 ? item
                 : {
                     ...item,
-                    viewport:
-                      current.camera.x === state.camera.x &&
-                      current.camera.y === state.camera.y &&
-                      current.camera.zoom === state.camera.zoom
-                        ? item.viewport
-                        : { ...item.viewport, ...camera },
-                    presentation: {
-                      ...item.presentation,
-                      [CANVAS_KEY]: {
-                        ...object(item.presentation[CANVAS_KEY]),
-                        version: 1,
-                        ...state.grid,
-                      },
-                    },
+                    viewport: moved
+                      ? { ...item.viewport, ...camera }
+                      : item.viewport,
+                    // Pan and zoom must not add grid defaults to an existing page.
+                    presentation: gridChanged
+                      ? {
+                          ...item.presentation,
+                          [CANVAS_KEY]: {
+                            ...object(item.presentation[CANVAS_KEY]),
+                            version: 1,
+                            ...state.grid,
+                          },
+                        }
+                      : item.presentation,
                   },
             ),
           },

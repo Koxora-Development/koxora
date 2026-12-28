@@ -101,6 +101,9 @@ test('File switches between formats without overlapping panels and keeps Save an
   ]);
   await to.press('ArrowRight');
   await expect(item(page, 'Page image…')).toBeFocused();
+  // A compact menu can reposition under a stationary mouse after a key press.
+  await from.dispatchEvent('pointerover', { pointerType: 'mouse' });
+  await expect(item(page, 'Page image…')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(exports).toBeHidden();
   await expect(to).toBeFocused();
