@@ -111,7 +111,11 @@ Open **+ → Plan steps**. A list of 2–8 numbered lines splits locally. For an
 2. Add one access point beside each switch on the West building page.
 3. Label the access points on the West building page by floor.
 
-Edit the current step in the composer. **Send** runs it once with the current permissions. With **All local projects**, **Run remaining steps** authorizes one request per remaining step. Check the provider and potential charges first. Each step uses fresh project context without earlier exchanges. Step messages stay out of subsequent chat history. If a proposal requires review, inspect and apply it as appropriate, then use **Continue after review** to advance manually. Check the result before continuing. This button also lets you skip a proposal.
+Edit the current step in the composer or choose **Edit steps** to change the remaining plan. Use the arrows to reorder instructions. You can add or remove steps while keeping 2–8 in total and at least one remaining. Earlier steps stay fixed. Use one line per instruction, up to 2,048 UTF-8 bytes. Studio checks for duplicates across the entire plan, including earlier steps. **Cancel** or Escape keeps your original draft and order. **Apply changes** updates the list and the composer locally. You decide when to send.
+
+**Send** runs the current step once with the current permissions. With **All local projects**, **Run remaining steps** authorizes one request per remaining step. Check the provider, attachments and potential charges first. Each step uses fresh project context without earlier exchanges. Step messages stay out of subsequent chat history.
+
+When a proposal requires review, inspect and apply any changes you want before choosing **Continue after review**. This advances one step even if you skipped the proposal. The list marks this step **Manual review**. A check mark means Studio applied the edit or the requested values already matched. Progress counts both kinds of steps. Before the next request under **All local projects**, Studio checks the saved versions of the granted projects, including any saves made when you approved the proposal.
 
 **Stop request** stops further work. Completed changes stay in place. Correct a failed instruction and send it again when ready. Studio never pays for a retry automatically. On a conflict, inspect the latest files, renew access and plan the remaining work again. Changing the model or grant, leaving the active project or closing the session can discard the checklist. A checklist cannot resume automatically after a restart.
 

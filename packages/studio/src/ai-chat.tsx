@@ -5,6 +5,7 @@ import {
   afterStep,
   type StepSequence,
 } from './ai-steps';
+import { StepEditor } from './ai-step-editor';
 import {
   useContext,
   useId,
@@ -1187,6 +1188,11 @@ export function AiChat({
                         turn.reviewAccess ? turn.plans?.slice(1) : undefined
                       }
                       reviewAccess={turn.reviewAccess}
+                      onCommitted={
+                        steps?.review && turn.id === last
+                          ? (id, token) => steps.revisions?.set(id, token)
+                          : undefined
+                      }
                       conflict={
                         turn.result === 'ai.conflict' ||
                         turn.result === 'ai.partialSave'
@@ -1457,14 +1463,35 @@ export function AiChat({
                     key={i}
                     aria-current={i === sequence.index ? 'step' : undefined}
                   >
-                    {i < sequence.index ? '✓ ' : ''}
-                    <bdi>{i === sequence.index && prompt ? prompt : text}</bdi>
+                    {sequence.manual?.includes(i)
+                      ? t('ai.manualStep') + ' · '
+                      : i < sequence.index
+                        ? '✓ '
+                        : ''}
+                    <bdi>
+                      {i === sequence.index && !steps?.review ? prompt : text}
+                    </bdi>
                   </li>
                 ))}
               </ol>
             </details>
             {!busy && (
               <div className="ai-step-buttons">
+                {steps && !steps.review && (
+                  <StepEditor
+                    locale={locale}
+                    plan={steps}
+                    draft={prompt}
+                    onApply={(next) => {
+                      setSequence(next);
+                      update((old) => ({
+                        ...old,
+                        draft: next.prompts[next.index],
+                        error: errorKey === 'ai.badPlan' ? null : old.error,
+                      }));
+                    }}
+                  />
+                )}
                 {canRun && (
                   <button
                     type="button"
@@ -1481,9 +1508,9 @@ export function AiChat({
                     className="button"
                     onClick={() => {
                       const next = afterStep(
-                        { ...steps, revisions: undefined },
+                        steps,
                         steps.prompts[steps.index],
-                        'ok',
+                        'manual',
                         false,
                       );
                       setSequence(next);
@@ -1506,6 +1533,7 @@ export function AiChat({
               </div>
             )}
             {canRun && !busy && <p>{t('ai.stepCost')}</p>}
+            {steps?.review && !busy && <p>{t('ai.reviewHelp')}</p>}
           </div>
         )}
         {reading && <p role="status">{t('ai.filesReading')}</p>}
