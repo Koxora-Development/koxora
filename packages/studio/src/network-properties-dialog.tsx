@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Dialog } from '@koxora/ui';
-import { locales, translate, type MessageKey } from '@koxora/i18n';
+import { translate, type MessageKey } from '@koxora/i18n';
 import {
   canonical,
   MAX_NETWORK_PORTS,
@@ -18,13 +18,15 @@ import {
   type LinkDetails,
 } from '@koxora/project';
 import {
-  buildScene,
   duplicatesNetworkPath,
-  isNetworkDevice,
   networkWarnings,
-  readConnection,
   type EditCommand,
 } from '@koxora/editor-core';
+import {
+  deviceWiring,
+  networkTargets,
+  type SocketKey,
+} from './network-targets';
 import './network-properties-dialog.css';
 
 type Profile = DeviceNetwork | CableNetwork;
@@ -179,7 +181,7 @@ function DeviceFields({
             </label>
           </div>
           <div className="network-port-footer">
-            <span>{used.get(port.id)?.join(' · ')}</span>
+            <span>{[...new Set(used.get(port.id))].join(', ')}</span>
             <button
               type="button"
               className="button"
@@ -212,49 +214,126 @@ function DeviceFields({
     </>
   );
 }
-function options(base: Page, t: Translate) {
-  const scene = buildScene(base);
-  const editable = new Set(
-    [...scene.nodes, ...scene.connections]
-      .filter((n) => n.editable)
-      .map((n) => n.id),
+type Update = (id: string, value: Profile) => void;
+
+function SocketPicker({
+  t,
+  edge,
+  socket,
+  ports,
+  update,
+  description,
+}: {
+  t: Translate;
+  edge: Connection;
+  socket: SocketKey;
+  ports: NetworkPort[];
+  update: Update;
+  description?: string;
+}) {
+  const title = t(
+    socket === 'sourcePort' ? 'network.source' : 'network.target',
   );
-  const names = new Map<string, string>();
-  for (const [i, n] of base.nodes.entries()) {
-    const name =
-      (typeof n.content.text === 'string' && n.content.text.trim()) ||
-      (Object.hasOwn(locales.en.messages, 'shape.' + n.kind)
-        ? t(('shape.' + n.kind) as MessageKey)
-        : n.kind);
-    names.set(n.id, i + 1 + ' · ' + name.slice(0, 120));
-  }
-  const devices = base.nodes.filter(
-    (n) => isNetworkDevice(n.kind) || networkDevice(n),
+  const cable: CableNetwork = networkCable(edge) ?? { version: 1 };
+  return (
+    <label>
+      {title}
+      <select
+        aria-label={description ? title + ' · ' + description : title}
+        disabled={!ports.length}
+        value={cable[socket] ?? ''}
+        onChange={(e) =>
+          update(edge.id, change(cable, socket, e.currentTarget.value))
+        }
+      >
+        <option value="">—</option>
+        {ports.map((p) => (
+          <option value={p.id} key={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
-  const deviceIds = new Set(devices.map((n) => n.id));
-  const cables = base.connections.filter(
-    (e) =>
-      deviceIds.has(e.sourceId ?? '') ||
-      deviceIds.has(e.targetId ?? '') ||
-      networkCable(e),
+}
+
+// Each picker can have up to 256 options. Bound the number mounted at once
+// even on a distribution switch with hundreds of attached cables.
+const pageSize = 6;
+function Wiring({
+  locale,
+  rows,
+  ports,
+  names,
+  open,
+  update,
+}: {
+  locale: string;
+  rows: ReturnType<typeof deviceWiring>['rows'];
+  ports: NetworkPort[];
+  names: Map<string, string>;
+  open: (id: string) => void;
+  update: Update;
+}) {
+  const [start, setStart] = useState(0);
+  const t = (key: MessageKey) => translate(locale, key);
+  if (!rows.length) return null;
+  return (
+    <section className="network-wiring" aria-label={t('network.connected')}>
+      <h3>{t('network.connected')}</h3>
+      {rows.length > pageSize && (
+        <div className="network-pages">
+          <button
+            type="button"
+            className="button"
+            disabled={!start}
+            aria-label={t('ribbon.previousConnections')}
+            onClick={() => setStart(start - pageSize)}
+          >
+            ‹
+          </button>
+          <span role="status">
+            {translate(locale, 'ribbon.connectionResults', {
+              start: start + 1,
+              end: Math.min(start + pageSize, rows.length),
+              count: rows.length,
+            })}
+          </span>
+          <button
+            type="button"
+            className="button"
+            disabled={start + pageSize >= rows.length}
+            aria-label={t('ribbon.nextConnections')}
+            onClick={() => setStart(start + pageSize)}
+          >
+            ›
+          </button>
+        </div>
+      )}
+      {rows.slice(start, start + pageSize).map(({ edge, socket }) => {
+        const name = names.get(edge.id)!;
+        return (
+          <div className="network-wire" key={edge.id + ':' + socket}>
+            <button
+              type="button"
+              className="network-jump button"
+              onClick={() => open(edge.id)}
+            >
+              <bdi>{name}</bdi>
+            </button>
+            <SocketPicker
+              t={t}
+              edge={edge}
+              socket={socket}
+              ports={ports}
+              update={update}
+              description={name}
+            />
+          </div>
+        );
+      })}
+    </section>
   );
-  for (const [i, e] of cables.entries()) {
-    const text = readConnection(e).label.slice(0, 100);
-    names.set(
-      e.id,
-      '#' +
-        (i + 1) +
-        ' · ' +
-        (names.get(e.sourceId ?? '') ?? '—') +
-        ' → ' +
-        (names.get(e.targetId ?? '') ?? '—') +
-        (text ? ' · ' + text : ''),
-    );
-  }
-  return {
-    names,
-    items: [...devices, ...cables].filter((n) => editable.has(n.id)),
-  };
 }
 export function NetworkPropertiesDialog({
   locale,
@@ -270,11 +349,18 @@ export function NetworkPropertiesDialog({
   close: () => void;
 }) {
   const t = (key: MessageKey) => translate(locale, key);
-  const { names, items } = useMemo(
-    () => options(base, (key) => translate(locale, key)),
+  const targets = useMemo(
+    () => networkTargets(base, (key) => translate(locale, key)),
     [base, locale],
   );
+  const { names, items, groups } = targets;
   const [selected, select] = useState(id);
+  const picker = useRef<HTMLSelectElement>(null);
+  function openItem(next: string) {
+    select(next);
+    picker.current?.focus();
+    picker.current?.scrollIntoView({ block: 'nearest' });
+  }
   const [changes, setChanges] = useState(() => new Map<string, Profile>());
   const [failed, setFailed] = useState(false);
   const page = useMemo(() => {
@@ -295,25 +381,18 @@ export function NetworkPropertiesDialog({
   const valid = validNetworkPage(page);
   const duplicate = valid && duplicatesNetworkPath(base, page.connections);
   const warnings = valid ? networkWarnings(page) : [];
-  const item = items.find((n) => n.id === selected) ?? items[0];
+  const item = items.get(selected ?? '') ?? groups[0]?.items[0];
   const node = page.nodes.find((n) => n.id === item?.id),
     edge = page.connections.find((e) => e.id === item?.id);
   const cable: CableNetwork = (edge && networkCable(edge)) || { version: 1 };
-  const used = new Map<string, string[]>();
-  if (node)
-    for (const e of page.connections) {
-      for (const side of ['source', 'target'] as const) {
-        const port =
-          side === 'source'
-            ? networkCable(e)?.sourcePort
-            : networkCable(e)?.targetPort;
-        if (port && node.id === (side === 'source' ? e.sourceId : e.targetId))
-          used.set(port, [...(used.get(port) ?? []), names.get(e.id)!]);
-      }
-    }
-  function update(value: Profile) {
+  const wiring = node && deviceWiring(node.id, page.connections, targets);
+  const unconfigured =
+    node && targets.shapes.has(node.id) && !networkDevice(node);
+  function update(itemId: string, value: Profile) {
+    // Always compare with the original item, including when a device's
+    // socket picker changes a cable rather than the selected node.
+    const original = items.get(itemId)!.extensions[NETWORK_KEY];
     const next = new Map(changes);
-    const original = item.extensions[NETWORK_KEY];
     const empty = 'ports' in value ? { version: 1, ports: [] } : { version: 1 };
     if (
       'ports' in value &&
@@ -324,8 +403,8 @@ export function NetworkPropertiesDialog({
       delete normalized.pinned;
       value = normalized;
     }
-    if (canonical(original ?? empty) === canonical(value)) next.delete(item.id);
-    else next.set(item.id, value);
+    if (canonical(original ?? empty) === canonical(value)) next.delete(itemId);
+    else next.set(itemId, value);
     setChanges(next);
   }
   return (
@@ -339,60 +418,77 @@ export function NetworkPropertiesDialog({
           <label>
             {t('network.item')}
             <select
+              ref={picker}
               value={item.id}
               onChange={(e) => select(e.currentTarget.value)}
             >
-              {items.map((i) => (
-                <option value={i.id} key={i.id}>
-                  {names.get(i.id)}
-                </option>
+              {groups.map((group) => (
+                <optgroup key={group.label} label={t(group.label)}>
+                  {group.items.map((i) => (
+                    <option value={i.id} key={i.id}>
+                      {names.get(i.id)}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </label>
-          <p>{t('network.hint')}</p>
-          {node && (
-            <DeviceFields
-              key={node.id}
-              device={networkDevice(node) ?? { version: 1, ports: [] }}
-              update={update}
-              used={used}
-              t={t}
-            />
+          <p className={unconfigured ? 'network-shape-hint' : undefined}>
+            {t(unconfigured ? 'network.shapeHint' : 'network.hint')}
+          </p>
+          {node && wiring && (
+            <>
+              <DeviceFields
+                key={node.id}
+                device={networkDevice(node) ?? { version: 1, ports: [] }}
+                update={(value) => update(node.id, value)}
+                used={wiring.used}
+                t={t}
+              />
+              <Wiring
+                key={'wiring-' + node.id}
+                locale={locale}
+                rows={wiring.rows}
+                ports={networkDevice(node)?.ports ?? []}
+                names={names}
+                open={openItem}
+                update={update}
+              />
+            </>
           )}
           {edge && (
             <div key={edge.id} className="network-grid">
-              {(['source', 'target'] as const).map((side) => {
-                const key = side === 'source' ? 'sourcePort' : 'targetPort';
+              {(['sourcePort', 'targetPort'] as const).map((socket) => {
                 const peer = page.nodes.find(
                   (n) =>
                     n.id ===
-                    (side === 'source' ? edge.sourceId : edge.targetId),
+                    (socket === 'sourcePort' ? edge.sourceId : edge.targetId),
                 );
-                const ports = peer && networkDevice(peer)?.ports;
                 return (
-                  <label key={side}>
-                    {t(side === 'source' ? 'network.source' : 'network.target')}
-                    <select
-                      disabled={!ports?.length}
-                      value={cable[key] ?? ''}
-                      onChange={(e) =>
-                        update(change(cable, key, e.currentTarget.value))
-                      }
-                    >
-                      <option value="">—</option>
-                      {ports?.map((p) => (
-                        <option value={p.id} key={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <div key={socket} className="network-endpoint">
+                    <SocketPicker
+                      t={t}
+                      edge={edge}
+                      socket={socket}
+                      ports={(peer && networkDevice(peer)?.ports) ?? []}
+                      update={update}
+                    />
+                    {peer && items.has(peer.id) && (
+                      <button
+                        type="button"
+                        className="network-jump button"
+                        onClick={() => openItem(peer.id)}
+                      >
+                        <bdi>{names.get(peer.id)}</bdi>
+                      </button>
+                    )}
+                  </div>
                 );
               })}
               <LinkFields
                 t={t}
                 value={cable}
-                update={(value) => update(value as CableNetwork)}
+                update={(value) => update(edge.id, value as CableNetwork)}
               />
             </div>
           )}
@@ -409,11 +505,30 @@ export function NetworkPropertiesDialog({
               <li key={i}>
                 <strong>
                   {t(('network.warning.' + w.problem) as MessageKey)}
-                </strong>{' '}
-                ·{' '}
-                {[w.port, ...w.items.map((i) => names.get(i))]
-                  .filter(Boolean)
-                  .join(' · ')}
+                </strong>
+                {w.port && (
+                  <>
+                    {' '}
+                    · <bdi>{w.port}</bdi>
+                  </>
+                )}
+                <div className="network-affected">
+                  {Array.from(new Set(w.items), (id) => {
+                    const name = targets.cableNames.get(id) ?? names.get(id);
+                    return items.has(id) ? (
+                      <button
+                        key={id}
+                        type="button"
+                        className="network-jump button"
+                        onClick={() => openItem(id)}
+                      >
+                        <bdi>{name}</bdi>
+                      </button>
+                    ) : (
+                      <bdi key={id}>{name}</bdi>
+                    );
+                  })}
+                </div>
               </li>
             ))}
             {warnings.length > 50 && <li>+ {warnings.length - 50}</li>}

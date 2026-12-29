@@ -28,24 +28,13 @@ export function sameConnection(
   waypoints: readonly Point[],
   cable?: CableNetwork,
 ) {
-  const flipped = edge.sourceId === target && edge.targetId === source;
-  if (!flipped && (edge.sourceId !== source || edge.targetId !== target))
-    return false;
+  const forward = edge.sourceId === source && edge.targetId === target;
+  const reverse = edge.sourceId === target && edge.targetId === source;
+  if (!forward && !reverse) return false;
   const existing = networkCable(edge);
-  if (
-    cable?.sourcePort !==
-      (flipped ? existing?.targetPort : existing?.sourcePort) ||
-    cable?.targetPort !==
-      (flipped ? existing?.sourcePort : existing?.targetPort)
-  )
-    return false;
   const stored = readConnection(edge);
   if (
     edge.waypoints.length !== waypoints.length ||
-    edge.waypoints.some(({ x, y }, index) => {
-      const point = waypoints[flipped ? waypoints.length - 1 - index : index];
-      return x !== point.x || y !== point.y;
-    }) ||
     stored.routing !== requested.routing ||
     (stored.routing === 'curved' &&
       waypoints.length === 2 &&
@@ -58,7 +47,13 @@ export function sameConnection(
     value.sourceMarker ?? (value.startArrow ? 'arrow' : 'none');
   const end = (value: ConnectionOptions) =>
     value.targetMarker ?? (value.arrow ? 'arrow' : 'none');
-  return (
+  // Both endpoint orders match the device IDs of an imported loop. Keep
+  // sockets, markers, anchors and bends together when comparing each order.
+  const matches = (flipped: boolean) =>
+    cable?.sourcePort ===
+      (flipped ? existing?.targetPort : existing?.sourcePort) &&
+    cable?.targetPort ===
+      (flipped ? existing?.sourcePort : existing?.targetPort) &&
     sameAnchor(
       requested.sourceAnchor,
       flipped ? stored.targetAnchor : stored.sourceAnchor,
@@ -68,8 +63,12 @@ export function sameConnection(
       flipped ? stored.sourceAnchor : stored.targetAnchor,
     ) &&
     start(requested) === (flipped ? end(stored) : start(stored)) &&
-    end(requested) === (flipped ? start(stored) : end(stored))
-  );
+    end(requested) === (flipped ? start(stored) : end(stored)) &&
+    edge.waypoints.every(({ x, y }, index) => {
+      const point = waypoints[flipped ? waypoints.length - 1 - index : index];
+      return x === point.x && y === point.y;
+    });
+  return (forward && matches(false)) || (reverse && matches(true));
 }
 
 // Compare against the final batch so a socket swap stays atomic. Imported

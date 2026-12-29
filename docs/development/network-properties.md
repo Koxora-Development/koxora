@@ -11,6 +11,17 @@ Development preview for #143 and #144. DIAG-015, EDIT-003–007, EDIT-015, CORE-
 
 A shared visual anchor is always available. Physical socket reuse, conflicting media, a requested speed above a port limit, power with data speed, different device VLANs, duplicate IP or MAC addresses and overlapping rack positions produce advisory warnings. Separate address spaces, trunks or other deliberate exceptions may be saved. The dialog lists up to 50 warnings and counts the rest. Identical duplicate paths on the same layer still require a distinct port pair, style, label, bend or geometric anchor.
 
+## Wire a device from a draw.io diagram
+
+1. Import [the equipment example](../examples/embedded-graphics.drawio) through **File → Import → draw.io / diagrams.net…**. Open **Office**, select **Switch 01** and choose **Format → Network properties**. The first list also offers ordinary shapes and their connections. Opening the dialog or inspecting a cable leaves the project unchanged.
+2. Select **Add port** twice and name the ports **Left** and **Right**. Under **Connected cables**, assign **Left** to both rows to see a physical port warning. Use the buttons in the warning to inspect each cable. Set **LAN 2** to **Right**. **LAN 1** ends at the switch and uses its target port. **LAN 2** starts there and uses its source port. A dash releases only the selected end.
+3. Activate the **LAN 1** button to inspect that cable. Set the medium to copper and the speed to 1000 Mbit/s. Select **Desk A** below the source port, add **Ethernet** and assign it to **LAN 1**. Open the cable again and check both ends. The buttons work with Enter and return keyboard focus to **Device or cable**.
+4. Press Escape to discard the entire edit, or choose **Apply changes** to keep it as one undo step. Check that the colors, captions, geometry, connection points, other pages and links are unchanged. Undo, redo and reopen the saved project offline. Use a copy when testing with v0.4.1 because that version cannot open projects requiring network profiles.
+
+The list groups built-in devices and configured shapes first, then their cables, followed by other eligible shapes and connections. The order stays fixed while you edit. A shape with saved network properties can participate in **Arrange network**. A device's cable list shows up to six editable ends at a time. Both ends of a loop can be assigned separately. Hidden or locked cables still reserve their ports. Their assignments cannot be changed through the device. Cable numbers refer to the current page order.
+
+Two ends sharing a socket produce a warning even on a single loop. The port lists the cable once. Rewiring two imported loops into an identical path blocks **Apply changes**. Choose a different port pair or keep a distinct route. Existing imported paths stay intact when unrelated properties change.
+
 ## Portable data
 
 The [project format](../architecture/project-format.md) uses `org.koxora.network` on devices and cables. The page code exposes it as `network` inside the corresponding shape or connection. A device can use the following profile.
@@ -51,7 +62,7 @@ A cable leaving this device can specify the following fields.
 - Port IDs have 1–48 ASCII letters, digits, dots, underscores or hyphens and are unique within each device. The dialog generates immutable IDs. Renaming a port keeps its ID. Up to 256 ports per device have distinct names, compared without case. Names, rack identifiers and patch references are trimmed strings of up to 80 characters. A patch reference is a human-readable mapping, with no inferred backplane or automatic connectivity.
 - A device can have one IPv4 or IPv6 literal with an optional prefix, one six-octet MAC address with consistent colon or hyphen separators, and one VLAN from 1 to 4094. Rack units are numbered 1 to 100. The first unit requires a rack name and the height defaults to one. The range must fit. Media are `copper`, `fiber`, `wireless` or `power`. Speeds are positive integers up to 100000000 Mbit/s.
 - `sourcePort` and `targetPort` independently reference the corresponding endpoint device. Copying a pair remaps the device IDs and retains the local port IDs. Explicitly detach a bound socket before changing its device or deleting it. Deleting the device removes attached cables through ordinary history. Undo restores those references. An empty field in the dialog clears an optional property. In JSON, omitting `network` preserves it and explicit `null` removes the profile. A dangling reference fails the entire operation.
-- Ordinary device shapes are offered in the dialog. A user-drawn shape can acquire a profile through page code. A locked or hidden layer also protects attached cables. Node and cable edits recheck the original page. Profiles are stored in plaintext with the project. Use fictional addresses in shared samples.
+- User-drawn shapes, imported artwork and supported library icons can acquire profiles in the dialog or through page code. Text, standalone lines and arrows, tables, containers, swimlanes and junctions are excluded from the additional shape choices. A locked or hidden layer also protects attached cables. Node and cable edits recheck the original page. Profiles are stored in plaintext with the project. Use fictional addresses in shared samples.
 
 ## Arrange an existing drawing
 
