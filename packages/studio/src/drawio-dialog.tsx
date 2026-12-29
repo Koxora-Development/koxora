@@ -8,7 +8,11 @@ import {
   buildScene,
   type DrawioImport,
 } from '@koxora/editor-core';
-import { DiagramLivePreview } from './diagram-live-preview';
+import {
+  DiagramLivePreview,
+  type PreviewHighlight,
+} from './diagram-live-preview';
+import { DrawioChanges } from './drawio-changes';
 import { normalizeArtwork } from './artwork-import';
 import './drawio-dialog.css';
 
@@ -52,7 +56,12 @@ export function DrawioDialog({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
   const [candidate, setCandidate] = useState<DrawioImport | null>(null);
-  const [index, setIndex] = useState(0);
+  const [index, setPageIndex] = useState(0);
+  const [location, locate] = useState<PreviewHighlight>();
+  function setIndex(next: number) {
+    locate(undefined);
+    setPageIndex(next);
+  }
   const pagePicker = useRef<HTMLSelectElement>(null);
   const pages = candidate?.project.documents[0].pages;
   const page = pages?.[index],
@@ -272,17 +281,17 @@ export function DrawioDialog({
                 </ul>
               </details>
             )}
-            {!!report.changes.length && (
+            {!!report.changes.length && scene && (
               <>
                 <p>{t('drawio.review')}</p>
-                <ul>
-                  {report.changes.map((item) => (
-                    <li key={item.id}>
-                      <bdi>{item.id}</bdi> ·{' '}
-                      <code>{item.properties.join(', ')}</code>
-                    </li>
-                  ))}
-                </ul>
+                <DrawioChanges
+                  key={page.id}
+                  locale={locale}
+                  changes={report.changes}
+                  scene={scene}
+                  selected={location?.id}
+                  select={locate}
+                />
               </>
             )}
           </div>
@@ -290,6 +299,8 @@ export function DrawioDialog({
             key={page.id}
             locale={locale}
             scene={scene}
+            highlight={location}
+            onFit={() => locate(undefined)}
             zoomRef={null}
             stale={false}
           />

@@ -53,6 +53,76 @@
 .drawio-details ul {
   padding-inline-start: 1.4em;
 }
+.drawio-changes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6em;
+}
+.studio-dialog.drawio-dialog .drawio-changes input[type='search'] {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5em;
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.drawio-results {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.drawio-results .button {
+  flex: none;
+}
+.drawio-results > span {
+  min-width: 0;
+}
+.drawio-results > span > span {
+  white-space: nowrap;
+}
+.drawio-changes ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  list-style: none;
+  padding: 0;
+  gap: 0.45em;
+}
+.drawio-changes li > span,
+.drawio-changes p {
+  color: var(--muted);
+}
+.drawio-locate.button {
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+  justify-content: space-between;
+  padding: 0.55em 0.75em;
+  font-weight: 400;
+}
+.drawio-locate > span {
+  min-width: 0;
+}
+.drawio-locate strong {
+  display: block;
+  margin-bottom: 0.18em;
+}
+.drawio-locate svg {
+  flex: none;
+  color: var(--accent);
+}
+.drawio-locate.button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.drawio-changes code {
+  font-size: 1em;
+}
 .drawio-links summary {
   cursor: pointer;
   font-weight: 600;
@@ -78,7 +148,8 @@
   color: var(--muted);
 }
 @media (pointer: coarse) {
-  .drawio-dialog .drawio-links .button {
+  .drawio-dialog .drawio-links .button,
+  .drawio-dialog .drawio-changes .button {
     min-height: max(44px, var(--control-height));
   }
   .drawio-review .source-preview-tools .office-tool-button {
@@ -87,7 +158,9 @@
   }
 }
 .drawio-review .source-preview {
-  height: clamp(14em, 46dvh, 29em);
+  /* Zoom should scroll the drawing, never resize its grid track. */
+  contain: size;
+  min-height: clamp(14em, 46dvh, 29em);
 }
 .drawio-review .source-preview-tools {
   flex-wrap: wrap;
@@ -96,6 +169,7 @@
 }
 .drawio-review .source-preview-tools > span {
   min-width: 0;
+  max-width: 100%;
 }
 .drawio-review .source-preview-tools > div {
   min-width: 0;

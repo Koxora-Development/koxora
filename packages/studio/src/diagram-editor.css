@@ -145,6 +145,29 @@
   height: 0.6em;
   border-radius: 50%;
 }
+.source-preview-tools bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+}
+rect.source-highlight {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+path.source-highlight {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 12;
+  opacity: 0.4;
+}
+@media (forced-colors: active) {
+  .source-preview .source-highlight {
+    stroke: Highlight;
+  }
+}
 .source-preview-tools .source-stale {
   color: var(--error);
 }

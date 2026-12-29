@@ -9,6 +9,15 @@ This development preview implements part of [#20](https://github.com/Koxora-Deve
 3. Choose **Create and open project** to keep both pages together in a fresh document. From an open project, **Append all pages** adds them to the end of the named document. It checks the destination revision and publishes one Undo step after saving. Cancel closes the preview without a project write. If a second window saved the project, reopen it and review the new destination before retrying.
 4. Edit a shape or move it and check that its cable stays attached. Save as a portable project and reopen the resulting file. Each import creates fresh IDs. The source remains on your device.
 
+## Find an affected shape or connection
+
+1. Open [the conversion review example](../examples/conversion-review.drawio). On **Campus**, search the change list for **Köln**, **gateway** or **fontFamily**. These match the visible label, source cell ID and property of the same shape. Search covers the selected page, with up to 20 results at a time.
+2. Select the row with the magnifying glass or press Enter on it. A dashed rectangle frames **Köln Office**. Zoom in and check the shape stays centered. **Fit content** or a second press on the selected row restores the overview.
+3. Replace the search with **edgeLabel**. Select **speed** to highlight the cable carrying **Fiber** and **10 Gbit/s**. The caption occurs before its connection in the source XML. Both parts are editable in the imported connection label. If several caption cells contribute to a connection, each of their rows matches the combined label.
+4. Switch to **Annex**. The search and highlight clear. The same source ID **gateway** now points to a different shape. The hidden unit and page background have no separate visible target. Their report rows remain readable. Changing the search, zoom or page never filters the import. Confirm and check both pages and all three cables, or cancel to leave the workspace unchanged.
+
+The report uses a temporary mapping to fresh element IDs and the converted scene on that page. It indexes visible labels only. Hidden layers, fully transparent objects and skipped captions provide no searchable text. The preview never follows a link or reads a raw style value to locate an element. Search terms, highlights and the mapping remain outside the project. See the [review tests](../../tests/browser/drawio-review.spec.ts).
+
 ## Edit formatted labels and inspect fallbacks
 
 1. Open [the two-page workflow](../examples/formatted-labels.drawio). **Workflow** has three elements with editable text formatting. **Plan** appears in bold above a blue **Build** on a manual input symbol. The document has an underlined **Approve**. Only **Draft** is italic on the connection. The orange **Revise** arrow points left and is a shape.
