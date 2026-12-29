@@ -1,0 +1,53 @@
+<mxfile host="app.diagrams.net" compressed="false">
+  <diagram id="campus" name="Campus">
+    <mxGraphModel pageWidth="1040" pageHeight="530">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0" value="Backbone"/>
+        <mxCell id="wan" vertex="1" parent="1" value="Köln WAN" style="shape=mxgraph.cisco.routers.router;fillColor=#cceff7;strokeColor=#0e5675;strokeWidth=2;verticalLabelPosition=bottom;verticalAlign=top;fontSize=18;">
+          <mxGeometry x="42" y="188" width="146" height="100" as="geometry"/>
+        </mxCell>
+        <object id="core" label="Distribution" link="data:page/id,office">
+          <mxCell vertex="1" parent="1" style="shape=mxgraph.networks.switch;fillColor=#d9e3ff;strokeColor=#27448d;strokeWidth=2;verticalLabelPosition=bottom;verticalAlign=top;fontSize=18;">
+            <mxGeometry x="413" y="183" width="180" height="110" as="geometry"/>
+          </mxCell>
+        </object>
+        <mxCell id="wifi" vertex="1" parent="1" value="Wi-Fi 6" style="shape=mxgraph.cisco19.rect;prIcon=dual_mode_access_point;fillColor=#fce7bc;strokeColor=#854d0e;strokeWidth=2;verticalLabelPosition=bottom;verticalAlign=top;fontSize=18;">
+          <mxGeometry x="829" y="40" width="144" height="101" as="geometry"/>
+        </mxCell>
+        <mxCell id="backup" vertex="1" parent="1" value="&lt;b&gt;Backup&lt;/b&gt;" style="shape=mxgraph.networks2.icon;network2Icon=mxgraph.networks2.server;html=1;fillColor=#bcf2dc;strokeColor=#065f46;strokeWidth=2;verticalLabelPosition=bottom;verticalAlign=top;fontSize=18;">
+          <mxGeometry x="841" y="313" width="120" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="uplink" edge="1" parent="1" source="wan" target="core" value="10 Gbit/s" style="exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=none;strokeColor=#0e5675;strokeWidth=3;fontSize=16;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="radio" edge="1" parent="1" source="core" target="wifi" value="PoE" style="exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=none;strokeColor=#854d0e;strokeWidth=3;fontSize=16;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="archive" edge="1" parent="1" source="core" target="backup" value="Fiber" style="exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=none;strokeColor=#065f46;strokeWidth=3;fontSize=16;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="office" name="Office">
+    <mxGraphModel pageWidth="880" pageHeight="380">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0" value="Floor 1"/>
+        <mxCell id="core" vertex="1" parent="1" value="Floor 1" style="shape=mxgraph.cisco19.rect;prIcon=l2_switch;fillColor=#d9e3ff;strokeColor=#27448d;strokeWidth=2;verticalLabelPosition=top;verticalAlign=bottom;fontSize=18;">
+          <mxGeometry x="54" y="135" width="170" height="104" as="geometry"/>
+        </mxCell>
+        <mxCell id="desk" vertex="1" parent="1" value="Reception" style="shape=mxgraph.cisco.modems_and_phones.ip_phone;fillColor=#bcf2dc;strokeColor=#065f46;strokeWidth=2;verticalLabelPosition=bottom;verticalAlign=top;fontSize=18;">
+          <mxGeometry x="419" y="130" width="117" height="114" as="geometry"/>
+        </mxCell>
+        <mxCell id="other" vertex="1" parent="1" value="Lab" style="shape=mxgraph.example.custom;fillColor=#fce7bc;strokeColor=#854d0e;strokeWidth=2;fontSize=18;">
+          <mxGeometry x="706" y="143" width="126" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="voice" edge="1" parent="1" source="core" target="desk" value="Voice" style="endArrow=none;strokeColor=#065f46;strokeWidth=3;fontSize=16;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

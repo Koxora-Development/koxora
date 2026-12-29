@@ -18,6 +18,36 @@
   gap: 0.45em;
   min-width: 0;
 }
+.drawio-devices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45em 1em;
+}
+.drawio-devices label {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  min-width: 0;
+  padding: 0.5em 0.7em;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.drawio-devices label:has(:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.studio-dialog.drawio-dialog .drawio-devices input[type='radio'] {
+  font: inherit;
+  flex: none;
+  min-height: 0;
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
 .drawio-details select {
   max-width: 100%;
   width: 100%;
@@ -148,6 +178,7 @@
   color: var(--muted);
 }
 @media (pointer: coarse) {
+  .drawio-devices label,
   .drawio-dialog .drawio-links .button,
   .drawio-dialog .drawio-changes .button {
     min-height: max(44px, var(--control-height));

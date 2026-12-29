@@ -18,6 +18,17 @@ This development preview implements part of [#20](https://github.com/Koxora-Deve
 
 The report uses a temporary mapping to fresh element IDs and the converted scene on that page. It indexes visible labels only. Hidden layers, fully transparent objects and skipped captions provide no searchable text. The preview never follows a link or reads a raw style value to locate an element. Search terms, highlights and the mapping remain outside the project. See the [review tests](../../tests/browser/drawio-review.spec.ts).
 
+## Choose network symbols
+
+1. Import [the two-page equipment drawing](../examples/network-devices.drawio). **Campus** has four recognized devices. In **Network symbols on all pages**, compare **Studio symbols**, **Isometric where available** and **Rectangles**. The first option is the default for each new file. Use the arrow keys to change the selection.
+2. Select **Isometric where available**. Find **Isometric network switch** in the change list and inspect **Distribution**. The two outgoing cables share the same visual anchor. The input file specifies no physical port assignments. The text **10 Gbit/s** stays a cable label.
+3. Switch to **Office**. **Floor 1** has its caption above the switch. **Reception** uses the standard IP phone because it has no isometric variant. The unknown **Lab** symbol stays an editable rectangle. Switching styles keeps this page open and clears the search and highlight. Check the positions of labels and cable ends against the original.
+4. Create the project and select **Distribution** on **Campus**. In [Network properties](network-properties.md#trace-a-cable), add **SFP+ 1** and assign it to the target of **10 Gbit/s**. Apply, save and reopen offline. The page link on **Distribution** still leads to **Office**. Alternatively, append both pages to an existing project and undo once.
+
+The converter matches 85 device identifiers from four draw.io libraries. It uses exact vertex styles and the corresponding icon field for composite symbols. The [mapping](../../packages/editor-core/src/drawio-devices.ts) was checked against the [draw.io sidebar identifiers](https://github.com/jgraph/drawio/tree/c469b6c967fa21b18da2ceb4124e20587dcbdc23/src/main/webapp/js/diagramly/sidebar) for Network, Network2, Cisco and Cisco19. Only existing Studio artwork is used. A matching word in a label, a connector style or a partial name cannot select a device. External labels above and below compatible shapes use Studio's own spacing.
+
+Each substitution is reported under `shape`. Search includes the localized replacement name for visible devices. The choice applies to the whole file, including hidden layers. Each change rebuilds the preview from the same bounded in-memory copy, fits the routes to the new contours and repeats validation before enabling import. Cancel leaves the open project untouched. No source stencil, device address or network profile is added to the archive by this mapping.
+
 ## Edit formatted labels and inspect fallbacks
 
 1. Open [the two-page workflow](../examples/formatted-labels.drawio). **Workflow** has three elements with editable text formatting. **Plan** appears in bold above a blue **Build** on a manual input symbol. The document has an underlined **Approve**. Only **Draft** is italic on the connection. The orange **Revise** arrow points left and is a shape.
