@@ -46,7 +46,8 @@ export { DrawioError, drawioBytes } from './drawio-source';
 
 export interface DrawioReport {
   total: number;
-  changes: { id: string; properties: string[] }[];
+  // Only for the import preview. Source IDs never become project references.
+  changes: { id: string; properties: string[]; elementId?: string }[];
   pageLinks: { id: string; pageIndex: number }[];
   skippedLinks: number;
   formattedLabels: number;
@@ -70,6 +71,7 @@ interface Cell {
   vertex: boolean;
   group: boolean;
   native: string;
+  captionOwner?: string;
 }
 const idPattern = /^[^\s\p{Cc}]{1,256}$/u;
 // Missing, unsupported and recognized links stay distinct. Never parse a URL,
@@ -366,6 +368,7 @@ interface ReportRow {
   destination: string | null;
   node?: Node;
   edge?: Connection;
+  captionOwner?: string;
 }
 
 async function convert(
@@ -442,12 +445,14 @@ async function convert(
         cell.style.hiddenLabel()
       )
         cell.style.losses.add('hiddenLabel');
-      else
+      else {
+        if (cell.label.text.trim()) cell.captionOwner = parent.native;
         parent.label = appendCaption(
           parent.label,
           cell.label,
           parent.style.alignment(),
         );
+      }
       cell.style.losses.add('edgeLabel');
       visiting.delete(cell.id);
       locations.set(cell.id, edgeLocation);
@@ -557,6 +562,7 @@ async function convert(
       destination: cell.destination,
       node,
       edge,
+      captionOwner: cell.captionOwner,
     });
   }
   page.extensions[STACK_KEY] = {
@@ -606,7 +612,14 @@ function finishReport(
     embeddedImages: 0,
     skippedImages: 0,
   };
-  for (const { id, properties, destination, node, edge } of rows) {
+  for (const {
+    id,
+    properties,
+    destination,
+    node,
+    edge,
+    captionOwner,
+  } of rows) {
     if ((node ?? edge)?.extensions[RICH_TEXT_KEY]) report.formattedLabels++;
     if (node?.extensions[ARTWORK_KEY]) report.embeddedImages++;
     if (properties.includes('image')) report.skippedImages++;
@@ -631,7 +644,10 @@ function finishReport(
         if (!properties.includes('link')) properties.push('link');
       }
     }
-    if (properties.length) report.changes.push({ id, properties });
+    if (properties.length) {
+      const elementId = (node ?? edge)?.id ?? captionOwner;
+      report.changes.push({ id, properties, ...(elementId && { elementId }) });
+    }
   }
   return report;
 }
