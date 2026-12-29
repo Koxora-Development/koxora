@@ -76,6 +76,9 @@ function caption(node: Node): Node {
 const visual = (n: SceneNode) => n.visualBounds ?? n.bounds;
 const side = (a: Point, b: Point, p: Point) =>
   (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+export function cableCrossing(a: Point, b: Point, c: Point, d: Point) {
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
 
 // Score actual routes and visual boxes, including the labels below devices.
 // Shared endpoints are not crossings. A cable may leave through its own
@@ -103,11 +106,7 @@ export function networkDefects(scene: Scene, page: Page) {
         if (avoid && clippedSegment(a, b, avoid)) obstructions++;
       }
       for (const line of lines) {
-        if (
-          line.id !== edge.id &&
-          side(a, b, line.a) * side(a, b, line.b) < 0 &&
-          side(line.a, line.b, a) * side(line.a, line.b, b) < 0
-        )
+        if (line.id !== edge.id && cableCrossing(a, b, line.a, line.b))
           crossings++;
       }
       lines.push({ a, b, id: edge.id });

@@ -11,7 +11,7 @@ import {
   networkDefects,
 } from './assistant-network';
 import { intersects } from './viewport';
-import { buildScene, unionBounds, wrapLabelLines, type Scene } from './scene';
+import { buildScene, unionBounds, type Scene } from './scene';
 import {
   CONNECTION_KEY,
   ELEMENT_KEY,
@@ -19,12 +19,20 @@ import {
   supportsLabelPosition,
 } from './shapes';
 import { readConnection } from './connections';
+import {
+  cableLabels,
+  curveSegments,
+  sampledScene,
+  routeCables,
+  labelObstructions,
+} from './network-routing';
 
 export interface NetworkArrangement {
   type: 'networkLayout';
   base: Page;
   ids: string[];
   orthogonal: boolean;
+  routeOnly?: boolean;
 }
 function below(node: Node) {
   const element = jsonObject(node.extensions[ELEMENT_KEY]);
@@ -48,61 +56,22 @@ function below(node: Node) {
     },
   };
 }
-// Account for space taken by cable text, including wrapped labels and
-// non-centred text. Reserve the entire rich text box for styled captions.
-function cableLabels(scene: Scene) {
-  return scene.connections.flatMap(({ label, labelPoint, style, richText }) => {
-    if (!label && !richText) return [];
-    const size = style.fontSize;
-    const lines = wrapLabelLines(label, 240, size);
-    const w = richText
-      ? 240
-      : Math.min(
-          240,
-          Math.max(...lines.map((line) => Array.from(line).length)) *
-            size *
-            0.82,
-        );
-    const height = richText ? 512 : lines.length * size * 1.25 + 8;
-    return [
-      {
-        x:
-          labelPoint.x -
-          (style.align === 'left' ? 0 : style.align === 'right' ? w : w / 2) -
-          5,
-        y: labelPoint.y - (richText ? 24 : height / 2),
-        width: w + 10,
-        height,
-      },
-    ];
-  });
-}
-// Score a bounded approximation of a cubic Bézier, never its control
-// polygon. The preview and committed connection retain their original curve.
-const curveSegments = 24;
-function score(original: Scene, page: Page) {
-  const scene = {
-    ...original,
-    connections: original.connections.map((edge) => {
-      if (!edge.cubic) return edge;
-      const [a, b, c, d] = edge.points;
-      const points = Array.from({ length: curveSegments + 1 }, (_, i) => {
-        const t = i / curveSegments,
-          u = 1 - t;
-        const at = (k: 'x' | 'y') =>
-          u ** 3 * a[k] +
-          3 * u * u * t * b[k] +
-          3 * u * t * t * c[k] +
-          t ** 3 * d[k];
-        return { x: at('x'), y: at('y') };
-      });
-      return { ...edge, points };
-    }),
+// Completely transparent objects still belong to the editable scene.
+// Keep them out of the route search and its visible-page counters.
+function visibleInk(scene: Scene) {
+  return {
+    ...scene,
+    nodes: scene.nodes.filter((n) => n.style.opacity > 0),
+    connections: scene.connections.filter((c) => c.style.opacity > 0),
   };
+}
+function score(original: Scene, page: Page, checkCableText = false) {
+  const scene = sampledScene(original);
   const [overlaps, combined, crossings] = networkDefects(scene, page);
   const boxes = scene.nodes.map((n) => n.visualBounds ?? n.bounds);
   let conflicts = 0;
-  for (const label of cableLabels(scene)) {
+  const labels = cableLabels(scene);
+  for (const label of labels) {
     for (const box of boxes) if (intersects(label, box)) conflicts++;
     boxes.push(label);
   }
@@ -117,7 +86,10 @@ function score(original: Scene, page: Page) {
   }
   return {
     overlaps: overlaps + conflicts,
-    obstructions: combined - crossings,
+    obstructions:
+      combined -
+      crossings +
+      (checkCableText ? labelObstructions(scene, labels) : 0),
     crossings,
     length: Math.round(length),
   };
@@ -151,13 +123,21 @@ function isDevice(node: Node) {
 export function previewNetwork(
   project: Project,
   page: Page,
-  { ids, orthogonal }: Pick<NetworkArrangement, 'ids' | 'orthogonal'>,
+  {
+    ids,
+    orthogonal,
+    routeOnly,
+  }: Pick<NetworkArrangement, 'ids' | 'orthogonal' | 'routeOnly'>,
 ) {
   // Segment comparisons are quadratic. Bound work before constructing a scene.
   if (
     hasNetworkFrames(page) ||
     page.nodes.length > 192 ||
-    page.connections.length > 384 ||
+    page.connections.length > 384
+  )
+    return null;
+  const budget =
+    1200 -
     page.connections.reduce(
       (n, e) =>
         n +
@@ -166,15 +146,39 @@ export function previewNetwork(
           1 + e.waypoints.length,
         ),
       0,
-    ) > 1200
-  )
-    return null;
+    );
+  if (budget < 0) return null;
   const styles = [
     ...project.themes.flatMap((t) => t.styles),
     ...project.documents.flatMap((d) => d.styles),
   ];
   const render = (p: Page) => buildScene(p, styles, project.datasets, project);
   const scene = render(page);
+  if (routeOnly) {
+    const visible = visibleInk(scene);
+    const before = score(visible, page, true);
+    const devices = new Set(page.nodes.filter(isDevice).map((n) => n.id));
+    const { next, summary } = routeCables(
+      page,
+      sampledScene(visible),
+      new Set(ids),
+      devices,
+      budget,
+    );
+    const proposed = next === page ? scene : render(next);
+    const after =
+      next === page ? before : score(visibleInk(proposed), next, true);
+    return {
+      page: next,
+      scene: proposed,
+      before,
+      after,
+      changed: next !== page,
+      bends: summary.rerouted,
+      count: 0,
+      summary,
+    };
+  }
   const editable = new Set(
     scene.nodes.filter((n) => n.editable).map((n) => n.id),
   );

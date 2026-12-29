@@ -39,3 +39,33 @@
 .network-dialog .dialog-actions {
   flex-wrap: wrap;
 }
+.network-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 1.5em;
+}
+.network-result strong {
+  color: var(--accent);
+}
+
+.network-score,
+.network-result {
+  font-size: calc(0.8125rem * var(--ui-scale, 1));
+}
+.network-viewport .source-preview-tools {
+  flex-wrap: wrap;
+  white-space: normal;
+  padding-block: 0.25em;
+}
+.network-viewport .source-preview-tools > span,
+.network-viewport .source-preview-tools > div {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .network-viewport .source-preview-tools .office-tool-button {
+    min-width: max(44px, 2em);
+    min-height: max(44px, 2em);
+  }
+}

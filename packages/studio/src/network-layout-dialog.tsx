@@ -27,10 +27,11 @@ export function NetworkLayoutDialog({
 }) {
   const t = (key: MessageKey) => translate(locale, key);
   const [orthogonal, setOrthogonal] = useState(false);
+  const [routeOnly, setRouteOnly] = useState(false);
   const [failed, setFailed] = useState(false);
   const plan = useMemo(
-    () => previewNetwork(project, base, { ids, orthogonal }),
-    [project, base, ids, orthogonal],
+    () => previewNetwork(project, base, { ids, orthogonal, routeOnly }),
+    [project, base, ids, orthogonal, routeOnly],
   );
   const format = new Intl.NumberFormat(locale);
   return (
@@ -39,17 +40,47 @@ export function NetworkLayoutDialog({
       className="network-dialog"
       onCancel={close}
     >
-      <p>{t('network.layoutHelp')}</p>
+      {!hasNetworkFrames(base) && (
+        <label className="network-option">
+          <input
+            type="checkbox"
+            checked={routeOnly}
+            onChange={(event) => setRouteOnly(event.currentTarget.checked)}
+          />
+          {t('network.routeOnly')}
+        </label>
+      )}
+      <p>{t(routeOnly ? 'network.routeHelp' : 'network.layoutHelp')}</p>
       {plan ? (
         <>
-          <label className="network-option">
-            <input
-              type="checkbox"
-              checked={orthogonal}
-              onChange={(event) => setOrthogonal(event.currentTarget.checked)}
-            />
-            {t('network.orthogonal')}
-          </label>
+          {plan.summary ? (
+            <div className="network-result" role="status">
+              <strong>
+                {t('network.rerouted')} · {format.format(plan.summary.rerouted)}
+              </strong>
+              {plan.summary.fixed > 0 && (
+                <span>
+                  {t('network.fixedRoutes')} ·{' '}
+                  {format.format(plan.summary.fixed)}
+                </span>
+              )}
+              {plan.summary.unresolved > 0 && (
+                <span>
+                  {t('network.noRoute')} ·{' '}
+                  {format.format(plan.summary.unresolved)}
+                </span>
+              )}
+            </div>
+          ) : (
+            <label className="network-option">
+              <input
+                type="checkbox"
+                checked={orthogonal}
+                onChange={(event) => setOrthogonal(event.currentTarget.checked)}
+              />
+              {t('network.orthogonal')}
+            </label>
+          )}
           <dl className="network-score" aria-live="polite">
             {(['overlaps', 'crossings', 'obstructions', 'length'] as const).map(
               (key) => (
@@ -80,7 +111,7 @@ export function NetworkLayoutDialog({
               stale={false}
             />
           </div>
-          {!plan.changed && (
+          {!plan.changed && !routeOnly && (
             <p role="status">{t('arrange.automatic.unchanged')}</p>
           )}
         </>
@@ -103,7 +134,9 @@ export function NetworkLayoutDialog({
           type="button"
           disabled={!plan?.changed || failed}
           onClick={() => {
-            if (apply({ type: 'networkLayout', base, ids, orthogonal }))
+            if (
+              apply({ type: 'networkLayout', base, ids, orthogonal, routeOnly })
+            )
               close();
             else setFailed(true);
           }}

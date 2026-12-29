@@ -13,6 +13,7 @@ import {
 } from '@koxora/project';
 import {
   DEFAULT_CONNECTION,
+  editableBendCount,
   readConnection,
   type ConnectionEndpoint,
   type ConnectionOptions,
@@ -25,6 +26,7 @@ import {
   connectionPortsForNode,
   jsonObject,
   readAppearance,
+  supportsDeviceStyle,
   type Anchor,
 } from './shapes';
 import type { Point } from './viewport';
@@ -197,6 +199,7 @@ function endpoint(
   path: string,
   previous?: { shape?: string; anchor?: Anchor },
   oldAnchor?: Anchor,
+  mode: 'edit' | 'import' = 'edit',
 ): { value: ConnectionEndpoint; anchor: Anchor; changed: boolean } {
   check(value, path);
   const changed = !previous || canonical(value) !== canonical(previous);
@@ -215,7 +218,9 @@ function endpoint(
   const { anchor = 'auto' } = value;
   check(isConnectionAnchor(anchor), path + '.anchor');
   // Size changes alter port density. Keep a saved direction even when it
-  // is no longer offered, but require every new anchor to match this shape.
+  // is no longer offered. When rebuilding an isometric device from a
+  // portable page, preserve valid local directions imported from draw.io.
+  // They need not be among the handles offered at the current size.
   const ports = connectionPortsForNode(node, node.style.cornerRadius);
   check(ports.length, path);
   if (changed && anchor !== 'auto') {
@@ -223,7 +228,8 @@ function endpoint(
       fields(anchor, ['x', 'y'], path + '.anchor');
     const key = canonical(anchor);
     check(
-      ports.some((p) => canonical(p.anchor) === key),
+      (mode === 'import' && supportsDeviceStyle(node.kind)) ||
+        ports.some((p) => canonical(p.anchor) === key),
       path + '.anchor',
     );
   }
@@ -237,6 +243,7 @@ export function applyConnectionCode(
   rows: unknown[],
   now: string,
   wiring?: ReadonlyMap<string, CableNetwork>,
+  mode: 'edit' | 'import' = 'edit',
 ): Project {
   const page = project.documents
     .find((d) => d.id === documentId)
@@ -289,6 +296,7 @@ export function applyConnectionCode(
       path + '.from',
       previous?.from,
       before?.sourceAnchor,
+      mode,
     );
     const target = endpoint(
       to,
@@ -296,6 +304,7 @@ export function applyConnectionCode(
       path + '.to',
       previous?.to,
       before?.targetAnchor,
+      mode,
     );
     check(typeof arrow === 'boolean', path + '.arrow');
     check(typeof startArrow === 'boolean', path + '.startArrow');
@@ -365,7 +374,7 @@ export function applyConnectionCode(
     if (canonical(waypoints) !== canonical(previous?.waypoints ?? [])) {
       check(
         Array.isArray(waypoints) &&
-          (waypoints.length === 2 ||
+          (editableBendCount(routing, waypoints.length) ||
             (waypoints.length === 0 && row.waypoints !== undefined)),
         path + '.waypoints',
       );
