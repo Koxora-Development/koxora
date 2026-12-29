@@ -181,6 +181,9 @@ export function Dialog({
       }}
       onCancel={(event) => {
         event.preventDefault();
+        // A platform close request belongs to the topmost dialog. React
+        // propagates cancel to parent dialogs even for a non-bubbling event.
+        event.stopPropagation();
         onCancel();
       }}
     >

@@ -64,6 +64,13 @@ function details(value: LinkDetails) {
     (value.speed === undefined || range(value.speed, 100000000))
   );
 }
+export function validNetworkPortDetails(port: Omit<NetworkPort, 'id'>) {
+  return (
+    named(port.name) &&
+    (port.patch === undefined || named(port.patch)) &&
+    details(port)
+  );
+}
 // Only parse address literals. No requests, name resolution or interface access.
 export function networkAddress(value: string) {
   if (!named(value)) return;
@@ -128,10 +135,8 @@ function validDevice(value: DeviceNetwork) {
       !named(port.id) ||
       !/^[a-zA-Z0-9._-]{1,48}$/.test(port.id) ||
       ids.has(port.id) ||
-      !named(port.name) ||
-      names.has(port.name.toLowerCase()) ||
-      (port.patch !== undefined && !named(port.patch)) ||
-      !details(port)
+      !validNetworkPortDetails(port) ||
+      names.has(port.name.toLowerCase())
     )
       return false;
     ids.add(port.id);
