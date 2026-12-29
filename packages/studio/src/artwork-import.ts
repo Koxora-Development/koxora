@@ -253,9 +253,16 @@ export function importVector(bytes: Uint8Array) {
   return { mediaType: VECTOR_MEDIA_TYPE, bytes: data };
 }
 
+export async function normalizeArtwork(
+  bytes: Uint8Array<ArrayBuffer>,
+  vector: boolean,
+) {
+  return vector ? importVector(bytes) : importRaster(bytes);
+}
+
 export async function importArtwork(file: File, vector: boolean) {
   if (file.size > (vector ? MAX_VECTOR_BYTES : MAX_IMAGE_BYTES))
     throw new ProjectError('tooLarge', 'artwork');
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return vector ? importVector(bytes) : importRaster(bytes);
+  return normalizeArtwork(bytes, vector);
 }

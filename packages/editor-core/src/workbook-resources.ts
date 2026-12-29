@@ -1,5 +1,9 @@
 import {
+  ARTWORK_KEY,
+  MANAGED_ARTWORK_KEY,
+  ProjectError,
   synchronizeIndexes,
+  validateProject,
   type Project,
   type Collection,
   type Index,
@@ -8,6 +12,66 @@ import {
 import { WorkbookError } from './workbook-error';
 
 const collections = ['documents', 'previews', 'datasets', 'assets'] as const;
+
+/** Stage only the draw.io converter's self-contained, managed artwork.
+ * The destination owns existing copies, including any extra metadata.
+ * A failed save must leave both the project and the preview reusable. */
+export function stagePageArtwork(before: Project, source: Project) {
+  validateProject(source);
+  const pages = source.documents[0].pages;
+  const used = new Set<string>();
+  for (const page of pages)
+    for (const node of page.nodes) {
+      if (!node.assetIds.length) continue;
+      if (!node.extensions[ARTWORK_KEY]) throw new ProjectError('invalid');
+      used.add(node.assetIds[0]);
+    }
+  if (
+    source.assets.length !== used.size ||
+    new Set(source.assets.map((item) => item.path)).size !== used.size ||
+    Object.keys(source.files).length !== used.size
+  )
+    throw new ProjectError('invalid');
+  if (!used.size) return { base: before, pages };
+
+  const assets = [...before.assets];
+  const files = { ...before.files };
+  const remap = new Map<string, string>();
+  for (const asset of source.assets) {
+    if (!used.has(asset.id) || asset.extensions[MANAGED_ARTWORK_KEY] !== 1)
+      throw new ProjectError('invalid');
+    const data = source.files[asset.path];
+    if (Object.hasOwn(files, asset.path)) {
+      const current = assets.find(
+        (item) =>
+          item.path === asset.path && item.mediaType === asset.mediaType,
+      );
+      const bytes = files[asset.path];
+      if (
+        !current ||
+        data.length !== bytes.length ||
+        !data.every((byte, i) => bytes[i] === byte)
+      )
+        throw new ProjectError('conflict');
+      remap.set(asset.id, current.id);
+    } else {
+      assets.push(asset);
+      files[asset.path] = data;
+    }
+  }
+  return {
+    base: synchronizeIndexes({ ...before, assets, files }),
+    pages: !remap.size
+      ? pages
+      : pages.map((page) => ({
+          ...page,
+          nodes: page.nodes.map((node) => {
+            const existing = remap.get(node.assetIds[0]);
+            return existing ? { ...node, assetIds: [existing] } : node;
+          }),
+        })),
+  };
+}
 interface Membership {
   indexes: Partial<Record<Collection, Index['items']>>;
   datasets: Project['datasets'];

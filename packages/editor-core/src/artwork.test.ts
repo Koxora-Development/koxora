@@ -113,6 +113,119 @@ function expectCollected(saved: Project) {
   ).toEqual([]);
 }
 
+it('stages all draw.io pages and their artwork as one reversible save', async () => {
+  const before = make();
+  const doc = before.documents[0];
+  const imported = await insert(
+    await insert(make(), new StudioHistory(), png),
+    new StudioHistory(),
+  );
+  const history = new StudioHistory();
+  const staged = history.preparePageImport(before, doc.id, imported);
+  expect(history.status()).toEqual({ undo: 0, redo: 0 });
+  expectCollected(before);
+  expect(staged.project.assets).toHaveLength(2);
+  expect(staged.project.manifest.requiredFeatures).toContain(ARTWORK_FEATURE);
+  const saved = await reopen(staged.project);
+  expect(saved.documents[0].pages[1]).toEqual(imported.documents[0].pages[0]);
+  expect(saved.files).toEqual(imported.files);
+  staged.commit();
+  const undone = history.travel(
+    staged.project,
+    doc.id,
+    doc.pages[0].id,
+    'undo',
+    now,
+  );
+  expectCollected(undone);
+  expect(undone.manifest.requiredFeatures).toEqual(
+    before.manifest.requiredFeatures,
+  );
+  expect(undone.documents).toEqual(before.documents);
+  const redone = await reopen(
+    history.travel(undone, doc.id, doc.pages[0].id, 'redo', now),
+  );
+  expect(redone.documents).toEqual(saved.documents);
+  expect(redone.assets).toEqual(saved.assets);
+  expect(redone.files).toEqual(saved.files);
+});
+
+it('reuses destination-owned artwork and leaves the source preview unchanged', async () => {
+  const original = await insert(make(), new StudioHistory(), png);
+  original.assets[0].extensions = { 'example.owner': 'keep' };
+  const before = await reopen(synchronizeIndexes(original));
+  const source = await insert(
+    await insert(make(), new StudioHistory(), png),
+    new StudioHistory(),
+  );
+  const copy = structuredClone(source);
+  const doc = before.documents[0];
+  const history = new StudioHistory();
+  const staged = history.preparePageImport(before, doc.id, source);
+  const added = staged.project.documents[0].pages[1].nodes;
+  expect(added[0].assetIds).toEqual([before.assets[0].id]);
+  expect(added[1].assetIds).toEqual([source.assets[1].id]);
+  expect(staged.project.assets).toHaveLength(2);
+  expect((await reopen(staged.project)).assets[0]).toEqual(before.assets[0]);
+  expect(source).toEqual(copy);
+  staged.commit();
+  const undone = history.travel(
+    staged.project,
+    doc.id,
+    doc.pages[0].id,
+    'undo',
+    now,
+  );
+  expect(undone.assets).toEqual(before.assets);
+  expect(undone.indexes.assets).toEqual(before.indexes.assets);
+  expect(undone.files).toEqual(before.files);
+  expect(undone.manifest.requiredFeatures).toEqual(
+    before.manifest.requiredFeatures,
+  );
+  const restored = await reopen(
+    history.travel(undone, doc.id, doc.pages[0].id, 'redo', now),
+  );
+  expect(restored.assets).toHaveLength(2);
+  expect(restored.documents).toEqual(staged.project.documents);
+  expect(source).toEqual(copy);
+});
+
+it('refuses unrelated assets, collisions and over-budget imports before recording history', async () => {
+  const before = await insert(make(), new StudioHistory(), png);
+  const doc = before.documents[0];
+  const history = new StudioHistory();
+  const stage = (source: Project) =>
+    history.preparePageImport(before, doc.id, source);
+  const unused = await insert(make(), new StudioHistory());
+  unused.documents[0].pages[0].nodes = [];
+  expect(() => stage(unused)).toThrow();
+  const unmanaged = await insert(make(), new StudioHistory());
+  delete unmanaged.assets[0].extensions[MANAGED_ARTWORK_KEY];
+  expect(() => stage(unmanaged)).toThrow();
+  const collision = await insert(make(), new StudioHistory());
+  const other = await insert(make(), new StudioHistory());
+  const key = collision.assets[0].path;
+  collision.files[key] = vector({
+    d: 'M0 0 L40 0 L20 20Z',
+    fill: '#fff',
+    stroke: 'none',
+  });
+  validateProject(collision);
+  expect(() =>
+    history.preparePageImport(other, other.documents[0].id, collision),
+  ).toThrow(/conflict/);
+  const data = await insert(make(), new StudioHistory());
+  const tiny = new StudioHistory(100, 8);
+  expect(() => tiny.preparePageImport(before, doc.id, data)).toThrow(
+    /historyLimit/,
+  );
+  expect(tiny.status()).toEqual({ undo: 0, redo: 0 });
+  expect(history.status()).toEqual({ undo: 0, redo: 0 });
+  expect(before.documents[0].pages).toHaveLength(1);
+  expect(other.files[key]).toEqual(vector());
+  expect(before.files[before.assets[0].path]).toEqual(png);
+});
+
 it('omits deleted artwork from new snapshots and portable files while keeping undo and redo usable', async () => {
   const history = new StudioHistory();
   const initial = await insert(make(), history, png);

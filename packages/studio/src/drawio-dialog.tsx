@@ -9,6 +9,7 @@ import {
   type DrawioImport,
 } from '@koxora/editor-core';
 import { DiagramLivePreview } from './diagram-live-preview';
+import { normalizeArtwork } from './artwork-import';
 import './drawio-dialog.css';
 
 const formats = ['.drawio', '.xml', '.svg', '.png'];
@@ -16,6 +17,8 @@ const labelNotes = [
   ['html', 'drawio.formattingLoss'],
   ['hiddenLabel', 'drawio.hiddenLabels'],
   ['fontFamily', 'drawio.fontFallback'],
+  ['image', 'drawio.imageLoss'],
+  ['imageAspect', 'drawio.imageAspect'],
 ] as const;
 
 export function DrawioDialog({
@@ -54,7 +57,11 @@ export function DrawioDialog({
   const pages = candidate?.project.documents[0].pages;
   const page = pages?.[index],
     report = candidate?.reports[index];
-  const scene = useMemo(() => (page ? buildScene(page) : null), [page]);
+  const scene = useMemo(
+    () =>
+      page && candidate ? buildScene(page, [], [], candidate.project) : null,
+    [page, candidate],
+  );
   const notes = useMemo(
     () =>
       labelNotes.filter(([property]) =>
@@ -97,6 +104,7 @@ export function DrawioDialog({
         () => crypto.randomUUID(),
         new Date().toISOString(),
         controller.signal,
+        normalizeArtwork,
       );
       if (!controller.signal.aborted) setCandidate(result);
     } catch (cause) {
@@ -198,6 +206,18 @@ export function DrawioDialog({
                 <div className="drawio-count">
                   <span>{t('drawio.formattedLabels')}</span>
                   <b>{number.format(report.formattedLabels)}</b>
+                </div>
+              )}
+              {!!report.embeddedImages && (
+                <div className="drawio-count">
+                  <span>{t('drawio.embeddedImages')}</span>
+                  <b>{number.format(report.embeddedImages)}</b>
+                </div>
+              )}
+              {!!report.skippedImages && (
+                <div className="drawio-count">
+                  <span>{t('drawio.skippedImages')}</span>
+                  <b>{number.format(report.skippedImages)}</b>
                 </div>
               )}
               <div className="drawio-count">
