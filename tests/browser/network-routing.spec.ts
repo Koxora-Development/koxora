@@ -164,3 +164,47 @@ test('reroute only one cable and adjust its fourth bend with the keyboard', asyn
     (await download(page)).documents[0].pages[0].connections[0].waypoints,
   ).toEqual([]);
 });
+
+test('keep the routing result and zoom controls readable at 200% in a narrow pane', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'en', guiScale: 200 }),
+    ),
+  );
+  await example(page);
+  await page.setViewportSize({ width: 390, height: 860 });
+  const dialog = await preview(page);
+  const controls = dialog.locator('.source-preview-tools');
+  await controls.scrollIntoViewIfNeeded();
+  for (const area of [
+    dialog,
+    controls,
+    controls.locator('div'),
+    dialog.locator('.network-score'),
+  ])
+    expect(
+      await area.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  for (const text of [
+    dialog.locator('.network-result strong'),
+    dialog.locator('dd').first(),
+  ])
+    expect(
+      await text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
+    ).toBeGreaterThanOrEqual(24);
+  const plus = dialog.getByRole('button', { name: 'Zoom in', exact: true });
+  await expect(plus).toBeInViewport({ ratio: 0.95 });
+  await plus.press('Enter');
+  await expect(
+    dialog.getByRole('button', { name: 'Zoom out', exact: true }),
+  ).toBeEnabled();
+  await dialog
+    .getByRole('button', { name: 'Fit content', exact: true })
+    .press('Enter');
+  await dialog.getByRole('button', { name: 'Apply changes' }).press('Enter');
+  await expect(dialog).toHaveCount(0);
+});
