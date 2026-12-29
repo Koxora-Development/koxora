@@ -3411,7 +3411,9 @@ export function Projects({
     typeof NavigationContext
   > = {
     projects: items,
-    busy: busy && operation !== 'saving',
+    // The library chat is outside the inert workbook. A reviewed save
+    // must publish its new snapshots before another step can start.
+    busy: navigationBusy || (busy && operation !== 'saving'),
     loadProject: async (id) => {
       const current = projectRef.current;
       if (current?.manifest.projectId === id) return current;
@@ -3434,6 +3436,7 @@ export function Projects({
       create: saveNewProject,
       savePlans: saveAssistantPlans,
       checkStep: async (targets, expected) => {
+        if (navigationLock.current) throw new ProjectError('conflict');
         const revisions = new Map<string, string>();
         for (const target of targets) {
           const id = target.manifest.projectId;
@@ -3447,6 +3450,7 @@ export function Projects({
           revisions.set(id, previous);
         }
         if (
+          navigationLock.current ||
           (expected && expected.size !== revisions.size) ||
           session.current !== loadVersion ||
           propertyDraft ||

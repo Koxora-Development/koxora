@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { listedSteps, proposedSteps, afterStep } from './ai-steps';
+import {
+  listedSteps,
+  proposedSteps,
+  afterStep,
+  stepErrors,
+  reviseSteps,
+} from './ai-steps';
 import type { Reply } from './ai-context';
 const reply = (text: string): Reply => ({ text, summary: null, usage: null });
 it('only splits explicit lists locally and strictly bounds plan-only replies', () => {
@@ -36,6 +42,64 @@ it('only splits explicit lists locally and strictly bounds plan-only replies', (
     expect(() =>
       proposedSteps({ ...reply('{"steps":["one","two"]}'), ...extra }),
     ).toThrow();
+});
+it('reports invalid steps in place with the same limits as outgoing requests', () => {
+  expect(
+    stepErrors([
+      '  A  ',
+      'Ａ',
+      'n1',
+      'B\nC',
+      '\u034f',
+      'x'.repeat(2048),
+      '世'.repeat(683),
+    ]),
+  ).toEqual([
+    undefined,
+    'ai.stepDuplicate',
+    'ai.stepAlias',
+    'ai.stepLine',
+    'ai.stepLine',
+    undefined,
+    'ai.stepSize',
+  ]);
+  expect(() => proposedSteps(reply('{"steps":["First",7]}'))).toThrow();
+});
+it('keeps the original grant, revisions and finished prompts while revising a paused plan', () => {
+  const plan = {
+    prompts: ['  Keep  ', 'Review', 'Retry', 'End'],
+    index: 1,
+    review: true,
+    auto: false,
+    access: { mode: 'all' as const, ids: ['school'] },
+    revisions: new Map([['school', 'saved']]),
+    active: 'school',
+    context: 'local',
+  };
+  expect(() => reviseSteps(plan, ['Skip review'])).toThrow();
+  const ready = afterStep(plan, 'Review', 'manual', false);
+  const revised = reviseSteps(ready, ['  End ', 'Updated retry', 'Last']);
+  expect(revised).toEqual({
+    ...ready,
+    prompts: ['  Keep  ', 'Review', 'End', 'Updated retry', 'Last'],
+    index: 2,
+    manual: [1],
+    auto: false,
+  });
+  expect(revised.access).toBe(plan.access);
+  expect(revised.revisions).toBe(plan.revisions);
+  expect(plan.prompts).toEqual(['  Keep  ', 'Review', 'Retry', 'End']);
+  for (const remaining of [
+    [],
+    ['keep'],
+    [' review  '],
+    ['Move c2'],
+    ['x', 'X'],
+    ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+  ])
+    expect(() => reviseSteps(ready, remaining)).toThrow();
+  expect(() => reviseSteps({ ...ready, auto: true }, ['Replace'])).toThrow();
+  expect(() => reviseSteps({ ...ready, index: 4 }, ['Repeat'])).toThrow();
 });
 it('advances on committed steps only and pauses on failure or review without replaying prior prompts', () => {
   const ready = {

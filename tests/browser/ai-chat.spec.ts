@@ -3775,6 +3775,56 @@ async function stepPlan(page: Page, prompt: string) {
   await root.locator('.ai-add').click();
   await button(root, 'Plan steps').click();
 }
+test('edit and reorder a local step list offline without sending or changing the drawing', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const root = chat(page);
+  const snapshot = () => page.evaluate(() => [...window.chatFixture.records]);
+  const before = await snapshot();
+  await page.context().setOffline(true);
+  await stepPlan(page, '1. Draw switches\n2. Label ports\n3. Add a router');
+  const draft = root.getByLabel('Your message');
+  await draft.fill('Draw two switches');
+  const edit = button(root, 'Edit steps');
+  const dialog = page.getByRole('dialog', { name: 'Edit steps' });
+  const row = (n: number) => dialog.getByLabel('Step ' + n, { exact: true });
+  const apply = button(dialog, 'Apply changes');
+  await edit.press('Enter');
+  await expect(row(1)).toHaveValue('Draw two switches');
+  await row(2).fill('Discard this');
+  await row(2).press('Escape');
+  await expect(edit).toBeFocused();
+  await expect(draft).toHaveValue('Draw two switches');
+  await edit.click();
+  await expect(row(2)).toHaveValue('Label ports');
+  await button(dialog, 'Move up · Step 3').press('Enter');
+  await expect(row(2)).toBeFocused();
+  await button(dialog, 'Move down · Step 1').click();
+  await expect(row(1)).toHaveValue('Add a router');
+  await expect(row(2)).toHaveValue('Draw two switches');
+  await button(dialog, 'Remove · Step 3').click();
+  await expect(button(dialog, 'Remove · Step 2')).toBeDisabled();
+  await button(dialog, 'Add step (2/8)').click();
+  await expect(row(3)).toBeFocused();
+  await expect(apply).toBeDisabled();
+  await row(3).fill('Move n1');
+  await expect(row(3)).toHaveAccessibleDescription(/temporary reference/);
+  await row(3).fill('DRAW  TWO SWITCHES');
+  await expect(row(3)).toHaveAccessibleDescription(/already appears/);
+  await expect(apply).toBeDisabled();
+  await row(3).fill('Connect the switches');
+  await apply.click();
+  await expect(draft).toHaveValue('Add a router');
+  await expect(root.locator('.ai-steps li')).toHaveText([
+    'Add a router',
+    'Draw two switches',
+    'Connect the switches',
+  ]);
+  expect(await snapshot()).toEqual(before);
+  expect(await page.evaluate(() => window.chatFixture.requests)).toEqual([]);
+});
 test('plan a vocational school without project data, run each edit once and resume a failed step', async ({
   page,
 }, info) => {
@@ -3839,14 +3889,31 @@ test('plan a vocational school without project data, run each edit once and resu
   await run.click();
   await expect(root.getByRole('alert')).toContainText('distinct steps');
   expect(await calls()).toHaveLength(3);
-  await root.getByLabel('Your message').fill('Rename the router to School');
+  await button(root, 'Edit steps').click();
+  const editor = page.getByRole('dialog', { name: 'Edit steps' });
+  await expect(editor.getByRole('textbox')).toHaveCount(2);
+  await expect(editor.locator('.ai-step-fixed')).toContainText(steps[0]);
+  await expect(button(editor, 'Move up · Step 2')).toBeDisabled();
+  await expect(button(editor, 'Apply changes')).toBeDisabled();
+  await editor
+    .getByLabel('Step 2', { exact: true })
+    .fill('Rename the router to School');
+  await editor
+    .getByLabel('Step 3', { exact: true })
+    .fill('Add the core switch');
+  await button(editor, 'Apply changes').click();
+  await expect(root.locator('.ai-steps')).toContainText('1 / 3');
+  expect(await calls()).toHaveLength(3);
   await run.click();
   await expect(root.locator('.ai-steps')).toContainText('3 / 3');
   await expect(page.locator('.interactive-canvas [data-node-id]')).toHaveCount(
     2,
   );
   const result = await calls();
-  expect(result).toHaveLength(5);
+  expect(result.slice(3).map((r) => r.prompt)).toEqual([
+    'Rename the router to School',
+    'Add the core switch',
+  ]);
   expect(result[4].workspace).toContain('School');
   expect(result.every((r) => JSON.stringify(r.history) === '[]')).toBe(true);
   await recordTimings(page, 'school', 5);
@@ -3893,7 +3960,18 @@ test('a local step list spends no planning request and stops before deletion or 
     1,
   );
   expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(2);
+  await expect(button(root, 'Edit steps')).toHaveCount(0);
   await button(root, 'Continue after review').click();
+  await expect(root.locator('.ai-steps li').nth(1)).toHaveText(
+    'Manual review · Remove the router',
+  );
+  await button(root, 'Edit steps').click();
+  const editor = page.getByRole('dialog', { name: 'Edit steps' });
+  await expect(button(editor, 'Remove · Step 3')).toBeDisabled();
+  await editor
+    .getByLabel('Step 3', { exact: true })
+    .fill('Rename the network page');
+  await button(editor, 'Apply changes').click();
   await page.evaluate(() => {
     const [[key, value]] = [...window.chatFixture.records];
     window.chatFixture.records.set(key, value + ' ');
@@ -3901,6 +3979,86 @@ test('a local step list spends no planning request and stops before deletion or 
   await button(root, 'Run remaining steps').click();
   await expect(root.getByRole('alert')).toBeVisible();
   expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(2);
+});
+async function reviewNameStep(page: Page) {
+  const root = chat(page);
+  await grantProjectAccess(root, 'all');
+  await page.evaluate(
+    (replies) => {
+      window.chatFixture.replies = replies;
+    },
+    [
+      [
+        'Example:',
+        '```json',
+        actions({ op: 'renamePage', page: 'p1', title: 'Campus' }),
+        '```',
+      ].join('\n'),
+      'Check the title before continuing.',
+      actions({ op: 'renamePage', page: 'p1', title: 'Unexpected' }),
+    ],
+  );
+  await stepPlan(
+    page,
+    '1. Name the page Campus\n2. Check title\n3. Label floors',
+  );
+  const run = button(root, 'Run remaining steps');
+  const next = button(root, 'Continue after review');
+  await run.click();
+  await expect(root.locator('.ai-review')).toContainText('Campus');
+  await button(root.locator('.ai-review'), 'Apply to this project').click();
+  return { root, run, next };
+}
+test('a library step waits for the reviewed save before sending the new project context', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  if (!(await page.locator('.project-sidebar').isVisible()))
+    await button(page, 'Navigation').click();
+  await page.locator('.nav-item').first().click();
+  await expect(page.getByLabel('Search local projects')).toBeVisible();
+  await page.evaluate(() => {
+    window.chatFixture.waitForWrite = true;
+  });
+  const { root, run, next } = await reviewNameStep(page);
+  await expect
+    .poll(() => page.evaluate(() => window.chatFixture.paused[0]?.command))
+    .toBe('project_write');
+  await expect(next).toBeHidden();
+  await expect(run).toBeHidden();
+  await expect(button(root, 'Send to Ollama')).toBeDisabled();
+  expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(1);
+  await page.evaluate(() => window.chatFixture.paused.shift()?.release());
+  await next.click();
+  await run.click();
+  await expect(root.locator('.ai-reply').last()).toHaveText(
+    'Check the title before continuing.',
+  );
+  const calls = await page.evaluate(() => window.chatFixture.requests);
+  expect(calls).toHaveLength(2);
+  expect(calls[1].workspace).toContain('Campus');
+});
+test('a reviewed step carries its own saved revision forward and detects a later user edit', async ({
+  page,
+}) => {
+  await desktop(page);
+  await enable(page);
+  const { root, run, next } = await reviewNameStep(page);
+  await expect(tab(page, 'Campus')).toBeVisible();
+  await next.click();
+  await run.click();
+  await expect(root.locator('.ai-reply').last()).toHaveText(
+    'Check the title before continuing.',
+  );
+  await activateOfficeMenu(page, 'Edit', 'Undo');
+  await expect(tab(page, 'Campus')).toHaveCount(0);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await next.click();
+  await run.click();
+  await expect(root.getByRole('alert')).toBeVisible();
+  expect(await page.evaluate(() => window.chatFixture.requests.length)).toBe(2);
+  await expect(tab(page, 'Unexpected')).toHaveCount(0);
 });
 test('planning rejects an action response without changing the open project or repeating a paid request', async ({
   page,

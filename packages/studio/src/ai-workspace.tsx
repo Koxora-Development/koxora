@@ -176,6 +176,7 @@ export function AiReview({
   locale,
   busy,
   reviewAccess,
+  onCommitted,
   remaining = [],
   conflict = false,
 }: {
@@ -183,6 +184,7 @@ export function AiReview({
   locale: string;
   busy: boolean;
   reviewAccess?: ProjectAccess;
+  onCommitted?: (id: string, token: string) => void;
   remaining?: AssistantPlan[];
   conflict?: boolean;
 }) {
@@ -219,6 +221,8 @@ export function AiReview({
           reviewAccess,
           () => live.current,
           true,
+          undefined,
+          onCommitted,
         );
         setResult(status);
         if (status === 'ai.conflict') lock.current = false;
