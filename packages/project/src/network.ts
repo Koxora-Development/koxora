@@ -37,6 +37,26 @@ export const hasNetwork = (page: Page) =>
   page.nodes.some((n) => networkDevice(n) !== undefined) ||
   page.connections.some((e) => networkCable(e) !== undefined);
 export const MAX_NETWORK_PORTS = 256;
+export const MAX_RACK_UNITS = 100;
+
+export function rackKey(name: string) {
+  return name.normalize('NFC').toLowerCase();
+}
+
+export function validRackPosition({
+  rack,
+  unit,
+  height,
+}: Pick<DeviceNetwork, 'rack' | 'unit' | 'height'>) {
+  return (
+    (rack === undefined || named(rack)) &&
+    (unit === undefined || (!!rack && range(unit, MAX_RACK_UNITS))) &&
+    (height === undefined ||
+      (unit !== undefined &&
+        range(height, MAX_RACK_UNITS) &&
+        unit + height - 1 <= MAX_RACK_UNITS))
+  );
+}
 
 function named(value: unknown): value is string {
   return (
@@ -117,12 +137,7 @@ function validDevice(value: DeviceNetwork) {
         !/^[\da-f]{2}([:-])[\da-f]{2}(?:\1[\da-f]{2}){4}$/i.test(value.mac))) ||
     (value.vlan !== undefined && !range(value.vlan, 4094)) ||
     (value.pinned !== undefined && typeof value.pinned !== 'boolean') ||
-    (value.rack !== undefined && !named(value.rack)) ||
-    (value.unit !== undefined && (!value.rack || !range(value.unit, 100))) ||
-    (value.height !== undefined &&
-      (!value.unit ||
-        !range(value.height, 100) ||
-        value.unit + value.height > 101)) ||
+    !validRackPosition(value) ||
     !Array.isArray(value.ports) ||
     value.ports.length > MAX_NETWORK_PORTS
   )

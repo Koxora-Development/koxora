@@ -33,6 +33,17 @@ The final decimal digits in each starting value count up independently. For exam
 
 With more than four ports the dialog shows up to eight matches at a time. Search by port name, patch reference, cable number or visible cable label. Select a port to edit its details. Changing the search leaves staged edits intact. Protected cables reserve their ports and show only a number. See the [offline browser checks](../../tests/browser/network-port-series.spec.ts).
 
+## Find space in a rack
+
+1. Select the device and choose **Format → Network properties → Rack occupancy**. Choose an existing rack on this page or enter a name. Set **Top unit (preview only)** to the last unit in your rack. The preview starts at 100 each time. This limit only narrows the search and the displayed totals. It never resizes the rack or removes devices.
+2. Set **Height (U)**. An empty field means one unit. Choose a free range to start at its lowest unit, choose **First available position** to search from the bottom, or enter **First unit (U)**. The entire device must fit. The search releases this device's previous position and accounts for changes already staged on other devices.
+3. Check the names and ranges in the preview. It groups consecutive units with the same occupants and shows the highest range first. Rows are schematic. A conflict at three units counts as three even when the same devices share all three. For crowded ranges, the preview lists the selected device, up to two other occupants and the number of additional occupants. A hidden or locked device reserves its space without offering its name for selection.
+4. **Use position** stages a placement in a free range. **Apply changes** in Network properties saves all staged edits in one undo step. Escape inside the preview discards only the proposed placement. Escape in Network properties discards the whole batch. Ports, patch references, wiring, pins and drawing coordinates stay intact.
+
+Try the [rack example](../../tests/fixtures/network-rack.ts) with a 20-unit preview. **Server A** starts at U5 and overlaps **Core** at U6–7. The gap at U4–5 is too small for three units. The first fit is U8–10. After staging that change, move **Backup** to U4–5 and check Undo, Redo and reopening offline. The [browser checks](../../tests/browser/network-rack.spec.ts) also cover moving to another rack, invalid sizes and cancellation at 200% interface scale.
+
+The view covers this page only. A device with a rack name but no unit reserves no space. Names match without regard to case after Unicode NFC normalization. Their original spelling stays intact. Only editable devices contribute names to the rack picker. The regular fields in Network properties still allow deliberate overlaps with a warning. A rack position describes physical placement separately from the shape's position on the canvas.
+
 ## Portable data
 
 The [project format](../architecture/project-format.md) uses `org.koxora.network` on devices and cables. The page code exposes it as `network` inside the corresponding shape or connection. A device can use the following profile.
