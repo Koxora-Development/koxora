@@ -28,6 +28,7 @@ import {
 import { change, invalidPortIds } from './network-drafts';
 import { LinkFields, type Translate } from './network-fields';
 import { NetworkPorts } from './network-ports';
+import { RackDialog } from './network-rack-dialog';
 import './network-properties-dialog.css';
 
 type Profile = DeviceNetwork | CableNetwork;
@@ -35,6 +36,9 @@ function DeviceFields({
   t,
   device,
   name,
+  nodes,
+  id,
+  targets,
   invalid,
   update,
   used,
@@ -42,10 +46,14 @@ function DeviceFields({
   t: Translate;
   device: DeviceNetwork;
   name: string;
+  nodes: Node[];
+  id: string;
+  targets: ReturnType<typeof networkTargets>;
   invalid?: Set<string>;
   update: (value: DeviceNetwork) => void;
   used: Map<string, string[]>;
 }) {
+  const [rackOpen, setRackOpen] = useState(false);
   return (
     <>
       <div className="network-grid network-addresses">
@@ -77,16 +85,39 @@ function DeviceFields({
           },
         )}
       </div>
-      <label className="network-option">
-        <input
-          type="checkbox"
-          checked={!!device.pinned}
-          onChange={(e) =>
-            update({ ...device, pinned: e.currentTarget.checked })
-          }
+      <div className="network-rack-actions">
+        <label className="network-option">
+          <input
+            type="checkbox"
+            checked={!!device.pinned}
+            onChange={(e) =>
+              update({ ...device, pinned: e.currentTarget.checked })
+            }
+          />
+          {t('network.pin')}
+        </label>
+        <button
+          type="button"
+          className="button"
+          onClick={() => setRackOpen(true)}
+        >
+          {t('network.rackView')}
+        </button>
+      </div>
+      {rackOpen && (
+        <RackDialog
+          t={t}
+          nodes={nodes}
+          id={id}
+          device={device}
+          targets={targets}
+          close={() => setRackOpen(false)}
+          stage={(value) => {
+            update(value);
+            setRackOpen(false);
+          }}
         />
-        {t('network.pin')}
-      </label>
+      )}
       <NetworkPorts
         t={t}
         device={name}
@@ -332,6 +363,9 @@ export function NetworkPropertiesDialog({
               <DeviceFields
                 key={node.id}
                 name={names.get(node.id)!}
+                id={node.id}
+                nodes={page.nodes}
+                targets={targets}
                 invalid={invalid.get(node.id)}
                 device={networkDevice(node) ?? { version: 1, ports: [] }}
                 update={(value) => update(node.id, value)}
@@ -419,7 +453,11 @@ export function NetworkPropertiesDialog({
                         <bdi>{name}</bdi>
                       </button>
                     ) : (
-                      <bdi key={id}>{name}</bdi>
+                      <bdi key={id}>
+                        {w.problem === 'rack'
+                          ? t('network.rackReserved')
+                          : name}
+                      </bdi>
                     );
                   })}
                 </div>

@@ -2,6 +2,7 @@ import {
   networkAddress,
   networkCable,
   networkDevice,
+  rackKey,
   type Page,
 } from '@koxora/project';
 
@@ -35,8 +36,9 @@ export function networkWarnings(page: Page) {
     if (d?.ip) claim('address', networkAddress(d.ip)!, id);
     if (d?.mac) claim('mac', d.mac.toLowerCase().replaceAll('-', ':'), id);
     if (d?.rack && d.unit) {
+      const rack = rackKey(d.rack);
       for (let u = d.unit; u < d.unit + (d.height ?? 1); u++) {
-        const key = d.rack.toLowerCase() + '|' + u;
+        const key = rack + '|' + u;
         claim('rack', key, id);
       }
     }

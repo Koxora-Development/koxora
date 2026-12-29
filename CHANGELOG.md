@@ -2,6 +2,7 @@
 
 ## In development
 
+- **Rack occupancy.** In **Format → Network properties**, preview the rack on this page and find space for a device. Check overlapping units, choose a free range and apply several placements in one undo step.
 - **File menu.** Choose **Import** for Koxora projects, draw.io files, diagrams from text and SQL schemas. Choose **Export** for page images, HTML and diagram structures. Save and Print stay in the main File menu.
 - **Editor recovery.** Reopen a page after interrupted input to review local JSON, Mermaid, DOT or Markdown drafts. If the drawing changed, copy the text from the preview to reconcile it manually.
 - **Project transfers.** Desktop moves now check both saved versions while holding both project locks. After an interrupted move, check both projects and their previous saves before retrying.
