@@ -24,7 +24,8 @@ import { STACK_KEY } from './stacking';
 import { LINK_KEY } from './links';
 import { MIN_SIZE } from './interaction';
 import { connectionPath, type ConnectionOptions } from './connections';
-import { CONNECTION_KEY, ELEMENT_KEY } from './shapes';
+import { CONNECTION_KEY, ELEMENT_KEY, type ShapeKind } from './shapes';
+import { drawioDevice, type DrawioDeviceMode } from './drawio-devices';
 import { appendCaption, type DrawioLabel } from './drawio-label';
 import { RICH_TEXT_KEY, richTextJson } from './rich-text';
 import { DrawioStyle, decimal } from './drawio-style';
@@ -43,11 +44,17 @@ import {
   onlyElements,
 } from './drawio-source';
 export { DrawioError, drawioBytes } from './drawio-source';
+export type { DrawioDeviceMode } from './drawio-devices';
 
 export interface DrawioReport {
   total: number;
   // Only for the import preview. Source IDs never become project references.
-  changes: { id: string; properties: string[]; elementId?: string }[];
+  changes: {
+    id: string;
+    properties: string[];
+    elementId?: string;
+    device?: ShapeKind;
+  }[];
   pageLinks: { id: string; pageIndex: number }[];
   skippedLinks: number;
   formattedLabels: number;
@@ -65,6 +72,7 @@ interface Cell {
   geometry?: Element;
   label: DrawioLabel;
   image?: DrawioPicture | null;
+  device?: ShapeKind;
   destination: string | null;
   style: DrawioStyle;
   edge: boolean;
@@ -367,6 +375,7 @@ interface ReportRow {
   properties: string[];
   destination: string | null;
   node?: Node;
+  device?: ShapeKind;
   edge?: Connection;
   captionOwner?: string;
 }
@@ -378,6 +387,7 @@ async function convert(
   features: Set<string>,
   remaining: number,
   images: DrawioImages,
+  deviceMode: DrawioDeviceMode,
 ) {
   const roots = onlyElements(model);
   requireInput(roots.length === 1 && roots[0].tagName === 'root');
@@ -495,7 +505,9 @@ async function convert(
     let loc = { ...origin, layerId, depth: origin.depth + 1 };
     if (cell.vertex) {
       const shape = geometry(cell, origin);
-      const kind = cell.image !== undefined ? 'rectangle' : style.shape();
+      cell.device = drawioDevice(style, deviceMode);
+      const kind =
+        cell.image !== undefined ? 'rectangle' : (cell.device ?? style.shape());
       if (cell.image) {
         features.add(ARTWORK_FEATURE);
         const aspect = style.get('imageAspect') ?? '1';
@@ -527,10 +539,11 @@ async function convert(
             ...(cell.image && { [ARTWORK_KEY]: { version: 1 } }),
             [ELEMENT_KEY]: {
               version: 1,
-              style:
-                cell.image !== undefined
-                  ? style.imageAppearance(!!cell.image)
-                  : style.appearance(false, kind === 'text' || cell.group),
+              style: style.nodeAppearance(
+                kind,
+                kind === 'text' || cell.group,
+                !!cell.image,
+              ),
             },
           },
         });
@@ -561,6 +574,7 @@ async function convert(
       properties: cell.style.finish(),
       destination: cell.destination,
       node,
+      device: cell.device,
       edge,
       captionOwner: cell.captionOwner,
     });
@@ -617,6 +631,7 @@ function finishReport(
     properties,
     destination,
     node,
+    device,
     edge,
     captionOwner,
   } of rows) {
@@ -646,7 +661,12 @@ function finishReport(
     }
     if (properties.length) {
       const elementId = (node ?? edge)?.id ?? captionOwner;
-      report.changes.push({ id, properties, ...(elementId && { elementId }) });
+      report.changes.push({
+        id,
+        properties,
+        ...(elementId && { elementId }),
+        ...(device && { device }),
+      });
     }
   }
   return report;
@@ -668,6 +688,7 @@ export async function importDrawio(
   now: string,
   signal: AbortSignal,
   normalizeArtwork?: DrawioArtworkDecoder,
+  deviceMode: DrawioDeviceMode = 'standard',
 ): Promise<DrawioImport> {
   try {
     withinBudget(file.size <= drawioBytes && title.length <= 256);
@@ -698,7 +719,15 @@ export async function importDrawio(
           pageId: page.id,
         });
       rows.push(
-        await convert(source.model, page, makeId, features, remaining, images),
+        await convert(
+          source.model,
+          page,
+          makeId,
+          features,
+          remaining,
+          images,
+          deviceMode,
+        ),
       );
       budget.check();
       remaining -= source.model.children[0].children.length;

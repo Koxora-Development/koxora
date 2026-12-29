@@ -4,8 +4,10 @@ import { translate, type MessageKey } from '@koxora/i18n';
 import type { Project } from '@koxora/project';
 import {
   DrawioError,
+  drawioBytes,
   importDrawio,
   buildScene,
+  type DrawioDeviceMode,
   type DrawioImport,
 } from '@koxora/editor-core';
 import {
@@ -56,6 +58,10 @@ export function DrawioDialog({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
   const [candidate, setCandidate] = useState<DrawioImport | null>(null);
+  const [devices, setDevices] = useState<{
+    source: File;
+    mode: DrawioDeviceMode;
+  } | null>(null);
   const [index, setPageIndex] = useState(0);
   const [location, locate] = useState<PreviewHighlight>();
   function setIndex(next: number) {
@@ -66,6 +72,7 @@ export function DrawioDialog({
   const pages = candidate?.project.documents[0].pages;
   const page = pages?.[index],
     report = candidate?.reports[index];
+  const deviceCount = report?.changes.filter((row) => row.device).length ?? 0;
   const scene = useMemo(
     () =>
       page && candidate ? buildScene(page, [], [], candidate.project) : null,
@@ -93,29 +100,45 @@ export function DrawioDialog({
     reader.current?.abort();
     onClose();
   }
-  async function choose(file: File) {
+  async function choose(file: File, mode?: DrawioDeviceMode) {
+    if (busy || saving.current) return;
     reader.current?.abort();
     const controller = new AbortController();
     reader.current = controller;
     setCandidate(null);
+    setDevices(mode ? { source: file, mode } : null);
     setError(null);
     setFilename(file.name);
     setReading(true);
-    setIndex(0);
+    setIndex(mode ? index : 0);
     try {
+      // Rebuild routes on the chosen contours and validate the entire file
+      // before enabling either save action. Never reread a changed disk file.
+      if (file.size > drawioBytes) throw new DrawioError('limit');
+      const source = mode
+        ? file
+        : new File([await file.arrayBuffer()], file.name);
+      controller.signal.throwIfAborted();
       const title =
         file.name
           .replace(/(?:\.drawio)?\.(?:xml|png|svg|drawio)$/i, '')
           .trim() || 'draw.io';
       const result = await importDrawio(
-        file,
+        source,
         title,
         () => crypto.randomUUID(),
         new Date().toISOString(),
         controller.signal,
         normalizeArtwork,
+        mode,
       );
-      if (!controller.signal.aborted) setCandidate(result);
+      if (!controller.signal.aborted) {
+        setCandidate(result);
+        if (
+          result.reports.some((item) => item.changes.some((row) => row.device))
+        )
+          setDevices({ source, mode: mode ?? 'standard' });
+      }
     } catch (cause) {
       if (!controller.signal.aborted)
         setError(
@@ -172,6 +195,34 @@ export function DrawioDialog({
           }}
         />
       </label>
+      {devices && (
+        <div
+          className="drawio-devices"
+          role="radiogroup"
+          aria-label={t('drawio.devices')}
+        >
+          <span aria-hidden="true">{t('drawio.devices')}</span>
+          {(
+            [
+              ['standard', 'drawio.standard'],
+              ['isometric', 'drawio.isometric'],
+              ['rectangle', 'drawio.rectangles'],
+            ] as const
+          ).map(([mode, label]) => (
+            <label key={mode}>
+              <input
+                type="radio"
+                name="drawio-devices"
+                value={mode}
+                disabled={busy || working}
+                checked={devices.mode === mode}
+                onChange={() => void choose(devices.source, mode)}
+              />
+              {t(label)}
+            </label>
+          ))}
+        </div>
+      )}
       {reading && <p role="status">{t('operation.importing')}</p>}
       {error && (
         <p role="alert" className="source-feedback">
@@ -211,6 +262,12 @@ export function DrawioDialog({
                   <b>{number.format(Number(value))}</b>
                 </div>
               ))}
+              {deviceCount > 0 && (
+                <div className="drawio-count">
+                  <span>{t('drawio.recognized')}</span>
+                  <b>{number.format(deviceCount)}</b>
+                </div>
+              )}
               {!!report.formattedLabels && (
                 <div className="drawio-count">
                   <span>{t('drawio.formattedLabels')}</span>
@@ -241,6 +298,9 @@ export function DrawioDialog({
                   {t('drawio.skippedLinks')}
                   <b>{number.format(report.skippedLinks)}</b>
                 </div>
+              )}
+              {deviceCount > 0 && (
+                <p className="drawio-label-notes">{t('drawio.deviceHint')}</p>
               )}
               {!!notes.length && (
                 <div className="drawio-label-notes">

@@ -24,7 +24,10 @@ export function DrawioChanges({
   const [query, setQuery] = useState('');
   const [start, setStart] = useState(0);
   const t = (key: MessageKey) => translate(locale, key);
-  const rows = useMemo(() => reviewRows(changes, scene), [changes, scene]);
+  const rows = useMemo(
+    () => reviewRows(changes, scene, locale),
+    [changes, scene, locale],
+  );
   const matches = useMemo(() => filterReviewRows(rows, query), [rows, query]);
   const shown = matches.slice(start, start + perPage);
   const many = matches.length > perPage;
@@ -86,7 +89,7 @@ export function DrawioChanges({
       </div>
       {shown.some((row) => !row.location) && <p>{t('drawio.noPreview')}</p>}
       <ul>
-        {shown.map(({ id, label, properties, location }) => {
+        {shown.map(({ id, label, properties, location, symbol }) => {
           const caption =
             label.length > 100 ? label.slice(0, 100) + '…' : label;
           const cell = (
@@ -102,7 +105,13 @@ export function DrawioChanges({
                   className="button drawio-locate"
                   aria-pressed={selected === id}
                   title={t('drawio.locate')}
-                  aria-label={[t('drawio.locate'), id, caption, ...properties]
+                  aria-label={[
+                    t('drawio.locate'),
+                    id,
+                    caption,
+                    symbol,
+                    ...properties,
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                   onClick={() => select(selected === id ? undefined : location)}
@@ -113,6 +122,7 @@ export function DrawioChanges({
                         <bdi>{caption}</bdi>
                       </strong>
                     )}
+                    {symbol && <span>{symbol} · </span>}
                     {cell}
                   </span>
                   <Icon name="search" />

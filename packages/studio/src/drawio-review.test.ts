@@ -3,6 +3,31 @@ import { buildScene } from '@koxora/editor-core';
 import { campusNetwork, networkPage } from '../../../tests/fixtures/network';
 import { filterReviewRows, reviewRows } from './drawio-review';
 
+test('only visible devices contribute their translated replacement names to search', () => {
+  const scene = buildScene(networkPage(campusNetwork()));
+  const rows = reviewRows(
+    [
+      {
+        id: 'a',
+        elementId: scene.nodes[0].id,
+        properties: ['shape'],
+        device: 'isometric-switch',
+      },
+      {
+        id: 'b',
+        elementId: 'absent',
+        properties: ['shape'],
+        device: 'isometric-switch',
+      },
+    ],
+    scene,
+    'de',
+  );
+  expect(rows[0].symbol).toBe('Isometrischer Netzwerk-Switch');
+  expect(rows[1].symbol).toBe('');
+  expect(filterReviewRows(rows, 'netzwerk-switch')).toEqual([rows[0]]);
+});
+
 test('review locations use visible geometry, external labels and the converted path', () => {
   const scene = buildScene(networkPage(campusNetwork()));
   const node = scene.nodes[0];

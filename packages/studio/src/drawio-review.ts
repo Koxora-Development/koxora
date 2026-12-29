@@ -3,18 +3,23 @@ import {
   type DrawioReport,
   type Scene,
 } from '@koxora/editor-core';
+import { translate, type MessageKey } from '@koxora/i18n';
 
 import type { PreviewHighlight } from './diagram-live-preview';
 
 // Use only the already converted, visible scene. Looking up raw source
 // labels here would reveal hidden text and bypass the importer's allowlist.
-export function reviewRows(changes: DrawioReport['changes'], scene: Scene) {
+export function reviewRows(
+  changes: DrawioReport['changes'],
+  scene: Scene,
+  locale = 'en',
+) {
   const visible = new Map(
     [...scene.nodes, ...scene.connections]
       .filter((item) => item.style.opacity > 0)
       .map((item) => [item.id, item]),
   );
-  return changes.map(({ id, properties, elementId }) => {
+  return changes.map(({ id, properties, elementId, device }) => {
     const item = elementId ? visible.get(elementId) : undefined;
     const label = item
       ? sceneDisplayText(item).trim().replace(/\s+/gu, ' ')
@@ -30,7 +35,11 @@ export function reviewRows(changes: DrawioReport['changes'], scene: Scene) {
           }),
         }
       : undefined;
-    return { id, label, properties, location };
+    const symbol =
+      item && device
+        ? translate(locale, ('shape.' + device) as MessageKey)
+        : '';
+    return { id, label, properties, location, symbol };
   });
 }
 
@@ -41,7 +50,9 @@ export function filterReviewRows(
   const normalize = (text: string) => text.normalize('NFC').toLowerCase();
   const term = normalize(query.trim());
   if (!term) return rows;
-  return rows.filter(({ id, label, properties }) =>
-    [id, label, ...properties].some((value) => normalize(value).includes(term)),
+  return rows.filter(({ id, label, properties, symbol }) =>
+    [id, label, symbol, ...properties].some((value) =>
+      normalize(value).includes(term),
+    ),
   );
 }

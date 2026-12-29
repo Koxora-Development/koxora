@@ -13,6 +13,7 @@ import {
   type DrawioLabel,
 } from './drawio-label';
 import { drawioShape } from './drawio-shapes';
+import { supportsLabelPosition, type ShapeKind } from './shapes';
 import {
   drawioImageStyleLimit,
   requireInput,
@@ -179,8 +180,9 @@ export class DrawioStyle {
   shape() {
     return drawioShape(this);
   }
-  imageAppearance(embedded: boolean) {
-    const style = this.appearance(false, embedded);
+  nodeAppearance(kind: ShapeKind, transparent: boolean, embedded: boolean) {
+    const style = this.appearance(false, transparent || embedded);
+    if (!supportsLabelPosition(kind)) return style;
     const position = this.get('verticalLabelPosition') ?? 'middle';
     const align = this.get('verticalAlign');
     if (position === 'bottom' || position === 'top')
