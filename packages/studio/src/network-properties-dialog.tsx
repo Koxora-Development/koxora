@@ -3,11 +3,9 @@ import { Dialog } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
   canonical,
-  MAX_NETWORK_PORTS,
   NETWORK_KEY,
   networkDevice,
   networkCable,
-  networkMedia,
   validNetworkPage,
   type DeviceNetwork,
   type CableNetwork,
@@ -15,7 +13,6 @@ import {
   type Node,
   type Connection,
   type Page,
-  type LinkDetails,
 } from '@koxora/project';
 import {
   duplicatesNetworkPath,
@@ -25,87 +22,30 @@ import {
 import {
   deviceWiring,
   networkTargets,
+  shortCableName,
   type SocketKey,
 } from './network-targets';
+import { change, invalidPortIds } from './network-drafts';
+import { LinkFields, type Translate } from './network-fields';
+import { NetworkPorts } from './network-ports';
 import './network-properties-dialog.css';
 
 type Profile = DeviceNetwork | CableNetwork;
-type Translate = (key: MessageKey) => string;
-function change<T extends object>(
-  value: T,
-  key: keyof T,
-  raw: string,
-  number = false,
-): T {
-  const next = { ...value };
-  if (raw === '') delete next[key];
-  // Keep incomplete numeric input across item changes. Validation refuses
-  // non-integer drafts and only the empty string explicitly clears a value.
-  else
-    Object.assign(next, {
-      [key]: number && /^\d{1,9}$/.test(raw) ? Number(raw) : raw,
-    });
-  return next;
-}
-function LinkFields({
-  t,
-  value,
-  update,
-}: {
-  t: Translate;
-  value: LinkDetails;
-  update: (v: LinkDetails) => void;
-}) {
-  return (
-    <>
-      <label>
-        {t('network.medium')}
-        <select
-          value={value.medium ?? ''}
-          onChange={(e) =>
-            update(change(value, 'medium', e.currentTarget.value))
-          }
-        >
-          <option value="">—</option>
-          {networkMedia.map((m) => (
-            <option key={m} value={m}>
-              {t(('network.' + m) as MessageKey)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        {t('network.speed')}
-        <input
-          type="text"
-          inputMode="numeric"
-          maxLength={16}
-          value={value.speed ?? ''}
-          onChange={(e) =>
-            update(change(value, 'speed', e.currentTarget.value, true))
-          }
-        />
-      </label>
-    </>
-  );
-}
-
 function DeviceFields({
   t,
   device,
+  name,
+  invalid,
   update,
   used,
 }: {
   t: Translate;
   device: DeviceNetwork;
+  name: string;
+  invalid?: Set<string>;
   update: (value: DeviceNetwork) => void;
   used: Map<string, string[]>;
 }) {
-  const modify = (index: number, port: NetworkPort) =>
-    update({
-      ...device,
-      ports: device.ports.map((p, i) => (index === i ? port : p)),
-    });
   return (
     <>
       <div className="network-grid network-addresses">
@@ -147,70 +87,14 @@ function DeviceFields({
         />
         {t('network.pin')}
       </label>
-      <h3>
-        {t('network.ports')} · {device.ports.length}
-      </h3>
-      {device.ports.map((port, index) => (
-        <div className="network-port" key={port.id}>
-          <div className="network-grid">
-            <label>
-              {t('network.port')}
-              <input
-                maxLength={80}
-                required
-                value={port.name}
-                onChange={(e) =>
-                  modify(index, { ...port, name: e.currentTarget.value })
-                }
-              />
-            </label>
-            <LinkFields
-              t={t}
-              value={port}
-              update={(v) => modify(index, v as NetworkPort)}
-            />
-            <label>
-              {t('network.patch')}
-              <input
-                maxLength={80}
-                value={port.patch ?? ''}
-                onChange={(e) =>
-                  modify(index, change(port, 'patch', e.currentTarget.value))
-                }
-              />
-            </label>
-          </div>
-          <div className="network-port-footer">
-            <span>{[...new Set(used.get(port.id))].join(', ')}</span>
-            <button
-              type="button"
-              className="button"
-              disabled={used.has(port.id)}
-              onClick={() =>
-                update({
-                  ...device,
-                  ports: device.ports.filter((p) => p !== port),
-                })
-              }
-            >
-              {t('packs.remove')}
-            </button>
-          </div>
-        </div>
-      ))}
-      <button
-        className="button"
-        type="button"
-        disabled={device.ports.length >= MAX_NETWORK_PORTS}
-        onClick={() =>
-          update({
-            ...device,
-            ports: [...device.ports, { id: crypto.randomUUID(), name: '' }],
-          })
-        }
-      >
-        {t('network.addPort')}
-      </button>
+      <NetworkPorts
+        t={t}
+        device={name}
+        invalid={invalid}
+        ports={device.ports}
+        used={used}
+        update={(ports) => update({ ...device, ports })}
+      />
     </>
   );
 }
@@ -348,7 +232,7 @@ export function NetworkPropertiesDialog({
   apply: (cmd: EditCommand) => boolean;
   close: () => void;
 }) {
-  const t = (key: MessageKey) => translate(locale, key);
+  const t: Translate = (key, values) => translate(locale, key, values);
   const targets = useMemo(
     () => networkTargets(base, (key) => translate(locale, key)),
     [base, locale],
@@ -378,7 +262,14 @@ export function NetworkPropertiesDialog({
       connections: base.connections.map((e) => preview(e)),
     };
   }, [base, changes]);
-  const valid = validNetworkPage(page);
+  const invalid = new Map<string, Set<string>>();
+  for (const original of base.nodes) {
+    const draft = changes.get(original.id);
+    if (!draft || !('ports' in draft)) continue;
+    const ids = invalidPortIds(draft.ports, networkDevice(original)?.ports);
+    if (ids.size) invalid.set(original.id, ids);
+  }
+  const valid = !invalid.size && validNetworkPage(page);
   const duplicate = valid && duplicatesNetworkPath(base, page.connections);
   const warnings = valid ? networkWarnings(page) : [];
   const item = items.get(selected ?? '') ?? groups[0]?.items[0];
@@ -440,6 +331,8 @@ export function NetworkPropertiesDialog({
             <>
               <DeviceFields
                 key={node.id}
+                name={names.get(node.id)!}
+                invalid={invalid.get(node.id)}
                 device={networkDevice(node) ?? { version: 1, ports: [] }}
                 update={(value) => update(node.id, value)}
                 used={wiring.used}
@@ -514,7 +407,8 @@ export function NetworkPropertiesDialog({
                 )}
                 <div className="network-affected">
                   {Array.from(new Set(w.items), (id) => {
-                    const name = targets.cableNames.get(id) ?? names.get(id);
+                    const cable = targets.cableNames.get(id);
+                    const name = cable ? shortCableName(cable) : names.get(id);
                     return items.has(id) ? (
                       <button
                         key={id}

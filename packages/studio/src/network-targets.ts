@@ -15,6 +15,11 @@ import {
 
 type Item = Node | Connection;
 
+// Keep previews short while allowing a search to find the full cable label.
+export function shortCableName(name: string) {
+  return name.length > 110 ? name.slice(0, 109) + '…' : name;
+}
+
 /** Freeze the menu order for the lifetime of the dialog. Editing a shape or
  * assigning its first port must not move either endpoint under the cursor. */
 export function networkTargets(base: Page, t: (key: MessageKey) => string) {
@@ -42,7 +47,7 @@ export function networkTargets(base: Page, t: (key: MessageKey) => string) {
   const connections: Connection[] = [];
   for (const [i, edge] of base.connections.entries()) {
     const { sourceId = '', targetId = '' } = edge;
-    const text = readConnection(edge).label.slice(0, 100);
+    const text = readConnection(edge).label;
     const number = '#' + (i + 1);
     cableNames.set(
       edge.id,
@@ -55,7 +60,7 @@ export function networkTargets(base: Page, t: (key: MessageKey) => string) {
         (names.get(sourceId) ?? '—') +
         ' → ' +
         (names.get(targetId) ?? '—') +
-        (text ? ' · ' + text : ''),
+        (text ? ' · ' + text.slice(0, 100) : ''),
     );
     if (devices.has(sourceId) || devices.has(targetId) || networkCable(edge))
       cables.push(edge);

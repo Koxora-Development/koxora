@@ -1,9 +1,32 @@
 import { expect, test } from 'vitest';
 import { NETWORK_KEY, networkDevice } from '@koxora/project';
 import { campusNetwork, networkPage } from '../../../tests/fixtures/network';
-import { deviceWiring, networkTargets } from './network-targets';
+import { CONNECTION_KEY } from '@koxora/editor-core';
+import {
+  deviceWiring,
+  networkTargets,
+  shortCableName,
+} from './network-targets';
 
 const page = () => networkPage(campusNetwork());
+
+test('socket search keeps the full editable label and excludes protected text', () => {
+  const base = page();
+  const edge = base.connections[0];
+  const label = 'a'.repeat(124) + 'Fiber';
+  edge.extensions[CONNECTION_KEY] = { version: 1, label };
+  edge.extensions[NETWORK_KEY] = { version: 1, sourcePort: 'p1' };
+  const used = () =>
+    deviceWiring(
+      edge.sourceId!,
+      base.connections,
+      networkTargets(base, (key) => key),
+    ).used.get('p1')![0];
+  expect(used()).toBe('#1 · ' + label);
+  expect(shortCableName(used())).toHaveLength(110);
+  base.layers[0].locked = true;
+  expect(used()).toBe('#1');
+});
 
 test('ordinary equipment and attached cables are offered without creating profiles or reordering the menu', () => {
   const base = page();

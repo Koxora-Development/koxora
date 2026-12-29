@@ -22,6 +22,17 @@ The list groups built-in devices and configured shapes first, then their cables,
 
 Two ends sharing a socket produce a warning even on a single loop. The port lists the cable once. Rewiring two imported loops into an identical path blocks **Apply changes**. Choose a different port pair or keep a distinct route. Existing imported paths stay intact when unrelated properties change.
 
+## Number switch ports and map a patch panel
+
+1. Import [the equipment example](../examples/network-devices.drawio) and open **Campus**. In **Format → Network properties**, choose **Distribution → Numbered ports**. Leave **LAN 01** and **24** in place. Enter **PP-A/101** for the first patch panel port, choose copper and set the speed to 1000 Mbit/s.
+2. Compare the preview with the panel schedule. **LAN 01** maps to **PP-A/101** and **LAN 24** to **PP-A/124**. Choose **Insert series**. All ports are staged on this switch. No cable has moved. Try the same range again to see the conflicting name, then press Escape to return to the staged ports.
+3. Assign **LAN 01** to the source of **PoE** and **LAN 24** to the source of **Fiber**. Search for **PP-A/124**, open the matching port and change its name to **Backup NAS**. Searching for the cable label **Fiber** finds the same port. Removal stays disabled while the cable is attached.
+4. Choose **Apply changes** once. Undo removes both the new ports and their assignments. Redo and reopen offline to check the mapping. Cancelling the parent dialog discards all staged edits.
+
+The final decimal digits in each starting value count up independently. For example, `Gi1/0/09` becomes `Gi1/0/10`. Leading zeros set a minimum width. Leave the patch field empty for ordinary switch ports. Each port gets its own ID when inserted. Only the text mapping is stored, so a reference cannot create another device, a cable or an electrical connection. An invalid name, speed, duplicate port name on this device or capacity overrun rejects the whole series.
+
+With more than four ports the dialog shows up to eight matches at a time. Search by port name, patch reference, cable number or visible cable label. Select a port to edit its details. Changing the search leaves staged edits intact. Protected cables reserve their ports and show only a number. See the [offline browser checks](../../tests/browser/network-port-series.spec.ts).
+
 ## Portable data
 
 The [project format](../architecture/project-format.md) uses `org.koxora.network` on devices and cables. The page code exposes it as `network` inside the corresponding shape or connection. A device can use the following profile.
