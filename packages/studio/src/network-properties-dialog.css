@@ -1,5 +1,18 @@
-.studio-dialog.network-properties[open] {
-  width: min(94vw, 48rem);
+.studio-dialog.network-dialog.network-properties[open] {
+  font-size: calc(0.8125rem * var(--ui-scale, 1));
+  scroll-padding-block: 1em 6em;
+  container-type: inline-size;
+}
+.studio-dialog.network-properties .button {
+  font-size: calc(0.76rem * var(--ui-scale, 1));
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+}
+.studio-dialog.network-dialog.network-properties input:not([type='checkbox']),
+.studio-dialog.network-properties input:not([type='checkbox'])::placeholder {
+  font-size: inherit;
 }
 .network-properties :is(input:not([type='checkbox']), select) {
   display: block;
@@ -32,7 +45,12 @@
   gap: 0.8em;
 }
 .network-grid.network-addresses {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16em), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@container (max-width: 48em) {
+  .network-grid.network-addresses {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr));
+  }
 }
 .network-port {
   border: 1px solid var(--line);
@@ -52,6 +70,65 @@
 .network-port-footer span {
   font-size: 0.92em;
   color: var(--muted);
+  min-width: 0;
+  flex: 1 1 16em;
+}
+.network-properties .network-shape-hint {
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 0.7em;
+  color: var(--ink);
+}
+.network-wiring {
+  margin-top: 1.15em;
+}
+.network-wiring h3 {
+  margin-bottom: 0.5em;
+}
+.network-wire {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 15em);
+  align-items: center;
+  gap: 0.75em;
+  border-top: 1px solid var(--line);
+  padding-block: 0.55em;
+}
+.network-endpoint {
+  min-width: 0;
+}
+.network-properties .network-jump {
+  gap: 0.5em;
+  color: var(--accent);
+  justify-content: space-between;
+  text-align: start;
+  min-width: 0;
+}
+.network-jump bdi {
+  min-width: 0;
+}
+.network-jump::after {
+  content: '›';
+  font-size: 1.35em;
+  line-height: 1;
+}
+.network-endpoint .network-jump {
+  width: 100%;
+  margin-top: 0.45em;
+}
+.network-pages {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  justify-content: space-between;
+  margin-block: 0.6em;
+}
+.network-pages span {
+  text-align: center;
+}
+@container (max-width: 32em) {
+  .network-wire {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.45em;
+  }
 }
 .network-warnings {
   padding: 0.8em 0.8em 0.8em 2em;
@@ -59,7 +136,17 @@
   background: var(--surface-muted);
 }
 .network-warnings li + li {
-  margin-top: 0.45em;
+  margin-top: 0.8em;
+}
+.network-affected {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45em;
+  margin-block-start: 0.35em;
+}
+.network-affected > bdi {
+  min-width: 0;
 }
 .network-properties .dialog-actions {
   margin-top: 1em;

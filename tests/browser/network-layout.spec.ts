@@ -143,7 +143,7 @@ test('stage network edits, diagnose a shared physical socket, undo and keep the 
   await item.selectOption({ index: 8 });
   await source.selectOption({ label: 'WAN' });
   await expect(
-    dialog.getByText('Multiple cables use this physical port'),
+    dialog.getByText('Multiple cable ends use this physical port'),
   ).toBeVisible();
   await item.selectOption({ index: 0 });
   await expect(
@@ -159,7 +159,7 @@ test('stage network edits, diagnose a shared physical socket, undo and keep the 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await open();
   await expect(
-    dialog.getByText('Multiple cables use this physical port'),
+    dialog.getByText('Multiple cable ends use this physical port'),
   ).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Redo', exact: true }).click();

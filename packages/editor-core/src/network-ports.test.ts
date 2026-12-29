@@ -373,6 +373,40 @@ test('network-only changes respect the source edit budget and a reverted typing 
     applyPageCode(project, doc, numerous, JSON.stringify(edit), id, now),
   ).toThrow();
 });
+test('imported loops compare both orientations when a port change would duplicate a path', async () => {
+  const project = wired();
+  const page = networkPage(project);
+  const device = page.nodes[0];
+  networkDevice(device)!.ports.push({ id: 'p3', name: 'LAN 2' });
+  const first = page.connections[0];
+  first.targetId = first.sourceId;
+  first.waypoints = [
+    { x: 150, y: 30 },
+    { x: 150, y: 60 },
+  ];
+  const sockets = { version: 1, sourcePort: 'p1', targetPort: 'p2' };
+  first.extensions[NETWORK_KEY] = sockets;
+  const second = structuredClone(first);
+  second.id = id();
+  second.extensions[NETWORK_KEY] = { ...sockets, targetPort: 'p3' };
+  page.connections.push(second);
+  validateProject(project);
+  const change = (sourcePort: string, targetPort: string) =>
+    edit(project, [
+      { id: second.id, value: { version: 1, sourcePort, targetPort } },
+    ]);
+  expect(() => change('p1', 'p2')).toThrow(/duplicate/);
+  const distinct = change('p3', 'p2');
+  const saved = await importProject(await exportProject(distinct));
+  expect(networkCable(networkPage(saved).connections.at(-1)!)).toMatchObject({
+    sourcePort: 'p3',
+    targetPort: 'p2',
+  });
+  second.waypoints.reverse();
+  expect(() => change('p2', 'p1')).toThrow(/duplicate/);
+  // The same port order on the reversed bends follows a different route.
+  expect(() => change('p1', 'p2')).not.toThrow();
+});
 test('keep different parallel paths portable when assigning sockets or changing routing', () => {
   const project = wired(),
     page = networkPage(project),
