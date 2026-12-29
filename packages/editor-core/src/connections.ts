@@ -139,19 +139,22 @@ export function pointsBounds(points: Point[], padding = 0): Bounds {
     height: bottom - y + 2 * padding,
   };
 }
-// Imported polyline data can contain additional fields or more waypoints.
-// Only offer the two handles when an edit preserves all stored information.
+export function editableBendCount(routing: Routing, count: number) {
+  return count === 2 || (routing === 'orthogonal' && count === 4);
+}
+// Imported polyline data can contain extra fields or unsupported waypoint
+// counts. Offer handles only when an edit preserves all stored information.
 export function canBendConnection(edge: Connection): boolean {
+  if (!edge.waypoints.length) return true;
+  const options = readConnection(edge);
   return (
-    edge.waypoints.length === 0 ||
-    (edge.waypoints.length === 2 &&
-      (readConnection(edge).routing !== 'curved' ||
-        readConnection(edge).cubicControls === true) &&
-      edge.waypoints.every(
-        (p) =>
-          validConnectionPoint(p) &&
-          Object.keys(p).every((k) => k === 'x' || k === 'y'),
-      ))
+    editableBendCount(options.routing, edge.waypoints.length) &&
+    (options.routing !== 'curved' || options.cubicControls === true) &&
+    edge.waypoints.every(
+      (p) =>
+        validConnectionPoint(p) &&
+        Object.keys(p).every((k) => k === 'x' || k === 'y'),
+    )
   );
 }
 
@@ -275,11 +278,12 @@ export function connectionPath(
 /** Give straight or aligned routes two distinct initial grips. */
 export function connectionGrips(path: ConnectionPath, manual = false): Point[] {
   const { points } = path;
+  if (manual) return points.slice(1, -1);
   const a = points[0],
     b = points.at(-1)!;
   if (
     points.length === 4 &&
-    (manual || points[1].x !== points[2].x || points[1].y !== points[2].y)
+    (points[1].x !== points[2].x || points[1].y !== points[2].y)
   )
     return points.slice(1, 3);
   return [1 / 3, 2 / 3].map((t) => ({

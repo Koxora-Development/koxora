@@ -509,6 +509,7 @@ export function importPageCode(
         newEdges.slice(0, i + 64),
         now,
         wiring.cables,
+        'import',
       );
     next = withLayers(next, mappedLayers);
     const result = next.documents

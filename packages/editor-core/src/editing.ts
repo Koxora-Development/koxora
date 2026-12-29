@@ -101,6 +101,7 @@ import {
   readConnection,
   readConnectionEndpoints,
   canBendConnection,
+  editableBendCount,
   withBends,
   validConnectionPoint,
   FLOATING_CONNECTIONS_FEATURE,
@@ -1018,7 +1019,7 @@ export function applyEdit(
     if (
       initial !== undefined &&
       (!Array.isArray(initial) ||
-        initial.length !== 2 ||
+        !editableBendCount(command.options.routing, initial.length) ||
         !Array.from(initial).every(validConnectionPoint) ||
         !canBendConnection(edge))
     )
@@ -1232,7 +1233,11 @@ export function applyEdit(
     if (!canBendConnection(edge)) throw new EditError('unsupported');
     if (
       !Array.isArray(command.points) ||
-      ![0, 2].includes(command.points.length) ||
+      (command.points.length !== 0 &&
+        !editableBendCount(
+          readConnection(edge).routing,
+          command.points.length,
+        )) ||
       !Array.from(command.points).every(validConnectionPoint)
     )
       throw new EditError('invalid');

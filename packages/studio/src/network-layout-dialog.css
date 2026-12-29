@@ -39,3 +39,11 @@
 .network-dialog .dialog-actions {
   flex-wrap: wrap;
 }
+.network-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 1.5em;
+}
+.network-result strong {
+  color: var(--accent);
+}
