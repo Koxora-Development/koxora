@@ -11,6 +11,15 @@ Development preview for #143 and #144. DIAG-015, EDIT-003–007, EDIT-015, CORE-
 
 A shared visual anchor is always available. Physical socket reuse, conflicting media, a requested speed above a port limit, power with data speed, different device VLANs, duplicate IP or MAC addresses and overlapping rack positions produce advisory warnings. Separate address spaces, trunks or other deliberate exceptions may be saved. The dialog lists up to 50 warnings and counts the rest. Identical duplicate paths on the same layer still require a distinct port pair, style, label, bend or geometric anchor.
 
+## Find a cable on the current page
+
+1. Open **Format → Network properties → Cable list**. Search by label, device, port name or patch panel mapping. Enter a cable number such as `#2` to find exactly that cable. The list includes eligible connections on ordinary shapes and shows up to six cables at a time. It skips protected connections and retains the original numbering.
+2. Select **Missing port assignments** to find cables with at least one unassigned end, including floating ends. A physical port is optional. Choose the cable number to change assignments, medium or speed. Choose an endpoint to inspect the device and focus the assigned port, even on a large switch. A free end without a device has no jump target.
+3. Reopen the list to see pending edits with the same search and filter. **Cables with warnings** includes reused sockets, media, speed and VLAN conflicts across the page, including warnings beyond the first 50. Device-only issues such as rack overlaps stay in the parent dialog. Invalid input pauses the checks until corrected.
+4. Escape closes the list and keeps pending changes. In **Network properties**, Escape discards the changes and **Apply changes** saves them together. Searching and navigating alone create no history or profiles.
+
+The [offline browser tests](../../tests/browser/network-cable-list.spec.ts) trace both ends, review a duplicate assignment, navigate a 24-port switch and check a saved project after undo and redo.
+
 ## Wire a device from a draw.io diagram
 
 1. Import [the equipment example](../examples/embedded-graphics.drawio) through **File → Import → draw.io / diagrams.net…**. Open **Office**, select **Switch 01** and choose **Format → Network properties**. The first list also offers ordinary shapes and their connections. Opening the dialog or inspecting a cable leaves the project unchanged.

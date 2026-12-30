@@ -2,6 +2,7 @@
 
 ## In development
 
+- **Cable list.** In **Format → Network properties**, find a cable by number, label, device, port or patch panel. Filter for missing assignments or warnings and jump to a cable or a specific port to fix it.
 - **Desktop AI chat.** Choose **Edit steps** to correct, reorder, add or remove remaining instructions locally. Studio keeps earlier steps in place, marks manual reviews separately and checks saved project versions again before resuming a run.
 - **Rack occupancy.** In **Format → Network properties**, preview the rack on this page and find space for a device. Check overlapping units, choose a free range and apply several placements in one undo step.
 - **File menu.** Choose **Import** for Koxora projects, draw.io files, diagrams from text and SQL schemas. Choose **Export** for page images, HTML and diagram structures. Save and Print stay in the main File menu.

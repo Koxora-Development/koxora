@@ -1,0 +1,59 @@
+.network-picker,
+.cable-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8em;
+  align-items: end;
+}
+.network-picker > label,
+.cable-tools label:first-child {
+  flex: 2 1 21em;
+}
+.cable-tools label + label {
+  flex: 1 1 17em;
+}
+.network-cable-list ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.network-cable-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  padding-block: 0.55em;
+  gap: 0.45em;
+}
+.network-cable-list .network-socket {
+  padding: 0.6em 0.8em;
+}
+.network-cable-list .network-socket:not(:disabled) strong {
+  color: var(--accent);
+}
+.network-cable-list .network-socket .cable-port {
+  color: inherit;
+}
+.network-cable-list .network-socket:disabled {
+  cursor: default;
+  background: var(--surface-muted);
+  border-color: var(--line);
+}
+.cable-problems {
+  grid-column: 1 / -1;
+  background: var(--surface-muted);
+  border-inline-start: 3px solid var(--accent);
+  padding: 0.5em 0.75em;
+}
+@container (max-width: 40em) {
+  .network-cable-list li {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .network-cable-list .network-socket:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@container (max-width: 23em) {
+  .network-cable-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
