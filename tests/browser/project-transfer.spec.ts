@@ -782,6 +782,8 @@ test('a blocked desktop document move identifies the affected page before native
   expect(nativeMoves).toBe(0);
   await dialog.press('Escape');
   await item(page, doc.pages[1].id).click();
+  await expect(page.locator('.notification.error')).toHaveCount(0);
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   await editor.click();
   await expect(
     page

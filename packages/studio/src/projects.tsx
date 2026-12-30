@@ -767,6 +767,9 @@ export function Projects({
     const current = snapshot();
     if (current) setProject(selectPage(current, documentId, id));
     setPageId(id);
+    // The failed transfer wrote neither project. Visiting the affected page
+    // must allow its selection to autosave without clearing storage errors.
+    setError((message) => (message === 'tree.transferDraft' ? null : message));
     setPendingNavigation(false);
     return true;
   }
