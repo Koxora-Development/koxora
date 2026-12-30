@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import {
@@ -28,6 +28,7 @@ import {
 import { change, invalidPortIds } from './network-drafts';
 import { LinkFields, type Translate } from './network-fields';
 import { NetworkPorts } from './network-ports';
+import { CableList } from './network-cable-list';
 import { RackDialog } from './network-rack-dialog';
 import './network-properties-dialog.css';
 
@@ -42,8 +43,10 @@ function DeviceFields({
   invalid,
   update,
   used,
+  initialPort,
 }: {
   t: Translate;
+  initialPort?: string;
   device: DeviceNetwork;
   name: string;
   nodes: Node[];
@@ -120,6 +123,7 @@ function DeviceFields({
       )}
       <NetworkPorts
         t={t}
+        initialPort={initialPort}
         device={name}
         invalid={invalid}
         ports={device.ports}
@@ -269,13 +273,21 @@ export function NetworkPropertiesDialog({
     [base, locale],
   );
   const { names, items, groups } = targets;
-  const [selected, select] = useState(id);
+  const [selection, select] = useState<{
+    id?: string;
+    port?: string;
+    visit: number;
+  }>({ id, visit: 0 });
   const picker = useRef<HTMLSelectElement>(null);
-  function openItem(next: string) {
-    select(next);
+  function openItem(id: string, port?: string) {
+    select(({ visit }) => ({ id, port, visit: visit + 1 }));
+  }
+  // Wait for the child dialog to restore focus before moving to the target.
+  useEffect(() => {
+    if (!selection.visit || selection.port) return;
     picker.current?.focus();
     picker.current?.scrollIntoView({ block: 'nearest' });
-  }
+  }, [selection]);
   const [changes, setChanges] = useState(() => new Map<string, Profile>());
   const [failed, setFailed] = useState(false);
   const page = useMemo(() => {
@@ -303,7 +315,7 @@ export function NetworkPropertiesDialog({
   const valid = !invalid.size && validNetworkPage(page);
   const duplicate = valid && duplicatesNetworkPath(base, page.connections);
   const warnings = valid ? networkWarnings(page) : [];
-  const item = items.get(selected ?? '') ?? groups[0]?.items[0];
+  const item = items.get(selection.id ?? '') ?? groups[0]?.items[0];
   const node = page.nodes.find((n) => n.id === item?.id),
     edge = page.connections.find((e) => e.id === item?.id);
   const cable: CableNetwork = (edge && networkCable(edge)) || { version: 1 };
@@ -337,31 +349,42 @@ export function NetworkPropertiesDialog({
     >
       {item ? (
         <>
-          <label>
-            {t('network.item')}
-            <select
-              ref={picker}
-              value={item.id}
-              onChange={(e) => select(e.currentTarget.value)}
-            >
-              {groups.map((group) => (
-                <optgroup key={group.label} label={t(group.label)}>
-                  {group.items.map((i) => (
-                    <option value={i.id} key={i.id}>
-                      {names.get(i.id)}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
+          <div className="network-picker">
+            <label>
+              {t('network.item')}
+              <select
+                ref={picker}
+                value={item.id}
+                onChange={(e) => openItem(e.currentTarget.value)}
+              >
+                {groups.map((group) => (
+                  <optgroup key={group.label} label={t(group.label)}>
+                    {group.items.map((i) => (
+                      <option value={i.id} key={i.id}>
+                        {names.get(i.id)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <CableList
+              t={t}
+              page={page}
+              targets={targets}
+              warnings={warnings}
+              valid={valid}
+              openItem={openItem}
+            />
+          </div>
           <p className={unconfigured ? 'network-shape-hint' : undefined}>
             {t(unconfigured ? 'network.shapeHint' : 'network.hint')}
           </p>
           {node && wiring && (
             <>
               <DeviceFields
-                key={node.id}
+                key={selection.visit}
+                initialPort={selection.port}
                 name={names.get(node.id)!}
                 id={node.id}
                 nodes={page.nodes}

@@ -129,6 +129,7 @@ function PortSeriesDialog({
 const pageSize = 8;
 export function NetworkPorts({
   t,
+  initialPort,
   device,
   invalid,
   ports,
@@ -136,6 +137,7 @@ export function NetworkPorts({
   update,
 }: {
   t: Translate;
+  initialPort?: string;
   device: string;
   invalid?: Set<string>;
   ports: NetworkPort[];
@@ -144,11 +146,16 @@ export function NetworkPorts({
 }) {
   const [adding, setAdding] = useState(false);
   const [query, search] = useState('');
-  const [selected, select] = useState('');
-  const [offset, setOffset] = useState(0);
+  const [selected, select] = useState(initialPort ?? '');
+  const [offset, setOffset] = useState(() => {
+    const index = initialPort
+      ? ports.findIndex((port) => port.id === initialPort)
+      : 0;
+    return Math.max(0, Math.floor(index / pageSize)) * pageSize;
+  });
   const heading = useRef<HTMLHeadingElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const focus = useRef<'list' | 'name' | null>(null);
+  const focus = useRef<'list' | 'name' | null>(initialPort ? 'name' : null);
   const compact = ports.length > 4;
   const full = ports.length >= MAX_NETWORK_PORTS;
   const term = portSearchKey(query.trim());
