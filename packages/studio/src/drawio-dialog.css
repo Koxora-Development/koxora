@@ -18,6 +18,13 @@
   gap: 0.45em;
   min-width: 0;
 }
+.drawio-lanes {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  padding-block: 0.65em;
+  cursor: pointer;
+}
 .drawio-devices {
   display: flex;
   flex-wrap: wrap;
@@ -38,7 +45,8 @@
   background: var(--accent-soft);
   border-color: var(--accent);
 }
-.studio-dialog.drawio-dialog .drawio-devices input[type='radio'] {
+.studio-dialog.drawio-dialog .drawio-devices input[type='radio'],
+.studio-dialog.drawio-dialog .drawio-lanes input[type='checkbox'] {
   font: inherit;
   flex: none;
   min-height: 0;

@@ -29,6 +29,19 @@ The converter matches 85 device identifiers from four draw.io libraries. It uses
 
 Each substitution is reported under `shape`. Search includes the localized replacement name for visible devices. The choice applies to the whole file, including hidden layers. Each change rebuilds the preview from the same bounded in-memory copy, fits the routes to the new contours and repeats validation before enabling import. Cancel leaves the open project untouched. No source stencil, device address or network profile is added to the archive by this mapping.
 
+## Edit a cross-functional process
+
+1. Import [the two-page service flow](../examples/process-lanes.drawio) through **File → Import → draw.io / diagrams.net…**. On **Service**, search for **Horizontal swimlane** and select **Support**. Check the two steps in the top lane and the arrow from **Check details** to **Send reply** in **Delivery**.
+2. Switch to **Review**. **Plan** and **Release** have their headings at the top. Search for **Container** to locate **Notes**, a frame with no heading area in the source.
+3. Clear **Use editable swimlanes on all pages** to compare the previous container conversion. The choice applies to every page in this file. The preview stays on **Review**. Re-enable the option and choose **Create and open project**.
+4. On **Service**, select the **Support** heading, then **Edit → Select lane and steps**. Move the three selected shapes together. Check the cross-lane arrow, undo the move and reopen the saved project offline. Alternatively, append both pages to an existing document and undo once.
+
+The converter maps a draw.io `swimlane` with a left heading (`horizontal=0`) to a horizontal Studio lane. A top heading (`horizontal=1` or omitted) gives a vertical lane. Headerless frames, automatic child layouts, non-default stencil directions and ambiguous settings keep the container fallback. The checkbox appears only for files with at least one supported lane. The count on each page includes lanes in hidden or locked layers. Only visible symbols contribute names to search.
+
+Studio uses its own divider size, horizontal heading text and one fill with a shaded heading. Review the reported differences, especially `startSize` and `swimlaneFillColor`. Child positions use the source offsets. [Select lane and steps](swimlanes.md) uses the current geometry, so a step overlapping the heading or extending outside the lane stays out of the selection.
+
+Lanes with children retain nested layers. A container with children carries its swimlane label in the title area above them. When a lane background would cover a connection to a step, Studio adds a foreground layer marked **↗** under the connection's original layer. This keeps the original visibility and lock settings in effect. Check links between separate layers, rotated or reflected parents and the 256-layer limit. The project uses the existing `swimlanes-v1` feature for native lanes and the existing text region features for container titles. See the [offline browser cases](../../tests/browser/drawio-swimlanes.spec.ts).
+
 ## Edit formatted labels and inspect fallbacks
 
 1. Open [the two-page workflow](../examples/formatted-labels.drawio). **Workflow** has three elements with editable text formatting. **Plan** appears in bold above a blue **Build** on a manual input symbol. The document has an underlined **Approve**. Only **Draft** is italic on the connection. The orange **Revise** arrow points left and is a shape.

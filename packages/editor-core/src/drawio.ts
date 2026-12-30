@@ -17,6 +17,11 @@ import {
   TRIANGLE_MARKERS_FEATURE,
   hasTriangleMarker,
   hasConnectionPorts,
+  isSwimlaneKind,
+  SWIMLANES_FEATURE,
+  TEXT_REGIONS_KEY,
+  TEXT_REGIONS_FEATURE,
+  ADVANCED_TEXT_REGIONS_FEATURE,
 } from '@koxora/project';
 import { fitBounds } from './viewport';
 import { buildScene } from './scene';
@@ -46,6 +51,8 @@ import {
 export { DrawioError, drawioBytes } from './drawio-source';
 export type { DrawioDeviceMode } from './drawio-devices';
 
+type LaneConversion = 'native' | 'disabled' | 'unsupported';
+
 export interface DrawioReport {
   total: number;
   // Only for the import preview. Source IDs never become project references.
@@ -54,6 +61,7 @@ export interface DrawioReport {
     properties: string[];
     elementId?: string;
     device?: ShapeKind;
+    lane?: LaneConversion;
   }[];
   pageLinks: { id: string; pageIndex: number }[];
   skippedLinks: number;
@@ -73,6 +81,7 @@ interface Cell {
   label: DrawioLabel;
   image?: DrawioPicture | null;
   device?: ShapeKind;
+  lane?: LaneConversion;
   destination: string | null;
   style: DrawioStyle;
   edge: boolean;
@@ -171,6 +180,7 @@ function boundedPoint<T extends Point>(p: T) {
 }
 interface Location extends Point {
   layerId: string;
+  laneLayer: string | null;
   width: number;
   height: number;
   depth: number;
@@ -372,12 +382,55 @@ function addEdge(
 
 interface ReportRow {
   id: string;
+  formatted?: boolean;
   properties: string[];
   destination: string | null;
   node?: Node;
   device?: ShapeKind;
+  lane?: LaneConversion;
   edge?: Connection;
   captionOwner?: string;
+}
+
+// Edges between lanes usually belong to the pool or the source layer.
+// In Studio the parent layer paints first, even if its edges come last
+// in the XML. Keep its visibility and lock via a shared foreground child.
+function laneConnections(
+  page: Page,
+  locations: Map<string, Location>,
+  makeId: () => string,
+) {
+  const order = new Map(page.layers.map((layer, index) => [layer.id, index]));
+  const foreground = new Map<string, string>();
+  return (cell: Cell, origin: Location) => {
+    const owner = origin.layerId;
+    const covered = ['source', 'target'].some((end) => {
+      const id = cell.xml.getAttribute(end);
+      const lane = id && locations.get(id)?.laneLayer;
+      return lane && order.get(lane)! > order.get(owner)!;
+    });
+    if (!covered) return origin;
+    let layerId = foreground.get(owner);
+    if (!layerId) {
+      withinBudget(page.layers.length < 256);
+      layerId = makeId();
+      foreground.set(owner, layerId);
+      page.layers.push({
+        id: layerId,
+        parentId: owner,
+        title:
+          '↗ ' +
+          page.layers[order.get(owner)!].title
+            .slice(0, 254)
+            .replace(/[\uD800-\uDBFF]$/, ''),
+        locked: false,
+        visible: true,
+        extensions: {},
+      });
+    }
+    cell.style.losses.add('layer');
+    return { ...origin, layerId };
+  };
 }
 
 async function convert(
@@ -388,6 +441,7 @@ async function convert(
   remaining: number,
   images: DrawioImages,
   deviceMode: DrawioDeviceMode,
+  useLanes: boolean,
 ) {
   const roots = onlyElements(model);
   requireInput(roots.length === 1 && roots[0].tagName === 'root');
@@ -472,20 +526,39 @@ async function convert(
     requireInput(parent !== root || layer);
     const origin: Location =
       parent === root
-        ? { x: 0, y: 0, width, height, layerId: '', rotated: false, depth: 0 }
+        ? {
+            x: 0,
+            y: 0,
+            width,
+            height,
+            layerId: '',
+            laneLayer: null,
+            rotated: false,
+            depth: 0,
+          }
         : resolve(parent, depth + 1);
     const { style, xml } = cell;
     const visible =
         xml.getAttribute('visible') !== '0' &&
         xml.getAttribute('collapsed') !== '1',
       locked = style.flag('locked') || xml.getAttribute('locked') === '1';
+    let kind: ShapeKind = 'rectangle';
+    if (cell.vertex && cell.image === undefined) {
+      cell.device = drawioDevice(style, deviceMode);
+      kind = cell.device ?? style.shape();
+      if (isSwimlaneKind(kind)) {
+        cell.lane = useLanes ? 'native' : 'disabled';
+        if (useLanes) features.add(SWIMLANES_FEATURE);
+        else kind = 'container';
+      } else if (style.get('shape') === 'swimlane') cell.lane = 'unsupported';
+    }
     let layerId = origin.layerId;
     if (
       layer ||
       cell.group ||
       !visible ||
       locked ||
-      (!cell.edge && parents.has(cell.id))
+      (!cell.edge && (parents.has(cell.id) || (cell.lane && parent.vertex)))
     ) {
       withinBudget(page.layers.length < 256);
       layerId = layer ? cell.native : makeId();
@@ -505,9 +578,6 @@ async function convert(
     let loc = { ...origin, layerId, depth: origin.depth + 1 };
     if (cell.vertex) {
       const shape = geometry(cell, origin);
-      cell.device = drawioDevice(style, deviceMode);
-      const kind =
-        cell.image !== undefined ? 'rectangle' : (cell.device ?? style.shape());
       if (cell.image) {
         features.add(ARTWORK_FEATURE);
         const aspect = style.get('imageAspect') ?? '1';
@@ -522,6 +592,7 @@ async function convert(
       loc = {
         ...loc,
         ...shape,
+        ...(cell.lane && { laneLayer: layerId }),
         rotated:
           origin.rotated || !!shape.rotation || !!shape.flipX || !!shape.flipY,
       };
@@ -559,22 +630,44 @@ async function convert(
   const objects = [...cells.values()].filter((c) => c !== root);
   for (const cell of objects) resolve(cell);
   requireInput(page.layers.length);
+  const edgeLocation = laneConnections(page, locations, makeId);
   const rows: ReportRow[] = [];
   for (const cell of objects) {
     const node = nodes.get(cell.id);
     if (node) page.nodes.push(node);
     const edge = cell.edge
-      ? addEdge(page, cell, locations.get(cell.id)!, nodes)
+      ? addEdge(page, cell, edgeLocation(cell, locations.get(cell.id)!), nodes)
       : undefined;
     const owner = node ?? edge;
-    if (owner && cell.label.richText)
+    if (
+      node &&
+      cell.lane &&
+      node.kind === 'container' &&
+      parents.has(cell.id) &&
+      cell.label.text
+    ) {
+      // Pool titles belong above the child lanes, which cover the body.
+      features.add(TEXT_REGIONS_FEATURE);
+      if (cell.label.richText) features.add(ADVANCED_TEXT_REGIONS_FEATURE);
+      node.content.text = '';
+      node.extensions[TEXT_REGIONS_KEY] = {
+        version: 1,
+        type: 'container',
+        title: cell.label.text,
+        ...(cell.label.richText && {
+          titleRichText: richTextJson(cell.label.richText),
+        }),
+      };
+    } else if (owner && cell.label.richText)
       owner.extensions[RICH_TEXT_KEY] = richTextJson(cell.label.richText);
     rows.push({
       id: cell.id,
       properties: cell.style.finish(),
+      formatted: !!owner && !!cell.label.richText,
       destination: cell.destination,
       node,
       device: cell.device,
+      lane: cell.lane,
       edge,
       captionOwner: cell.captionOwner,
     });
@@ -629,13 +722,15 @@ function finishReport(
   for (const {
     id,
     properties,
+    formatted,
     destination,
     node,
     device,
+    lane,
     edge,
     captionOwner,
   } of rows) {
-    if ((node ?? edge)?.extensions[RICH_TEXT_KEY]) report.formattedLabels++;
+    if (formatted) report.formattedLabels++;
     if (node?.extensions[ARTWORK_KEY]) report.embeddedImages++;
     if (properties.includes('image')) report.skippedImages++;
     if (destination !== null) {
@@ -666,6 +761,7 @@ function finishReport(
         properties,
         ...(elementId && { elementId }),
         ...(device && { device }),
+        ...(lane && { lane }),
       });
     }
   }
@@ -689,6 +785,7 @@ export async function importDrawio(
   signal: AbortSignal,
   normalizeArtwork?: DrawioArtworkDecoder,
   deviceMode: DrawioDeviceMode = 'standard',
+  useLanes = true,
 ): Promise<DrawioImport> {
   try {
     withinBudget(file.size <= drawioBytes && title.length <= 256);
@@ -727,6 +824,7 @@ export async function importDrawio(
           remaining,
           images,
           deviceMode,
+          useLanes,
         ),
       );
       budget.check();

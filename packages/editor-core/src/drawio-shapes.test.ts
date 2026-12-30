@@ -114,7 +114,6 @@ describe('draw.io vertex shapes', () => {
 
   it.each([
     ['doubleEllipse', 'ellipse'],
-    ['swimlane', 'container'],
     ['group', 'rectangle'],
     ['cylinder3', 'database'],
     ['actor', 'rectangle'],
@@ -123,5 +122,38 @@ describe('draw.io vertex shapes', () => {
     ['__proto__', 'rectangle'],
   ])('reports simplified or unsupported %s', (name, kind) => {
     expect(readShape(`shape=${name};`)).toEqual({ kind, losses: ['shape'] });
+  });
+
+  it.each([
+    ['swimlane;', 'swimlane-vertical'],
+    ['shape=swimlane;horizontal=1;', 'swimlane-vertical'],
+    ['swimlane;horizontal=0;direction=east;', 'swimlane-horizontal'],
+  ])(
+    'uses the heading side to map %s and reports visual differences',
+    (raw, kind) => {
+      expect(readShape(raw)).toEqual({ kind, losses: ['shape'] });
+      expect(readShape(raw + 'startSize=42.5;swimlaneFillColor=#abc;')).toEqual(
+        {
+          kind,
+          losses: ['shape', 'startSize', 'swimlaneFillColor'],
+        },
+      );
+    },
+  );
+
+  it.each([
+    'startSize=0',
+    'startSize=-8',
+    'startSize=NaN',
+    'startSize=0;startSize=20',
+    'childLayout=stackLayout',
+    'direction=south',
+    'horizontal=2',
+    'horizontal=0;horizontal=1',
+    'shape=swimlane',
+  ])('keeps an ambiguous or unsupported lane as a container for %s', (raw) => {
+    const result = readShape(`swimlane;${raw};`);
+    expect(result.kind).toBe('container');
+    expect(result.losses).toContain(raw.split('=')[0]);
   });
 });
