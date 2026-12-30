@@ -1,5 +1,5 @@
 import { DraftContext, type DraftSession } from './draft-session';
-import { DraftPreview } from './draft-preview';
+import { DraftPreview, RawDraftReview } from './draft-preview';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { type MessageKey, translate } from '@koxora/i18n';
 import {
@@ -194,6 +194,7 @@ class DraftWriter {
 }
 
 interface Offer {
+  kind: 'preview';
   record: DraftRecord;
   draft: SavedDraft;
   position: number;
@@ -214,19 +215,25 @@ export function useSourceRecovery(
 ) {
   const context = useContext(DraftContext);
   const session = context?.session;
-  const [offer, setOffer] = useState<Offer | 'paused' | 'unreadable' | null>(
-    null,
-  );
+  const [offer, setOffer] = useState<
+    | Offer
+    | { kind: 'paused' }
+    | { kind: 'unreadable'; rawId?: string }
+    | { kind: 'raw'; record: DraftRecord; focusOnMount: boolean }
+    | null
+  >(null);
   const [error, setError] = useState<MessageKey | null>(null);
   const [revision, setRevision] = useState(0);
   const [discarding, setDiscarding] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const cursor = useRef<DraftCursor | undefined>(undefined);
   const retry = useRef<HTMLButtonElement>(null);
+  const review = useRef<HTMLButtonElement>(null);
+  const afterDiscard = useRef<HTMLTextAreaElement | null>(null);
   const navigation = useRef<HTMLDivElement>(null);
   const focusRetry = useRef(false);
-  const stopped = typeof offer === 'string';
-  const waiting = stopped && !browsing;
+  const stopped = offer?.kind === 'paused' || offer?.kind === 'unreadable';
+  const waiting = offer?.kind === 'raw' || (stopped && !browsing);
   const [writer] = useState(() =>
     project && page && session
       ? new DraftWriter(session, project, page.id, (failed) => {
@@ -242,7 +249,7 @@ export function useSourceRecovery(
   useEffect(() => {
     if (stopped && focusRetry.current) retry.current?.focus();
     focusRetry.current = false;
-  }, [stopped]);
+  }, [offer, stopped]);
 
   useEffect(() => {
     // Panning and other page updates must not advance a paused search.
@@ -254,18 +261,33 @@ export function useSourceRecovery(
     const obsolete = () =>
       cancelled || active.current || cursor.current !== from;
     async function read() {
-      const result = await store.readDraft(projectId, current.id, decode, from);
+      const result = await store.readDraft(
+        projectId,
+        current.id,
+        decode,
+        from,
+        pageCodeBytes,
+      );
       if (obsolete()) return;
+      const editor = afterDiscard.current;
+      const refocus = () =>
+        (!!editor?.isConnected && document.activeElement === document.body) ||
+        (!!review.current && document.activeElement === review.current);
       if (!result) {
+        if (refocus() || document.activeElement === retry.current)
+          (editor ?? editorField())?.focus();
+        afterDiscard.current = null;
         cursor.current = undefined;
         return setOffer(null);
       }
       if (result.kind !== 'preview') {
         cursor.current = result.kind === 'paused' ? result.cursor : undefined;
-        focusRetry.current = !!navigation.current?.contains(
-          document.activeElement,
-        );
-        setOffer(result.kind);
+        afterDiscard.current = null;
+        if (result.kind === 'raw')
+          return setOffer({ ...result, focusOnMount: refocus() });
+        focusRetry.current =
+          refocus() || !!navigation.current?.contains(document.activeElement);
+        setOffer(result);
         return;
       }
       const { record, draft, skipped, position, count } = result;
@@ -275,7 +297,9 @@ export function useSourceRecovery(
       if (obsolete()) return;
       // A viewport change must not jump back to the newest copy.
       cursor.current = result.cursor;
+      afterDiscard.current = null;
       setOffer({
+        kind: 'preview',
         record,
         draft,
         position,
@@ -284,13 +308,16 @@ export function useSourceRecovery(
         matches,
         page: current,
         focusOnMount:
-          !!retry.current && document.activeElement === retry.current,
+          refocus() ||
+          (!!retry.current && document.activeElement === retry.current),
       });
     }
     void read()
       .catch(() => {
         if (obsolete()) return;
-        if (from && !retry.current)
+        afterDiscard.current = null;
+        if (from?.direction === 'review') cursor.current = undefined;
+        else if (from && !retry.current)
           cursor.current = { ...from, direction: 'current' };
         setError('source.recoveryFailed');
       })
@@ -322,6 +349,7 @@ export function useSourceRecovery(
       } else accepted = true;
     }
     active.current = accepted || !!draft;
+    afterDiscard.current = null;
     cursor.current = undefined;
     if (accepted) {
       if (draft) writer.change({ draft, page: base });
@@ -332,17 +360,21 @@ export function useSourceRecovery(
     setOffer(null);
   }
 
-  async function discard(item: Offer) {
+  function editorField() {
+    return (
+      document.activeElement
+        ?.closest('.source-recovery')
+        ?.closest('.source-editor-main')
+        ?.querySelector<HTMLTextAreaElement>('.source-lines textarea') ?? null
+    );
+  }
+
+  async function discard(record: DraftRecord) {
     if (!project || !page || !session) return;
+    afterDiscard.current = editorField();
     setDiscarding(true);
     try {
-      await store.changeDraft(
-        project,
-        page.id,
-        item.record,
-        null,
-        session.started,
-      );
+      await store.changeDraft(project, page.id, record, null, session.started);
       setError(null);
     } catch (cause) {
       setError(
@@ -359,7 +391,10 @@ export function useSourceRecovery(
   }
 
   const item =
-    !dirty && offer && !stopped && page && sameDraftBase(offer.page, page)
+    !dirty &&
+    offer?.kind === 'preview' &&
+    page &&
+    sameDraftBase(offer.page, page)
       ? offer
       : null;
   const busy = locked || discarding || browsing;
@@ -396,35 +431,69 @@ export function useSourceRecovery(
           {t(error)}
         </p>
       )}
-      {!dirty && stopped && (
+      {!dirty && (stopped || offer?.kind === 'raw') && (
         <div
           className="page-import source-recovery"
           role="group"
           aria-label={t('source.pending')}
           aria-busy={browsing}
         >
-          <p className="source-safe" role="status">
-            {t(
-              offer === 'paused'
-                ? 'source.searchPaused'
-                : 'source.noReadableDrafts',
-            )}
-          </p>
-          <button
-            type="button"
-            className="button"
-            ref={retry}
-            aria-disabled={busy}
-            onClick={() => {
-              if (busy) return;
-              setError(null);
-              setBrowsing(true);
-            }}
-          >
-            {t(
-              offer === 'paused' ? 'source.searchDrafts' : 'source.retryDrafts',
-            )}
-          </button>
+          {offer.kind === 'raw' ? (
+            <RawDraftReview
+              text={offer.record.value}
+              focusOnMount={offer.focusOnMount}
+              locale={locale}
+              busy={busy}
+              close={() => {
+                focusRetry.current = true;
+                setOffer({ kind: 'unreadable', rawId: offer.record.id });
+              }}
+              discard={() => void discard(offer.record)}
+            />
+          ) : (
+            <>
+              <p className="source-safe" role="status">
+                {t(
+                  offer.kind === 'paused'
+                    ? 'source.searchPaused'
+                    : 'source.noReadableDrafts',
+                )}
+              </p>
+              <button
+                type="button"
+                className="button"
+                ref={retry}
+                aria-disabled={busy}
+                onClick={() => {
+                  if (busy) return;
+                  setError(null);
+                  setBrowsing(true);
+                }}
+              >
+                {t(
+                  offer.kind === 'paused'
+                    ? 'source.searchDrafts'
+                    : 'source.retryDrafts',
+                )}
+              </button>
+              {offer.kind === 'unreadable' && offer.rawId !== undefined && (
+                <button
+                  ref={review}
+                  type="button"
+                  className="button"
+                  aria-disabled={busy}
+                  onClick={() => {
+                    if (busy || offer.rawId === undefined) return;
+                    cursor.current = { id: offer.rawId, direction: 'review' };
+                    setError(null);
+                    setBrowsing(true);
+                  }}
+                >
+                  {t('source.reviewUnreadable')}
+                </button>
+              )}
+            </>
+          )}
         </div>
       )}
       {item && (
@@ -487,8 +556,16 @@ export function useSourceRecovery(
                   }
                 : undefined
             }
-            discard={() => void discard(item)}
-          />
+          >
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => void discard(item.record)}
+            >
+              {t('source.discard')}
+            </button>
+          </DraftPreview>
         </div>
       )}
     </>

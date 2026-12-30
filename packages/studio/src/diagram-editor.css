@@ -570,6 +570,15 @@ path.source-highlight {
 .source-recovery {
   grid-template-columns: minmax(0, 1fr);
 }
+.source-raw-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65em;
+}
+.source-raw-review [role='alert'] {
+  color: var(--ink);
+  font-weight: 600;
+}
 .source-draft-navigation {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

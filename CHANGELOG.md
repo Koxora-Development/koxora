@@ -2,6 +2,7 @@
 
 ## In development
 
+- **Blocked moves.** If a local editor draft prevents a move, Studio shows the source project, document and page. When only unreadable copies remain, review and copy the stored text before deciding whether to remove one copy.
 - **Draft recovery.** Continue searching after a batch of unreadable local copies. Copy a draft directly from its preview, even when the saved page has changed and the draft can no longer be resumed.
 - **Cable list.** In **Format → Network properties**, find a cable by number, label, device, port or patch panel. Filter for missing assignments or warnings and jump to a cable or a specific port to fix it.
 - **Desktop AI chat.** Choose **Edit steps** to correct, reorder, add or remove remaining instructions locally. Studio keeps earlier steps in place, marks manual reviews separately and checks saved project versions again before resuming a run.

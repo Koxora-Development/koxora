@@ -93,10 +93,30 @@ export interface LibraryActions {
   locked: boolean;
   busy: boolean;
   error: MessageKey | null;
+  draftLocation?: string;
   setClipboard: (rows: LibraryRow[]) => void;
   onDialog: (open: boolean) => void;
   load: (id: string) => Promise<LibrarySnapshot>;
   apply: (request: BatchRequest | LibraryDrop) => Promise<boolean>;
+}
+// Resolve against the source before the move, including an inactive project.
+// The same title can occur twice in one workbook.
+export function draftLocation(source: Project, pageId: string | undefined) {
+  function label(items: { title: string }[], index: number) {
+    const title = items[index].title;
+    return items.some((item, i) => i !== index && item.title === title)
+      ? title + ' (' + (index + 1) + ')'
+      : title;
+  }
+  for (const [i, doc] of source.documents.entries()) {
+    const j = doc.pages.findIndex((page) => page.id === pageId);
+    if (j >= 0)
+      return [
+        source.manifest.title,
+        label(source.documents, i),
+        label(doc.pages, j),
+      ].join(' › ');
+  }
 }
 export const rowKey = (item: LibraryRow) => item.projectId + ':' + item.id;
 export function validateSelection(
