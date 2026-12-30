@@ -216,7 +216,12 @@ test('a closed preview cannot reveal a copy removed in a second offline tab', as
   await other
     .getByRole('button', { name: 'Open project', exact: true })
     .click();
-  await other.getByRole('tab', { name: 'Editor', exact: true }).click();
+  // The second tab uses the device viewport and may start with a collapsed inspector.
+  await expect(other.locator('.interactive-canvas')).toBeVisible();
+  const editor = other.getByRole('tab', { name: 'Editor', exact: true });
+  if (!(await editor.isVisible()))
+    await other.getByRole('button', { name: 'Inspector', exact: true }).click();
+  await editor.click();
   await button(other, 'Review unreadable copy').press('Enter');
   await button(other, 'Remove this copy').press('Enter');
   await button(other, 'Remove permanently').press('Enter');
