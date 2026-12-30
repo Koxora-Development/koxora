@@ -1,4 +1,4 @@
-import { draftIndex, type DraftCursor } from './draft-order';
+import { draftBatch, type DraftCursor } from './draft-order';
 export type { DraftCursor } from './draft-order';
 import type { BatchRecovery } from './batch-recovery';
 export * from './batch-recovery';
@@ -614,54 +614,42 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
     decode: (record: DraftRecord) => T,
     from?: DraftCursor,
   ) {
-    return this.transaction<{
-      record: DraftRecord;
-      draft: T;
-      position: number;
-      count: number;
-      cursor: DraftCursor;
-      skipped: boolean;
-    } | null>('readonly', (store, done) => {
+    return this.transaction<
+      | {
+          kind: 'preview';
+          record: DraftRecord;
+          draft: T;
+          position: number;
+          count: number;
+          cursor: DraftCursor;
+          skipped: boolean;
+        }
+      | { kind: 'paused'; cursor: DraftCursor }
+      | { kind: 'unreadable' }
+      | null
+    >('readonly', (store, done) => {
       const keys = store.getAllKeys(draftRange(project, page));
       keys.onsuccess = () => {
         if (!keys.result.length) return done(null);
-        const ids: string[] = [];
-        const unreadable: string[] = [];
-        for (const key of keys.result) {
-          if (
-            !Array.isArray(key) ||
-            key.length !== 4 ||
-            typeof key[3] !== 'string'
-          )
-            continue;
-          if (from?.unreadable?.includes(key[3])) unreadable.push(key[3]);
-          else ids.push(key[3]);
-        }
-        ids.reverse();
-        let failures = 0;
+        const batch = draftBatch(keys.result, from);
         function read() {
-          if (!ids.length) return store.transaction.abort();
-          const index = draftIndex(ids, from);
-          const id = ids[index];
+          const next = batch.next();
+          if (next.kind !== 'preview') return done(next);
+          const id = next.cursor.id;
           const request = store.get(['draft-v1', project, page, id]);
           request.onsuccess = () => {
             try {
               if (typeof request.result !== 'string') throw new Error();
               const record = { id, value: request.result };
               done({
+                ...next,
                 record,
                 draft: decode(record),
-                position: index + 1,
-                count: ids.length,
-                cursor: { id, direction: 'current', unreadable },
-                skipped: ids.length !== keys.result.length,
               });
             } catch {
               // Skip damaged copies without deleting them. Each edit creates
               // a fresh key, so a replacement remains eligible for review.
-              if (++failures >= 8) return store.transaction.abort();
-              unreadable.push(id);
-              ids.splice(index, 1);
+              batch.skip(next.position);
               read();
             }
           };

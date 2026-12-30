@@ -2,6 +2,7 @@
 
 ## In development
 
+- **Draft recovery.** Continue searching after a batch of unreadable local copies. Copy a draft directly from its preview, even when the saved page has changed and the draft can no longer be resumed.
 - **Cable list.** In **Format → Network properties**, find a cable by number, label, device, port or patch panel. Filter for missing assignments or warnings and jump to a cable or a specific port to fix it.
 - **Desktop AI chat.** Choose **Edit steps** to correct, reorder, add or remove remaining instructions locally. Studio keeps earlier steps in place, marks manual reviews separately and checks saved project versions again before resuming a run.
 - **Rack occupancy.** In **Format → Network properties**, preview the rack on this page and find space for a device. Check overlapping units, choose a free range and apply several placements in one undo step.

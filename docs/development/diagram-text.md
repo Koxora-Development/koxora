@@ -22,11 +22,11 @@ Two windows can leave different drafts for the same page. **Draft 1 of 2** means
 
 To try this in one window, use a disposable project. Enter incomplete JSON, wait for the local copy to be written and restart Studio. Leave the recovery preview open. Enter different incomplete JSON in the page editor below it, wait again and restart. Reopen the same page and use the arrows to check both copies.
 
-If the saved page has changed, copy any text you need from the read-only preview and reconcile it manually. Panning or zooming keeps the selected draft and keyboard focus on its navigation buttons. Studio checks each draft against the current page individually. An older copy can still be usable when the newest one conflicts.
+If the saved page has changed, use **Copy draft text** in the read-only preview and reconcile the text manually. This copies only the displayed source to the system clipboard. Check for sensitive content before copying. If clipboard access is unavailable, the preview selects the text for the native Copy command. Copying leaves the saved drawing, editor and drafts untouched. Panning or zooming keeps the selected draft and keyboard focus on its navigation buttons. Studio checks each draft against the current page individually. An older copy can still be usable when the newest one conflicts.
 
 If another window changes the preview while you are pressing **Resume draft** or **Discard draft**, releasing the button leaves the new copy alone. Check the updated preview before choosing an action again.
 
-Studio reads the keys for this page and loads one preview at a time. It skips unreadable copies and keeps them in storage. To limit work on damaged data, a single lookup stops after eight unreadable texts. A longer run of damaged copies can prevent access to older drafts.
+Studio reads the keys for this page and loads one preview at a time. A damaged storage record is different from unfinished JSON or diagram text, which remains recoverable. After eight unreadable records, **Continue search** checks the next batch from the same position and direction. Each continuation checks the keys again to account for other windows. If no readable copy remains, **Check again** starts a fresh search. Neither action removes damaged records. These can still block moving the page to another project.
 
 Drafts stay in this local profile, separate from exported projects and library backups. Clearing site or webview data removes them. Permanent project removal also requests local draft cleanup. Private browsing, exhausted storage and a shutdown before the local write completes can prevent recovery. Copy important text elsewhere before leaving if Studio reports a problem.
 
