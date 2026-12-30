@@ -68,6 +68,7 @@ import { orderedProjects, useProjectOrder } from './project-order';
 import { ProjectTree, type ProjectAction } from './project-tree';
 import {
   applyLibraryBatch,
+  draftLocation,
   resolveDrop,
   validateSelection,
   type LibraryActions,
@@ -441,6 +442,7 @@ export function Projects({
   const [importing, setImporting] = useState(false),
     [asCopy, setAsCopy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null),
+    [blockedPage, setBlockedPage] = useState<string>(),
     [errorPath, setErrorPath] = useState<string | null>(null),
     [notice, setNotice] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{
@@ -1890,6 +1892,7 @@ export function Projects({
     locked: propertyDraft || navigationBusy || (busy && !autosaving),
     busy,
     error,
+    draftLocation: error === 'tree.transferDraft' ? blockedPage : undefined,
     setClipboard: setLibraryClipboard,
     onDialog: setChoosingTarget,
     load: loadBatchSnapshot,
@@ -1958,7 +1961,13 @@ export function Projects({
               };
             },
           },
-        );
+        ).catch((cause: unknown) => {
+          if (cause instanceof PendingTransferDraftError)
+            setBlockedPage(
+              draftLocation(request.sources[0].project, cause.pageId),
+            );
+          throw cause;
+        });
         return publish;
       });
     },
@@ -2665,6 +2674,12 @@ export function Projects({
       <strong>{t('feedback.attention')}</strong>
       <span>
         {t(visibleError)}
+        {error === 'tree.transferDraft' && blockedPage && (
+          <>
+            {' '}
+            <bdi>{blockedPage}</bdi>
+          </>
+        )}
         {error && errorPath && (
           <> {t('project.error.location', { path: errorPath })}</>
         )}

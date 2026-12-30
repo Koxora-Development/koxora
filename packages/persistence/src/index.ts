@@ -16,7 +16,11 @@ export interface SnapshotUpdate {
   value: string;
 }
 export class PartialTransferError extends Error {}
-export class PendingTransferDraftError extends Error {}
+export class PendingTransferDraftError extends Error {
+  constructor(readonly pageId?: string) {
+    super();
+  }
+}
 /** At least one file may differ from its pre-batch revision. Reload before retrying. */
 export class PartialBatchError extends Error {}
 export interface SnapshotStore {
@@ -576,7 +580,8 @@ function prepareMovingPages(
   for (const page of pages) {
     const request = store.getKey(draftRange(project, page));
     request.onsuccess = () => {
-      if (request.result !== undefined) abort(new PendingTransferDraftError());
+      if (request.result !== undefined)
+        abort(new PendingTransferDraftError(page));
     };
     // Windows that opened this page before the move must not create new
     // drafts under its old project. An aborted transaction rolls this back.
@@ -613,6 +618,7 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
     page: string,
     decode: (record: DraftRecord) => T,
     from?: DraftCursor,
+    rawBytes = 0,
   ) {
     return this.transaction<
       | {
@@ -625,13 +631,14 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
           skipped: boolean;
         }
       | { kind: 'paused'; cursor: DraftCursor }
-      | { kind: 'unreadable' }
+      | { kind: 'unreadable'; rawId?: string }
+      | { kind: 'raw'; record: DraftRecord }
       | null
     >('readonly', (store, done) => {
       const keys = store.getAllKeys(draftRange(project, page));
       keys.onsuccess = () => {
         if (!keys.result.length) return done(null);
-        const batch = draftBatch(keys.result, from);
+        const batch = draftBatch(keys.result, from, rawBytes);
         function read() {
           const next = batch.next();
           if (next.kind !== 'preview') return done(next);
@@ -649,7 +656,11 @@ export class IndexedDbStore extends IndexedDbRecords implements SnapshotStore {
             } catch {
               // Skip damaged copies without deleting them. Each edit creates
               // a fresh key, so a replacement remains eligible for review.
-              batch.skip(next.position);
+              if (batch.skip(next.position, request.result))
+                return done({
+                  kind: 'raw',
+                  record: { id, value: request.result },
+                });
               read();
             }
           };

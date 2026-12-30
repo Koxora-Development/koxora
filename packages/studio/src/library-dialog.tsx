@@ -361,6 +361,14 @@ export function BatchDialog({
                   : actions.error) ??
                 'tree.batchBlocked',
             )}
+            {!failure && actions.draftLocation && (
+              <>
+                <br />
+                <strong>
+                  <bdi>{actions.draftLocation}</bdi>
+                </strong>
+              </>
+            )}
           </p>
         )}
         <div className="dialog-actions">

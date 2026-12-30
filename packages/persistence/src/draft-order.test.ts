@@ -65,3 +65,49 @@ it('distinguishes exhaustion from a pause, even with malformed keys', () => {
   for (let i = 0; i < 8; i++) batch.skip(1);
   expect(batch.next()).toEqual({ kind: 'unreadable' });
 });
+
+it('retains one eligible key only within the UTF-8 review budget', () => {
+  const batch = draftBatch(keys(...ids), undefined, 4);
+  for (const value of [42, 'ééé', 'éé', '{']) batch.skip(1, value);
+  expect(batch.next()).toEqual({
+    kind: 'unreadable',
+    rawId: 'b',
+  });
+  const disabled = draftBatch(keys('x'));
+  disabled.skip(1, '{');
+  expect(disabled.next()).toEqual({ kind: 'unreadable' });
+});
+
+it('carries a candidate across a pause only while the key still exists', () => {
+  const batch = draftBatch(keys('a', ...damaged), undefined, 4);
+  for (const id of damaged) batch.skip(1, id);
+  const stop = batch.next();
+  if (stop.kind !== 'paused') throw new Error(stop.kind);
+  const continued = draftBatch(keys('a', ...damaged), stop.cursor, 4);
+  continued.skip(1, '{');
+  expect(continued.next()).toEqual({
+    kind: 'unreadable',
+    rawId: 'i',
+  });
+  const changed = draftBatch(
+    keys('a', ...damaged.slice(0, -1)),
+    stop.cursor,
+    4,
+  );
+  changed.skip(1, '{');
+  expect(changed.next()).toEqual({
+    kind: 'unreadable',
+    rawId: 'a',
+  });
+});
+
+it('allows raw review only for the requested key after checking the current value', () => {
+  const review = { id: 'b', direction: 'review' } as const;
+  const same = draftBatch(keys('a', 'b'), review, 4);
+  expect(same.skip(1, 'text')).toBe(true);
+  const changed = draftBatch(keys('a', 'b'), review, 4);
+  expect(changed.skip(1, 'too large')).toBe(false);
+  expect(changed.skip(1, 'text')).toBe(false);
+  const removed = draftBatch(keys('a'), review, 4);
+  expect(removed.skip(1, 'text')).toBe(false);
+});

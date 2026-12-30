@@ -26,7 +26,16 @@ If the saved page has changed, use **Copy draft text** in the read-only preview 
 
 If another window changes the preview while you are pressing **Resume draft** or **Discard draft**, releasing the button leaves the new copy alone. Check the updated preview before choosing an action again.
 
-Studio reads the keys for this page and loads one preview at a time. A damaged storage record is different from unfinished JSON or diagram text, which remains recoverable. After eight unreadable records, **Continue search** checks the next batch from the same position and direction. Each continuation checks the keys again to account for other windows. If no readable copy remains, **Check again** starts a fresh search. Neither action removes damaged records. These can still block moving the page to another project.
+Studio reads the keys for this page and loads one preview at a time. Unfinished JSON or diagram text remains recoverable. A damaged storage record may prevent Studio from reading a draft. After eight unreadable records, **Continue search** checks the next batch from the same position and direction. Each continuation checks the keys again to account for other windows. If no readable copy remains, **Check again** starts a fresh search. Neither action removes damaged records.
+
+### Review an unreadable copy
+
+1. If a [move between projects](project-transfers.md) stops because of a draft, open the page shown in the message. In **Editor**, handle any readable drafts first. Continue a paused search until it finishes.
+2. Choose **Review unreadable copy** if available. Studio checks the record again before displaying it. The read-only field contains the stored text, which can include metadata and fragments of the original source. Studio never applies it to the drawing. Use **Copy stored text** to save useful fragments in a local text editor. The system clipboard can be visible to other applications.
+3. **Cancel** returns without changing storage. To remove the displayed copy, choose **Remove this copy**, then **Remove permanently**. This cannot be undone. Cancel has keyboard focus during confirmation. Escape cancels the confirmation and a second Escape closes the preview.
+4. Studio checks the exact key and value before removal. A change in another window stops removal. Check the refreshed list and handle any remaining copies individually before retrying the move.
+
+Review supports stored strings up to 2 MiB in UTF-8. Oversized records, non-text values and malformed keys stay protected and can still block a move. Keep the original and use a copy of the page if needed. Avoid clearing the profile to resolve a blocked move.
 
 Drafts stay in this local profile, separate from exported projects and library backups. Clearing site or webview data removes them. Permanent project removal also requests local draft cleanup. Private browsing, exhausted storage and a shutdown before the local write completes can prevent recovery. Copy important text elsewhere before leaving if Studio reports a problem.
 

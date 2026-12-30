@@ -617,7 +617,14 @@ test('a project move preserves pending drafts for individual pages and whole doc
     await reopen(page, 'Work');
     await move(id);
     await expect(dialog.getByRole('alert')).toContainText('local editor draft');
+    await expect(dialog.getByRole('alert')).toContainText(
+      'Work › Planning › Launch',
+    );
+    await expect(dialog.getByRole('alert')).not.toContainText(draft);
     await dialog.press('Escape');
+    await expect(page.locator('.notification.error')).toContainText(
+      'Work › Planning › Launch',
+    );
     await expect(nameField(page)).toHaveValue('Work');
     await editor.click();
     await expect(panel.getByRole('textbox')).toHaveValue(draft);
@@ -737,6 +744,51 @@ async function editAfterRejection(page: Page, failure: Failure) {
   await page.getByRole('tab', { name: 'Editor', exact: true }).click();
   return page.getByRole('textbox', { name: 'Page code' });
 }
+
+test('a blocked desktop document move identifies the affected page before native writes', async ({
+  page,
+}) => {
+  const initial = makeProject('Work');
+  const source = applyWorkbook(
+    initial,
+    { type: 'newPage', title: 'Switches', documentId: initial.documents[0].id },
+    randomUUID,
+    now,
+  );
+  const doc = source.documents[0];
+  doc.title = 'Wiring';
+  let nativeMoves = 0;
+  await openDesktopSource(page, source, 'storage', async () => {
+    nativeMoves++;
+  });
+  const editor = page.getByRole('tab', { name: 'Editor', exact: true });
+  await editor.click();
+  const text = '{"title":"Switches"';
+  await page.getByRole('textbox', { name: 'Page code' }).fill(text);
+  await savedDraft(page, text);
+  await reopen(page, 'Work');
+  await page.context().setOffline(true);
+  await item(page, doc.pages[0].id).click();
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await item(page, doc.id).press('Shift+F10');
+  await page
+    .getByRole('menuitem', { name: 'Move to another project…' })
+    .press('Enter');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Work › Wiring › Switches',
+  );
+  expect(nativeMoves).toBe(0);
+  await dialog.press('Escape');
+  await item(page, doc.pages[1].id).click();
+  await editor.click();
+  await expect(
+    page
+      .getByRole('group', { name: 'Unsaved editor draft' })
+      .getByRole('textbox'),
+  ).toHaveValue(text);
+});
 
 test('a rejected desktop move keeps draft recovery available in the original window', async ({
   page,

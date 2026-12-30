@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createProject } from '@koxora/project';
-import { resolveDrop, type LibraryRow } from './library-batch';
+import { draftLocation, resolveDrop, type LibraryRow } from './library-batch';
 import { treeDrop } from './tree-drop';
 
 function row(
@@ -17,6 +17,32 @@ const doc = row('document', 'doc', 'a', 'a'),
   other = row('document', 'doc', 'b', 'b');
 const page = row('page', 'page', 'a', 'doc'),
   copy = row('page', 'page', 'b', 'doc');
+
+it('locates the blocking draft in the source even with duplicate document and page titles', () => {
+  const project = createProject(
+    'Example',
+    () => crypto.randomUUID(),
+    '2026-12-22T00:00:00.000Z',
+  );
+  const doc = project.documents[0];
+  doc.title = 'Building';
+  const first = doc.pages[0];
+  first.title = 'Plan';
+  const second = { ...first, id: crypto.randomUUID() };
+  const third = { ...first, id: crypto.randomUUID() };
+  project.documents.push({
+    ...doc,
+    id: crypto.randomUUID(),
+    pages: [second, third],
+  });
+  expect(draftLocation(project, first.id)).toBe(
+    'Example › Building (1) › Plan',
+  );
+  expect(draftLocation(project, third.id)).toBe(
+    'Example › Building (2) › Plan (2)',
+  );
+  expect(draftLocation(project, 'missing')).toBeUndefined();
+});
 
 it('places the line after all descendants of an expanded branch', () => {
   const tree = [a, doc, page, b, other, copy];
