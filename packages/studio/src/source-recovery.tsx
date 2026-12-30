@@ -1,4 +1,5 @@
 import { DraftContext, type DraftSession } from './draft-session';
+import { DraftPreview } from './draft-preview';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { type MessageKey, translate } from '@koxora/i18n';
 import {
@@ -200,6 +201,7 @@ interface Offer {
   skipped: boolean;
   matches: boolean;
   page: Page;
+  focusOnMount: boolean;
 }
 
 export function useSourceRecovery(
@@ -212,12 +214,19 @@ export function useSourceRecovery(
 ) {
   const context = useContext(DraftContext);
   const session = context?.session;
-  const [offer, setOffer] = useState<Offer | null>(null);
+  const [offer, setOffer] = useState<Offer | 'paused' | 'unreadable' | null>(
+    null,
+  );
   const [error, setError] = useState<MessageKey | null>(null);
   const [revision, setRevision] = useState(0);
   const [discarding, setDiscarding] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const cursor = useRef<DraftCursor | undefined>(undefined);
+  const retry = useRef<HTMLButtonElement>(null);
+  const navigation = useRef<HTMLDivElement>(null);
+  const focusRetry = useRef(false);
+  const stopped = typeof offer === 'string';
+  const waiting = stopped && !browsing;
   const [writer] = useState(() =>
     project && page && session
       ? new DraftWriter(session, project, page.id, (failed) => {
@@ -231,7 +240,13 @@ export function useSourceRecovery(
     translate(locale, key, values);
 
   useEffect(() => {
-    if (!project || !page || dirty || writer?.running) return;
+    if (stopped && focusRetry.current) retry.current?.focus();
+    focusRetry.current = false;
+  }, [stopped]);
+
+  useEffect(() => {
+    // Panning and other page updates must not advance a paused search.
+    if (!project || !page || dirty || writer?.running || waiting) return;
     let cancelled = false;
     const projectId = project;
     const current = page;
@@ -244,6 +259,14 @@ export function useSourceRecovery(
       if (!result) {
         cursor.current = undefined;
         return setOffer(null);
+      }
+      if (result.kind !== 'preview') {
+        cursor.current = result.kind === 'paused' ? result.cursor : undefined;
+        focusRetry.current = !!navigation.current?.contains(
+          document.activeElement,
+        );
+        setOffer(result.kind);
+        return;
       }
       const { record, draft, skipped, position, count } = result;
       const matches =
@@ -260,12 +283,15 @@ export function useSourceRecovery(
         skipped,
         matches,
         page: current,
+        focusOnMount:
+          !!retry.current && document.activeElement === retry.current,
       });
     }
     void read()
       .catch(() => {
         if (obsolete()) return;
-        if (from) cursor.current = { ...from, direction: 'current' };
+        if (from && !retry.current)
+          cursor.current = { ...from, direction: 'current' };
         setError('source.recoveryFailed');
       })
       .finally(() => {
@@ -274,7 +300,7 @@ export function useSourceRecovery(
     return () => {
       cancelled = true;
     };
-  }, [project, page, dirty, revision, writer]);
+  }, [project, page, dirty, revision, writer, waiting]);
 
   function change(
     draft: DraftText | null,
@@ -333,7 +359,9 @@ export function useSourceRecovery(
   }
 
   const item =
-    !dirty && offer && page && sameDraftBase(offer.page, page) ? offer : null;
+    !dirty && offer && !stopped && page && sameDraftBase(offer.page, page)
+      ? offer
+      : null;
   const busy = locked || discarding || browsing;
   function browseButton(current: Offer, direction: 'newer' | 'older') {
     const newer = direction === 'newer';
@@ -368,6 +396,37 @@ export function useSourceRecovery(
           {t(error)}
         </p>
       )}
+      {!dirty && stopped && (
+        <div
+          className="page-import source-recovery"
+          role="group"
+          aria-label={t('source.pending')}
+          aria-busy={browsing}
+        >
+          <p className="source-safe" role="status">
+            {t(
+              offer === 'paused'
+                ? 'source.searchPaused'
+                : 'source.noReadableDrafts',
+            )}
+          </p>
+          <button
+            type="button"
+            className="button"
+            ref={retry}
+            aria-disabled={busy}
+            onClick={() => {
+              if (busy) return;
+              setError(null);
+              setBrowsing(true);
+            }}
+          >
+            {t(
+              offer === 'paused' ? 'source.searchDrafts' : 'source.retryDrafts',
+            )}
+          </button>
+        </div>
+      )}
       {item && (
         <div
           className="page-import source-recovery"
@@ -381,7 +440,7 @@ export function useSourceRecovery(
             </p>
           )}
           {item.count > 1 && (
-            <div className="source-draft-navigation">
+            <div className="source-draft-navigation" ref={navigation}>
               {browseButton(item, 'newer')}
               <span aria-live="polite" aria-atomic="true">
                 {t('source.draftPosition', {
@@ -409,42 +468,27 @@ export function useSourceRecovery(
           {!item.matches && (
             <p className="source-safe">{t('source.codeConflict')}</p>
           )}
-          <textarea
-            key={item.record.id}
-            dir="ltr"
-            readOnly
-            rows={3}
-            value={item.draft.text}
-            aria-label={t('source.restore')}
-          />
           {/* A press on one preview must never act on its replacement. */}
-          <div className="source-actions" key={`actions:${item.record.id}`}>
-            {item.matches && (
-              <button
-                className="button primary"
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  writer?.resume(item.record);
-                  if (error === 'source.draftChanged') setError(null);
-                  cursor.current = undefined;
-                  active.current = true;
-                  setOffer(null);
-                  restore(item.draft);
-                }}
-              >
-                {t('source.recoverDraft')}
-              </button>
-            )}
-            <button
-              className="button"
-              type="button"
-              disabled={busy}
-              onClick={() => void discard(item)}
-            >
-              {t('source.discard')}
-            </button>
-          </div>
+          <DraftPreview
+            key={item.record.id}
+            text={item.draft.text}
+            locale={locale}
+            busy={busy}
+            focusOnMount={item.focusOnMount}
+            resume={
+              item.matches
+                ? () => {
+                    writer?.resume(item.record);
+                    if (error === 'source.draftChanged') setError(null);
+                    cursor.current = undefined;
+                    active.current = true;
+                    setOffer(null);
+                    restore(item.draft);
+                  }
+                : undefined
+            }
+            discard={() => void discard(item)}
+          />
         </div>
       )}
     </>

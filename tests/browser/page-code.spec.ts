@@ -400,11 +400,86 @@ test('a later page revision keeps the interrupted text available for copying onl
     0,
   );
   await expect(code(page)).toHaveValue(/New work/);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          document.documentElement.dataset.copied = value;
+        },
+      },
+    });
+  });
+  await button(page, 'Copy draft text').press('Enter');
+  await expect(page.locator('html')).toHaveAttribute('data-copied', text);
+  await expect(panel.getByRole('status')).toHaveText('Draft text copied.');
+  await expect(code(page)).toHaveValue(/New work/);
+  await savedDraft(page, text);
   await panel.getByRole('button', { name: 'Discard draft' }).click();
   await expect(panel).toHaveCount(0);
   await reopenOffline(page);
   await expect(code(page)).toHaveValue(/New work/);
   await expect(panel).toHaveCount(0);
+});
+
+test('a blocked clipboard selects the exact draft without resuming or discarding it', async ({
+  page,
+}) => {
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
+  await editor(page).click();
+  const saved = await code(page).inputValue();
+  const first = '{"title": "Köln 🛰️"';
+  const second = '{"title": "Verteiler"';
+  await code(page).fill(first);
+  await savedDraft(page, first);
+  await reopenOffline(page);
+  await code(page).fill(second);
+  await savedDraft(page, second);
+  await reopenOffline(page);
+  const panel = draftPanel(page);
+  const preview = panel.getByRole('textbox');
+  await expect(preview).toHaveValue(second);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: () =>
+          new Promise((_, reject) => {
+            window.addEventListener('deny-copy', () => reject(new Error()), {
+              once: true,
+            });
+          }),
+      },
+    });
+  });
+  const copy = button(page, 'Copy draft text');
+  // A late permission denial must not take focus back from the editor.
+  await copy.press('Enter');
+  await code(page).focus();
+  await page.evaluate(() => window.dispatchEvent(new Event('deny-copy')));
+  await expect(copy).toBeEnabled();
+  await expect(code(page)).toBeFocused();
+  await copy.press('Enter');
+  const older = button(page, 'Older draft');
+  await older.press('Enter');
+  await expect(preview).toHaveValue(first);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('deny-copy'));
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+  });
+  await expect(panel.getByRole('status')).toHaveCount(0);
+  await expect(older).toBeFocused();
+  await copy.press('Enter');
+  await expect(preview).toBeFocused();
+  await expect(panel.getByRole('status')).toContainText('Use the Copy command');
+  expect(
+    await preview.evaluate((field: HTMLTextAreaElement) =>
+      field.value.slice(field.selectionStart, field.selectionEnd),
+    ),
+  ).toBe(first);
+  await expect(code(page)).toHaveValue(saved);
+  await savedDraft(page, first);
+  await savedDraft(page, second);
 });
 
 test('the draft preview cannot discard text changed in another window', async ({
