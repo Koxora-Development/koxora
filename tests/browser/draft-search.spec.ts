@@ -232,6 +232,21 @@ test('a closed preview cannot reveal a copy removed in a second offline tab', as
   ).toBeFocused();
 });
 
+test('focus stays on Check again when another writer leaves only a protected record', async ({
+  page,
+}) => {
+  await copies(page, { replace: 'old text' });
+  await reopen(page);
+  const review = button(page, 'Review unreadable copy');
+  await expect(review).toBeVisible();
+  await copies(page, { replace: 42 });
+  await review.press('Enter');
+  await expect(review).toHaveCount(0);
+  await expect(panel(page).getByRole('textbox')).toHaveCount(0);
+  await expect(button(page, 'Check again')).toBeFocused();
+  expect(await copies(page)).toEqual([42]);
+});
+
 test('confirmation cannot delete another window’s replacement at the same key', async ({
   page,
   context,

@@ -249,7 +249,7 @@ export function useSourceRecovery(
   useEffect(() => {
     if (stopped && focusRetry.current) retry.current?.focus();
     focusRetry.current = false;
-  }, [stopped]);
+  }, [offer, stopped]);
 
   useEffect(() => {
     // Panning and other page updates must not advance a paused search.
@@ -274,7 +274,8 @@ export function useSourceRecovery(
         (!!editor?.isConnected && document.activeElement === document.body) ||
         (!!review.current && document.activeElement === review.current);
       if (!result) {
-        if (refocus()) (editor ?? editorField())?.focus();
+        if (refocus() || document.activeElement === retry.current)
+          (editor ?? editorField())?.focus();
         afterDiscard.current = null;
         cursor.current = undefined;
         return setOffer(null);
