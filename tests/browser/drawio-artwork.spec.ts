@@ -144,6 +144,9 @@ test('appending graphic pages reuses existing files and restores new ones with o
   expect(original.manifest.requiredFeatures).not.toContain(ARTWORK_FEATURE);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(tabs).toHaveCount(3);
+  // Redo restores the tabs before autosave finishes. Playwright can set
+  // files even while the next import's file picker is disabled for saving.
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
   expect((await download(page)).assets).toEqual(first.assets);
   const second = await append(5);
   expect(second.assets).toEqual(first.assets);
