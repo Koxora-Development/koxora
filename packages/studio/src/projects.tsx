@@ -2402,6 +2402,7 @@ export function Projects({
       | 'pdf'
       | 'html'
       | 'pagejson'
+      | 'drawioreport'
       | 'sql'
       | DiagramOutput,
     suggestedName: string,
@@ -2418,28 +2419,41 @@ export function Projects({
         format === 'pdf' || format === 'html'
           ? (`${format}Export` as const)
           : 'diagramExport';
+      const labels =
+        format === 'drawioreport'
+          ? {
+              title: t('drawio.saveReport'),
+              filter: t('drawio.reportType'),
+              overwriteMessage: t('drawio.reportOverwrite'),
+            }
+          : graph
+            ? {
+                title: t(
+                  format === 'pagejson'
+                    ? 'source.exportJson'
+                    : 'export.graph.title',
+                ),
+                filter: t(
+                  `export.graph.${format === 'pagejson' ? 'json' : format}`,
+                ),
+                overwriteMessage: t('export.graph.overwrite'),
+              }
+            : {
+                title: t(`${messageGroup}.saveAs`),
+                filter: t(
+                  format === 'pdf' || format === 'html'
+                    ? `${format}Export.fileType`
+                    : `diagramExport.format.${format}`,
+                ),
+                overwriteMessage: t(`${messageGroup}.overwrite`),
+              };
       const path = await native.invoke<string | null>('diagram_export', {
         format,
         bytes: Array.from(file.bytes),
         suggestedName,
         labels: {
-          title:
-            format === 'pagejson'
-              ? t('source.exportJson')
-              : graph
-                ? t('export.graph.title')
-                : t(`${messageGroup}.saveAs`),
-          filter: t(
-            graph
-              ? `export.graph.${format === 'pagejson' ? 'json' : format}`
-              : format === 'pdf' || format === 'html'
-                ? `${format}Export.fileType`
-                : `diagramExport.format.${format}`,
-          ),
+          ...labels,
           overwriteTitle: t('export.overwriteTitle'),
-          overwriteMessage: graph
-            ? t('export.graph.overwrite')
-            : t(`${messageGroup}.overwrite`),
           overwrite: t('export.replace'),
           cancel: t('project.cancel'),
         },
@@ -4462,6 +4476,17 @@ export function Projects({
               : undefined
           }
           onAppend={appendDrawio}
+          onReport={(bytes) =>
+            saveDiagramFile(
+              {
+                filename: diagramExportFilename('drawio-report', 'txt'),
+                mimeType: 'text/plain;charset=utf-8',
+                bytes,
+              },
+              'drawioreport',
+              'drawio-report',
+            )
+          }
           locale={locale}
           busy={busy || propertyDraft}
           onClose={() => setGraphDialog(null)}

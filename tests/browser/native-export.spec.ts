@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { importProject } from '../../packages/project/src/index';
+import { confirm, open } from './drawio-helpers';
 import { activateOfficeMenu } from './office-menu-path';
 
 type NativeTest = {
@@ -8,7 +9,7 @@ type NativeTest = {
     suggestedName: string;
     bytes: number[];
     labels: Record<string, string>;
-    format?: 'svg' | 'png' | 'jpeg' | 'pdf' | 'pagejson';
+    format?: 'svg' | 'png' | 'jpeg' | 'pdf' | 'pagejson' | 'drawioreport';
   }[];
   finish: (value: string | null, failure?: boolean) => void;
 };
@@ -143,6 +144,80 @@ test('Save As carries complete project bytes and localized labels without a succ
   await expect(page.getByRole('textbox', { name: 'Projektname' })).toHaveValue(
     'Roadmap 世界',
   );
+});
+
+test('native draw.io report cancellation, failure and retry preserve the preview and active project', async ({
+  page,
+}) => {
+  const dialog = await open(page);
+  const file = dialog.getByLabel('Local file', { exact: true });
+  await file.setInputFiles('docs/examples/conversion-review.drawio');
+  const find = dialog.getByRole('searchbox');
+  await find.fill('Köln');
+  const locate = dialog.locator('.drawio-locate');
+  await locate.press('Enter');
+  const save = dialog.getByRole('button', { name: 'Save report (.txt)' });
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  const append = dialog.getByRole('button', { name: /Append all pages to / });
+  const start = async (count: number) => {
+    await save.press('Enter');
+    await expect
+      .poll(() => page.evaluate(() => window.nativeTest.calls.length))
+      .toBe(count);
+    await expect(save).toBeDisabled();
+    await expect(file).toBeDisabled();
+    await expect(cancel).toBeDisabled();
+    await expect(confirm(page)).toBeDisabled();
+    await expect(append).toBeDisabled();
+  };
+  await start(1);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => window.nativeTest.calls.length)).toBe(1);
+  const call = await page.evaluate(() => window.nativeTest.calls[0]);
+  expect(call).toMatchObject({
+    command: 'diagram_export',
+    format: 'drawioreport',
+    suggestedName: 'drawio-report',
+    labels: {
+      title: 'Save report (.txt)',
+      filter: 'draw.io conversion report (.txt)',
+      overwriteMessage: 'Replace the existing file with the conversion report?',
+    },
+  });
+  expect(Object.hasOwn(call, 'path')).toBe(false);
+  const report = Buffer.from(call.bytes).toString('utf8');
+  expect(report).toMatch(/^Koxora Studio \| draw\.io \| 1\n/);
+  expect(report).toContain('2 / 2 · "Annex"');
+  expect(report).not.toContain('Köln Office');
+  await page.evaluate(() => window.nativeTest.finish(null));
+  await expect(save).toBeEnabled();
+  await expect(save).toBeFocused();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await start(2);
+  await page.evaluate(() => window.nativeTest.finish('storage', true));
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'Could not save the file. Try another location.',
+  );
+  await expect(save).toBeFocused();
+  await start(3);
+  expect(await page.evaluate(() => window.nativeTest.calls[2].bytes)).toEqual(
+    call.bytes,
+  );
+  await page.evaluate(() => window.nativeTest.finish('/chosen/report.txt'));
+  await expect(save).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(find).toHaveValue('Köln');
+  await expect(locate).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.locator('rect.source-highlight')).toHaveCount(1);
+  await expect(append).toBeEnabled();
+  await cancel.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue(
+    'Untitled project',
+  );
+  await expect(page.locator('.save-status')).toHaveText('Saved on this device');
 });
 
 test('native page exports cancel quietly and keep save errors visible', async ({

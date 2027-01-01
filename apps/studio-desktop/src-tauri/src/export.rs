@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 const MAX_EXPORT: usize = 64 * 1024 * 1024;
 const MAX_CSV_EXPORT: usize = 8 * 1024 * 1024;
 const MAX_HTML_EXPORT: usize = 24 * 1024 * 1024;
+const MAX_DRAWIO_REPORT: usize = 2 * 1024 * 1024;
+const DRAWIO_REPORT_HEADER: &[u8] = b"Koxora Studio | draw.io | 1\n";
 const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -22,6 +24,7 @@ pub enum DiagramFormat {
     Json,
     PageJson,
     Sql,
+    DrawioReport,
 }
 
 #[derive(Clone, Copy)]
@@ -44,6 +47,7 @@ impl Format {
             Self::Diagram(DiagramFormat::Md) => "md",
             Self::Diagram(DiagramFormat::Dot) => "dot",
             Self::Diagram(DiagramFormat::Sql) => "sql",
+            Self::Diagram(DiagramFormat::DrawioReport) => "txt",
             Self::Diagram(DiagramFormat::Json | DiagramFormat::PageJson) => "json",
             Self::Csv => "csv",
         }
@@ -63,6 +67,9 @@ impl Format {
                 Self::Diagram(DiagramFormat::Pdf) => has_pdf_markers(bytes),
                 Self::Diagram(DiagramFormat::Html) => {
                     bytes.len() <= MAX_HTML_EXPORT && has_html_envelope(bytes)
+                }
+                Self::Diagram(DiagramFormat::DrawioReport) => {
+                    bytes.len() <= MAX_DRAWIO_REPORT && has_drawio_report_envelope(bytes)
                 }
                 Self::Diagram(DiagramFormat::PageJson) => {
                     bytes.len() <= 2 * 1024 * 1024
@@ -113,6 +120,25 @@ impl Format {
                 }
             }
     }
+}
+
+fn has_drawio_report_envelope(bytes: &[u8]) -> bool {
+    let Some(body) = bytes
+        .strip_prefix(DRAWIO_REPORT_HEADER)
+        .and_then(|body| body.strip_suffix(b"\n"))
+        .and_then(|body| std::str::from_utf8(body).ok())
+    else {
+        return false;
+    };
+    // The writer escapes directional controls and uses LF for line breaks.
+    !body.trim().is_empty()
+        && !body.chars().any(|c| {
+            (c.is_control() && c != '\n')
+                || matches!(
+                    c,
+                    '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+                )
+        })
 }
 
 fn has_jpeg_markers(bytes: &[u8]) -> bool {
@@ -314,6 +340,7 @@ mod tests {
         br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>"#;
     const PNG: &[u8] = include_bytes!("../icons/icon.png");
     const CSV: &[u8] = b"\xef\xbb\xbfName,Count\r\n\"\xce\x94, south\",1\r\n";
+    const REPORT: &[u8] = "Koxora Studio | draw.io | 1\nKöln\n東京\n".as_bytes();
     const HTML: &[u8] = b"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"></head>\
         <body><p>Diagram \xce\x94</p></body></html>";
     const PDF: &[u8] = b"%PDF-1.3\n%\xba\xdf\xac\xe0\n\
@@ -598,6 +625,7 @@ mod tests {
             (DiagramFormat::Jpeg, "jpg", JPEG),
             (DiagramFormat::Pdf, "pdf", PDF),
             (DiagramFormat::Html, "html", HTML),
+            (DiagramFormat::DrawioReport, "txt", REPORT),
         ] {
             let format = Format::Diagram(kind);
             assert_eq!(
@@ -626,6 +654,7 @@ mod tests {
             (DiagramFormat::Jpeg, "jpg", "jpeg", JPEG),
             (DiagramFormat::Pdf, "pdf", "svg", PDF),
             (DiagramFormat::Html, "html", "svg", HTML),
+            (DiagramFormat::DrawioReport, "txt", "drawio", REPORT),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("Roadmap").with_extension(extension);
@@ -649,6 +678,42 @@ mod tests {
             assert_eq!(fs::read(&path).unwrap(), bytes);
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         }
+    }
+
+    #[test]
+    fn drawio_report_checks_the_text_envelope_and_byte_limit_before_the_dialog() {
+        let kind: DiagramFormat = serde_json::from_str(r#""drawioreport""#).unwrap();
+        assert_eq!(kind, DiagramFormat::DrawioReport);
+        assert!(serde_json::from_str::<DiagramFormat>(r#""txt""#).is_err());
+        let format = Format::Diagram(kind);
+        assert!(format.accepts(REPORT));
+        for bytes in [
+            &b"unrelated text\n"[..],
+            b"Koxora Studio | draw.io | 2\nPage\n",
+            DRAWIO_REPORT_HEADER,
+            &REPORT[..REPORT.len() - 1],
+            b"Koxora Studio | draw.io | 1\n \n\n",
+            b"Koxora Studio | draw.io | 1\nbad\xff\n",
+        ] {
+            assert_eq!(
+                save_as(format, bytes, || panic!(), |_| panic!()),
+                Err("invalid".into())
+            );
+        }
+        for control in [
+            '\0', '\t', '\r', '\u{1b}', '\u{7f}', '\u{85}', '\u{061c}', '\u{200e}', '\u{200f}',
+            '\u{2028}', '\u{2029}', '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}',
+        ] {
+            assert!(
+                !format.accepts(format!("Koxora Studio | draw.io | 1\nA{control}B\n").as_bytes())
+            );
+        }
+        let mut bytes = REPORT.to_vec();
+        bytes.resize(MAX_DRAWIO_REPORT - 1, b'x');
+        bytes.push(b'\n');
+        assert!(format.accepts(&bytes));
+        bytes.push(b'\n');
+        assert!(!format.accepts(&bytes));
     }
 
     #[test]
