@@ -26,7 +26,7 @@ The build graph uses both major lines of `semver`. The workspace requires at lea
 
 Both ESLint and Workbox use `minimatch` 11. The workspace requires 11.0.33 or later in this major line. It resolves `@isaacs/nonrecursive-glob-match` 1.1.15. This removes the audit findings for [pattern compilation](https://github.com/advisories/GHSA-p9q2-3w37-w9wr), [cache eviction](https://github.com/advisories/GHSA-69rp-mmxg-f33g), [cache weight](https://github.com/advisories/GHSA-x3pc-7mcg-p4r2) and cache keys in [options](https://github.com/advisories/GHSA-49wm-jrhm-7jr8) and [defaults](https://github.com/advisories/GHSA-2mvf-44v5-7m6v). The separate 5.x line stays unchanged. All three patched tools use BlueOak-1.0.0. Their updated dependencies `path-scurry` 4.1.8 and `brace-expansion` 5.1.6 use BlueOak-1.0.0 and MIT respectively.
 
-Workbox uses the CommonJS `globSync` export with `cwd`, `follow` and `ignore`. Comparing the same Studio build on Node.js 22, 24 and 26 produced identical precache URLs and revisions in a different order. When updating Workbox, remove the override once its dependency range allows patched versions. Run the full `pnpm audit`, compare the precache entries and verify offline reload.
+Workbox uses the CommonJS `globSync` export with `cwd`, `follow` and `ignore`. For the same Studio build, Workbox produced the same 127 URL and revision pairs with `glob` 15.0.9 and 15.0.21 on Node.js 22, 24 and 26. Vite adds the web app manifest separately. When updating Workbox, remove the override once its dependency range allows patched versions. Run the full `pnpm audit`, compare the precache entries and verify offline reload.
 
 ## Specific reviewed exceptions
 
