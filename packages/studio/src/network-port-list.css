@@ -1,0 +1,104 @@
+.port-overview-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 0.75em;
+}
+.port-states {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5em;
+  margin-top: 0.85em;
+}
+.network-port-overview .port-states .network-socket {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  min-height: 44px;
+}
+.port-states .network-socket span {
+  flex: 1 1 5em;
+  min-width: 0;
+}
+.port-states strong {
+  font-size: 1.25em;
+}
+.port-states [aria-pressed='true'] span,
+.network-port-overview .network-socket strong {
+  color: var(--accent);
+}
+.network-port-overview ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.network-port-overview li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.65em;
+  padding-block: 0.45em;
+  border-top: 1px solid var(--line);
+}
+.network-port-overview li .network-socket {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.65em;
+}
+.network-port-overview li .network-socket > span,
+.port-cables {
+  display: grid;
+  min-width: 0;
+  align-content: center;
+  gap: 0.25em;
+}
+.network-port-overview li .network-socket [data-state] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.network-port-overview li .network-socket [data-state='sharedPorts'] {
+  color: var(--error);
+  font-weight: 700;
+}
+.network-port-overview .network-jump,
+.port-cables summary {
+  width: 100%;
+  min-height: 44px;
+}
+.port-cables summary {
+  cursor: pointer;
+  padding-block: 0.75em;
+  color: var(--accent);
+}
+.port-cables > span {
+  color: var(--muted);
+}
+.port-cables details .network-jump + .network-jump {
+  margin-top: 0.25em;
+}
+@container (max-width: 42em) {
+  .port-states {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .port-overview-tools,
+  .network-port-overview li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .port-cables:empty {
+    display: none;
+  }
+}
+@container (max-width: 22em) {
+  .port-states,
+  .network-port-overview li .network-socket {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (pointer: coarse) {
+  .network-port-overview .network-port-pages .button,
+  .network-picker .button {
+    min-height: max(44px, var(--control-height));
+    min-width: 44px;
+  }
+}

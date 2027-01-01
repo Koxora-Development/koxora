@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Dialog } from '@koxora/ui';
 import type { Page } from '@koxora/project';
 import type { NetworkWarning } from '@koxora/editor-core';
 import type { Translate } from './network-fields';
 import { shortCableName, type networkTargets } from './network-targets';
 import { cableRows, filterCables, type CableFilter } from './network-cables';
+import { NetworkResults } from './network-results';
 import './network-cable-list.css';
 
-const pageSize = 6;
 type CableRow = ReturnType<typeof cableRows>[number];
 type Jump = (id: string, port?: string) => void;
 
@@ -99,30 +99,12 @@ export function CableList({
   const [query, search] = useState('');
   const [filter, show] = useState<CableFilter>('allCables');
   const [offset, move] = useState(0);
-  const results = useRef<HTMLOListElement>(null);
-  const focusFirst = useRef(false);
   const rows = useMemo(
     () => (open ? cableRows(page, targets, warnings) : []),
     [open, page, targets, warnings],
   );
   const active = !valid && filter === 'cableWarnings' ? 'allCables' : filter;
   const matches = filterCables(rows, query, active);
-  const count = matches.length;
-  const start = Math.min(
-    offset,
-    Math.max(0, Math.floor((count - 1) / pageSize)) * pageSize,
-  );
-  // A page turn can disable the focused button. Leave typing in the
-  // search box undisturbed when filtering also resets the page.
-  function turnPage(next: number) {
-    focusFirst.current = true;
-    move(next);
-  }
-  useEffect(() => {
-    if (!focusFirst.current) return;
-    results.current?.querySelector('button')?.focus();
-    focusFirst.current = false;
-  }, [start]);
   function jump(id: string, port?: string) {
     setOpen(false);
     openItem(id, port);
@@ -181,42 +163,16 @@ export function CableList({
           </div>
           <p>{t('network.cableListHelp')}</p>
           {!valid && <p role="alert">{t('network.cableChecksPaused')}</p>}
-          <div className="network-pages network-port-pages">
-            <button
-              type="button"
-              className="button"
-              hidden={count <= pageSize}
-              disabled={!start}
-              aria-label={t('ribbon.previousConnections')}
-              onClick={() => turnPage(start - pageSize)}
-            >
-              ‹
-            </button>
-            <span role="status">
-              {count
-                ? t('ribbon.connectionResults', {
-                    start: start + 1,
-                    end: Math.min(start + pageSize, count),
-                    count,
-                  })
-                : t('network.noCables')}
-            </span>
-            <button
-              type="button"
-              className="button"
-              hidden={count <= pageSize}
-              disabled={start + pageSize >= count}
-              aria-label={t('ribbon.nextConnections')}
-              onClick={() => turnPage(start + pageSize)}
-            >
-              ›
-            </button>
-          </div>
-          <ol ref={results}>
-            {matches.slice(start, start + pageSize).map((row) => (
+          <NetworkResults
+            t={t}
+            kind="cables"
+            matches={matches}
+            offset={offset}
+            move={move}
+            renderRow={(row) => (
               <CableItem key={row.id} row={row} t={t} jump={jump} />
-            ))}
-          </ol>
+            )}
+          />
           <div className="dialog-actions">
             <button
               type="button"
