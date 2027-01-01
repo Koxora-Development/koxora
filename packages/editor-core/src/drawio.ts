@@ -52,6 +52,11 @@ export { DrawioError, drawioBytes } from './drawio-source';
 export type { DrawioDeviceMode } from './drawio-devices';
 
 type LaneConversion = 'native' | 'disabled' | 'unsupported';
+type LaneFold = 'unavailable' | 'expandable' | 'expanded';
+interface LaneOptions {
+  useLanes?: boolean;
+  expandLanes?: boolean;
+}
 
 export interface DrawioReport {
   total: number;
@@ -62,6 +67,7 @@ export interface DrawioReport {
     elementId?: string;
     device?: ShapeKind;
     lane?: LaneConversion;
+    fold?: LaneFold;
   }[];
   pageLinks: { id: string; pageIndex: number }[];
   skippedLinks: number;
@@ -82,6 +88,7 @@ interface Cell {
   image?: DrawioPicture | null;
   device?: ShapeKind;
   lane?: LaneConversion;
+  fold?: LaneFold;
   destination: string | null;
   style: DrawioStyle;
   edge: boolean;
@@ -181,11 +188,49 @@ function boundedPoint<T extends Point>(p: T) {
 interface Location extends Point {
   layerId: string;
   laneLayer: string | null;
+  hidden: boolean;
   width: number;
   height: number;
   depth: number;
   rotated: boolean;
 }
+
+function hiddenCell(xml: Element) {
+  const visible = xml.getAttribute('visible');
+  return visible === '0' || visible === 'false';
+}
+
+// Folding in mxGraph swaps dimensions at the cell's *current* position.
+// The stored x/y can predate a move. Rotated frames need a different pivot.
+function expandedLaneSize(cell: Cell, parent: Location) {
+  const g = cell.geometry;
+  if (
+    !g ||
+    cell.lane === 'unsupported' ||
+    parent.hidden ||
+    parent.rotated ||
+    hiddenCell(cell.xml) ||
+    g.getAttribute('relative') === '1' ||
+    cell.style.losses.has('rotation') ||
+    decimal(cell.style.get('rotation'))
+  )
+    return;
+  const bounds = Array.from(g.children).filter(
+    (child) => child.getAttribute('as') === 'alternateBounds',
+  );
+  if (bounds.length !== 1 || bounds[0].tagName !== 'mxRectangle') return;
+  const rect = bounds[0];
+  if (rect.childElementCount || rect.textContent?.trim()) return;
+  // An unusable optional size must not prevent importing the folded original.
+  try {
+    const width = decimal(rect.getAttribute('width'));
+    const height = decimal(rect.getAttribute('height'));
+    if (width >= MIN_SIZE && height >= MIN_SIZE) return { width, height };
+  } catch (error) {
+    if (!(error instanceof DrawioError)) throw error;
+  }
+}
+
 function geometry(cell: Cell, parent: Location) {
   const g = cell.geometry;
   requireInput(g);
@@ -388,6 +433,7 @@ interface ReportRow {
   node?: Node;
   device?: ShapeKind;
   lane?: LaneConversion;
+  fold?: LaneFold;
   edge?: Connection;
   captionOwner?: string;
 }
@@ -441,7 +487,7 @@ async function convert(
   remaining: number,
   images: DrawioImages,
   deviceMode: DrawioDeviceMode,
-  useLanes: boolean,
+  { useLanes = true, expandLanes = false }: LaneOptions,
 ) {
   const roots = onlyElements(model);
   requireInput(roots.length === 1 && roots[0].tagName === 'root');
@@ -504,7 +550,7 @@ async function convert(
       );
       const edgeLocation = resolve(parent, depth + 1);
       if (
-        cell.xml.getAttribute('visible') === '0' ||
+        hiddenCell(cell.xml) ||
         parent.xml.getAttribute('collapsed') === '1' ||
         cell.style.hiddenLabel()
       )
@@ -533,15 +579,13 @@ async function convert(
             height,
             layerId: '',
             laneLayer: null,
+            hidden: false,
             rotated: false,
             depth: 0,
           }
         : resolve(parent, depth + 1);
     const { style, xml } = cell;
-    const visible =
-        xml.getAttribute('visible') !== '0' &&
-        xml.getAttribute('collapsed') !== '1',
-      locked = style.flag('locked') || xml.getAttribute('locked') === '1';
+    const locked = style.flag('locked') || xml.getAttribute('locked') === '1';
     let kind: ShapeKind = 'rectangle';
     if (cell.vertex && cell.image === undefined) {
       cell.device = drawioDevice(style, deviceMode);
@@ -552,6 +596,17 @@ async function convert(
         else kind = 'container';
       } else if (style.get('shape') === 'swimlane') cell.lane = 'unsupported';
     }
+    const collapsed = xml.getAttribute('collapsed') === '1';
+    let size: Pick<Location, 'width' | 'height'> | undefined;
+    if (cell.lane && collapsed) {
+      const saved = expandedLaneSize(cell, origin);
+      if (saved && expandLanes) {
+        size = saved;
+        cell.fold = 'expanded';
+      } else cell.fold = saved ? 'expandable' : 'unavailable';
+    }
+    const visible =
+      !hiddenCell(xml) && (!collapsed || cell.fold === 'expanded');
     let layerId = origin.layerId;
     if (
       layer ||
@@ -562,7 +617,9 @@ async function convert(
     ) {
       withinBudget(page.layers.length < 256);
       layerId = layer ? cell.native : makeId();
-      const name = (layer || visible ? cell.label.text.trim() : '') || cell.id;
+      const title = layer || visible ? cell.label.text.trim() : '';
+      const name =
+        !title || (collapsed && title.length > 256) ? cell.id : title;
       withinBudget(name.length <= 256);
       page.layers.push({
         id: layerId,
@@ -575,9 +632,14 @@ async function convert(
       if (!layer) style.losses.add('layer');
     }
     withinBudget(origin.depth < 24);
-    let loc = { ...origin, layerId, depth: origin.depth + 1 };
+    let loc = {
+      ...origin,
+      layerId,
+      hidden: origin.hidden || !visible,
+      depth: origin.depth + 1,
+    };
     if (cell.vertex) {
-      const shape = geometry(cell, origin);
+      const shape = { ...geometry(cell, origin), ...size };
       if (cell.image) {
         features.add(ARTWORK_FEATURE);
         const aspect = style.get('imageAspect') ?? '1';
@@ -668,6 +730,7 @@ async function convert(
       node,
       device: cell.device,
       lane: cell.lane,
+      fold: cell.fold,
       edge,
       captionOwner: cell.captionOwner,
     });
@@ -727,6 +790,7 @@ function finishReport(
     node,
     device,
     lane,
+    fold,
     edge,
     captionOwner,
   } of rows) {
@@ -762,6 +826,7 @@ function finishReport(
         ...(elementId && { elementId }),
         ...(device && { device }),
         ...(lane && { lane }),
+        ...(fold && { fold }),
       });
     }
   }
@@ -785,7 +850,7 @@ export async function importDrawio(
   signal: AbortSignal,
   normalizeArtwork?: DrawioArtworkDecoder,
   deviceMode: DrawioDeviceMode = 'standard',
-  useLanes = true,
+  lanes: LaneOptions = {},
 ): Promise<DrawioImport> {
   try {
     withinBudget(file.size <= drawioBytes && title.length <= 256);
@@ -824,7 +889,7 @@ export async function importDrawio(
           remaining,
           images,
           deviceMode,
-          useLanes,
+          lanes,
         ),
       );
       budget.check();

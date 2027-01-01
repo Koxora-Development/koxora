@@ -25,6 +25,8 @@ interface PreviewOptions {
   mode: DrawioDeviceMode;
   hasLanes: boolean;
   useLanes: boolean;
+  canExpand: boolean;
+  expandLanes: boolean;
 }
 
 const labelNotes = [
@@ -79,6 +81,7 @@ export function DrawioDialog({
     report = candidate?.reports[index];
   const deviceCount = report?.changes.filter((row) => row.device).length ?? 0;
   const lanes = report?.changes.filter((row) => row.lane) ?? [];
+  const folded = lanes.filter((row) => row.fold);
   const scene = useMemo(
     () =>
       page && candidate ? buildScene(page, [], [], candidate.project) : null,
@@ -137,7 +140,7 @@ export function DrawioDialog({
         controller.signal,
         normalizeArtwork,
         next?.mode,
-        next?.useLanes,
+        { useLanes: next?.useLanes, expandLanes: next?.expandLanes },
       );
       if (!controller.signal.aborted) {
         setCandidate(result);
@@ -152,6 +155,8 @@ export function DrawioDialog({
               mode: 'standard',
               hasLanes,
               useLanes: true,
+              canExpand: rows.some((row) => row.fold === 'expandable'),
+              expandLanes: false,
             });
         }
       }
@@ -242,20 +247,26 @@ export function DrawioDialog({
         </div>
       )}
       {options?.hasLanes && (
-        <label className="drawio-lanes">
-          <input
-            type="checkbox"
-            disabled={busy || working}
-            checked={options.useLanes}
-            onChange={(event) =>
-              void choose(options.source, {
-                ...options,
-                useLanes: event.currentTarget.checked,
-              })
-            }
-          />
-          {t('drawio.useLanes')}
-        </label>
+        <div className="drawio-lane-options">
+          {(['useLanes', 'expandLanes'] as const).map((key) =>
+            key === 'expandLanes' && !options.canExpand ? null : (
+              <label className="drawio-lanes" key={key}>
+                <input
+                  type="checkbox"
+                  disabled={busy || working}
+                  checked={options[key]}
+                  onChange={(event) =>
+                    void choose(options.source, {
+                      ...options,
+                      [key]: event.currentTarget.checked,
+                    })
+                  }
+                />
+                {t(`drawio.${key}`)}
+              </label>
+            ),
+          )}
+        </div>
       )}
       {reading && <p role="status">{t('operation.importing')}</p>}
       {error && (
@@ -311,6 +322,23 @@ export function DrawioDialog({
                     )}
                   </b>
                 </div>
+              )}
+              {!!folded.length && (
+                <>
+                  <div className="drawio-count">
+                    <span>{t('drawio.collapsedLanes')}</span>
+                    <b>{number.format(folded.length)}</b>
+                  </div>
+                  <div className="drawio-count">
+                    <span>{t('drawio.expandedLanes')}</span>
+                    <b>
+                      {number.format(
+                        folded.filter((row) => row.fold === 'expanded').length,
+                      )}
+                    </b>
+                  </div>
+                  <p className="drawio-label-notes">{t('drawio.expandHint')}</p>
+                </>
               )}
               {!!report.formattedLabels && (
                 <div className="drawio-count">

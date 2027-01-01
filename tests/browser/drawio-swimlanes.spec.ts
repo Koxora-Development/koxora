@@ -17,6 +17,8 @@ import {
 
 const sample = readFileSync('docs/examples/process-lanes.drawio', 'utf8');
 const option = { name: 'Use editable swimlanes on all pages' };
+const expand = { name: 'Expand collapsed swimlanes on all pages' };
+const folded = readFileSync('docs/examples/folded-lanes.drawio', 'utf8');
 
 test('review both lane directions offline and reopen editable steps with their cross-lane flow', async ({
   page,
@@ -243,4 +245,172 @@ test('paint nested lanes above the pool and their shared arrows above locked lan
   expect(
     drawing.layers.find((layer) => layer.id === handoff.layerId)?.parentId,
   ).toBe(pool.layerId);
+});
+
+test('expand folded lanes across pages by choice and reopen their original steps offline', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto('/');
+  await waitForOffline(page);
+  await context.setOffline(true);
+  const dialog = await open(page);
+  await load(
+    page,
+    folded.replace(/<mxGraphModel[^>]*>[\s\S]*?<\/mxGraphModel>/, packed),
+  );
+  const toggle = dialog.getByRole('checkbox', expand);
+  const count = (hasText: string) =>
+    dialog.locator('.drawio-count').filter({ hasText }).locator('b');
+  const pages = dialog.getByRole('combobox');
+  await expect(count('Collapsed swimlanes in source')).toHaveText('1');
+  await expect(count('Expanded on import')).toHaveText('0');
+  await expect(toggle).not.toBeChecked();
+  await expect(dialog).not.toContainText('Support');
+  await expect(dialog).not.toContainText('Log request');
+  await pages.selectOption('1');
+  await toggle.press('Space');
+  await expect(count('Expanded on import')).toHaveText('1');
+  await expect(pages).toHaveValue('1');
+  await expect(count('Collapsed swimlanes in source')).toHaveText('2');
+  await expect(dialog).toContainText('Check draft');
+  await expect(dialog).not.toContainText('Archive');
+  await pages.selectOption('0');
+  await expect(dialog).toContainText('Log request');
+  await expect(dialog).not.toContainText('Internal note');
+  await toggle.press('Space');
+  await expect(count('Expanded on import')).toHaveText('0');
+  await expect(dialog).not.toContainText('Log request');
+  await toggle.press('Space');
+  await expect(count('Expanded on import')).toHaveText('1');
+  await confirm(page).click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  const [service, review] = (await download(page)).documents[0].pages;
+  const scene = buildScene(service);
+  const named = (label: string) =>
+    scene.nodes.find((node) => node.label === label)!;
+  expect(named('Support').geometry).toMatchObject({
+    x: 40,
+    y: 40,
+    width: 820,
+    height: 186,
+  });
+  expect(named('Check details').geometry).toMatchObject({ x: 560, y: 97 });
+  expect(swimlaneContents(scene, named('Support').id).sort()).toEqual(
+    [named('Check details').id, named('Log request').id].sort(),
+  );
+  expect(service.connections).toContainEqual(
+    expect.objectContaining({
+      sourceId: named('Check details').id,
+      targetId: named('Send reply').id,
+    }),
+  );
+  const locked = buildScene(review).nodes;
+  expect(locked.find((node) => node.label === 'Plan')).toMatchObject({
+    editable: false,
+    geometry: { width: 410, height: 290 },
+  });
+  expect(locked.find((node) => node.label === 'Check draft')?.editable).toBe(
+    false,
+  );
+});
+
+test('expansion also works for containers, respects hidden children and resets for another file', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const dialog = await open(page);
+  const toggle = dialog.getByRole('checkbox', expand);
+  const file = folded.replace('id="request"', 'id="request" visible="0"');
+  await load(page, file);
+  await toggle.press('Space');
+  await expect(dialog).toContainText('Check details');
+  await load(page, file, 'Second.drawio');
+  await expect(dialog.locator('.drawio-details > strong')).toHaveText('Second');
+  await expect(toggle).not.toBeChecked();
+  await expect(dialog).not.toContainText('Check details');
+  await dialog.getByRole('checkbox', option).press('Space');
+  await toggle.press('Space');
+  await expect(dialog).toContainText('Check details');
+  await expect(dialog).not.toContainText('Log request');
+  await confirm(page).click();
+  await expect(dialog).toHaveCount(0);
+  const drawing = (await download(page)).documents[0].pages[0];
+  const scene = buildScene(drawing);
+  const container = scene.nodes.find(
+    (node) =>
+      node.textRegions?.type === 'container' &&
+      node.textRegions.title === 'Support',
+  );
+  expect(container).toMatchObject({
+    kind: 'container',
+    geometry: { width: 820, height: 186 },
+  });
+  expect(scene.nodes.map((node) => node.label)).not.toContain('Log request');
+  expect(drawing.nodes.map((node) => node.content.text)).toContain(
+    'Log request',
+  );
+});
+
+test('missing, ambiguous or invalid bounds and hidden lanes cannot enable expansion', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const dialog = await open(page);
+  const rectangle =
+    '<mxRectangle as="alternateBounds" width="300" height="150"/>';
+  const lane = (id: string, bounds: string, attributes = 'parent="1"') =>
+    `<mxCell id="${id}" value="Private ${id}" vertex="1" style="swimlane;" collapsed="1" ${attributes}>
+      <mxGeometry width="300" height="40" as="geometry">${bounds}</mxGeometry>
+    </mxCell>`;
+  const cells = [
+    lane('missing', ''),
+    lane('duplicate', rectangle + rectangle),
+    lane('invalid', rectangle.replace('150', 'NaN')),
+    lane('zero', rectangle.replace('150', '0')),
+    lane('oversized', rectangle.replace('150', '1000001')),
+    lane('rotated', rectangle).replace('swimlane;', 'swimlane;rotation=90;'),
+    lane('ambiguous', rectangle).replace(
+      'swimlane;',
+      'swimlane;rotation=90;rotation=0;',
+    ),
+    lane('relative', rectangle).replace(
+      '<mxGeometry ',
+      '<mxGeometry relative="1" ',
+    ),
+    lane('hidden', rectangle, 'parent="1" visible="0"'),
+    lane('hidden-boolean', rectangle, 'parent="1" visible="false"'),
+    lane('inherited', rectangle, 'parent="hidden-layer"'),
+    lane('nested', rectangle, 'parent="missing"'),
+  ];
+  const input = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="hidden-layer" parent="0" visible="0"/>${cells.join('')}</root></mxGraphModel>`;
+  await load(page, input);
+  await expect(confirm(page)).toBeEnabled();
+  const toggle = dialog.getByRole('checkbox', expand);
+  await expect(toggle).toHaveCount(0);
+  await load(
+    page,
+    input.replace(
+      '</root>',
+      lane('valid', rectangle).replace('Private valid', 'Public') + '</root>',
+    ),
+  );
+  await toggle.press('Space');
+  await expect(dialog).toContainText('Public');
+  await expect(dialog).not.toContainText('Private');
+  await confirm(page).click();
+  await expect(dialog).toHaveCount(0);
+  const drawing = (await download(page)).documents[0].pages[0];
+  expect(drawing.nodes).toHaveLength(cells.length + 1);
+  expect(
+    drawing.nodes.filter((node) => node.geometry.height === 40),
+  ).toHaveLength(cells.length);
+  expect(buildScene(drawing).nodes.map((node) => node.label)).toEqual([
+    'Public',
+  ]);
 });

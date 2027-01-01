@@ -42,6 +42,15 @@ Studio uses its own divider size, horizontal heading text and one fill with a sh
 
 Lanes with children retain nested layers. A container with children carries its swimlane label in the title area above them. When a lane background would cover a connection to a step, Studio adds a foreground layer marked **↗** under the connection's original layer. This keeps the original visibility and lock settings in effect. Check links between separate layers, rotated or reflected parents and the 256-layer limit. The project uses the existing `swimlanes-v1` feature for native lanes and the existing text region features for container titles. See the [offline browser cases](../../tests/browser/drawio-swimlanes.spec.ts).
 
+### Inspect collapsed lanes before importing
+
+1. Open [the folded service flow](../examples/folded-lanes.drawio) offline. On **Service**, **Delivery** is visible. The report lists one collapsed lane and zero expanded lanes. The default keeps **Support** and its steps on a hidden layer.
+2. Select **Expand collapsed swimlanes on all pages**. **Support** appears above **Delivery**. Check the arrow from **Check details** to **Send reply**. The explicitly hidden **Internal note** stays out of the preview and search.
+3. On **Review**, Studio can expand one of the two collapsed lanes. **Plan** has a saved size and stays locked. **Archive** has no saved size and stays hidden. Turn expansion off and back on to compare. Try the same choice with editable swimlanes turned off.
+4. Create the project and reopen it offline. The expanded steps and attachments remain in place. Opening another source file resets expansion to off.
+
+The option appears when at least one supported lane can expand. Studio uses the current position and the width and height from one `mxRectangle` marked `as="alternateBounds"`. Each dimension must be between 8 and 1,000,000 units. Missing, invalid or ambiguous sizes, rotated or relatively positioned lanes, transformed parents and hidden layers prevent expansion. Child coordinates use the resulting frame. Review any overlaps with nearby shapes. Studio saves the chosen geometry and layer visibility. The draw.io folding control and its second rectangle are not part of the saved project.
+
 ## Edit formatted labels and inspect fallbacks
 
 1. Open [the two-page workflow](../examples/formatted-labels.drawio). **Workflow** has three elements with editable text formatting. **Plan** appears in bold above a blue **Build** on a manual input symbol. The document has an underlined **Approve**. Only **Draft** is italic on the connection. The orange **Revise** arrow points left and is a shape.
