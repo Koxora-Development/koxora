@@ -1,4 +1,5 @@
 //! Bootstrap configuration is independent of project data and WebView profiles.
+use crate::storage::StorageLock;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -23,14 +24,7 @@ pub struct Status {
 pub struct Location {
     config: PathBuf,
     default: PathBuf,
-    _lock: File,
-}
-impl Drop for Location {
-    fn drop(&mut self) {
-        // A concurrent subprocess fork can briefly inherit the file description.
-        // Release our ownership explicitly instead of waiting for every copy to close.
-        let _ = self._lock.unlock();
-    }
+    _lock: StorageLock,
 }
 /// Every repository operation takes the same per-user lock, then rereads config.
 impl Location {
@@ -46,7 +40,7 @@ impl Location {
             .truncate(false)
             .write(true)
             .open(lock_path))?;
-        lock.try_lock().map_err(|_| "conflict".to_owned())?;
+        let lock = StorageLock::try_acquire(lock).map_err(|_| "conflict".to_owned())?;
         Ok(Self {
             config: config.join("storage-v1.json"),
             default: default.into(),
@@ -144,8 +138,7 @@ impl Location {
                 .truncate(false)
                 .write(true)
                 .open(path))?;
-            lock.try_lock().map_err(|_| "conflict".to_owned())?;
-            legacy_locks.push(lock);
+            legacy_locks.push(StorageLock::try_acquire(lock).map_err(|_| "conflict".to_owned())?);
         }
         let reservation = parent.join(".koxora-migration.lock");
         if reservation.exists() {
@@ -156,7 +149,7 @@ impl Location {
             .truncate(false)
             .write(true)
             .open(&reservation))?;
-        guard.try_lock().map_err(|_| "conflict".to_owned())?;
+        let guard = StorageLock::try_acquire(guard).map_err(|_| "conflict".to_owned())?;
         // Random staging stays on the destination volume; source remains authoritative
         // until one atomic config replacement. A killed copy cannot become active.
         let staging = io(tempfile::Builder::new()
