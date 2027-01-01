@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { readConnection } from '../../packages/editor-core/src/index';
-import { expect, test } from './download-test';
+import { expect, test, type Page } from './download-test';
 import {
   confirm,
   download,
@@ -11,6 +11,105 @@ import {
 } from './drawio-helpers';
 
 const example = readFileSync('docs/examples/conversion-review.drawio', 'utf8');
+
+async function saveReport(page: Page) {
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save report (.txt)' }).press('Enter');
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe('koxora-drawio-report.txt');
+  const report = new TextDecoder('utf-8', { fatal: true }).decode(
+    readFileSync((await file.path())!),
+  );
+  expect(report).toMatch(/^Koxora Studio \| draw\.io \| 1\n/);
+  expect(report).toContain('draw.io conversion report');
+  return report;
+}
+
+test('download every page of the conversion report offline without losing a filtered preview', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await waitForOffline(page);
+  await context.setOffline(true);
+  const dialog = await open(page);
+  const extra = Array.from(
+    { length: 22 },
+    (_, i) =>
+      `<mxCell id="extra-${i}" parent="1" vertex="1" value="Private ${i}" style="shadow=1"><mxGeometry x="${100 * i}" width="80" height="40"/></mxCell>`,
+  ).join('');
+  await load(
+    page,
+    example
+      .replace('</root>', extra + '</root>')
+      .replace(
+        'id="backup-link"',
+        'id="backup-link" link="https://example.invalid/private"',
+      ),
+    'Private-source.drawio',
+  );
+  const rows = dialog.locator('.drawio-changes li');
+  await expect(rows).toHaveCount(20);
+  const pages = dialog.getByRole('combobox');
+  await pages.selectOption('1');
+  const find = dialog.getByRole('searchbox');
+  await find.fill('Annex Office');
+  const locate = rows.getByRole('button');
+  await locate.press('Enter');
+  const frame = dialog.locator('rect.source-highlight');
+  await expect(frame).toHaveCount(1);
+  const report = await saveReport(page);
+  const [campus, annex] = report.split('2 / 2 · "Annex"');
+  expect(campus).toContain('1 / 2 · "Campus"');
+  expect(campus).toMatch(/"gateway".*fontFamily/);
+  expect(annex).toMatch(/"gateway".*fontFamily/);
+  expect(report.match(/extra-\d+\b/g)).toHaveLength(22);
+  expect(report).toContain('edgeLabel');
+  expect(report).toContain('background');
+  expect(report).not.toMatch(
+    /Köln Office|Annex Office|Spare unit|10 Gbit|Private|Campus Sans|example\.invalid|mxCell|#ffffff/,
+  );
+  await expect(pages).toHaveValue('1');
+  await expect(find).toHaveValue('Annex Office');
+  await expect(locate).toHaveAttribute('aria-pressed', 'true');
+  await expect(frame).toHaveCount(1);
+  await expect(confirm(page)).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Open project', exact: true }),
+  ).toHaveCount(0);
+});
+
+test('the report reflects lane choices and page links, and cannot be reused after invalid input', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const dialog = await open(page);
+  const sample = readFileSync('docs/examples/folded-lanes.drawio', 'utf8');
+  await load(
+    page,
+    sample.replace('id="delivery"', 'id="delivery" link="data:page/id,review"'),
+  );
+  const toggle = dialog.getByRole('checkbox', {
+    name: 'Expand collapsed swimlanes on all pages',
+  });
+  await expect(toggle).not.toBeChecked();
+  const before = await saveReport(page);
+  expect(before.match(/Expanded on import · 0/g)).toHaveLength(2);
+  await toggle.press('Space');
+  await expect(dialog.locator('[data-swimlane-header]')).toHaveCount(2);
+  const after = await saveReport(page);
+  expect(after.match(/Expanded on import · 1/g)).toHaveLength(2);
+  expect(after).toContain('"delivery" → 2');
+  expect(after).not.toMatch(/data:page|Internal note|Check details/);
+  await expect(toggle).toBeChecked();
+  await load(page, '<invalid/>', 'Invalid.drawio');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(
+    dialog.getByRole('button', { name: 'Save report (.txt)', disabled: false }),
+  ).toHaveCount(0);
+});
 
 test('find a change, frame its object or parent cable and import all original geometry offline', async ({
   page,

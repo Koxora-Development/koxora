@@ -23,6 +23,52 @@ import {
 
 const sample = readFileSync('docs/examples/network-devices.drawio', 'utf8');
 
+test('outline external captions only while reviewing a drawing on a dark canvas', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'koxora.preferences.v1',
+      JSON.stringify({ locale: 'en', theme: 'dark' }),
+    );
+  });
+  await page.goto('/');
+  const dialog = await open(page);
+  await load(page, sample.replace('html=1;', 'html=1;fontColor=#ffffff;'));
+  const above = '[data-external-label="above"] text';
+  const below = '[data-external-label="below"]';
+  const rich = dialog.locator(below + ' span').filter({ hasText: 'Backup' });
+  await expect(rich).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(rich).toHaveCSS('text-shadow', /rgb\(0, 0, 0\)/);
+  await dialog.getByRole('combobox').selectOption('1');
+  const label = dialog.locator(above);
+  await expect(label).toHaveText('Floor 1');
+  await expect(label).toHaveCSS('fill', 'rgb(0, 0, 0)');
+  await expect(label).toHaveCSS('stroke', 'rgb(255, 255, 255)');
+  await expect(label).toHaveCSS('paint-order', /^stroke/);
+  await expect(
+    dialog.locator('text.scene-label').filter({ hasText: 'Lab' }),
+  ).toHaveCSS('stroke', 'none');
+  // The editor only paints objects within the viewport. Include the far right server.
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await confirm(page).click();
+  await expect(dialog).toHaveCount(0);
+  const canvas = page.locator('.interactive-canvas');
+  await expect(
+    canvas.locator(below + ' span').filter({ hasText: 'Backup' }),
+  ).toHaveCSS('text-shadow', 'none');
+  await expect(canvas.locator(below + ' text').first()).toHaveCSS(
+    'stroke',
+    'none',
+  );
+  const project = await download(page);
+  const [campus, office] = project.documents[0].pages;
+  expect(resolveAppearance(campus.nodes[3]).textColor.toLowerCase()).toBe(
+    '#ffffff',
+  );
+  expect(resolveAppearance(office.nodes[0]).textColor).toBe('#000000');
+});
+
 test('switch between native device symbols offline, wire the projected switch and reopen both pages', async ({
   page,
   context,

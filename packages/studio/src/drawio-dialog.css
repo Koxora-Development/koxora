@@ -194,6 +194,7 @@
 @media (pointer: coarse) {
   .drawio-devices label,
   .drawio-dialog .drawio-links .button,
+  .drawio-dialog .drawio-save-report .button,
   .drawio-dialog .drawio-changes .button {
     min-height: max(44px, var(--control-height));
   }
@@ -242,6 +243,26 @@
   display: grid;
   gap: 0.35em;
   margin-block-start: 0.6em;
+}
+.drawio-save-report {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6em 1em;
+  color: var(--muted);
+  margin-block: 0.85em;
+}
+.drawio-save-report span {
+  flex: 1 1 28em;
+  min-width: 0;
+  line-height: 1.45;
+}
+.drawio-save-report .button {
+  min-height: 2.5em;
+}
+.drawio-save-report .button[aria-disabled='true'] {
+  cursor: wait;
+  opacity: 0.6;
 }
 .drawio-dialog .dialog-actions {
   flex-wrap: wrap;

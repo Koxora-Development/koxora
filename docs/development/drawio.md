@@ -18,7 +18,17 @@ This development preview implements part of [#20](https://github.com/Koxora-Deve
 
 The report uses a temporary mapping to fresh element IDs and the converted scene on that page. It indexes visible labels only. Hidden layers, fully transparent objects and skipped captions provide no searchable text. The preview never follows a link or reads a raw style value to locate an element. Search terms, highlights and the mapping remain outside the project. See the [review tests](../../tests/browser/drawio-review.spec.ts).
 
+## Save the conversion report
+
+1. In the [conversion review example](../examples/conversion-review.drawio), search for **Köln** and select **gateway**. Choose **Save report (.txt)** below the preview. The browser downloads a UTF-8 file. On desktop choose a location in the save dialog. You can cancel or retry while keeping the page, search and highlight.
+2. Open the text file. It lists both **Campus** and **Annex** in source order. Each has a separate **gateway** entry. Every page includes the preview counts and any review notes, even when the search shows just one result. A bare `mxGraphModel` row describes the page settings. Quoted IDs refer to source cells. Arrows point to page numbers within the file.
+3. Try [the folded service flow](../examples/folded-lanes.drawio) and save a second report after expanding the lanes. Compare the expanded counts. The report reflects the current conversion choices. Saving it leaves the open project untouched. You can still import the drawing or cancel.
+
+Review the file before sharing. Page names can come from the filename. Source IDs and property names can also reveal information, including entries on hidden layers. The report omits label text, style values, embedded graphics, external link targets and generated project IDs. Studio escapes line breaks, directional controls and delimiters in names and IDs as Unicode code points. If the full report exceeds 2 MiB, Studio shows a warning and keeps the preview available. To save smaller reports, export subsets of the pages from draw.io.
+
 ## Choose network symbols
+
+The import preview outlines captions above and below shapes to keep them legible against the workspace theme. The outline follows each text color, including formatted runs. It is a viewing aid only. Check the original colors on the destination canvas before sharing or exporting the drawing.
 
 1. Import [the two-page equipment drawing](../examples/network-devices.drawio). **Campus** has four recognized devices. In **Network symbols on all pages**, compare **Studio symbols**, **Isometric where available** and **Rectangles**. The first option is the default for each new file. Use the arrow keys to change the selection.
 2. Select **Isometric where available**. Find **Isometric network switch** in the change list and inspect **Distribution**. The two outgoing cables share the same visual anchor. The input file specifies no physical port assignments. The text **10 Gbit/s** stays a cable label.

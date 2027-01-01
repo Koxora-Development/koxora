@@ -426,8 +426,12 @@ export class SvgRenderer {
   }
 }
 
-/** Paints the complete scene into a detached group for page export. */
-export function renderStaticScene(scene: Scene, locale: string): SVGGElement {
+/** Only import previews opt into extra contrast. Preserve authored export styles. */
+export function renderStaticScene(
+  scene: Scene,
+  locale: string,
+  { outlineExternalLabels = false }: { outlineExternalLabels?: boolean } = {},
+): SVGGElement {
   const group = document.createElementNS(NS, 'g');
   const entries = [
     ...scene.connections.map((edge) => ({
@@ -436,7 +440,7 @@ export function renderStaticScene(scene: Scene, locale: string): SVGGElement {
     })),
     ...scene.nodes.map((node) => ({
       order: node.paintOrder,
-      element: renderNode(node, locale),
+      element: renderNode(node, locale, outlineExternalLabels),
     })),
   ].sort((a, b) => a.order - b.order);
   for (const { element } of entries) group.append(element);
@@ -452,7 +456,11 @@ function svg(
     element.setAttribute(key, String(value));
   return element;
 }
-function renderNode(node: SceneNode, locale: string): SVGElement {
+function renderNode(
+  node: SceneNode,
+  locale: string,
+  outlineExternalLabels = false,
+): SVGElement {
   if (isDrawing(node.kind)) {
     const [a, b] = lineEndpoints(node.geometry);
     const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
@@ -751,6 +759,7 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     : group;
   if (externalLabel) group.append(labelGroup);
   const above = node.style.labelPosition === 'above';
+  const outlineCaption = !!externalLabel && outlineExternalLabels;
   if (node.richText) {
     const rich = renderRich(
       node.richText,
@@ -762,6 +771,7 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
       true,
       textColor('auto', labelBackground),
       externalLabel ? (above ? 'safe end' : 'start') : 'safe center',
+      outlineCaption,
     );
     rich.setAttribute('data-text-region', 'body');
     labelGroup.append(rich);
@@ -803,11 +813,13 @@ function renderNode(node: SceneNode, locale: string): SVGElement {
     'clip-path': `url(#${clipId})`,
     'data-text-region': 'body',
     class:
-      node.kind === 'text'
+      node.kind === 'text' || outlineCaption
         ? 'scene-label scene-standalone-label'
         : 'scene-label',
     fill: s.textColor,
-    ...(node.kind === 'text' ? { stroke: labelOutline(s.textColor) } : {}),
+    ...(node.kind === 'text' || outlineCaption
+      ? { stroke: labelOutline(s.textColor) }
+      : {}),
     'font-size': s.fontSize,
     'font-family': fontStack(s.fontFamily),
     'font-weight': s.fontWeight,
@@ -1107,6 +1119,7 @@ function renderRich(
   center = true,
   automatic = textColor('auto'),
   verticalAlign = center ? 'safe center' : 'start',
+  outlineCaption = false,
 ): SVGElement {
   const foreign = svg('foreignObject', {
     x,
@@ -1156,6 +1169,8 @@ function renderRich(
         'span',
       );
       const a = { ...base, ...r.style };
+      const color =
+        r.style.textColor === 'auto' ? automatic : textColor(a.textColor);
       Object.assign(span.style, {
         fontFamily: fontStack(a.fontFamily),
         fontSize: `${a.fontSize}px`,
@@ -1163,9 +1178,12 @@ function renderRich(
         fontStyle: a.fontStyle,
         textDecoration: a.textDecoration,
         pointerEvents: 'auto',
-        color:
-          r.style.textColor === 'auto' ? automatic : textColor(a.textColor),
+        color,
       });
+      if (outlineCaption && color !== 'transparent') {
+        const ink = labelOutline(color);
+        span.style.textShadow = `-1px 0 ${ink}, 1px 0 ${ink}, 0 -1px ${ink}, 0 1px ${ink}`;
+      }
       span.textContent = r.text;
       paragraph.append(span);
     }

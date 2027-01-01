@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Dialog } from '@koxora/ui';
 import { translate, type MessageKey } from '@koxora/i18n';
 import type { Project } from '@koxora/project';
@@ -15,6 +15,7 @@ import {
   type PreviewHighlight,
 } from './diagram-live-preview';
 import { DrawioChanges } from './drawio-changes';
+import { drawioReportBytes, drawioSummary } from './drawio-report';
 import { normalizeArtwork } from './artwork-import';
 import './drawio-dialog.css';
 
@@ -29,19 +30,12 @@ interface PreviewOptions {
   expandLanes: boolean;
 }
 
-const labelNotes = [
-  ['html', 'drawio.formattingLoss'],
-  ['hiddenLabel', 'drawio.hiddenLabels'],
-  ['fontFamily', 'drawio.fontFallback'],
-  ['image', 'drawio.imageLoss'],
-  ['imageAspect', 'drawio.imageAspect'],
-] as const;
-
 export function DrawioDialog({
   locale,
   onClose,
   onImport,
   onAppend,
+  onReport,
   saveError,
   destination,
   busy,
@@ -50,6 +44,7 @@ export function DrawioDialog({
   saveError: MessageKey | null;
   onClose: () => void;
   destination?: { project: Project; document: Project['documents'][number] };
+  onReport: (bytes: Uint8Array<ArrayBuffer>) => Promise<boolean>;
   onAppend: (
     source: Project,
     expected: Project,
@@ -59,7 +54,9 @@ export function DrawioDialog({
   busy: boolean;
 }) {
   const t = (key: MessageKey) => translate(locale, key);
-  const number = new Intl.NumberFormat(locale);
+  const number = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  const description = useId();
+  const [reportError, setReportError] = useState<MessageKey | null>(null);
   const reader = useRef<AbortController | null>(null);
   const saving = useRef(false);
   const [target] = useState(destination);
@@ -79,20 +76,14 @@ export function DrawioDialog({
   const pages = candidate?.project.documents[0].pages;
   const page = pages?.[index],
     report = candidate?.reports[index];
-  const deviceCount = report?.changes.filter((row) => row.device).length ?? 0;
-  const lanes = report?.changes.filter((row) => row.lane) ?? [];
-  const folded = lanes.filter((row) => row.fold);
+  const summary = useMemo(
+    () => (page && report ? drawioSummary(page, report, number) : null),
+    [page, report, number],
+  );
   const scene = useMemo(
     () =>
       page && candidate ? buildScene(page, [], [], candidate.project) : null,
     [page, candidate],
-  );
-  const notes = useMemo(
-    () =>
-      labelNotes.filter(([property]) =>
-        report?.changes.some(({ properties }) => properties.includes(property)),
-      ),
-    [report],
   );
   const linkedPages = useMemo(() => {
     const groups = new Map<number, string[]>();
@@ -117,6 +108,7 @@ export function DrawioDialog({
     setCandidate(null);
     setOptions(next);
     setError(null);
+    setReportError(null);
     setFilename(file.name);
     setReading(true);
     setIndex(next ? index : 0);
@@ -169,6 +161,26 @@ export function DrawioDialog({
         );
     } finally {
       if (!controller.signal.aborted) setReading(false);
+    }
+  }
+  async function saveReport() {
+    if (saving.current || !candidate || busy || reading) return;
+    saving.current = true;
+    setWorking(true);
+    setReportError(null);
+    try {
+      const bytes = drawioReportBytes(
+        candidate,
+        locale,
+        options?.hasDevices ? options.mode : undefined,
+      );
+      if (bytes) await onReport(bytes);
+      else setReportError('drawio.reportLimit');
+    } catch {
+      setReportError('export.graph.failed');
+    } finally {
+      saving.current = false;
+      setWorking(false);
     }
   }
   async function confirm(append = false) {
@@ -274,7 +286,7 @@ export function DrawioDialog({
           {t(error === 'import.graph.preserve' ? (saveError ?? error) : error)}
         </p>
       )}
-      {candidate && pages && page && report && (
+      {candidate && pages && page && report && summary && (
         <div className="drawio-review">
           <div className="drawio-details">
             <strong>{candidate.project.manifest.title}</strong>
@@ -297,90 +309,16 @@ export function DrawioDialog({
               </select>
             </label>
             <div role="status">
-              {[
-                ['drawio.layers', page.layers.length],
-                ['ribbon.shapes', page.nodes.length],
-                ['ribbon.connections', page.connections.length],
-              ].map(([key, value]) => (
+              {summary.counts.map(([key, value]) => (
                 <div className="drawio-count" key={key}>
-                  {t(key as MessageKey)}
-                  <b>{number.format(Number(value))}</b>
+                  <span>{t(key)}</span>
+                  <b>{value}</b>
                 </div>
               ))}
-              {deviceCount > 0 && (
-                <div className="drawio-count">
-                  <span>{t('drawio.recognized')}</span>
-                  <b>{number.format(deviceCount)}</b>
-                </div>
-              )}
-              {!!lanes.length && (
-                <div className="drawio-count">
-                  <span>{t('drawio.lanes')}</span>
-                  <b>
-                    {number.format(
-                      lanes.filter((row) => row.lane === 'native').length,
-                    )}
-                  </b>
-                </div>
-              )}
-              {!!folded.length && (
-                <>
-                  <div className="drawio-count">
-                    <span>{t('drawio.collapsedLanes')}</span>
-                    <b>{number.format(folded.length)}</b>
-                  </div>
-                  <div className="drawio-count">
-                    <span>{t('drawio.expandedLanes')}</span>
-                    <b>
-                      {number.format(
-                        folded.filter((row) => row.fold === 'expanded').length,
-                      )}
-                    </b>
-                  </div>
-                  <p className="drawio-label-notes">{t('drawio.expandHint')}</p>
-                </>
-              )}
-              {!!report.formattedLabels && (
-                <div className="drawio-count">
-                  <span>{t('drawio.formattedLabels')}</span>
-                  <b>{number.format(report.formattedLabels)}</b>
-                </div>
-              )}
-              {!!report.embeddedImages && (
-                <div className="drawio-count">
-                  <span>{t('drawio.embeddedImages')}</span>
-                  <b>{number.format(report.embeddedImages)}</b>
-                </div>
-              )}
-              {!!report.skippedImages && (
-                <div className="drawio-count">
-                  <span>{t('drawio.skippedImages')}</span>
-                  <b>{number.format(report.skippedImages)}</b>
-                </div>
-              )}
-              <div className="drawio-count">
-                {t('drawio.report')}
-                <b>
-                  {number.format(report.changes.length)} /{' '}
-                  {number.format(report.total)}
-                </b>
-              </div>
-              {!!report.skippedLinks && (
-                <div className="drawio-count">
-                  {t('drawio.skippedLinks')}
-                  <b>{number.format(report.skippedLinks)}</b>
-                </div>
-              )}
-              {deviceCount > 0 && (
-                <p className="drawio-label-notes">{t('drawio.deviceHint')}</p>
-              )}
-              {!!lanes.length && (
-                <p className="drawio-label-notes">{t('drawio.laneHint')}</p>
-              )}
-              {!!notes.length && (
+              {!!summary.notes.length && (
                 <div className="drawio-label-notes">
-                  {notes.map(([property, key]) => (
-                    <p key={property}>{t(key)}</p>
+                  {summary.notes.map((key) => (
+                    <p key={key}>{t(key)}</p>
                   ))}
                 </div>
               )}
@@ -435,11 +373,32 @@ export function DrawioDialog({
             locale={locale}
             scene={scene}
             highlight={location}
+            outlineExternalLabels
             onFit={() => locate(undefined)}
             zoomRef={null}
             stale={false}
           />
         </div>
+      )}
+      {candidate && (
+        <div className="drawio-save-report">
+          <button
+            className="button"
+            type="button"
+            aria-describedby={description}
+            disabled={busy || reading}
+            aria-disabled={working || undefined}
+            onClick={() => void saveReport()}
+          >
+            {t('drawio.saveReport')}
+          </button>
+          <span id={description}>{t('drawio.reportScope')}</span>
+        </div>
+      )}
+      {reportError && (
+        <p role="alert" className="source-feedback">
+          {t(reportError)}
+        </p>
       )}
       <div className="dialog-actions">
         <button
