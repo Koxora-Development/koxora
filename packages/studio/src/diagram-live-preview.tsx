@@ -32,6 +32,7 @@ export function DiagramLivePreview({
   stale,
   highlight,
   onFit,
+  outlineExternalLabels = false,
 }: {
   zoomRef: Ref<ZoomHandler>;
   locale: string;
@@ -39,6 +40,7 @@ export function DiagramLivePreview({
   stale: boolean;
   highlight?: PreviewHighlight;
   onFit?: () => void;
+  outlineExternalLabels?: boolean;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const drawing = useRef<SVGGElement>(null);
@@ -80,7 +82,9 @@ export function DiagramLivePreview({
       return;
     }
     const { width, height } = scene.bounds;
-    drawing.current?.replaceChildren(renderStaticScene(scene, locale));
+    drawing.current?.replaceChildren(
+      renderStaticScene(scene, locale, { outlineExternalLabels }),
+    );
     const viewport = root.parentElement;
     if (!embedded || !viewport) return;
     // Keep auto-fit responsive until the user chooses a fixed zoom level.
@@ -95,7 +99,7 @@ export function DiagramLivePreview({
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, [scene, locale, embedded]);
+  }, [scene, locale, embedded, outlineExternalLabels]);
   // Reframe the existing drawing without rebuilding or changing its objects.
   useLayoutEffect(() => {
     if (embedded) return;

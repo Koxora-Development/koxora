@@ -373,6 +373,7 @@ export function DrawioDialog({
             locale={locale}
             scene={scene}
             highlight={location}
+            outlineExternalLabels
             onFit={() => locate(undefined)}
             zoomRef={null}
             stale={false}

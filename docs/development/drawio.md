@@ -28,6 +28,8 @@ Review the file before sharing. Page names can come from the filename. Source ID
 
 ## Choose network symbols
 
+The import preview outlines captions above and below shapes to keep them legible against the workspace theme. The outline follows each text color, including formatted runs. It is a viewing aid only. Check the original colors on the destination canvas before sharing or exporting the drawing.
+
 1. Import [the two-page equipment drawing](../examples/network-devices.drawio). **Campus** has four recognized devices. In **Network symbols on all pages**, compare **Studio symbols**, **Isometric where available** and **Rectangles**. The first option is the default for each new file. Use the arrow keys to change the selection.
 2. Select **Isometric where available**. Find **Isometric network switch** in the change list and inspect **Distribution**. The two outgoing cables share the same visual anchor. The input file specifies no physical port assignments. The text **10 Gbit/s** stays a cable label.
 3. Switch to **Office**. **Floor 1** has its caption above the switch. **Reception** uses the standard IP phone because it has no isometric variant. The unknown **Lab** symbol stays an editable rectangle. Switching styles keeps this page open and clears the search and highlight. Check the positions of labels and cable ends against the original.
