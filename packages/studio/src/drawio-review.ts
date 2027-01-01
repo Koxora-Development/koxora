@@ -19,7 +19,7 @@ export function reviewRows(
       .filter((item) => item.style.opacity > 0)
       .map((item) => [item.id, item]),
   );
-  return changes.map(({ id, properties, elementId, device }) => {
+  return changes.map(({ id, properties, elementId, device, lane }) => {
     const item = elementId ? visible.get(elementId) : undefined;
     const label = item
       ? sceneDisplayText(item).trim().replace(/\s+/gu, ' ')
@@ -35,10 +35,10 @@ export function reviewRows(
           }),
         }
       : undefined;
+    const kind =
+      device ?? (lane && item && 'kind' in item ? item.kind : undefined);
     const symbol =
-      item && device
-        ? translate(locale, ('shape.' + device) as MessageKey)
-        : '';
+      item && kind ? translate(locale, ('shape.' + kind) as MessageKey) : '';
     return { id, label, properties, location, symbol };
   });
 }

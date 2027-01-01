@@ -30,7 +30,6 @@ const kinds = new Map<string, ShapeKind>([
   ['star', 'star-5'],
   ['cross', 'cross'],
   ['callout', 'speech-bubble'],
-  ['swimlane', 'container'],
   ['group', 'rectangle'],
   ['umlActor', 'uml-actor'],
   ['endState', 'uml-final'],
@@ -74,11 +73,39 @@ const arrows: ShapeKind[][] = [
   ['block-arrow-both', 'block-arrow-vertical'],
 ];
 
-export function drawioShape(
-  style: Pick<DrawioStyle, 'get' | 'flag' | 'losses'>,
-): ShapeKind {
+type ShapeStyle = Pick<DrawioStyle, 'get' | 'flag' | 'losses'>;
+
+function swimlane(style: ShapeStyle): ShapeKind {
+  // mxGraph's horizontal flag describes the heading, Studio's the flow.
+  // Studio computes its own divider and uses a single fill for both regions.
+  const horizontal = style.get('horizontal') ?? '1';
+  const direction = style.get('direction') ?? 'east';
+  const ambiguous = ['shape', 'startSize'].some((key) => style.losses.has(key));
+  const size = style.get('startSize');
+  const layout = style.get('childLayout');
+  if (size !== undefined) style.losses.add('startSize');
+  if (direction !== 'east') style.losses.add('direction');
+  if (layout !== undefined) style.losses.add('childLayout');
+  if (horizontal !== '0' && horizontal !== '1') style.losses.add('horizontal');
+  // Keep the existing container fallback for headerless frames and
+  // layout-managed stacks such as UML classes.
+  if (
+    ambiguous ||
+    style.losses.has('horizontal') ||
+    style.losses.has('direction') ||
+    layout !== undefined ||
+    (size !== undefined &&
+      (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(size) ||
+        !Number.isFinite(Number(size)) ||
+        Number(size) <= 0))
+  )
+    return 'container';
+  return horizontal === '0' ? 'swimlane-horizontal' : 'swimlane-vertical';
+}
+
+export function drawioShape(style: ShapeStyle): ShapeKind {
   const raw = style.get('shape') ?? 'rectangle';
-  let kind = kinds.get(raw);
+  let kind = raw === 'swimlane' ? swimlane(style) : kinds.get(raw);
   // The default triangle points east in draw.io and north in Studio.
   if (raw === 'triangle' && style.get('direction') !== 'north')
     style.losses.add('direction');

@@ -22,9 +22,11 @@ The build graph uses both major lines of `semver`. The workspace requires at lea
 
 ### Workbox precache dependencies
 
-`vite-plugin-pwa` 2.0.0 uses `workbox-build` 7.4.1, whose `glob` 11 range has no release fixing both [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g). The workspace pins `glob` 15.0.9 only for this Workbox version. Its own dependency range brings in `minimatch` 11.0.20, which fixes [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4). Both packages use BlueOak-1.0.0 and support all three Studio Node.js lines.
+`vite-plugin-pwa` 2.0.0 uses `workbox-build` 7.4.1, whose `glob` 11 range has no release fixing both [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g). The workspace pins `glob` 15.0.21 only for this Workbox version to cover [GHSA-w4g8-mp59-hhc3](https://github.com/advisories/GHSA-w4g8-mp59-hhc3).
 
-Workbox uses the CommonJS `globSync` export with `cwd`, `follow` and `ignore`. Comparing the same Studio build on Node.js 22, 24 and 26 produced identical precache URLs and revisions in a different order. When updating Workbox, remove the override once its dependency range allows patched versions. Run the full `pnpm audit`, compare the precache entries and verify offline reload.
+Both ESLint and Workbox use `minimatch` 11. The workspace requires 11.0.33 or later in this major line. It resolves `@isaacs/nonrecursive-glob-match` 1.1.15. This removes the audit findings for [pattern compilation](https://github.com/advisories/GHSA-p9q2-3w37-w9wr), [cache eviction](https://github.com/advisories/GHSA-69rp-mmxg-f33g), [cache weight](https://github.com/advisories/GHSA-x3pc-7mcg-p4r2) and cache keys in [options](https://github.com/advisories/GHSA-49wm-jrhm-7jr8) and [defaults](https://github.com/advisories/GHSA-2mvf-44v5-7m6v). The separate 5.x line stays unchanged. All three patched tools use BlueOak-1.0.0. Their updated dependencies `path-scurry` 4.1.8 and `brace-expansion` 5.1.6 use BlueOak-1.0.0 and MIT respectively.
+
+Workbox uses the CommonJS `globSync` export with `cwd`, `follow` and `ignore`. For the same Studio build, Workbox produced the same 127 URL and revision pairs with `glob` 15.0.9 and 15.0.21 on Node.js 22, 24 and 26. Vite adds the web app manifest separately. When updating Workbox, remove the override once its dependency range allows patched versions. Run the full `pnpm audit`, compare the precache entries and verify offline reload.
 
 ## Specific reviewed exceptions
 
@@ -94,6 +96,8 @@ Unlike the optional file-reveal implementation rejected in Phase 2.6, this depen
 The same check flagged the yanked GTK dependency `field-offset 0.3.6`. The lockfile selects [field-offset 0.3.8](https://docs.rs/crate/field-offset/0.3.8) (MIT OR Apache-2.0) within GTK's 0.3 range. It drops a build dependency on `rustc_version`. All three updated packages support Rust 1.87 and Studio uses 1.93.1. The existing `zvariant 5.15.1` satisfies the updated zbus minimum. Studio's manifest ranges, permissions and advisory exceptions remain unchanged.
 
 The follow-up RustSec scan reported [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740) in `zbus 5.19.1` and [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741) in `zvariant 5.15.1`. Malformed or resource-intensive messages could disconnect the D-Bus client, cause a panic or exhaust memory. The desktop lockfile selects `zbus` and `zbus_macros` 5.19.2, `zvariant` 5.15.2 and `zvariant_utils` 4.2.1. All four use the MIT license and support Rust 1.87. Cargo resolved the Linux graph with the project's pinned toolchain. Archive checksums were verified against the lockfile. Package counts, dependency edges, permissions and advisory exceptions are unchanged.
+
+[RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752) describes a D-Bus service deadlock when a handler accesses the object tree while another call waits for the interface. The Linux build uses `zbus` through the single-instance plugin and the keyring. The locked `zbus` and `zbus_macros` versions are now 5.19.3 (MIT, Rust 1.87). Only the two versions and their checksums changed. The Linux dependency graph resolves with Rust 1.93.1 and the existing advisory policy.
 
 ## PR #62 targeted URL security patch
 

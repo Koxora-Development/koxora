@@ -19,6 +19,16 @@ import { normalizeArtwork } from './artwork-import';
 import './drawio-dialog.css';
 
 const formats = ['.drawio', '.xml', '.svg', '.png'];
+interface PreviewOptions {
+  source: File;
+  hasDevices: boolean;
+  mode: DrawioDeviceMode;
+  hasLanes: boolean;
+  useLanes: boolean;
+  canExpand: boolean;
+  expandLanes: boolean;
+}
+
 const labelNotes = [
   ['html', 'drawio.formattingLoss'],
   ['hiddenLabel', 'drawio.hiddenLabels'],
@@ -58,10 +68,7 @@ export function DrawioDialog({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
   const [candidate, setCandidate] = useState<DrawioImport | null>(null);
-  const [devices, setDevices] = useState<{
-    source: File;
-    mode: DrawioDeviceMode;
-  } | null>(null);
+  const [options, setOptions] = useState<PreviewOptions>();
   const [index, setPageIndex] = useState(0);
   const [location, locate] = useState<PreviewHighlight>();
   function setIndex(next: number) {
@@ -73,6 +80,8 @@ export function DrawioDialog({
   const page = pages?.[index],
     report = candidate?.reports[index];
   const deviceCount = report?.changes.filter((row) => row.device).length ?? 0;
+  const lanes = report?.changes.filter((row) => row.lane) ?? [];
+  const folded = lanes.filter((row) => row.fold);
   const scene = useMemo(
     () =>
       page && candidate ? buildScene(page, [], [], candidate.project) : null,
@@ -100,22 +109,22 @@ export function DrawioDialog({
     reader.current?.abort();
     onClose();
   }
-  async function choose(file: File, mode?: DrawioDeviceMode) {
+  async function choose(file: File, next?: PreviewOptions) {
     if (busy || saving.current) return;
     reader.current?.abort();
     const controller = new AbortController();
     reader.current = controller;
     setCandidate(null);
-    setDevices(mode ? { source: file, mode } : null);
+    setOptions(next);
     setError(null);
     setFilename(file.name);
     setReading(true);
-    setIndex(mode ? index : 0);
+    setIndex(next ? index : 0);
     try {
       // Rebuild routes on the chosen contours and validate the entire file
       // before enabling either save action. Never reread a changed disk file.
       if (file.size > drawioBytes) throw new DrawioError('limit');
-      const source = mode
+      const source = next
         ? file
         : new File([await file.arrayBuffer()], file.name);
       controller.signal.throwIfAborted();
@@ -130,14 +139,26 @@ export function DrawioDialog({
         new Date().toISOString(),
         controller.signal,
         normalizeArtwork,
-        mode,
+        next?.mode,
+        { useLanes: next?.useLanes, expandLanes: next?.expandLanes },
       );
       if (!controller.signal.aborted) {
         setCandidate(result);
-        if (
-          result.reports.some((item) => item.changes.some((row) => row.device))
-        )
-          setDevices({ source, mode: mode ?? 'standard' });
+        if (!next) {
+          const rows = result.reports.flatMap((item) => item.changes);
+          const hasDevices = rows.some((row) => row.device);
+          const hasLanes = rows.some((row) => row.lane === 'native');
+          if (hasDevices || hasLanes)
+            setOptions({
+              source,
+              hasDevices,
+              mode: 'standard',
+              hasLanes,
+              useLanes: true,
+              canExpand: rows.some((row) => row.fold === 'expandable'),
+              expandLanes: false,
+            });
+        }
       }
     } catch (cause) {
       if (!controller.signal.aborted)
@@ -195,7 +216,7 @@ export function DrawioDialog({
           }}
         />
       </label>
-      {devices && (
+      {options?.hasDevices && (
         <div
           className="drawio-devices"
           role="radiogroup"
@@ -215,12 +236,36 @@ export function DrawioDialog({
                 name="drawio-devices"
                 value={mode}
                 disabled={busy || working}
-                checked={devices.mode === mode}
-                onChange={() => void choose(devices.source, mode)}
+                checked={options.mode === mode}
+                onChange={() =>
+                  void choose(options.source, { ...options, mode })
+                }
               />
               {t(label)}
             </label>
           ))}
+        </div>
+      )}
+      {options?.hasLanes && (
+        <div className="drawio-lane-options">
+          {(['useLanes', 'expandLanes'] as const).map((key) =>
+            key === 'expandLanes' && !options.canExpand ? null : (
+              <label className="drawio-lanes" key={key}>
+                <input
+                  type="checkbox"
+                  disabled={busy || working}
+                  checked={options[key]}
+                  onChange={(event) =>
+                    void choose(options.source, {
+                      ...options,
+                      [key]: event.currentTarget.checked,
+                    })
+                  }
+                />
+                {t(`drawio.${key}`)}
+              </label>
+            ),
+          )}
         </div>
       )}
       {reading && <p role="status">{t('operation.importing')}</p>}
@@ -268,6 +313,33 @@ export function DrawioDialog({
                   <b>{number.format(deviceCount)}</b>
                 </div>
               )}
+              {!!lanes.length && (
+                <div className="drawio-count">
+                  <span>{t('drawio.lanes')}</span>
+                  <b>
+                    {number.format(
+                      lanes.filter((row) => row.lane === 'native').length,
+                    )}
+                  </b>
+                </div>
+              )}
+              {!!folded.length && (
+                <>
+                  <div className="drawio-count">
+                    <span>{t('drawio.collapsedLanes')}</span>
+                    <b>{number.format(folded.length)}</b>
+                  </div>
+                  <div className="drawio-count">
+                    <span>{t('drawio.expandedLanes')}</span>
+                    <b>
+                      {number.format(
+                        folded.filter((row) => row.fold === 'expanded').length,
+                      )}
+                    </b>
+                  </div>
+                  <p className="drawio-label-notes">{t('drawio.expandHint')}</p>
+                </>
+              )}
               {!!report.formattedLabels && (
                 <div className="drawio-count">
                   <span>{t('drawio.formattedLabels')}</span>
@@ -301,6 +373,9 @@ export function DrawioDialog({
               )}
               {deviceCount > 0 && (
                 <p className="drawio-label-notes">{t('drawio.deviceHint')}</p>
+              )}
+              {!!lanes.length && (
+                <p className="drawio-label-notes">{t('drawio.laneHint')}</p>
               )}
               {!!notes.length && (
                 <div className="drawio-label-notes">
