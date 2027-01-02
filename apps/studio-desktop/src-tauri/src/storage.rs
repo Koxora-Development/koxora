@@ -82,6 +82,29 @@ fn read_generation(root: &Path, id: &str, previous: bool) -> Result<Option<Strin
         }
     }
 }
+/// Own a successfully acquired lock through the end of the operation.
+pub(crate) struct StorageLock(File);
+
+impl StorageLock {
+    fn acquire(file: File) -> Result<Self, String> {
+        storage(file.lock())?;
+        Ok(Self(file))
+    }
+
+    pub(crate) fn try_acquire(file: File) -> Result<Self, TryLockError> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for StorageLock {
+    fn drop(&mut self) {
+        // A concurrent fork may keep the open file description alive until exec.
+        // Release ownership now, even on an early return.
+        let _ = self.0.unlock();
+    }
+}
+
 fn writer(dir: &Path) -> Result<File, String> {
     if !storage(fs::symlink_metadata(dir))?.is_dir() {
         return Err("invalid".into());
@@ -106,8 +129,7 @@ pub fn write(root: &Path, id: &str, expected: Option<&str>, value: &str) -> Resu
     }
     let dir = directory(root, id)?;
     storage(fs::create_dir_all(&dir))?;
-    let lock = writer(&dir)?;
-    storage(lock.lock())?;
+    let _lock = StorageLock::acquire(writer(&dir)?)?;
     if read(root, id)?.as_deref() != expected {
         return Err("conflict".into());
     }
@@ -135,13 +157,11 @@ fn matches_revision(root: &Path, update: &Update) -> Result<bool, String> {
     Ok(read(root, &update.id)?.is_some_and(|raw| revision(&raw) == update.revision))
 }
 
-fn try_writer(dir: &Path) -> Result<File, String> {
-    let lock = writer(dir)?;
-    lock.try_lock().map_err(|error| match error {
-        TryLockError::WouldBlock => "conflict",
-        TryLockError::Error(_) => "storage",
-    })?;
-    Ok(lock)
+fn try_writer(dir: &Path) -> Result<StorageLock, String> {
+    StorageLock::try_acquire(writer(dir)?).map_err(|error| match error {
+        TryLockError::WouldBlock => "conflict".into(),
+        TryLockError::Error(_) => "storage".into(),
+    })
 }
 
 /// The location guard pins the repository. Hold both project locks across both
@@ -241,7 +261,7 @@ pub fn remove(root: &Path, id: &str, expected: &str) -> Result<(), String> {
     if !storage(lock.metadata())?.is_file() {
         return Err("invalid".into());
     }
-    storage(lock.lock())?;
+    let _lock = StorageLock::acquire(lock)?;
     let files = purge_files(&dir)?;
     if read(root, id)?.as_deref() != Some(expected) {
         return Err("conflict".into());
@@ -347,6 +367,34 @@ mod tests {
         assert_eq!(read(root, ID).unwrap().as_deref(), Some("second"));
         assert_eq!(list(root).unwrap(), vec![ID]);
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn migration_rejects_an_active_writer_then_succeeds_with_an_inherited_descriptor() {
+        let temp = tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+        let root = temp.path().join("old");
+        let dest = temp.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        let location =
+            crate::location::Location::acquire(&temp.path().join("config"), &root).unwrap();
+        location.keep().unwrap();
+        write(&root, ID, None, "saved").unwrap();
+
+        let owner = StorageLock::acquire(writer(&root.join(ID)).unwrap()).unwrap();
+        // Model the shared open file description between fork and exec.
+        let inherited = owner.0.try_clone().unwrap();
+        assert_eq!(location.change(&dest, false), Err("conflict".into()));
+        assert_eq!(location.root().unwrap(), root);
+        assert!(!dest.join("projects-v1").exists());
+        assert!(matches!(try_writer(&root.join(ID)), Err(reason) if reason == "conflict"));
+        drop(owner);
+        location.change(&dest, false).unwrap();
+        drop(inherited);
+        assert_eq!(
+            read(&location.root().unwrap(), ID).unwrap().as_deref(),
+            Some("saved")
+        );
+    }
+
     const TARGET: &str = "00000000-0000-4000-8000-000000000002";
 
     fn update(id: &str, expected: &str, value: &str) -> Update {

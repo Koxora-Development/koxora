@@ -20,6 +20,15 @@ A shared visual anchor is always available. Physical socket reuse, conflicting m
 
 The [offline browser tests](../../tests/browser/network-cable-list.spec.ts) trace both ends, review a duplicate assignment, navigate a 24-port switch and check a saved project after undo and redo.
 
+## Find a free port or resolve multiple assignments
+
+1. Open **Format → Network properties → Port overview**. The four buttons count named physical ports on editable devices on the current page. **Occupied ports** includes ports with **Multiple assignments**. Each socket counts once, even when both ends of a loop use it. Unassigned cable ends and shared drawing anchors do not occupy sockets.
+2. Choose **Free ports** and set **Medium** to **Fiber**. This filter uses the port's own medium. **All media** also includes ports with no medium set. Search for a device, port name, patch mapping, visible cable label or exact cable number such as `#2`. The counters follow the search and medium. The selected status filters the list below them.
+3. Choose a port to focus its name in the device editor. To fix a duplicate assignment, choose **Multiple assignments**, open one of the cables and change its source or target port. Open the overview again to check the pending change. The filter remains selected even when the last conflict disappears.
+4. Press Escape to return to Network properties. **Apply changes** saves all staged edits as one undo step. A second Escape discards the edits. Searching and moving between the lists leave the project untouched.
+
+The overview shows six ports at a time. On a busy port, matching cables appear first. Expand **Other cables** to see additional editable links. A protected cable reserves its socket without exposing its label or number in the overview. The status describes the connections drawn on this page. Studio does not inspect live equipment or infer occupancy from a patch reference. See the [offline browser tests](../../tests/browser/network-port-overview.spec.ts).
+
 ## Wire a device from a draw.io diagram
 
 1. Import [the equipment example](../examples/embedded-graphics.drawio) through **File → Import → draw.io / diagrams.net…**. Open **Office**, select **Switch 01** and choose **Format → Network properties**. The first list also offers ordinary shapes and their connections. Opening the dialog or inspecting a cable leaves the project unchanged.

@@ -237,7 +237,11 @@ test('batch review remains reachable with a narrow viewport and 200% interface s
   await expect(dialog).toContainText('Archive – 2027');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(list).not.toContainText('2027');
+  for (const name of ['Source', 'Archive']) {
+    await expect(
+      list.getByRole('heading', { name, exact: true }),
+    ).toBeVisible();
+  }
   await toolbar.getByRole('button', { name: 'Clear selection' }).click();
   await expect(toolbar).toHaveCount(0);
 });

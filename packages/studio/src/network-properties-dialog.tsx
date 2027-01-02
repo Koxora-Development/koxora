@@ -29,6 +29,7 @@ import { change, invalidPortIds } from './network-drafts';
 import { LinkFields, type Translate } from './network-fields';
 import { NetworkPorts } from './network-ports';
 import { CableList } from './network-cable-list';
+import { PortOverview } from './network-port-list';
 import { RackDialog } from './network-rack-dialog';
 import './network-properties-dialog.css';
 
@@ -374,6 +375,13 @@ export function NetworkPropertiesDialog({
               targets={targets}
               warnings={warnings}
               valid={valid}
+              openItem={openItem}
+            />
+            <PortOverview
+              t={t}
+              page={page}
+              targets={targets}
+              invalid={invalid}
               openItem={openItem}
             />
           </div>
